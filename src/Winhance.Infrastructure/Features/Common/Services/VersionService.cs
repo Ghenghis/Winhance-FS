@@ -25,7 +25,14 @@ namespace Winhance.Infrastructure.Features.Common.Services
         private const string ReleasesApiUrl = $"https://api.github.com/repos/{RepositoryOwner}/{RepositoryName}/releases";
         private const string LatestReleasePageUrl = $"https://github.com/{RepositoryOwner}/{RepositoryName}/releases/latest";
         private const string UserAgent = "Winhance-FS-Update-Checker";
-        private string? _latestReleaseDownloadUrl;
+        private ReleaseAsset? _latestReleaseAsset;
+
+        /// <summary>
+        /// A downloadable release file plus what is needed to verify it: GitHub's own SHA-256
+        /// <c>digest</c> for the asset and/or the URL of the <c>.sha256</c> file the release pipeline
+        /// publishes next to it.
+        /// </summary>
+        private sealed record ReleaseAsset(string Name, string Url, string? Digest, string? ChecksumUrl);
 
         public VersionService(ILogService logService)
             : this(logService, new HttpClient())
@@ -141,8 +148,9 @@ namespace Winhance.Infrastructure.Features.Common.Services
                     latestVersion.ReleaseDate = publishedAt;
                 }
 
-                string? assetDownloadUrl = SelectBestReleaseAssetUrl(doc.RootElement);
-                _latestReleaseDownloadUrl = assetDownloadUrl;
+                ReleaseAsset? asset = SelectBestReleaseAsset(doc.RootElement);
+                _latestReleaseAsset = asset;
+                string? assetDownloadUrl = asset?.Url;
                 latestVersion.DownloadUrl = !string.IsNullOrWhiteSpace(assetDownloadUrl)
                     ? assetDownloadUrl
                     : (!string.IsNullOrWhiteSpace(htmlUrl) ? htmlUrl : LatestReleasePageUrl);
@@ -177,34 +185,14 @@ namespace Winhance.Infrastructure.Features.Common.Services
             {
                 _logService.Log(LogLevel.Info, "Downloading update...");
 
-                string downloadUrl = _latestReleaseDownloadUrl ?? await GetLatestReleaseAssetDownloadUrlAsync();
-                if (string.IsNullOrWhiteSpace(downloadUrl))
+                ReleaseAsset? asset = _latestReleaseAsset ?? await GetLatestReleaseAssetAsync();
+                if (asset == null)
                 {
                     throw new InvalidOperationException(
                         $"No downloadable release asset was found for {RepositoryOwner}/{RepositoryName}. Publish an installer or portable ZIP on GitHub Releases first.");
                 }
 
-                // Create a temporary file to download the installer
-                string fileName = Path.GetFileName(new Uri(downloadUrl).LocalPath);
-                if (string.IsNullOrWhiteSpace(fileName))
-                {
-                    fileName = "Winhance-FS.Update";
-                }
-
-                string tempPath = Path.Combine(Path.GetTempPath(), fileName);
-
-                // Download the installer
-                byte[] installerBytes = await _httpClient.GetByteArrayAsync(downloadUrl);
-                await File.WriteAllBytesAsync(tempPath, installerBytes);
-
-                _logService.Log(LogLevel.Info, $"Update downloaded to {tempPath}, launching package...");
-
-                // Launch the installer or open the downloaded package.
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = tempPath,
-                    UseShellExecute = true,
-                });
+                await DownloadVerifyAndLaunchAsync(asset);
 
                 _logService.Log(LogLevel.Info, "Update package launched successfully");
             }
@@ -215,12 +203,12 @@ namespace Winhance.Infrastructure.Features.Common.Services
             }
         }
 
-        private async Task<string> GetLatestReleaseAssetDownloadUrlAsync()
+        private async Task<ReleaseAsset?> GetLatestReleaseAssetAsync()
         {
             HttpResponseMessage response = await _httpClient.GetAsync(LatestReleaseApiUrl);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
-                return string.Empty;
+                return null;
             }
 
             response.EnsureSuccessStatusCode();
@@ -228,15 +216,181 @@ namespace Winhance.Infrastructure.Features.Common.Services
             string responseBody = await response.Content.ReadAsStringAsync();
             using JsonDocument doc = JsonDocument.Parse(responseBody);
 
-            return SelectBestReleaseAssetUrl(doc.RootElement) ?? string.Empty;
+            return SelectBestReleaseAsset(doc.RootElement);
         }
 
-        private static string? SelectBestReleaseAssetUrl(JsonElement release)
+        /// <summary>
+        /// Downloads a release asset into a fresh folder, verifies its SHA-256 against the published hash
+        /// and launches it. The file stays open with writes blocked from verification until well after the
+        /// launch, so nothing else can swap it in between. Throws (and deletes the download) when the hash
+        /// is missing or does not match.
+        /// </summary>
+        private async Task DownloadVerifyAndLaunchAsync(ReleaseAsset asset)
+        {
+            string expected = await GetExpectedSha256Async(asset);
+
+            string fileName = Path.GetFileName(asset.Name);
+            if (string.IsNullOrWhiteSpace(fileName) || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                fileName = "Winhance-FS.Update";
+            }
+
+            string folder = Path.Combine(Path.GetTempPath(), "Winhance-FS-Update-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, fileName);
+
+            using (HttpResponseMessage download = await _httpClient.GetAsync(asset.Url, HttpCompletionOption.ResponseHeadersRead))
+            {
+                download.EnsureSuccessStatusCode();
+                await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                await download.Content.CopyToAsync(target);
+            }
+
+            // Re-open read-only and deny writers: the bytes hashed are the bytes that get launched.
+            var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            try
+            {
+                string actual = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(locked));
+                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        $"The downloaded update '{fileName}' failed verification (SHA-256 {actual} does not match the published {expected}). It was deleted and not opened.");
+                }
+
+                _logService.Log(LogLevel.Info, $"Update {fileName} verified (SHA-256 {actual}), launching...");
+                Process? process = Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
+
+                // Keep the write lock while the installer (or Explorer, for a ZIP) opens the file.
+                FileStream held = locked;
+                locked = null!;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        if (process != null)
+                        {
+                            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(10));
+                        }
+                        else
+                        {
+                            await Task.Delay(TimeSpan.FromMinutes(2));
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Timeout or process access error: release the lock anyway.
+                    }
+                    finally
+                    {
+                        held.Dispose();
+                    }
+                });
+            }
+            catch
+            {
+                locked?.Dispose();
+                TryDelete(path);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Returns the expected SHA-256 (upper-case hex) for an asset from GitHub's asset digest and/or the
+        /// published <c>.sha256</c> file. Both must agree when both exist; at least one is required.
+        /// </summary>
+        private async Task<string> GetExpectedSha256Async(ReleaseAsset asset)
+        {
+            string? fromDigest = ParseSha256Digest(asset.Digest);
+            string? fromFile = null;
+
+            if (!string.IsNullOrWhiteSpace(asset.ChecksumUrl))
+            {
+                try
+                {
+                    string text = await _httpClient.GetStringAsync(asset.ChecksumUrl);
+                    fromFile = ParseSha256File(text);
+                }
+                catch (HttpRequestException ex)
+                {
+                    _logService.Log(LogLevel.Warning, $"Could not read the checksum file for {asset.Name}: {ex.Message}");
+                }
+            }
+
+            if (fromDigest != null && fromFile != null &&
+                !string.Equals(fromDigest, fromFile, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"The published checksums for '{asset.Name}' disagree (GitHub digest {fromDigest}, .sha256 file {fromFile}). The update was not downloaded.");
+            }
+
+            return fromDigest ?? fromFile ?? throw new InvalidOperationException(
+                $"The release asset '{asset.Name}' has no published SHA-256, so it cannot be verified. The update was not downloaded; get it from {LatestReleasePageUrl} instead.");
+        }
+
+        /// <summary>Parses GitHub's asset digest (<c>sha256:&lt;hex&gt;</c>) into upper-case hex, or null.</summary>
+        public static string? ParseSha256Digest(string? digest)
+        {
+            const string prefix = "sha256:";
+            if (string.IsNullOrWhiteSpace(digest) || !digest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return NormalizeSha256(digest[prefix.Length..]);
+        }
+
+        /// <summary>Parses a <c>.sha256</c> file ("&lt;hex&gt;  name" or just the hex) into upper-case hex, or null.</summary>
+        public static string? ParseSha256File(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return null;
+            }
+
+            string first = text.Trim().Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0];
+            return NormalizeSha256(first);
+        }
+
+        private static string? NormalizeSha256(string hex)
+        {
+            hex = hex.Trim();
+            return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex.ToUpperInvariant() : null;
+        }
+
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                File.Delete(path);
+                string? folder = Path.GetDirectoryName(path);
+                if (folder != null && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
+                {
+                    Directory.Delete(folder);
+                }
+            }
+            catch (Exception)
+            {
+                // Best effort: the file is in a private temp folder.
+            }
+        }
+
+        private static ReleaseAsset? SelectBestReleaseAsset(JsonElement release)
         {
             if (!release.TryGetProperty("assets", out JsonElement assets) ||
                 assets.ValueKind != JsonValueKind.Array)
             {
                 return null;
+            }
+
+            // name -> download URL, used to find each asset's published ".sha256" companion.
+            var urlsByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (JsonElement a in assets.EnumerateArray())
+            {
+                if (a.TryGetProperty("name", out JsonElement n) && a.TryGetProperty("browser_download_url", out JsonElement u) &&
+                    n.GetString() is { Length: > 0 } nn && u.GetString() is { Length: > 0 } uu)
+                {
+                    urlsByName[nn] = uu;
+                }
             }
 
             string architecture = RuntimeInformation.OSArchitecture switch
@@ -246,7 +400,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
                 _ => "x64",
             };
 
-            string? bestUrl = null;
+            ReleaseAsset? best = null;
             int bestScore = int.MinValue;
 
             foreach (JsonElement asset in assets.EnumerateArray())
@@ -258,7 +412,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
                     ? urlElement.GetString() ?? string.Empty
                     : string.Empty;
 
-                if (string.IsNullOrWhiteSpace(url))
+                if (string.IsNullOrWhiteSpace(url) || name.EndsWith(".sha256", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -298,11 +452,16 @@ namespace Winhance.Infrastructure.Features.Common.Services
                 if (score > bestScore)
                 {
                     bestScore = score;
-                    bestUrl = url;
+                    string? digest = asset.TryGetProperty("digest", out JsonElement digestElement) &&
+                                     digestElement.ValueKind == JsonValueKind.String
+                        ? digestElement.GetString()
+                        : null;
+                    urlsByName.TryGetValue(name + ".sha256", out string? checksumUrl);
+                    best = new ReleaseAsset(name, url, digest, checksumUrl);
                 }
             }
 
-            return bestUrl;
+            return best;
         }
 
         private VersionInfo CreateDefaultVersion()
@@ -359,7 +518,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
                     bool isPrerelease = release.TryGetProperty("prerelease", out JsonElement prereleaseElement) &&
                                        prereleaseElement.GetBoolean();
                     
-                    string? assetUrl = SelectBestReleaseAssetUrl(release);
+                    string? assetUrl = SelectBestReleaseAsset(release)?.Url;
                     
                     var entry = new VersionHistoryEntry
                     {
@@ -406,33 +565,14 @@ namespace Winhance.Infrastructure.Features.Common.Services
                 string responseBody = await response.Content.ReadAsStringAsync();
                 using JsonDocument doc = JsonDocument.Parse(responseBody);
                 
-                string? downloadUrl = SelectBestReleaseAssetUrl(doc.RootElement);
-                if (string.IsNullOrWhiteSpace(downloadUrl))
+                ReleaseAsset? asset = SelectBestReleaseAsset(doc.RootElement);
+                if (asset == null)
                 {
                     throw new InvalidOperationException($"No downloadable asset found for version {version}.");
                 }
-                
-                // Download the installer
-                string fileName = Path.GetFileName(new Uri(downloadUrl).LocalPath);
-                if (string.IsNullOrWhiteSpace(fileName))
-                {
-                    fileName = $"Winhance-FS-{version}-Setup.exe";
-                }
-                
-                string tempPath = Path.Combine(Path.GetTempPath(), fileName);
-                
-                byte[] installerBytes = await _httpClient.GetByteArrayAsync(downloadUrl);
-                await File.WriteAllBytesAsync(tempPath, installerBytes);
-                
-                _logService.Log(LogLevel.Info, $"Version {version} downloaded to {tempPath}, launching...");
-                
-                // Launch the installer
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = tempPath,
-                    UseShellExecute = true,
-                });
-                
+
+                await DownloadVerifyAndLaunchAsync(asset);
+
                 _logService.Log(LogLevel.Info, $"Version {version} installer launched successfully");
             }
             catch (Exception ex)

@@ -1,5 +1,13 @@
 # Claude Code Status
 
+## 🔄 v1.6.0 IN PROGRESS (2026-11-29, branch `claude/v1.6.0`)
+
+Parts A (safety fixes) and B (release pipeline) of `docs/REVIEW-2026-11-29-v1.6.0.md` are done and tested
+(C# 233/233, Rust 19, MCP smoke 33/33, Python 74). Versions are bumped to 1.6.0; nothing is tagged or released.
+Next, if approved: C (browser tabs, Quick Access, breadcrumbs, preview), D (search engine), E (deleted-file list).
+
+---
+
 ## ✅ RUNTIME SMOKE TEST PASSED (2026-11-14)
 
 Winhance launched (0 exceptions in log) and every File Manager tab was driven through UI Automation against

@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.0] - Unreleased
+
+Safety and release-pipeline work from the end-to-end review in `docs/REVIEW-2026-11-29-v1.6.0.md`.
+
+### Fixed
+- **File Browser: Delete, Rename, F6 and Cut on the ".." row acted on the parent folder.** The parent row from
+  the service was never marked as the parent entry, so Del sent the parent folder to the Recycle Bin. It is now
+  flagged where it is created and always sorted first; every file operation ignores it.
+- **ZIP extraction could write outside the destination folder** ("zip-slip": `..\` or rooted entry names).
+  Such entries are now blocked and reported.
+- **Updates are verified before they are opened.** The download must match the SHA-256 published with the release
+  (GitHub's asset digest and/or the `.sha256` file); otherwise it is deleted and not launched. The file is kept
+  locked against writes from verification until the installer has opened it.
+- **Undo survives errors.** Smart Organizer and Batch Rename save the undo record as they go (and always at the end,
+  including after an error or cancel); after a partial failure Undo stays available for what was changed. A batch
+  that aborted on an unexpected error is no longer reported as a success.
+- **AI model relocation** refuses network, removable and non-NTFS/ReFS destinations before moving anything (a
+  folder link could not be created there), and creates the link without `cmd`, so names containing `%`, `&` or `'`
+  work.
+- **F6 on a folder to another drive** always failed; it now copies, verifies and only then removes the source.
+- **Folder copy and paste never follow junctions or links** (profile folders contain looping junctions); a
+  cross-drive move refuses trees that contain links or cloud placeholders instead of losing them.
+- File names with a `'` can no longer inject PowerShell commands when mounting or unmounting ISOs in the
+  Windows image tools.
+- MCP server: `build_search_index` will not narrow the shared index unless `replace=true`; the server
+  instructions now say which tool writes and what results may contain. The app and the server no longer share one
+  temporary file name when saving the index at the same time.
+- Updated `Microsoft.Windows.Compatibility` and related System packages to 9.0.23, removing transitive
+  `System.Security.Cryptography.Pkcs` / `.Xml` 9.0.0, which have High-severity advisories.
+
+### Removed
+- `scripts/relocation/*.ps1`: unused by the app (relocation is built in), and running `relocate_all.ps1` a second
+  time could delete the only copy of a relocated folder. They remain in git history.
+
+### Build and CI
+- CI now builds `nexus_core.dll` and runs the C# test suite on every push.
+- The broken "Audit31" workflow (its scripts no longer existed) is replaced by a security audit of NuGet and Cargo
+  dependencies.
+- Versions are no longer hard-coded in tests; the release smoke test checks that `src/Cargo.toml` matches the tag.
+- `tests/e2e/e2e.py` exits non-zero when a check fails; fixed the benchmark test fixture in `tests/conftest.py`.
+- `scripts/release.ps1` builds and requires the search engine, uses the version from the project file and the same
+  archive names as the CI release.
+
+---
+
 ## [1.5.0] - 2026-11-23
 
 ### Added

@@ -687,7 +687,9 @@ impl NameIndex {
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir)?;
         }
-        let tmp = file.with_extension("tmp");
+        // Per-process temp name: the app and the MCP server can save at the same time without
+        // writing into each other's half-finished file.
+        let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
         {
             let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?);
             w.write_all(MAGIC)?;

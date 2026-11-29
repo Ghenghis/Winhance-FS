@@ -333,3 +333,5 @@ if __name__ == '__main__':
     with open(os.path.join(SHOTS, 'results.txt'), 'w', encoding='utf-8') as fh:
         for n, ok, d in results:
             fh.write(f"{'PASS' if ok else 'FAIL'}\t{n}\t{d}\n")
+    # Non-zero exit when anything failed, so scripts and CI can rely on the result.
+    sys.exit(0 if results and passed == len(results) else 1)

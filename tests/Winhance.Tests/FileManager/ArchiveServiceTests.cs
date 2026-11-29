@@ -366,4 +366,52 @@ public class ArchiveServiceTests : IDisposable
     }
 
     #endregion
+
+    #region Zip-slip (1.6.0)
+
+    [Theory]
+    [Trait("Category", "Backend")]
+    [InlineData("../escaped.txt")]
+    [InlineData("sub/../../escaped.txt")]
+    [InlineData(@"..\escaped.txt")]
+    public async Task ExtractAllAsync_EntryOutsideDestination_IsBlockedAndNothingIsWrittenOutside(string evilName)
+    {
+        var archivePath = Path.Combine(_testDirectory, "evil.zip");
+        using (var zip = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(zip.CreateEntry(evilName).Open())) w.Write("pwned");
+            using (var w = new StreamWriter(zip.CreateEntry("good/ok.txt").Open())) w.Write("fine");
+        }
+        var destination = Path.Combine(_testDirectory, "out", "inner");
+
+        var result = await _service.ExtractAllAsync(archivePath, destination,
+            new ExtractionOptions { PreserveDirectoryStructure = true });
+
+        File.Exists(Path.Combine(_testDirectory, "out", "escaped.txt")).Should().BeFalse();
+        File.Exists(Path.Combine(destination, "good", "ok.txt")).Should().BeTrue();
+        result.EntriesFailed.Should().Be(1);
+        result.Errors.Should().ContainSingle(e => e.Contains("outside the destination"));
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task ExtractEntriesAsync_EntryOutsideDestination_IsBlocked()
+    {
+        var archivePath = Path.Combine(_testDirectory, "evil2.zip");
+        using (var zip = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+        {
+            using var w = new StreamWriter(zip.CreateEntry("../../escaped2.txt").Open());
+            w.Write("pwned");
+        }
+        var destination = Path.Combine(_testDirectory, "a", "b");
+
+        var result = await _service.ExtractEntriesAsync(archivePath, new[] { "../../escaped2.txt" }, destination,
+            new ExtractionOptions { PreserveDirectoryStructure = true });
+
+        File.Exists(Path.Combine(_testDirectory, "escaped2.txt")).Should().BeFalse();
+        result.EntriesExtracted.Should().Be(0);
+        result.EntriesFailed.Should().Be(1);
+    }
+
+    #endregion
 }

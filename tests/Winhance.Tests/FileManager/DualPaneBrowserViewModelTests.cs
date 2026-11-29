@@ -60,6 +60,45 @@ public class DualPaneBrowserViewModelTests
             Times.Once);
     }
 
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task ParentEntry_IsFlaggedSortedFirstAndIgnoredByDeleteAndMove()
+    {
+        // Regression (1.6.0): the ".." row from the service was not flagged as the parent entry, so
+        // Del / F6 on it acted on the parent folder itself.
+        var fileManagerService = new Mock<IFileManagerService>();
+        fileManagerService
+            .Setup(x => x.GetDirectoryContentsAsync(@"C:\Root\Left", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[]
+            {
+                new FileSystemEntry { Name = "aaa", FullPath = @"C:\Root\Left\aaa", IsDirectory = true },
+                new FileSystemEntry { Name = "..", FullPath = @"C:\Root", IsDirectory = true, IsParentDirectory = true },
+                new FileSystemEntry { Name = "file.txt", FullPath = @"C:\Root\Left\file.txt" },
+            });
+        fileManagerService
+            .Setup(x => x.GetDirectoryContentsAsync(It.Is<string>(p => p != @"C:\Root\Left"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Array.Empty<FileSystemEntry>());
+
+        var viewModel = CreateViewModel(fileManagerService.Object);
+        viewModel.RightPanePath = @"D:\Right";
+        await viewModel.NavigateLeftCommand.ExecuteAsync(@"C:\Root\Left");
+
+        var parent = viewModel.LeftPaneItems.First();
+        parent.Name.Should().Be("..");
+        parent.IsParentDirectory.Should().BeTrue();
+
+        viewModel.SelectedLeftItem = parent;
+        await viewModel.DeleteCommand.ExecuteAsync(null);   // returns before any confirmation
+        await viewModel.MoveToOtherPaneCommand.ExecuteAsync(null);
+
+        fileManagerService.Verify(
+            x => x.MoveFilesAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+        fileManagerService.Verify(
+            x => x.DeleteFilesAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
     private static DualPaneBrowserViewModel CreateViewModel(IFileManagerService fileManagerService)
     {
         var serviceProvider = new Mock<IServiceProvider>();

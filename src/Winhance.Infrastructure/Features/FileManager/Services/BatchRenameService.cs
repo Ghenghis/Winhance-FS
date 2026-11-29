@@ -20,6 +20,9 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
     {
         private readonly ILogService _logService;
         private readonly string _transactionLogPath;
+
+        /// <summary>The undo log is saved after every this many renames, and always at the end.</summary>
+        private const int UndoCheckpointInterval = 100;
         private readonly string _presetsPath;
         private readonly List<RenamePreset> _builtInPresets;
 
@@ -183,6 +186,13 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                         });
 
                         result.FilesRenamed++;
+
+                        // Checkpoint the undo log so a crash part-way through a big batch can still be undone.
+                        if (transactionLog.Count % UndoCheckpointInterval == 0)
+                        {
+                            await SaveTransactionAsync(transactionId, transactionLog);
+                        }
+
                         _logService.Log(LogLevel.Info, $"Renamed: {preview.OriginalName} -> {preview.NewName}");
                     }
                     catch (Exception ex)
@@ -197,9 +207,6 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     }
                 }
 
-                // Save transaction log for undo
-                await SaveTransactionAsync(transactionId, transactionLog);
-                result.TransactionId = transactionId;
             }
             catch (OperationCanceledException)
             {
@@ -209,11 +216,21 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             catch (Exception ex)
             {
                 result.Success = false;
+                errors.Add(new RenameError { FilePath = string.Empty, ErrorMessage = ex.Message });
                 _logService.Log(LogLevel.Error, $"Rename operation failed: {ex.Message}");
+            }
+            finally
+            {
+                // Always keep an undo record for whatever was renamed, including after a cancel or an error.
+                if (transactionLog.Count > 0)
+                {
+                    await SaveTransactionAsync(transactionId, transactionLog);
+                    result.TransactionId = transactionId;
+                }
             }
 
             result.Errors = errors;
-            result.Success = result.FilesFailed == 0 && result.FilesSkipped == 0;
+            result.Success = result.Success && result.FilesFailed == 0 && result.FilesSkipped == 0;   // an aborted batch is never a success
 
             return result;
         }
@@ -520,7 +537,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         {
             var filePath = Path.Combine(_transactionLogPath, $"{transactionId}.json");
             var json = JsonSerializer.Serialize(transactions, new JsonSerializerOptions { WriteIndented = true });
-            await File.WriteAllTextAsync(filePath, json);
+
+            // Write-then-replace so a crash during a checkpoint never leaves a truncated undo log.
+            Directory.CreateDirectory(_transactionLogPath);
+            var tempPath = filePath + ".tmp";
+            await File.WriteAllTextAsync(tempPath, json);
+            File.Move(tempPath, filePath, overwrite: true);
         }
 
         private List<RenamePreset> InitializeBuiltInPresets()

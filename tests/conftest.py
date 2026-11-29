@@ -146,7 +146,7 @@ class DummyFileGenerator:
             # Structured binary pattern (for testing hash detection)
             header = b"NEXUS_TEST_FILE\x00\x00\x00\x00"
             body_size = size - len(header)
-            return header + bytes(range(256)) * (body_size // 256 + 1)[:body_size]
+            return header + (bytes(range(256)) * (body_size // 256 + 1))[:body_size]
         else:  # random
             return random.randbytes(size)
 

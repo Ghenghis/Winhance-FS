@@ -8,6 +8,9 @@ import os
 import re
 import time
 
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+with open(os.path.join(REPO, 'src', 'Cargo.toml'), encoding='utf-8') as _fh:
+    ENGINE_VERSION = re.search(r'^version\s*=\s*"([^"]+)"', _fh.read(), re.M).group(1)
 INDEX_FILE = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance-FS', 'search-index.bin')
 
 
@@ -62,7 +65,7 @@ def install(e2e):
         out = ui('tab', Value='Search'); time.sleep(1.5)
         check('Search tab selectable by UI Automation', 'selected' in out, out)
         check('Search tab explains how to start', bool(ui('texts', Value="click 'Build Index'")))
-        check('engine is the Rust engine 1.5.0', bool(ui('texts', Value=r'Rust engine 1\.5\.0')))
+        check(f'engine is the Rust engine {ENGINE_VERSION}', bool(ui('texts', Value='Rust engine ' + re.escape(ENGINE_VERSION))))
 
         # Untick every drive and add only the sandbox; never build until that is confirmed, so no real drive
         # content can appear in screenshots.

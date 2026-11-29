@@ -15,7 +15,7 @@ env:
 jobs:
   # .NET Build and Test
   dotnet-build:
-    name: .NET Build
+    name: .NET Build & Test
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -25,6 +25,25 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src/target/
+          key: ${{ runner.os }}-cargo-dotnet-${{ hashFiles('src/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-dotnet-
+
+      # The C# tests load the Rust search engine; build it first so they test the real nexus_core.dll.
+      - name: Build nexus_core.dll
+        run: cargo build --manifest-path src/Cargo.toml --release
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -53,6 +72,16 @@ jobs:
             Write-Host "✅ No warnings detected" -ForegroundColor Green
           }
         shell: pwsh
+
+      - name: Run C# tests
+        run: dotnet test tests/Winhance.Tests --configuration Release --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-results
+          path: TestResults/
 
   # Rust Build and Clippy
   rust-build:

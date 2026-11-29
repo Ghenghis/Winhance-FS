@@ -97,7 +97,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             else
             {
                 var updated = SelectedFiles
-                    .Select(p => pathMap != null && pathMap.TryGetValue(p, out var mapped) ? mapped : p)
+                    // After a partial failure some files kept their old name: only follow the map when the new name exists.
+                    .Select(p => pathMap != null && pathMap.TryGetValue(p, out var mapped) && System.IO.File.Exists(mapped) ? mapped : p)
                     .Where(System.IO.File.Exists)
                     .ToList();
                 SelectedFiles.Clear();
@@ -678,6 +679,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 else
                 {
                     StatusMessage = $"Renamed {result.FilesRenamed}, failed {result.FilesFailed}";
+
+                    // Some files were renamed: keep Undo available for them.
+                    if (result.FilesRenamed > 0 && !string.IsNullOrEmpty(result.TransactionId))
+                    {
+                        LastTransactionId = result.TransactionId;
+                        CanUndo = true;
+                        StatusMessage += " (Undo restores the renamed files)";
+                        ReloadFileList(_lastRenameMap);
+                    }
                 }
             }
             catch (Exception ex)

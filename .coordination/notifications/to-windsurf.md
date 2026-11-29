@@ -104,5 +104,14 @@ Please pull before editing these files.
 - `FileManagerViewModel`: `IsDuplicatesTabSelected`, `IsForensicsTabSelected`, one `ShowTab(view)` method for all tabs.
 Please pull before editing these files.
 
+### 2026-11-29 — Claude Code safety fixes in ViewModels (user-authorized, 1.6.0 part A)
+- Core model change: `FileSystemEntry.IsParentDirectory` (new). `FileManagerService` sets it on the ".." entry.
+- `DualPaneBrowserViewModel`: maps `IsParentDirectory` from the service (Del/F2/F6/Ctrl+X on ".." used to act on
+  the parent folder); paste uses `Infrastructure...SafeDirectoryCopy` (the private `CopyDirectory` was removed).
+- `FileItemViewModel(FileSystemEntry)`: copies `IsParentDirectory`.
+- `BatchRenameViewModel` / `OrganizerViewModel`: Undo stays available after a partial failure; `ReloadFileList`
+  keeps the old path for files whose rename failed.
+Please pull before editing these files.
+
 ### Previous Messages:
 [Keep older messages below for reference]

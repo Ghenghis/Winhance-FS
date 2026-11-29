@@ -10,7 +10,7 @@ using Winhance.Mcp;
 
 var Version = (System.Reflection.Assembly.GetExecutingAssembly()
     .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-    .FirstOrDefault() as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion.Split('+')[0] ?? "1.5.0";
+    .FirstOrDefault() as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion.Split('+')[0] ?? "1.6.0";
 
 if (args.Any(a => a is "--version" or "-v"))
 {
@@ -63,7 +63,10 @@ builder.Services
     {
         o.ServerInfo = new Implementation { Name = "winhance-fs", Title = "Winhance-FS", Version = Version };
         o.ServerInstructions =
-            "Winhance-FS tools for the user's Windows PC. All tools are read-only: they never change, move or delete files. " +
+            "Winhance-FS tools for the user's Windows PC. No tool changes, moves or deletes the user's files. All tools are " +
+            "read-only except build_search_index, which rewrites the search index file shared with the Winhance-FS app. " +
+            "Results can include file names, paths, hashes, original paths of deleted items and download source URLs " +
+            "(from Zone.Identifier markers). " +
             "Use search_files to find files or folders by name on whole drives in milliseconds (it uses the index built by the " +
             "Winhance-FS app). Use largest_files to see what uses disk space. find_duplicates compares content (SHA-256). " +
             "hidden_streams, check_file_contents, previous_versions and recycle_bin are forensic checks: hidden NTFS data and " +

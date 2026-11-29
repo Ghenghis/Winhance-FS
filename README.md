@@ -326,7 +326,10 @@ Not included: recovering files that were already removed from the Recycle Bin by
 [Model Context Protocol](https://modelcontextprotocol.io) server. It gives Claude Desktop, Claude Code, VS Code,
 Windsurf, Cursor and other assistants these tools: `search_files`, `largest_files`, `search_index_status`,
 `build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions` and
-`recycle_bin`. It shares the app's search index and never changes, moves or deletes files.
+`recycle_bin`. It shares the app's search index and never changes, moves or deletes files; the only thing it
+writes is that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`).
+Results can include file names, paths, hashes, original paths of deleted items and the download source URLs
+that Windows records on downloaded files.
 
 ```json
 { "mcpServers": { "winhance-fs": { "command": "C:\\Tools\\Winhance-FS-MCP\\Winhance-FS-MCP.exe" } } }

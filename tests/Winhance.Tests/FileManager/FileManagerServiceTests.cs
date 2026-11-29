@@ -60,7 +60,9 @@ public class FileManagerServiceTests : IDisposable
         // Assert
         entries.Should().NotBeNull();
         // The service always injects a ".." parent entry when the directory has a parent
-        entries.Should().Contain(e => e.Name == ".." || e.IsDirectory || !e.IsDirectory);
+        entries.Should().ContainSingle(e => e.Name == "..")
+            .Which.IsParentDirectory.Should().BeTrue("file operations rely on this flag to never touch the parent folder");
+        entries.Where(e => e.Name != "..").Should().OnlyContain(e => !e.IsParentDirectory);
         entries.Should().Contain(e => e.Name == "SubDir" && e.IsDirectory);
         entries.Should().Contain(e => e.Name == "test.txt" && !e.IsDirectory);
     }
@@ -308,6 +310,56 @@ public class FileManagerServiceTests : IDisposable
 
         // Assert
         drives.Should().AllSatisfy(d => d.Name.Should().NotBeNullOrEmpty());
+    }
+
+    #endregion
+
+    #region Cross-drive folder move (1.6.0)
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task MoveFilesAsync_FolderToAnotherDrive_CopiesThenRemovesSource()
+    {
+        // Regression: F6 on a folder used Directory.Move, which always throws across drives. A SUBST drive
+        // letter has a different root, so this takes the cross-drive path. Skipped if SUBST is unavailable.
+        var letter = "WVUTSRQP".Select(c => c + ":").FirstOrDefault(d => !Directory.Exists(d + "\\"));
+        var substRoot = Path.Combine(_testDirectory, "otherdrive");
+        Directory.CreateDirectory(substRoot);
+        if (letter == null || RunSubst($"{letter} \"{substRoot}\"") != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var folder = Path.Combine(_testDirectory, "Project");
+            Directory.CreateDirectory(Path.Combine(folder, "src"));
+            await File.WriteAllTextAsync(Path.Combine(folder, "src", "main.cs"), "class A {}");
+
+            var result = await _service.MoveFilesAsync(new[] { folder }, letter + "\\");
+
+            result.Errors.Should().BeEmpty();
+            result.Success.Should().BeTrue();
+            Directory.Exists(folder).Should().BeFalse();
+            File.ReadAllText(Path.Combine(substRoot, "Project", "src", "main.cs")).Should().Be("class A {}");
+        }
+        finally
+        {
+            RunSubst($"{letter} /D");
+        }
+    }
+
+    private static int RunSubst(string args)
+    {
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("subst.exe", args)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        p.WaitForExit();
+        return p.ExitCode;
     }
 
     #endregion

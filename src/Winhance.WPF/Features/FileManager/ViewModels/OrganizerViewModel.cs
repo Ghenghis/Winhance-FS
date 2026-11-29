@@ -337,6 +337,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 else
                 {
                     StatusMessage = $"Organized {result.FilesOrganized}, failed {result.FilesFailed}";
+
+                    // Some files were moved: keep Undo available for them.
+                    if (result.FilesOrganized > 0 && !string.IsNullOrEmpty(result.TransactionId))
+                    {
+                        LastTransactionId = result.TransactionId;
+                        CanUndo = true;
+                        StatusMessage += " (Undo moves them back)";
+                    }
                 }
             }
             catch (Exception ex)

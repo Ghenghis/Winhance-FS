@@ -721,6 +721,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                             Name = entry.Name,
                             FullPath = entry.FullPath,
                             IsDirectory = entry.IsDirectory,
+                            IsParentDirectory = entry.IsParentDirectory,
                             Size = entry.Size,
                             LastModified = entry.DateModified,
                             Extension = entry.Extension,
@@ -1203,14 +1204,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                             {
                                 Directory.Move(sourceFull, destItemPath);
                             }
+                            else if (isCut)
+                            {
+                                // Cross-volume move: copy, verify, and only then remove the source.
+                                Winhance.Infrastructure.Features.FileManager.Services.SafeDirectoryCopy.MoveAcrossVolumes(sourceFull, destItemPath);
+                            }
                             else
                             {
-                                CopyDirectory(sourceFull, destItemPath);
-                                if (isCut)
-                                {
-                                    // Cross-volume move: only remove the source after a complete copy.
-                                    Directory.Delete(sourceFull, recursive: true);
-                                }
+                                // Never follows junctions/symlinks, so looping profile junctions cannot recurse forever.
+                                Winhance.Infrastructure.Features.FileManager.Services.SafeDirectoryCopy.Copy(sourceFull, destItemPath);
                             }
                         }
                         else if (isCut)
@@ -1280,23 +1282,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             } while (File.Exists(newPath) || Directory.Exists(newPath));
 
             return newPath;
-        }
-
-        private static void CopyDirectory(string sourceDir, string destDir)
-        {
-            Directory.CreateDirectory(destDir);
-
-            foreach (var file in Directory.GetFiles(sourceDir))
-            {
-                var destFile = Path.Combine(destDir, Path.GetFileName(file));
-                File.Copy(file, destFile, true);
-            }
-
-            foreach (var dir in Directory.GetDirectories(sourceDir))
-            {
-                var destSubDir = Path.Combine(destDir, Path.GetFileName(dir));
-                CopyDirectory(dir, destSubDir);
-            }
         }
 
         /// <summary>

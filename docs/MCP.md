@@ -64,7 +64,7 @@ Restart the assistant after editing its configuration.
 | `search_files` | Finds files and folders by name on every indexed drive in milliseconds. Words must all appear; `"quoted text"`, `*.iso` / `IMG_????.jpg` wildcards, path terms with `\`, `!exclude`, `ext:pdf;docx`, `file:` / `folder:`. Sort by relevance, size or date. | "Find my 2024 tax return PDF" |
 | `largest_files` | Largest files on all indexed drives or under one folder, optionally by type. | "What are the 20 biggest videos in my Downloads?" |
 | `search_index_status` | Which drives and folders are indexed, how many items, when. | "Is my D: drive in the search index?" |
-| `build_search_index` | Builds or rebuilds the index for drives (`C:\`) or folders. | "Index C: and D:\Projects" |
+| `build_search_index` | Builds or rebuilds the index for drives (`C:\`) or folders. Refuses to drop drives or folders the current index covers unless `replace=true`. | "Index C: and D:\Projects" |
 | `find_duplicates` | Files with identical content (SHA-256) in one or more folders, with wasted space. | "Find duplicate photos in Pictures and D:\Backup" |
 | `hidden_streams` | NTFS alternate data streams: download markers (with the source site), hidden data, programs hidden inside files. | "Did anything in Downloads come from the internet with a hidden payload?" |
 | `check_file_contents` | Programs disguised as documents, files that look encrypted (ransomware sign), wrong extensions. | "Check Documents for encrypted or disguised files" |

@@ -61,7 +61,7 @@ public sealed class NexusSearchTests : IDisposable
     {
         var service = NewService();
         service.IsAvailable.Should().BeTrue(service.UnavailableReason);
-        service.EngineVersion.Should().Be("1.5.0");
+        service.EngineVersion.Should().Be(CargoWorkspaceVersion(), "the loaded nexus_core.dll must be the one built from this source tree");
 
         var progress = new SyncProgress();
         var info = await service.BuildIndexAsync(new[] { _root }, progress);
@@ -193,5 +193,23 @@ public sealed class NexusSearchTests : IDisposable
         public long Last { get; private set; }
 
         public void Report(long value) => Last = value;
+    }
+
+    /// <summary>The version in src/Cargo.toml ([workspace.package]), which the engine reports.</summary>
+    private static string CargoWorkspaceVersion()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "src", "Cargo.toml")))
+        {
+            dir = dir.Parent;
+        }
+
+        dir.Should().NotBeNull("the tests run inside the repository");
+        var match = System.Text.RegularExpressions.Regex.Match(
+            File.ReadAllText(Path.Combine(dir!.FullName, "src", "Cargo.toml")),
+            "^version\\s*=\\s*\"([^\"]+)\"",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+        match.Success.Should().BeTrue();
+        return match.Groups[1].Value;
     }
 }

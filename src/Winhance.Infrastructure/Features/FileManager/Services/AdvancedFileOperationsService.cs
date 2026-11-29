@@ -585,10 +585,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             var (exe, args) = terminal switch
             {
                 TerminalType.CommandPrompt => ("cmd.exe", $"/k cd /d \"{dir}\""),
-                TerminalType.PowerShell => ("powershell.exe", $"-NoExit -Command \"Set-Location '{dir}'\""),
+                TerminalType.PowerShell => ("powershell.exe", $"-NoExit -Command \"Set-Location -LiteralPath '{dir?.Replace("'", "''")}'\""),
                 TerminalType.WindowsTerminal => ("wt.exe", $"-d \"{dir}\""),
                 TerminalType.GitBash => ("git-bash.exe", $"--cd=\"{dir}\""),
-                _ => ("powershell.exe", $"-NoExit -Command \"Set-Location '{dir}'\""),
+                _ => ("powershell.exe", $"-NoExit -Command \"Set-Location -LiteralPath '{dir?.Replace("'", "''")}'\""),
             };
 
             Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true });

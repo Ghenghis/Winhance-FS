@@ -94,6 +94,32 @@ public sealed class SearchIndexHolder(INexusIndexerService engine)
         }
     }
 
+    /// <summary>
+    /// Returns the roots of the existing index that would no longer be covered by <paramref name="requested"/>
+    /// (a root is covered when it equals, or lies inside, one of the requested roots).
+    /// </summary>
+    public static List<string> RootsNotCovered(IEnumerable<string> existing, IEnumerable<string> requested)
+    {
+        static string Norm(string p)
+        {
+            try
+            {
+                p = Path.GetFullPath(p);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+            }
+
+            return p.TrimEnd('\\', '/') + "\\";
+        }
+
+        var wanted = requested.Where(r => !string.IsNullOrWhiteSpace(r)).Select(Norm).ToList();
+        return existing
+            .Where(e => !string.IsNullOrWhiteSpace(e))
+            .Where(e => !wanted.Any(w => Norm(e).StartsWith(w, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+    }
+
     public void MarkBuilt() => _loadedFileTime = File.Exists(engine.IndexFilePath) ? File.GetLastWriteTimeUtc(engine.IndexFilePath) : DateTime.UtcNow;
 
     public string NoIndex() => engine.IsAvailable
@@ -228,10 +254,13 @@ public sealed class SearchTools(SearchIndexHolder index)
 
     [McpServerTool(Name = "build_search_index", Title = "Build the search index", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Builds (or rebuilds) the search index for drives like 'C:\\' or folders, and saves it for the Winhance-FS app too. " +
-                 "Reads names only; no file is changed. Whole NTFS drives are read from the file table in seconds when this server " +
-                 "runs as Administrator; otherwise folders are scanned, which can take minutes for a whole drive.")]
+                 "This is the only tool that writes anything: it replaces the shared index file; no user file is changed. " +
+                 "Whole NTFS drives are read from the file table in seconds when this server runs as Administrator; otherwise folders " +
+                 "are scanned, which can take minutes for a whole drive. If the current index covers drives or folders that are not " +
+                 "in 'roots', the build is refused unless replace=true, so the app's index is not narrowed by accident.")]
     public async Task<string> Build(
         [Description("Drives and folders to index, e.g. [\"C:\\\\\", \"D:\\\\Projects\"]. Replaces the previous index.")] string[] roots,
+        [Description("Set to true to replace an index that covers drives or folders not listed in 'roots'.")] bool replace = false,
         CancellationToken cancellationToken = default)
     {
         if (!index.Engine.IsAvailable)
@@ -242,6 +271,17 @@ public sealed class SearchTools(SearchIndexHolder index)
         if (roots == null || roots.Length == 0)
         {
             return Out.Error("Give at least one drive or folder.");
+        }
+
+        if (!replace && await index.EnsureAsync(cancellationToken) && index.Engine.Current is { } current)
+        {
+            var dropped = SearchIndexHolder.RootsNotCovered(current.Roots.Select(r => r.Path), roots);
+            if (dropped.Count > 0)
+            {
+                return Out.Error(
+                    "The current index also covers " + string.Join(", ", dropped) + ", which this build would remove.",
+                    "Include those roots in 'roots', or call again with replace=true to narrow the index on purpose.");
+            }
         }
 
         try

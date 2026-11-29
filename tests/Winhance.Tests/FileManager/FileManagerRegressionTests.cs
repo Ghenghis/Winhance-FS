@@ -144,4 +144,80 @@ public class FileManagerRegressionTests : IDisposable
         executed.Should().NotBeNull();
         executed!.Categories.SelectMany(c => c.Items).Select(i => i.SourcePath).Should().Equal(source);
     }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task Organizer_ErrorPartWayThrough_StillSavesUndo_AndUndoRestoresMovedFiles()
+    {
+        // Regression (1.6.0): an error outside the per-file handling (here: the second category's folder
+        // cannot be created because a file has that name) skipped saving the undo log, so files already
+        // moved by the first category could not be put back.
+        var a = MakeFile("a.pdf");
+        var b = MakeFile("b.pdf");
+        var docs = Path.Combine(_dir, "Documents");
+        var blocker = MakeFile("Blocked");   // a FILE where the second category wants a folder
+
+        var plan = new OrganizationPlan
+        {
+            SourcePath = _dir,
+            Categories = new[]
+            {
+                new OrganizationCategory
+                {
+                    Name = "Documents",
+                    DestinationFolder = docs,
+                    Items = new[]
+                    {
+                        new OrganizationItem { SourcePath = a, DestinationPath = Path.Combine(docs, "a.pdf"), FileName = "a.pdf" },
+                        new OrganizationItem { SourcePath = b, DestinationPath = Path.Combine(docs, "b.pdf"), FileName = "b.pdf" },
+                    },
+                },
+                new OrganizationCategory
+                {
+                    Name = "Blocked",
+                    DestinationFolder = blocker,
+                    Items = new[] { new OrganizationItem { SourcePath = a, DestinationPath = Path.Combine(blocker, "x"), FileName = "x" } },
+                },
+            },
+        };
+
+        var service = new OrganizerService(Mock.Of<ILogService>());
+        var result = await service.ExecuteAsync(plan);
+
+        result.Success.Should().BeFalse();
+        result.FilesOrganized.Should().Be(2);
+        result.TransactionId.Should().NotBeNullOrEmpty("files were moved, so an undo record must exist");
+        File.Exists(a).Should().BeFalse();
+
+        var undo = await service.UndoAsync(result.TransactionId);
+
+        undo.FilesOrganized.Should().Be(2);
+        File.Exists(a).Should().BeTrue();
+        File.Exists(b).Should().BeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task BatchRename_PartialFailure_KeepsUndoForTheRenamedFiles()
+    {
+        var ok = MakeFile("one.txt");
+        var locked = MakeFile("two.txt");
+        var service = new BatchRenameService(Mock.Of<ILogService>());
+        var rules = new[] { new RenameRule { Type = RenameRuleType.AddText, Enabled = true, TextToAdd = "new_", Position = TextPosition.Prefix } };
+
+        RenameResult result;
+        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))   // rename of two.txt fails
+        {
+            result = await service.ExecuteRenameAsync(new[] { ok, locked }, rules);
+        }
+
+        result.FilesRenamed.Should().Be(1);
+        result.FilesFailed.Should().Be(1);
+        result.TransactionId.Should().NotBeNullOrEmpty();
+
+        var undo = await service.UndoRenameAsync(result.TransactionId);
+        undo.FilesRenamed.Should().Be(1);
+        File.Exists(ok).Should().BeTrue();
+        File.Exists(locked).Should().BeTrue();
+    }
 }

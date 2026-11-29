@@ -146,4 +146,44 @@ public class ModelRelocationTests : IDisposable
         second.Errors.Should().Contain(e => e.Contains("already a link"));
         Directory.EnumerateFiles(_destination, "*", SearchOption.AllDirectories).Should().HaveCount(2);
     }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task Relocate_ToNetworkShare_IsRefusedBeforeAnythingMoves()
+    {
+        var result = await _service.RelocateModelsAsync(_source, @"\\winhance-no-such-server\share\models", createSymlinks: true);
+
+        result.Success.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.Contains("network"));
+        File.Exists(Path.Combine(_source, "index.json")).Should().BeTrue("nothing may move when the link cannot be created");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void JunctionTargetProblem_AcceptsLocalNtfsTemp_AndRejectsUnc()
+    {
+        OrganizerService.JunctionTargetProblem(@"\\server\share\x").Should().Contain("network");
+
+        var temp = Path.GetTempPath();
+        if (string.Equals(new DriveInfo(Path.GetPathRoot(temp)!).DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+        {
+            OrganizerService.JunctionTargetProblem(Path.Combine(temp, "x")).Should().BeNull();
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task Relocate_PathWithQuotePercentAndAmpersand_CreatesWorkingJunction()
+    {
+        // The junction is created through PowerShell literals; names that would break "cmd /c mklink"
+        // (%VAR% expansion, &) or a naive single-quoted string (') must work unchanged.
+        var odd = Path.Combine(_root, "it's 100%PATH% & co", "models");
+
+        var result = await _service.RelocateModelsAsync(_source, odd, createSymlinks: true);
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        new DirectoryInfo(_source).Attributes.HasFlag(FileAttributes.ReparsePoint).Should().BeTrue();
+        File.Exists(Path.Combine(_source, "index.json")).Should().BeTrue("the junction must lead to the moved files");
+        File.Exists(Path.Combine(odd, "index.json")).Should().BeTrue();
+    }
 }
