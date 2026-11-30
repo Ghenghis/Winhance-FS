@@ -1865,7 +1865,11 @@ mod tests {
         let usb = d.join("Usb");
         write(&usb, "b.txt", "portable");
         let ctrl = BuildControl::default();
-        let typed = usb.to_string_lossy().replace('\\', "/").to_lowercase() + "/";
+        // Typed with "/" and a trailing separator; on Windows also in other letter case (a case-sensitive file
+        // system elsewhere would see another folder).
+        let typed = usb.to_string_lossy().replace('\\', "/") + "/";
+        #[cfg(windows)]
+        let typed = typed.to_lowercase();
         let opts = BuildOptions {
             folders: vec![typed.clone()],
             ocr: false,
