@@ -5,6 +5,7 @@
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
+  xmlns:views="clr-namespace:Winhance.WPF.Features.FileManager.Views"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:SpaceRecoveryViewModel}" mc:Ignorable="d">
 
   <UserControl.Resources>
@@ -17,6 +18,20 @@
   </UserControl.Resources>
 
   <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- 1.9.0: drive analysis or cleanup suggestions -->
+    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+      <RadioButton Content="Analyze drive" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowCleanup, Converter={StaticResource InverseBooleanConverter}}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Analyze drive" />
+      <RadioButton Content="Cleanup suggestions" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowCleanup}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Cleanup suggestions" />
+    </StackPanel>
+
+    <views:CleanupView Grid.Row="1" DataContext="{Binding Cleanup}" Visibility="{Binding DataContext.ShowCleanup, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+  <Grid Grid.Row="1" Visibility="{Binding ShowCleanup, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="200" />
@@ -140,5 +155,6 @@
         </StackPanel>
       </Grid>
     </Border>
+  </Grid>
   </Grid>
 </UserControl>

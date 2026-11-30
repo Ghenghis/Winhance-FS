@@ -48,6 +48,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private ObservableCollection<TreeMapItem> _treeMapItems = new();
 
+        /// <summary>Shows the cleanup suggestions instead of the drive analysis.</summary>
+        [ObservableProperty]
+        private bool _showCleanup;
+
+        /// <summary>Gets or sets the cleanup suggestions (1.9.0).</summary>
+        public CleanupViewModel? Cleanup { get; set; }
+
         public SpaceRecoveryViewModel()
         {
             // Design-time constructor
