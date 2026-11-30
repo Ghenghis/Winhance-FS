@@ -215,9 +215,14 @@ The **Search** tab finds any file or folder by name on whole drives, with result
 | `report !draft` | excludes names containing `draft` |
 | `ext:pdf;docx` | only those types |
 | `file:` / `folder:` | only files / only folders |
+| `size:>1gb`, `size:<10kb`, `size:10mb..2gb`, `size:empty` | by size (folders by the total size of everything inside) |
+| `dm:today`, `dm:yesterday`, `dm:thisweek`, `dm:7d`, `dm:>30d` | modified today, ..., in the last 7 days, more than 30 days ago |
+| `dm:2024`, `dm:2024-03`, `dm:>2024-01-15`, `dm:2024-01..2024-06` | modified in, after or between dates |
+| `regex:^IMG_\d+\.jpe?g$`, `!regex:copy` | the name matches (or does not match) a regular expression |
 
 Sort by **Largest first** or **Newest first** with an empty box to list the biggest or latest files on every
-indexed drive. Rebuild the index to pick up changes (live updates are planned).
+indexed drive (`folder:` with **Largest first** lists the biggest folders). Folder results show the total size of
+everything inside. Rebuild the index to pick up changes (live updates are planned).
 
 ---
 

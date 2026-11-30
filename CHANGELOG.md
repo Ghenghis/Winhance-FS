@@ -9,7 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.6.0] - Unreleased
 
-Safety and release-pipeline work from the end-to-end review in `docs/REVIEW-2026-11-29-v1.6.0.md`.
+Safety and release-pipeline work from the end-to-end review in `docs/REVIEW-2026-11-29-v1.6.0.md`, plus search
+filters and folder sizes. Roadmap for the next releases: `docs/ROADMAP.md`.
+
+### Added
+- **Search filters:** `size:>1gb`, `size:10mb..2gb`, `size:empty`; `dm:today`, `dm:thisweek`, `dm:7d` (last 7
+  days), `dm:>30d` (older than 30 days), `dm:2024-03`, `dm:2024-01..2024-06`; `regex:` / `!regex:` on the name.
+  A query that cannot be understood (for example a bad regular expression) is reported instead of ignored.
+- **Folder sizes from the index** (no disk scan): folder results show the total size of everything inside, and
+  `folder:` with **Largest first** lists the biggest folders. New MCP tool `folder_sizes` (what takes the space
+  in a folder or drive, or the largest folders below it); engine call `nexus_index_folders`.
 
 ### Fixed
 - **File Browser: Delete, Rename, F6 and Cut on the ".." row acted on the parent folder.** The parent row from
@@ -34,6 +43,11 @@ Safety and release-pipeline work from the end-to-end review in `docs/REVIEW-2026
 - MCP server: `build_search_index` will not narrow the shared index unless `replace=true`; the server
   instructions now say which tool writes and what results may contain. The app and the server no longer share one
   temporary file name when saving the index at the same time.
+- Cancelling an index build right after starting it could be lost (the engine had not registered the build
+  yet); the app now repeats the cancel until the build stops.
+- Search tab: a late progress update could overwrite the final "Indexed ..." message.
+- Indexes read with the Windows enumeration fallback (no sizes in the table) now filter and sort by size and date
+  correctly; the values are read from disk when needed.
 - Updated `Microsoft.Windows.Compatibility` and related System packages to 9.0.23, removing transitive
   `System.Security.Cryptography.Pkcs` / `.Xml` 9.0.0, which have High-severity advisories.
 

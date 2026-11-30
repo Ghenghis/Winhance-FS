@@ -14,6 +14,7 @@ use std::fs;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const NONE: u32 = u32::MAX;
@@ -103,6 +104,27 @@ pub struct Query {
     pub extensions: Vec<String>,
     pub files_only: bool,
     pub folders_only: bool,
+    /// Inclusive size range in bytes (`size:`). Folders use the total size of everything inside.
+    pub size: Option<(u64, u64)>,
+    /// Modified time range in Unix seconds, `[start, end)` (`dm:`).
+    pub modified: Option<(i64, i64)>,
+    /// `regex:` patterns on the name (case-insensitive).
+    pub patterns: Vec<Pattern>,
+    /// Set when part of the query could not be understood, e.g. a bad regex or size.
+    pub error: Option<String>,
+}
+
+/// A compiled `regex:` term.
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub regex: regex::Regex,
+    pub negate: bool,
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.negate == other.negate && self.regex.as_str() == other.regex.as_str()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -129,11 +151,55 @@ impl Query {
     /// - `*` and `?` match the whole name: `*.iso`, `IMG_????.jpg`;
     /// - a term with `\` or `/` matches the full path: `projects\ readme`;
     /// - `!word` excludes names containing word;
-    /// - `ext:pdf;docx` keeps only those extensions; `file:` / `folder:` keep only files or folders.
+    /// - `ext:pdf;docx` keeps only those extensions; `file:` / `folder:` keep only files or folders;
+    /// - `size:>1gb`, `size:<=500kb`, `size:10mb..2gb`, `size:empty` filter by size (folders: total size);
+    /// - `dm:today`, `dm:yesterday`, `dm:thisweek`, `dm:7d` (last 7 days; also `h`, `w`, `m`, `y`),
+    ///   `dm:2024`, `dm:2024-03`, `dm:>2024-01-15`, `dm:2024-01..2024-06` filter by modified date
+    ///   (`dm:>30d` means older than 30 days);
+    /// - `regex:^IMG_\d+\.jpe?g$` matches the name with a regular expression (`!regex:` excludes).
     pub fn parse(text: &str) -> Query {
         let mut query = Query::default();
         for raw in tokenize(text) {
             let lower = raw.to_lowercase();
+            if let Some(body) = lower.strip_prefix("size:") {
+                match parse_size_filter(body) {
+                    Some(r) => query.size = Some(intersect(query.size, r)),
+                    None => query.error = Some(format!("Size not understood: {raw}")),
+                }
+                continue;
+            }
+            if let Some(body) = lower
+                .strip_prefix("dm:")
+                .or_else(|| lower.strip_prefix("modified:"))
+            {
+                match parse_date_filter(body, chrono::Local::now()) {
+                    Some(r) => query.modified = Some(intersect(query.modified, r)),
+                    None => query.error = Some(format!("Date not understood: {raw}")),
+                }
+                continue;
+            }
+            let (re_negate, re_body) = match raw.strip_prefix('!') {
+                Some(rest) => (true, rest),
+                None => (false, raw.as_str()),
+            };
+            if re_body.len() > 6
+                && re_body
+                    .get(..6)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("regex:"))
+            {
+                match regex::RegexBuilder::new(&re_body[6..])
+                    .case_insensitive(true)
+                    .size_limit(1 << 20)
+                    .build()
+                {
+                    Ok(regex) => query.patterns.push(Pattern {
+                        regex,
+                        negate: re_negate,
+                    }),
+                    Err(e) => query.error = Some(format!("Regular expression not valid: {e}")),
+                }
+                continue;
+            }
             if lower == "file:" || lower == "files:" {
                 query.files_only = true;
                 continue;
@@ -184,7 +250,176 @@ impl Query {
             && self.extensions.is_empty()
             && !self.files_only
             && !self.folders_only
+            && self.size.is_none()
+            && self.modified.is_none()
+            && self.patterns.iter().all(|p| p.negate)
     }
+}
+
+fn intersect<T: Ord + Copy>(current: Option<(T, T)>, new: (T, T)) -> (T, T) {
+    match current {
+        Some((a, b)) => (a.max(new.0), b.min(new.1)),
+        None => new,
+    }
+}
+
+/// `1.5gb`, `200`, `10k` (1024-based units).
+fn parse_size_value(s: &str) -> Option<u64> {
+    let s = s.trim();
+    let split = s
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(s.len());
+    let (num, unit) = s.split_at(split);
+    let n: f64 = num.parse().ok()?;
+    let mult: u64 = match unit.trim() {
+        "" | "b" => 1,
+        "k" | "kb" => 1 << 10,
+        "m" | "mb" => 1 << 20,
+        "g" | "gb" => 1 << 30,
+        "t" | "tb" => 1 << 40,
+        _ => return None,
+    };
+    (n >= 0.0).then_some((n * mult as f64) as u64)
+}
+
+/// Inclusive byte range for a `size:` value.
+fn parse_size_filter(s: &str) -> Option<(u64, u64)> {
+    if s == "empty" {
+        return Some((0, 0));
+    }
+    if let Some((a, b)) = s.split_once("..") {
+        let lo = if a.is_empty() {
+            0
+        } else {
+            parse_size_value(a)?
+        };
+        let hi = if b.is_empty() {
+            u64::MAX
+        } else {
+            parse_size_value(b)?
+        };
+        return Some((lo, hi));
+    }
+    if let Some(v) = s.strip_prefix(">=") {
+        return Some((parse_size_value(v)?, u64::MAX));
+    }
+    if let Some(v) = s.strip_prefix("<=") {
+        return Some((0, parse_size_value(v)?));
+    }
+    if let Some(v) = s.strip_prefix('>') {
+        return Some((parse_size_value(v)?.saturating_add(1), u64::MAX));
+    }
+    if let Some(v) = s.strip_prefix('<') {
+        let v = parse_size_value(v)?;
+        return Some(if v == 0 { (1, 0) } else { (0, v - 1) });
+    }
+    let v = parse_size_value(s)?;
+    Some((v, v))
+}
+
+/// Local midnight of a date as Unix seconds.
+fn local_ts(date: chrono::NaiveDate) -> Option<i64> {
+    use chrono::TimeZone;
+    chrono::Local
+        .from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
+        .earliest()
+        .map(|t| t.timestamp())
+}
+
+/// `[start, end)` of an absolute date (`2024`, `2024-03`, `2024-03-15`) or named day/period.
+fn date_interval(s: &str, now: chrono::DateTime<chrono::Local>) -> Option<(i64, i64)> {
+    use chrono::{Datelike, Duration, NaiveDate};
+    let today = now.date_naive();
+    let day = |d: NaiveDate| Some((local_ts(d)?, local_ts(d + Duration::days(1))?));
+    match s {
+        "today" => return day(today),
+        "yesterday" => return day(today - Duration::days(1)),
+        "thisweek" => {
+            let monday = today - Duration::days(today.weekday().num_days_from_monday() as i64);
+            return Some((local_ts(monday)?, local_ts(monday + Duration::days(7))?));
+        }
+        "thismonth" => {
+            let first = today.with_day(1)?;
+            let next = first.checked_add_months(chrono::Months::new(1))?;
+            return Some((local_ts(first)?, local_ts(next)?));
+        }
+        "thisyear" => {
+            let first = NaiveDate::from_ymd_opt(today.year(), 1, 1)?;
+            let next = NaiveDate::from_ymd_opt(today.year() + 1, 1, 1)?;
+            return Some((local_ts(first)?, local_ts(next)?));
+        }
+        _ => {}
+    }
+    let parts: Vec<&str> = s.split(['-', '/', '.']).collect();
+    let nums: Option<Vec<u32>> = parts.iter().map(|p| p.parse().ok()).collect();
+    let nums = nums?;
+    match nums.as_slice() {
+        [y] if parts[0].len() == 4 => {
+            let a = NaiveDate::from_ymd_opt(*y as i32, 1, 1)?;
+            let b = NaiveDate::from_ymd_opt(*y as i32 + 1, 1, 1)?;
+            Some((local_ts(a)?, local_ts(b)?))
+        }
+        [y, m] if parts[0].len() == 4 => {
+            let a = NaiveDate::from_ymd_opt(*y as i32, *m, 1)?;
+            let b = a.checked_add_months(chrono::Months::new(1))?;
+            Some((local_ts(a)?, local_ts(b)?))
+        }
+        [y, m, d] if parts[0].len() == 4 => day(NaiveDate::from_ymd_opt(*y as i32, *m, *d)?),
+        _ => None,
+    }
+}
+
+/// `7d`, `12h`, `2w`, `6m`, `1y` as seconds.
+fn relative_secs(s: &str) -> Option<i64> {
+    let unit = s.chars().last()?;
+    let n: i64 = s[..s.len() - unit.len_utf8()].parse().ok()?;
+    let secs = match unit {
+        'h' => 3_600,
+        'd' => 86_400,
+        'w' => 7 * 86_400,
+        'm' => 30 * 86_400,
+        'y' => 365 * 86_400,
+        _ => return None,
+    };
+    n.checked_mul(secs).filter(|v| *v >= 0)
+}
+
+/// `[start, end)` in Unix seconds for a `dm:` value.
+fn parse_date_filter(s: &str, now: chrono::DateTime<chrono::Local>) -> Option<(i64, i64)> {
+    let (op, body) = ["<=", ">=", "<", ">"]
+        .iter()
+        .find_map(|op| s.strip_prefix(op).map(|b| (*op, b)))
+        .unwrap_or(("", s));
+    if let Some(secs) = relative_secs(body) {
+        let cut = now.timestamp() - secs;
+        return Some(match op {
+            ">" | ">=" => (i64::MIN, cut), // older than
+            _ => (cut, i64::MAX),          // within the last ...
+        });
+    }
+    if op.is_empty() {
+        if let Some((a, b)) = body.split_once("..") {
+            let start = if a.is_empty() {
+                i64::MIN
+            } else {
+                date_interval(a, now)?.0
+            };
+            let end = if b.is_empty() {
+                i64::MAX
+            } else {
+                date_interval(b, now)?.1
+            };
+            return Some((start, end));
+        }
+    }
+    let (start, end) = date_interval(body, now)?;
+    Some(match op {
+        ">" => (end, i64::MAX),
+        ">=" => (start, i64::MAX),
+        "<" => (i64::MIN, start),
+        "<=" => (i64::MIN, end),
+        _ => (start, end),
+    })
 }
 
 fn tokenize(text: &str) -> Vec<String> {
@@ -281,6 +516,44 @@ pub struct NameIndex {
     flags: Vec<u8>,
     size: Vec<u64>,
     mtime: Vec<i64>,
+    /// Folder totals, computed on first use.
+    totals: OnceLock<Totals>,
+}
+
+/// Total size and file count of everything inside each folder (files: their own size, count 1).
+struct Totals {
+    size: Vec<u64>,
+    files: Vec<u64>,
+    /// Some file sizes are unknown (index read with the Windows enumeration API), so totals are low.
+    incomplete: bool,
+}
+
+/// One row of a folder-size report.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderSize {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    /// Bytes; for folders, everything inside. Files with several names (hard links) count once per name.
+    pub size: u64,
+    /// Files inside (0 for a file).
+    pub files: u64,
+}
+
+/// Folder-size report: the folder itself plus its children or its largest subfolders.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderReport {
+    /// The folder the report is for; absent for "all indexed roots".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    pub size: u64,
+    pub files: u64,
+    /// False when some sizes were not in the index (they count as 0).
+    pub complete: bool,
+    pub ms: u64,
+    pub results: Vec<FolderSize>,
 }
 
 /// Raw record before parents are resolved.
@@ -536,6 +809,174 @@ impl NameIndex {
         self.full_path(idx).to_lowercase()
     }
 
+    /// Folder totals in one pass: parents always come before their children in the table.
+    fn totals(&self) -> &Totals {
+        self.totals.get_or_init(|| {
+            let n = self.len();
+            let mut size = vec![0u64; n];
+            let mut files = vec![0u64; n];
+            let mut incomplete = false;
+            for i in (0..n).rev() {
+                let flags = self.flags[i];
+                if flags & FLAG_DIR == 0 {
+                    size[i] = self.size[i];
+                    files[i] = 1;
+                    if flags & FLAG_NO_STAT != 0 {
+                        incomplete = true;
+                    }
+                }
+                let p = self.parent[i];
+                if p != NONE && (p as usize) < i {
+                    size[p as usize] = size[p as usize].saturating_add(size[i]);
+                    files[p as usize] += files[i];
+                }
+            }
+            Totals {
+                size,
+                files,
+                incomplete,
+            }
+        })
+    }
+
+    /// Size used for filters and sorting: folders use their total, unknown file sizes are read from disk.
+    fn size_of(&self, i: u32) -> u64 {
+        let flags = self.flags[i as usize];
+        if flags & FLAG_DIR != 0 {
+            return self.totals().size[i as usize];
+        }
+        if flags & FLAG_NO_STAT != 0 {
+            return fs::symlink_metadata(long_path(&self.full_path(i)))
+                .map(|m| m.len())
+                .unwrap_or(0);
+        }
+        self.size[i as usize]
+    }
+
+    /// Modified time, read from disk when the index does not have it.
+    fn mtime_of(&self, i: u32) -> i64 {
+        let m = self.mtime[i as usize];
+        if m == UNKNOWN_TIME && self.flags[i as usize] & FLAG_NO_STAT != 0 {
+            return fs::symlink_metadata(long_path(&self.full_path(i)))
+                .and_then(|m| m.modified())
+                .map(to_unix)
+                .unwrap_or(UNKNOWN_TIME);
+        }
+        m
+    }
+
+    /// Position of an indexed folder (or root) by path, case-insensitive.
+    fn find_folder(&self, path: &str) -> Option<u32> {
+        let mut target = path.trim().replace('/', "\\").to_lowercase();
+        if target.len() == 2 && target.ends_with(':') {
+            target.push('\\');
+        }
+        if target.len() > 3 {
+            while target.ends_with('\\') {
+                target.pop();
+            }
+        }
+        let last = target.rsplit('\\').next().unwrap_or("").to_string();
+        (0..self.len() as u32).into_par_iter().find_any(|&i| {
+            let flags = self.flags[i as usize];
+            if flags & FLAG_DIR == 0 {
+                return false;
+            }
+            if flags & FLAG_ROOT != 0 {
+                return self.name(i).to_lowercase() == target;
+            }
+            self.name(i).to_lowercase() == last && self.lower_path(i) == target
+        })
+    }
+
+    fn folder_row(&self, i: u32) -> FolderSize {
+        let t = self.totals();
+        FolderSize {
+            path: self.full_path(i),
+            name: self.name(i).to_string(),
+            is_dir: self.flags[i as usize] & FLAG_DIR != 0,
+            size: t.size[i as usize],
+            files: if self.flags[i as usize] & FLAG_DIR != 0 {
+                t.files[i as usize]
+            } else {
+                0
+            },
+        }
+    }
+
+    /// Folder sizes from the index, without touching the disk.
+    /// - `largest == false`: what takes the space directly inside `folder` (files and subfolders), or
+    ///   the indexed roots when `folder` is `None`;
+    /// - `largest == true`: the largest folders anywhere under `folder` (or the whole index).
+    pub fn folder_sizes(
+        &self,
+        folder: Option<&str>,
+        largest: bool,
+        limit: usize,
+    ) -> Result<FolderReport> {
+        let start = Instant::now();
+        let t = self.totals();
+        let target = match folder.filter(|f| !f.trim().is_empty()) {
+            Some(f) => Some(self.find_folder(f).ok_or_else(|| {
+                NexusError::InvalidPath(format!("{f} is not a folder in the search index"))
+            })?),
+            None => None,
+        };
+        let under = |mut i: u32| -> bool {
+            let Some(target) = target else { return true };
+            let mut depth = 0;
+            while i != NONE && depth < 4096 {
+                if i == target {
+                    return true;
+                }
+                i = self.parent[i as usize];
+                depth += 1;
+            }
+            false
+        };
+        let mut rows: Vec<(u64, u32)> = (0..self.len() as u32)
+            .into_par_iter()
+            .filter(|&i| {
+                let flags = self.flags[i as usize];
+                let p = self.parent[i as usize];
+                if largest {
+                    flags & FLAG_DIR != 0 && flags & FLAG_ROOT == 0 && Some(i) != target && under(i)
+                } else {
+                    match target {
+                        Some(tg) => p == tg,
+                        None => flags & FLAG_ROOT != 0,
+                    }
+                }
+            })
+            .map(|i| (u64::MAX - t.size[i as usize], i))
+            .collect();
+        let limit = limit.clamp(1, 10_000);
+        if rows.len() > limit {
+            rows.select_nth_unstable(limit - 1);
+            rows.truncate(limit);
+        }
+        rows.sort_unstable();
+        let (size, files) = match target {
+            Some(i) => (t.size[i as usize], t.files[i as usize]),
+            None => self
+                .flags
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| **f & FLAG_ROOT != 0)
+                .fold((0u64, 0u64), |(s, n), (i, _)| {
+                    (s.saturating_add(t.size[i]), n + t.files[i])
+                }),
+        };
+        Ok(FolderReport {
+            folder: target.map(|i| self.full_path(i)),
+            size,
+            files,
+            complete: !t.incomplete,
+            ms: start.elapsed().as_millis() as u64,
+            results: rows.iter().map(|&(_, i)| self.folder_row(i)).collect(),
+        })
+    }
+
     /// Runs a query. Results are ranked: exact name, then names starting with the first term, then names
     /// where it starts a word, then anywhere; ties go to shorter names.
     pub fn search(&self, query: &Query, limit: usize) -> SearchOutcome {
@@ -604,10 +1045,41 @@ impl NameIndex {
                         return None;
                     }
                 }
+                for p in &query.patterns {
+                    if p.regex.is_match(name) == p.negate {
+                        return None;
+                    }
+                }
+                // Size and date last: for some indexes they are read from disk.
+                let mut size = None;
+                if let Some((lo, hi)) = query.size {
+                    let s = self.size_of(i);
+                    if s < lo || s > hi {
+                        return None;
+                    }
+                    size = Some(s);
+                }
+                let mut mtime = None;
+                if let Some((from, to)) = query.modified {
+                    let m = self.mtime_of(i);
+                    if m == UNKNOWN_TIME || m < from || m >= to {
+                        return None;
+                    }
+                    mtime = Some(m);
+                }
                 match sort {
-                    SortBy::Size => return Some((u64::MAX - self.size[i as usize], i)),
+                    SortBy::Size => {
+                        // "Largest first" means largest files; folders rank by their total size only
+                        // when the query asks for folders (`folder:`).
+                        let s = if is_dir && !query.folders_only {
+                            0
+                        } else {
+                            size.unwrap_or_else(|| self.size_of(i))
+                        };
+                        return Some((u64::MAX - s, i));
+                    }
                     SortBy::Modified => {
-                        let m = self.mtime[i as usize];
+                        let m = mtime.unwrap_or_else(|| self.mtime_of(i));
                         let key = if m == UNKNOWN_TIME {
                             u64::MAX
                         } else {
@@ -670,6 +1142,9 @@ impl NameIndex {
             }
         } else if fs::symlink_metadata(long_path(&path)).is_err() {
             missing = true;
+        }
+        if flags & FLAG_DIR != 0 {
+            size = self.totals().size[idx as usize];
         }
         Hit {
             name: self.name(idx).to_string(),
@@ -1299,6 +1774,98 @@ mod tests {
             1,
             "the junction must not be walked"
         );
+    }
+
+    #[test]
+    fn size_date_and_regex_filters() {
+        let dir = sandbox();
+        let index = build(dir.path());
+        assert_eq!(names(&index, "size:>1kb file:"), vec!["IMG_0001.jpg"]);
+        assert_eq!(names(&index, "img size:<1kb"), vec!["IMG_0002.JPG"]);
+        assert_eq!(names(&index, "img size:10..2kb").len(), 2);
+        assert!(names(&index, "size:>1gb").is_empty());
+        assert_eq!(
+            names(&index, "2024 folder: size:>2kb"),
+            vec!["2024 Trip"],
+            "folders are filtered by their total size (2058 bytes)"
+        );
+        assert_eq!(
+            names(&index, r"regex:^img_\d{4}\.jpg$"),
+            vec!["IMG_0001.jpg", "IMG_0002.JPG"]
+        );
+        assert_eq!(names(&index, r"img !regex:0002"), vec!["IMG_0001.jpg"]);
+        assert_eq!(names(&index, "tax dm:today").len(), 1);
+        assert_eq!(names(&index, "tax dm:1h").len(), 1);
+        assert!(names(&index, "tax dm:>30d").is_empty());
+        assert!(names(&index, "tax dm:2001").is_empty());
+        assert_eq!(names(&index, "tax dm:2001..").len(), 1);
+        assert!(Query::parse("regex:(").error.is_some());
+        assert!(Query::parse("size:lots").error.is_some());
+        assert!(Query::parse("dm:soon").error.is_some());
+        assert!(!Query::parse("size:>1gb").is_empty());
+    }
+
+    #[test]
+    fn size_and_date_parsing() {
+        assert_eq!(parse_size_filter(">1kb"), Some((1025, u64::MAX)));
+        assert_eq!(parse_size_filter("<=1.5mb"), Some((0, 1_572_864)));
+        assert_eq!(parse_size_filter("1gb.."), Some((1 << 30, u64::MAX)));
+        assert_eq!(parse_size_filter("empty"), Some((0, 0)));
+        assert_eq!(parse_size_filter("<0"), Some((1, 0)));
+        let now = chrono::Local::now();
+        let (a, b) = parse_date_filter("2024", now).unwrap();
+        assert_eq!(
+            b - a,
+            366 * 86_400,
+            "2024 is a leap year (local time, no DST jump over a year)"
+        );
+        let (a, b) = parse_date_filter("2024-02", now).unwrap();
+        assert!(b - a >= 28 * 86_400 && b - a <= 30 * 86_400);
+        assert_eq!(parse_date_filter(">7d", now).unwrap().0, i64::MIN);
+        assert_eq!(parse_date_filter("7d", now).unwrap().1, i64::MAX);
+        assert!(parse_date_filter("2024-13", now).is_none());
+    }
+
+    #[test]
+    fn folder_sizes_children_and_largest() {
+        let dir = sandbox();
+        let index = build(dir.path());
+        let all = index.folder_sizes(None, false, 10).unwrap();
+        // 6 + 12 + 1 + 2048 + 10 + 3 bytes
+        assert_eq!(all.size, 2080);
+        assert_eq!(all.files, 6);
+        assert!(all.complete);
+        assert_eq!(all.results.len(), 1, "one root");
+
+        let root = dir.path().to_string_lossy().into_owned();
+        let top = index.folder_sizes(Some(&root), false, 10).unwrap();
+        assert_eq!(
+            top.results
+                .iter()
+                .map(|r| r.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Photos", "Projects"]
+        );
+        assert_eq!(top.results[0].size, 2061);
+        assert_eq!(top.results[0].files, 3);
+
+        let photos = dir.path().join("photos").to_string_lossy().into_owned();
+        let inside = index.folder_sizes(Some(&photos), false, 10).unwrap();
+        assert_eq!(
+            inside.folder.as_deref().map(|f| f.ends_with("Photos")),
+            Some(true)
+        );
+        assert_eq!(inside.results[0].name, "2024 Trip");
+        assert_eq!(inside.results[1].name, "Tax Return 2024.pdf");
+        assert!(!inside.results[1].is_dir);
+
+        let largest = index.folder_sizes(Some(&root), true, 2).unwrap();
+        assert_eq!(largest.results[0].name, "Photos");
+        assert_eq!(largest.results[1].name, "2024 Trip");
+        assert!(index.folder_sizes(Some(r"Q:\nowhere"), false, 10).is_err());
+
+        let hit = &index.search(&Query::parse("2024 folder:"), 1).results[0];
+        assert_eq!(hit.size, 2058, "folder hits carry the folder's total size");
     }
 
     #[test]

@@ -5,7 +5,7 @@
 - **Rust engine shipped:** `nexus_core.dll` (name index + raw MFT reader, `src/nexus_core/src/search/`) powers the
   File Manager **Search** tab through `INexusIndexerService` (JSON FFI, `ffi/search_api.rs`). Build it with
   `cargo build --release --manifest-path src/Cargo.toml` before `dotnet build`/`dotnet test` (tests load it).
-- **MCP server:** `src/Winhance.Mcp` → `Winhance-FS-MCP.exe` (read-only, 9 tools). Protocol smoke test:
+- **MCP server:** `src/Winhance.Mcp` → `Winhance-FS-MCP.exe` (read-only, 10 tools). Protocol smoke test:
   `python tests/e2e/mcp_smoke.py`. Docs: `docs/MCP.md`.
 
 ### Earlier status (2026-11-14)

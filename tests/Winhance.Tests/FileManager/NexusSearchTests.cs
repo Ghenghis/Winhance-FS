@@ -122,6 +122,40 @@ public sealed class NexusSearchTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public async Task Size_Date_Regex_Filters_And_Folder_Sizes()
+    {
+        var service = NewService();
+        await service.BuildIndexAsync(new[] { _root });
+
+        (await service.SearchAsync("size:>1kb file:")).Results.Select(r => r.Name).Should().Equal("IMG_0001.jpg");
+        (await service.SearchAsync(@"regex:^img_\d+\.jpg$")).Total.Should().Be(2);
+        (await service.SearchAsync("tax dm:today")).Total.Should().Be(1);
+        (await service.SearchAsync("tax dm:>30d")).Total.Should().Be(0);
+        var badRegex = () => service.SearchAsync("regex:([");
+        await badRegex.Should().ThrowAsync<InvalidOperationException>();
+
+        var trip = (await service.SearchAsync("2024 trip folder:")).Results.Single();
+        trip.Size.Should().Be(4106, "folder results carry the total size of their files");
+
+        var top = await service.GetFolderSizesAsync(_root);
+        top.Folder.Should().Be(_root);
+        top.Files.Should().Be(6);
+        top.Complete.Should().BeTrue();
+        top.Results.Select(r => r.Name).Should().Equal("Photos", "Projects");
+        top.Results[0].Files.Should().Be(4);
+
+        var largest = await service.GetFolderSizesAsync(_root, largest: true, limit: 1);
+        largest.Results.Single().Name.Should().Be("Photos");
+
+        var roots = await service.GetFolderSizesAsync(null);
+        roots.Results.Should().ContainSingle().Which.Path.Should().Be(_root);
+
+        var notIndexed = () => service.GetFolderSizesAsync(@"Q:\not\indexed");
+        await notIndexed.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public async Task Corrupt_Saved_Index_Is_Ignored()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(IndexFile)!);

@@ -136,8 +136,8 @@ public sealed class SearchTools(SearchIndexHolder index)
     {
         path = e.Path,
         type = e.IsDirectory ? "folder" : "file",
-        size = e.IsDirectory ? null : Out.Size(e.Size),
-        bytes = e.IsDirectory ? (long?)null : e.Size,
+        size = Out.Size(e.Size), // folders: everything inside
+        bytes = e.Size,
         modified = e.Modified?.ToString("yyyy-MM-dd HH:mm"),
         missing = e.Missing ? true : (bool?)null,
     };
@@ -147,7 +147,10 @@ public sealed class SearchTools(SearchIndexHolder index)
                  "Query rules (case-insensitive): all words must appear in the name ('tax 2024'); \"quoted text\" is one term; " +
                  "* and ? match the whole name ('*.iso', 'IMG_????.jpg'); a term containing \\ matches the full path " +
                  "('projects\\ readme', 'C:\\Users\\Me\\Documents\\ report'); !word excludes; ext:pdf;docx keeps those types; " +
-                 "file: or folder: keeps only files or folders. Results include size and modified date.")]
+                 "file: or folder: keeps only files or folders; size:>1gb, size:<10kb, size:10mb..2gb filter by size " +
+                 "(folders by their total size); dm:today, dm:7d (last 7 days), dm:>30d (older than 30 days), dm:2024-03, " +
+                 "dm:2024-01..2024-06 filter by modified date; regex:^IMG_\\d+\\.jpe?g$ matches the name with a regular " +
+                 "expression (!regex: excludes). Results include size and modified date.")]
     public async Task<string> SearchFiles(
         [Description("What to look for, using the rules above. May be empty when sort is 'size' or 'modified'.")] string query,
         [Description("'relevance' (best name match, default), 'size' (largest first) or 'modified' (newest first).")] string sort = "relevance",
@@ -170,7 +173,16 @@ public sealed class SearchTools(SearchIndexHolder index)
             return Out.Error("Give a query, or sort by 'size' or 'modified' to list everything.");
         }
 
-        var result = await index.Engine.SearchAsync(query ?? string.Empty, Math.Clamp(limit, 1, 500), cancellationToken, order);
+        NexusSearchResult result;
+        try
+        {
+            result = await index.Engine.SearchAsync(query ?? string.Empty, Math.Clamp(limit, 1, 500), cancellationToken, order);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Out.Error(ex.Message, "Check the query rules in this tool's description.");
+        }
+
         return Out.Json(new
         {
             totalMatches = result.Total,
@@ -227,6 +239,58 @@ public sealed class SearchTools(SearchIndexHolder index)
             filesMatched = result.Total,
             totalOfShown = Out.Size(result.Results.Sum(r => r.Size)),
             files = result.Results.Select(Entry),
+        });
+    }
+
+    [McpServerTool(Name = "folder_sizes", Title = "Folder sizes", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Shows what takes the space in a folder or drive: its subfolders and files with their total sizes, " +
+                 "largest first (like WizTree or TreeSize). With largest=true, lists the largest folders anywhere below " +
+                 "it instead. Uses the search index, so it answers in milliseconds without scanning the disk; files " +
+                 "with several names (hard links) count once per name.")]
+    public async Task<string> FolderSizes(
+        [Description("Folder or drive, e.g. C:\\ or C:\\Users\\Me. Empty = the indexed drives and folders.")] string? folder = null,
+        [Description("false (default): what is directly inside. true: the largest folders anywhere below.")] bool largest = false,
+        [Description("How many rows to return, 1-200 (default 25).")] int count = 25,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await index.EnsureAsync(cancellationToken))
+        {
+            return index.NoIndex();
+        }
+
+        NexusFolderReport report;
+        try
+        {
+            report = await index.Engine.GetFolderSizesAsync(
+                string.IsNullOrWhiteSpace(folder) ? null : folder.Trim().Trim('"'),
+                largest,
+                Math.Clamp(count, 1, 200),
+                cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Out.Error(
+                ex.Message,
+                $"Indexed: {string.Join(", ", index.Engine.Current!.Roots.Select(r => r.Path))}. Add it in Winhance-FS > Search, or call build_search_index.");
+        }
+
+        return Out.Json(new
+        {
+            folder = report.Folder ?? "all indexed drives and folders",
+            totalSize = Out.Size(report.Size),
+            totalBytes = report.Size,
+            files = report.Files,
+            complete = report.Complete ? (bool?)null : false,
+            note = report.Complete ? null : "Some file sizes were not in the index (it was built without reading the file table); totals are low.",
+            items = report.Results.Select(r => new
+            {
+                path = r.Path,
+                type = r.IsDirectory ? "folder" : "file",
+                size = Out.Size(r.Size),
+                bytes = r.Size,
+                files = r.IsDirectory ? r.Files : (long?)null,
+                share = report.Size > 0 ? $"{100.0 * r.Size / report.Size:0.#}%" : null,
+            }),
         });
     }
 

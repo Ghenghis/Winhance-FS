@@ -90,7 +90,8 @@ public partial class FastSearchViewModel : ObservableObject
 
     public static string SyntaxHelp =>
         "tax 2024 — all words  ·  \"exact phrase\"  ·  *.iso  IMG_????.jpg — wildcards  ·  projects\\ readme — path contains  ·  " +
-        "!backup — exclude  ·  ext:pdf;docx  ·  file:  folder:";
+        "!backup — exclude  ·  ext:pdf;docx  ·  file:  folder:  ·  size:>1gb  size:10mb..2gb  ·  " +
+        "dm:today  dm:7d  dm:>30d  dm:2024-03  ·  regex:^IMG_\\d+";
 
     /// <summary>Loads the saved index the first time the tab is shown.</summary>
     public async Task EnsureLoadedAsync()
@@ -295,16 +296,35 @@ public partial class FastSearchViewModel : ObservableObject
         IsBuilding = true;
         StatusMessage = $"Indexing {string.Join(", ", roots)}...";
         var started = Stopwatch.StartNew();
+        // Progress reports are posted asynchronously; one queued before the build finished must not
+        // overwrite the final message.
+        var progressGate = new object();
+        var finished = false;
         var progress = new Progress<long>(n =>
         {
-            if (IsBuilding)
+            lock (progressGate)
             {
-                StatusMessage = $"Indexing {string.Join(", ", roots)}... {n:N0} items found ({started.Elapsed.TotalSeconds:0} s)";
+                if (!finished)
+                {
+                    StatusMessage = $"Indexing {string.Join(", ", roots)}... {n:N0} items found ({started.Elapsed.TotalSeconds:0} s)";
+                }
             }
         });
         try
         {
-            var info = await _engine.BuildIndexAsync(roots, progress, _buildCts.Token);
+            NexusIndexInfo info;
+            try
+            {
+                info = await _engine.BuildIndexAsync(roots, progress, _buildCts.Token);
+            }
+            finally
+            {
+                lock (progressGate)
+                {
+                    finished = true;
+                }
+            }
+
             ShowIndex(info);
             var notes = info.Roots.Where(r => r.Note != null).Select(r => $"{r.Path}: {r.Note}").ToList();
             StatusMessage = $"Indexed {info.Files + info.Folders:N0} items in {info.BuildMilliseconds / 1000.0:0.0} s." +

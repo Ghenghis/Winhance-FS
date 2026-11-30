@@ -192,10 +192,60 @@ pub unsafe extern "C" fn nexus_index_search(request: *const c_char) -> *mut c_ch
             return failure("No index yet");
         };
         let sort = SortBy::parse(req.sort.as_deref().unwrap_or(""));
-        let outcome = index.search_sorted(&Query::parse(&req.query), req.limit, sort);
+        let query = Query::parse(&req.query);
+        if let Some(error) = query.error {
+            return failure(error);
+        }
+        let outcome = index.search_sorted(&query, req.limit, sort);
         let mut out = serde_json::to_value(outcome).unwrap_or_else(|_| json!({}));
         out["ok"] = json!(true);
         out
+    })
+}
+
+#[derive(Deserialize)]
+struct FoldersRequest {
+    /// Folder to report on; absent or empty for all indexed roots.
+    #[serde(default)]
+    path: Option<String>,
+    /// "children" (default): what is directly inside; "largest": largest folders anywhere below.
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default = "default_limit")]
+    limit: usize,
+}
+
+/// Folder sizes from the loaded index. Request: `{"path":"C:\Users","mode":"children","limit":50}`.
+/// Reply: `{"ok":true,"folder":..,"size":N,"files":N,"complete":true,"ms":..,"results":[{path,name,isDir,size,files}]}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_folders(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: FoldersRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(index) = INDEX.read().clone() else {
+            return failure("No index yet");
+        };
+        let largest = req
+            .mode
+            .as_deref()
+            .is_some_and(|m| m.eq_ignore_ascii_case("largest"));
+        match index.folder_sizes(req.path.as_deref(), largest, req.limit) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
     })
 }
 
@@ -245,6 +295,20 @@ mod tests {
         assert_eq!(big["results"][0]["name"], "Quarterly Report.xlsx");
 
         assert_eq!(call(nexus_index_search, "not json")["ok"], false);
+        assert_eq!(
+            call(nexus_index_search, r#"{"query":"regex:(["}"#)["ok"],
+            false,
+            "a bad regex is reported, not ignored"
+        );
+        let folders = call(nexus_index_folders, r#"{}"#);
+        assert_eq!(folders["ok"], true, "{folders}");
+        assert_eq!(folders["size"], 5);
+        assert_eq!(folders["files"], 2);
+        let inside = call(
+            nexus_index_folders,
+            &json!({ "path": dir.path() }).to_string(),
+        );
+        assert_eq!(inside["results"][0]["name"], "Quarterly Report.xlsx");
         assert_eq!(
             call(nexus_index_build, r#"{"roots":["Z:\\no\\such"]}"#)["ok"],
             false

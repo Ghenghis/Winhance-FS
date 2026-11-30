@@ -776,6 +776,7 @@ dependencies = [
  "once_cell",
  "parking_lot",
  "rayon",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
