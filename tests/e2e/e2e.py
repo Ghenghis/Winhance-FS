@@ -318,7 +318,7 @@ if __name__ == '__main__':
         sections += e2e_v14.install(sys.modules[__name__])
         import e2e_v15
         sections += e2e_v15.install(sys.modules[__name__])
-    only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',)}.get(SWEEP)
+    only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         sections = [s for s in sections if s.__name__ in only]

@@ -177,6 +177,99 @@ public class SafeDirectoryCopyTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_SourceFileCannotBeRenamedOrReplacedBetweenCheckAndDelete()
+    {
+        // Review fix: the check handle allowed rename and the delete went by path, so a rename + new file in between
+        // could get the new file deleted. Now the checked handle denies delete/rename and the delete goes through it.
+        var srcFile = Path.Combine(_root, "src", "a.txt");
+        Exception? renameError = null;
+        SafeDirectoryCopy.AfterIdentityCheckForTests = path =>
+        {
+            if (path != srcFile)
+            {
+                return;
+            }
+
+            try
+            {
+                File.Move(srcFile, srcFile + ".moved-away");
+                File.WriteAllText(srcFile, "zzzz");
+            }
+            catch (IOException ex)
+            {
+                renameError = ex;
+            }
+        };
+        try
+        {
+            SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), Path.Combine(_root, "dst"));
+        }
+        finally
+        {
+            SafeDirectoryCopy.AfterIdentityCheckForTests = null;
+        }
+
+        renameError.Should().NotBeNull("the file is held for deletion and cannot be renamed meanwhile");
+        File.Exists(srcFile + ".moved-away").Should().BeFalse();
+        Directory.Exists(Path.Combine(_root, "src")).Should().BeFalse("the checked, unchanged source was moved");
+        File.ReadAllText(Path.Combine(_root, "dst", "a.txt")).Should().Be("aaaa");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_FailedMove_KeepsAReplacedCopy_AndAFolderAnotherProgramCreated()
+    {
+        // Review fix: cleanup deleted this move's files by path (a replacement would be deleted) and claimed any
+        // subfolder that did not exist when checked (one created by someone else in between).
+        var dst = Path.Combine(_root, "dst");
+        var first = true;
+        SafeDirectoryCopy.AfterFileCopiedForTests = target =>
+        {
+            if (!first)
+            {
+                return;
+            }
+
+            first = false;
+            File.Delete(target);                         // dst\a.txt, just copied by the move...
+            File.WriteAllText(target, "someone else's"); // ...replaced by another program
+            Directory.CreateDirectory(Path.Combine(dst, "sub"));          // another program creates dst\sub
+            File.WriteAllText(Path.Combine(dst, "sub", "b.txt"), "theirs"); // so copying b.txt fails
+        };
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), dst);
+            act.Should().Throw<IOException>();
+        }
+        finally
+        {
+            SafeDirectoryCopy.AfterFileCopiedForTests = null;
+        }
+
+        File.ReadAllText(Path.Combine(dst, "a.txt")).Should().Be("someone else's", "a replaced file is not this move's to delete");
+        File.ReadAllText(Path.Combine(dst, "sub", "b.txt")).Should().Be("theirs");
+        File.ReadAllText(Path.Combine(_root, "src", "a.txt")).Should().Be("aaaa", "the source is untouched");
+        File.ReadAllText(Path.Combine(_root, "src", "sub", "b.txt")).Should().Be("bb");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_RemovesReadOnlySourceFiles()
+    {
+        var ro = Path.Combine(_root, "src", "a.txt");
+        File.SetAttributes(ro, FileAttributes.ReadOnly);
+
+        SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), Path.Combine(_root, "dst"));
+
+        Directory.Exists(Path.Combine(_root, "src")).Should().BeFalse();
+        var moved = Path.Combine(_root, "dst", "a.txt");
+        File.ReadAllText(moved).Should().Be("aaaa");
+        File.GetAttributes(moved).HasFlag(FileAttributes.ReadOnly).Should().BeTrue("attributes travel with the copy");
+        File.SetAttributes(moved, FileAttributes.Normal); // let the fixture clean up
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public void Copy_SkipsFileSymbolicLinks()
     {
         // Review fix: file links were copied as the file they point to. Creating one needs Administrator

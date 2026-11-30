@@ -28,6 +28,9 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
         /// <summary>Key in <see cref="Exception.Data"/> of a cancellation: the partial <see cref="OrganizationResult"/>.</summary>
         public const string ResultKey = "Result";
+
+        /// <summary>Test hook: runs just before each file is moved (inside the per-file handling).</summary>
+        internal Action<string>? BeforeMoveForTests { get; set; }
         private readonly string _rulesPath;
         private readonly Dictionary<string, string[]> _fileTypeCategories;
 
@@ -152,6 +155,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                             {
                                 var destPath = GetUniqueDestinationPath(item.DestinationPath);
 
+                                BeforeMoveForTests?.Invoke(item.SourcePath);
                                 await Task.Run(() => File.Move(item.SourcePath, destPath), cancellationToken);
 
                                 transactionLog.Add(new OrganizationTransaction

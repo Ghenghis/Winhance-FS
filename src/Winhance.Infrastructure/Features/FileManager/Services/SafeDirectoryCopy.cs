@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -11,6 +12,13 @@ namespace Winhance.Infrastructure.Features.FileManager.Services;
 /// "Application Data" junctions in a profile, or pull in another drive's contents) and that only remove a
 /// moved source after the copy has been verified.
 /// </summary>
+/// <remarks>
+/// A move never deletes by path. Every delete (source files after the copy, and this move's own files and folders
+/// after a failure) goes through a handle that was opened with delete access while denying other programs write and
+/// delete access, and only after that handle shows the same file (volume, file ID and, for files, size and last
+/// write time) that the move recorded. Nothing can be modified, renamed or replaced between that check and the
+/// delete.
+/// </remarks>
 public static class SafeDirectoryCopy
 {
     private const int ErrorAlreadyExists = 183;
@@ -28,6 +36,29 @@ public static class SafeDirectoryCopy
 
     /// <summary>What a copy did.</summary>
     public sealed record CopyStats(int Files, long Bytes, int SkippedLinks);
+
+    /// <summary>Which file a path is, and its state: volume, file ID, size and last write time.</summary>
+    internal readonly record struct FileIdentity(uint Volume, ulong FileId, long Size, long LastWrite)
+    {
+        /// <summary>Same object; for folders only the volume and ID count (their size and time change with contents).</summary>
+        public bool Matches(FileIdentity other, bool isDirectory) =>
+            Volume == other.Volume && FileId == other.FileId && (isDirectory || (Size == other.Size && LastWrite == other.LastWrite));
+    }
+
+    /// <summary>Something this move created, so a failed move can remove exactly that and nothing else.</summary>
+    private readonly record struct Created(string Path, FileIdentity Identity, bool IsDirectory);
+
+    /// <summary>Test hook: runs right after the destination is reserved (to simulate a concurrent writer).</summary>
+    internal static Action<string>? AfterReserveForTests { get; set; }
+
+    /// <summary>Test hook: runs after each file of a move is copied, with the new file's path.</summary>
+    internal static Action<string>? AfterFileCopiedForTests { get; set; }
+
+    /// <summary>Test hook: runs after the copy is verified, before the source is removed.</summary>
+    internal static Action<string>? BeforeRemoveSourceForTests { get; set; }
+
+    /// <summary>Test hook: runs while a checked file is held for deletion (between the identity check and the delete).</summary>
+    internal static Action<string>? AfterIdentityCheckForTests { get; set; }
 
     /// <summary>
     /// Copies <paramref name="sourceDir"/> to <paramref name="destDir"/> (created if missing). Never overwrites an
@@ -49,17 +80,11 @@ public static class SafeDirectoryCopy
         return new CopyStats(files, bytes, skipped);
     }
 
-    /// <summary>Test hook: runs right after the destination is reserved (to simulate a concurrent writer).</summary>
-    internal static Action<string>? AfterReserveForTests { get; set; }
-
-    /// <summary>Test hook: runs after the copy is verified, before the source is removed.</summary>
-    internal static Action<string>? BeforeRemoveSourceForTests { get; set; }
-
     /// <summary>
     /// Moves a folder to another drive: refuses trees that contain links (they cannot be carried over safely) and
     /// destinations that already exist, copies, verifies file count and size, and only then removes the source,
     /// file by file, deleting only files that are still exactly the ones copied. If the copy fails, only the
-    /// files and folders this move created are removed and the source is left untouched.
+    /// files and folders this move created (and that are still unchanged) are removed; the source is untouched.
     /// </summary>
     public static void MoveAcrossVolumes(string sourceDir, string destDir, CancellationToken cancellationToken = default)
     {
@@ -74,8 +99,20 @@ public static class SafeDirectoryCopy
 
         // Reserve the destination atomically: if anything else created it meanwhile, refuse rather than mix
         // (and later clean up) someone else's folder.
-        ReserveDirectory(destDir);
-        var created = new List<string> { destDir }; // what this move created, in creation order
+        var parent = Path.GetDirectoryName(Path.GetFullPath(destDir));
+        if (!string.IsNullOrEmpty(parent))
+        {
+            Directory.CreateDirectory(parent);
+        }
+
+        if (!TryCreateDirectory(destDir, out var error))
+        {
+            throw error == ErrorAlreadyExists
+                ? new IOException($"{destDir} already exists; the folder was not moved.")
+                : new IOException($"{destDir} could not be created (Windows error {error}); the folder was not moved.");
+        }
+
+        var created = new List<Created> { new(destDir, IdentifyPath(destDir, isDirectory: true), true) };
         var copied = new Dictionary<string, FileIdentity>(StringComparer.OrdinalIgnoreCase);
         try
         {
@@ -91,7 +128,7 @@ public static class SafeDirectoryCopy
         }
         catch
         {
-            RemoveCreated(created); // never anything another operation put there
+            RemoveCreated(created); // only what this move created and nobody changed since
             throw;
         }
 
@@ -158,13 +195,25 @@ public static class SafeDirectoryCopy
         ref long bytes,
         ref int skipped,
         CancellationToken ct,
-        List<string>? created = null,
+        List<Created>? created = null,
         Dictionary<string, FileIdentity>? copied = null)
     {
-        if (!Directory.Exists(destDir))
+        if (created == null)
         {
             Directory.CreateDirectory(destDir);
-            created?.Add(destDir);
+        }
+        else if (!Directory.Exists(destDir) || !created.Exists(c => c.IsDirectory && string.Equals(c.Path, destDir, StringComparison.OrdinalIgnoreCase)))
+        {
+            // Atomic: a folder only counts as this move's if this move created it. One that another program
+            // created meanwhile is used but never removed.
+            if (TryCreateDirectory(destDir, out var error))
+            {
+                created.Add(new Created(destDir, IdentifyPath(destDir, isDirectory: true), true));
+            }
+            else if (error != ErrorAlreadyExists)
+            {
+                throw new IOException($"{destDir} could not be created (Windows error {error}).");
+            }
         }
 
         foreach (var file in source.EnumerateFiles("*", Direct))
@@ -178,18 +227,19 @@ public static class SafeDirectoryCopy
             }
 
             var target = Path.Combine(destDir, file.Name);
-            if (copied == null)
+            if (copied == null || created == null)
             {
                 file.CopyTo(target, overwrite: false);
             }
             else
             {
-                // Remember exactly which file was copied (file ID, size, write time), so only that file is ever
-                // deleted from the source later; a file that changes while being copied fails the move.
-                var before = Identify(file.FullName);
+                // Remember exactly which file was copied, so only that file is ever deleted from the source later;
+                // a file that changes while being copied fails the move.
+                var before = IdentifyPath(file.FullName, isDirectory: false);
                 file.CopyTo(target, overwrite: false);
-                created?.Add(target);
-                if (Identify(file.FullName) != before)
+                created.Add(new Created(target, IdentifyPath(target, isDirectory: false), false));
+                AfterFileCopiedForTests?.Invoke(target);
+                if (!IdentifyPath(file.FullName, isDirectory: false).Matches(before, isDirectory: false))
                 {
                     throw new IOException($"'{file.Name}' changed while it was being copied. The original was kept.");
                 }
@@ -216,40 +266,16 @@ public static class SafeDirectoryCopy
 
     /// <summary>
     /// Deletes source files that are still exactly the files copied, then the emptied folders (never recursively,
-    /// so anything added during the move stays). Each file is checked and deleted through one handle that denies
-    /// writers: it cannot be modified, and it cannot be replaced, because a new file cannot take the name of a file
-    /// that is open and pending deletion. Returns how many items were kept.
+    /// so anything added during the move stays). Returns how many items were kept.
     /// </summary>
     private static int RemoveCopiedSource(DirectoryInfo source, IReadOnlyDictionary<string, FileIdentity> copied)
     {
         var kept = 0;
         foreach (var file in source.EnumerateFiles("*", Direct))
         {
-            if (!copied.TryGetValue(file.FullName, out var expected))
+            if (!copied.TryGetValue(file.FullName, out var expected) || !DeleteIfSame(file.FullName, expected, isDirectory: false))
             {
-                kept++; // added during the move
-                continue;
-            }
-
-            try
-            {
-                using var handle = File.OpenHandle(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                if (IdentityOf(handle) != expected)
-                {
-                    kept++; // replaced or modified after it was copied
-                    continue;
-                }
-
-                if (file.Attributes.HasFlag(FileAttributes.ReadOnly))
-                {
-                    File.SetAttributes(file.FullName, file.Attributes & ~FileAttributes.ReadOnly);
-                }
-
-                File.Delete(file.FullName); // removed when the handle above closes
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                kept++; // in use by another program (e.g. open for writing): keep it
+                kept++; // added, replaced, modified or in use since it was copied
             }
         }
 
@@ -262,64 +288,131 @@ public static class SafeDirectoryCopy
         {
             try
             {
-                source.Delete(recursive: false);
+                source.Delete(recursive: false); // fails if anything new appeared in it
             }
             catch (IOException)
             {
-                kept++; // something new appeared in this folder
+                kept++;
             }
         }
 
         return kept;
     }
 
-    /// <summary>Removes what a failed move created (files first, then folders, newest first, never recursively).</summary>
-    private static void RemoveCreated(List<string> created)
+    /// <summary>Removes what a failed move created, newest first, skipping anything changed or replaced since.</summary>
+    private static void RemoveCreated(List<Created> created)
     {
         for (var i = created.Count - 1; i >= 0; i--)
         {
-            var path = created[i];
-            try
-            {
-                if (File.Exists(path))
-                {
-                    File.SetAttributes(path, FileAttributes.Normal);
-                    File.Delete(path);
-                }
-                else if (Directory.Exists(path))
-                {
-                    Directory.Delete(path, recursive: false); // fails, and is kept, if someone else added to it
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Best effort: a partial copy may be left behind; the source is intact.
-            }
+            // A folder that is not empty (another program added to it) is not deleted: deletion fails.
+            DeleteIfSame(created[i].Path, created[i].Identity, created[i].IsDirectory);
         }
     }
 
-    /// <summary>Which file a path is, and its state: volume, file ID, size and last write time.</summary>
-    internal readonly record struct FileIdentity(uint Volume, ulong FileId, long Size, long LastWrite);
-
-    private static FileIdentity Identify(string path)
+    /// <summary>
+    /// Deletes <paramref name="path"/> only if it is still the file or folder described by
+    /// <paramref name="expected"/>. The check and the delete use one handle opened with delete access that denies
+    /// other programs write and delete access, so nothing can be changed, renamed or swapped in between. Folders
+    /// are only deleted when empty. Returns false (and deletes nothing) when the item is different, in use or gone.
+    /// </summary>
+    private static bool DeleteIfSame(string path, FileIdentity expected, bool isDirectory)
     {
-        using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return IdentityOf(handle);
+        using var handle = CreateFileW(
+            path,
+            Delete | FileReadAttributes | FileWriteAttributes,
+            FileShareRead,
+            IntPtr.Zero,
+            OpenExisting,
+            FileFlagBackupSemantics | FileFlagOpenReparsePoint,
+            IntPtr.Zero);
+        if (handle.IsInvalid || !TryIdentity(handle, out var actual) || !actual.Matches(expected, isDirectory))
+        {
+            return false;
+        }
+
+        AfterIdentityCheckForTests?.Invoke(path);
+
+        // Delete through the handle (POSIX semantics: the name is gone immediately; read-only is ignored).
+        var ex = new FileDispositionInfoEx { Flags = DispositionDelete | DispositionPosixSemantics | DispositionIgnoreReadOnly };
+        if (SetFileInformationByHandle(handle, FileDispositionInfoExClass, ref ex, (uint)Marshal.SizeOf<FileDispositionInfoEx>()))
+        {
+            return true;
+        }
+
+        // Older Windows: clear read-only through the handle, then mark the file for deletion.
+        if (!isDirectory && GetFileInformationByHandleEx(handle, FileBasicInfoClass, out var basic, (uint)Marshal.SizeOf<FileBasicInfo>()) &&
+            (basic.FileAttributes & (uint)FileAttributes.ReadOnly) != 0)
+        {
+            basic.FileAttributes &= ~(uint)FileAttributes.ReadOnly;
+            SetFileInformationByHandle(handle, FileBasicInfoClass, ref basic, (uint)Marshal.SizeOf<FileBasicInfo>());
+        }
+
+        var plain = new FileDispositionInfo { DeleteFile = 1 };
+        return SetFileInformationByHandle(handle, FileDispositionInfoClass, ref plain, (uint)Marshal.SizeOf<FileDispositionInfo>());
     }
 
-    private static FileIdentity IdentityOf(Microsoft.Win32.SafeHandles.SafeFileHandle handle)
+    private static FileIdentity IdentifyPath(string path, bool isDirectory)
+    {
+        using var handle = CreateFileW(
+            path,
+            FileReadAttributes,
+            FileShareRead | FileShareWrite | FileShareDelete,
+            IntPtr.Zero,
+            OpenExisting,
+            FileFlagBackupSemantics | FileFlagOpenReparsePoint,
+            IntPtr.Zero);
+        if (handle.IsInvalid || !TryIdentity(handle, out var identity))
+        {
+            throw new IOException($"{(isDirectory ? "Folder" : "File")} information for '{path}' could not be read (Windows error {Marshal.GetLastWin32Error()}).");
+        }
+
+        return identity;
+    }
+
+    private static bool TryIdentity(SafeFileHandle handle, out FileIdentity identity)
     {
         if (!GetFileInformationByHandle(handle, out var info))
         {
-            throw new IOException($"File information could not be read (Windows error {Marshal.GetLastWin32Error()}).");
+            identity = default;
+            return false;
         }
 
-        return new FileIdentity(
+        identity = new FileIdentity(
             info.VolumeSerialNumber,
             ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow,
             ((long)info.FileSizeHigh << 32) | info.FileSizeLow,
             info.LastWriteTime);
+        return true;
     }
+
+    /// <summary>Creates a folder that must not exist yet (atomic, unlike <see cref="Directory.CreateDirectory(string)"/>).</summary>
+    private static bool TryCreateDirectory(string path, out int error)
+    {
+        if (CreateDirectoryW(path, IntPtr.Zero))
+        {
+            error = 0;
+            return true;
+        }
+
+        error = Marshal.GetLastWin32Error();
+        return false;
+    }
+
+    private const uint Delete = 0x00010000;
+    private const uint FileReadAttributes = 0x0080;
+    private const uint FileWriteAttributes = 0x0100;
+    private const uint FileShareRead = 0x1;
+    private const uint FileShareWrite = 0x2;
+    private const uint FileShareDelete = 0x4;
+    private const uint OpenExisting = 3;
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileFlagOpenReparsePoint = 0x00200000;
+    private const int FileBasicInfoClass = 0;
+    private const int FileDispositionInfoClass = 4;
+    private const int FileDispositionInfoExClass = 21;
+    private const uint DispositionDelete = 0x1;
+    private const uint DispositionPosixSemantics = 0x2;
+    private const uint DispositionIgnoreReadOnly = 0x10;
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
     private struct ByHandleFileInformation
@@ -336,29 +429,50 @@ public static class SafeDirectoryCopy
         public uint FileIndexLow;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileBasicInfo
+    {
+        public long CreationTime;
+        public long LastAccessTime;
+        public long LastWriteTime;
+        public long ChangeTime;
+        public uint FileAttributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileDispositionInfo
+    {
+        public byte DeleteFile;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileDispositionInfoEx
+    {
+        public uint Flags;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileW(string fileName, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file, out ByHandleFileInformation info);
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandleFileInformation info);
 
-    /// <summary>Creates a folder that must not exist yet (atomic, unlike <see cref="Directory.CreateDirectory(string)"/>).</summary>
-    private static void ReserveDirectory(string path)
-    {
-        var parent = Path.GetDirectoryName(Path.GetFullPath(path));
-        if (!string.IsNullOrEmpty(parent))
-        {
-            Directory.CreateDirectory(parent);
-        }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, out FileBasicInfo info, uint size);
 
-        if (CreateDirectoryW(path, IntPtr.Zero))
-        {
-            return;
-        }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref FileDispositionInfoEx info, uint size);
 
-        var error = Marshal.GetLastWin32Error();
-        throw error == ErrorAlreadyExists
-            ? new IOException($"{path} already exists; the folder was not moved.")
-            : new IOException($"{path} could not be created (Windows error {error}); the folder was not moved.");
-    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref FileDispositionInfo info, uint size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref FileBasicInfo info, uint size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateDirectoryW")]
     [return: MarshalAs(UnmanagedType.Bool)]
