@@ -474,8 +474,7 @@ fn live_loop(
                     });
                 }
                 if index.garbage() > 0.2 {
-                    *index = index.compacted();
-                    maps = index.key_maps();
+                    index.compact_live(&mut maps); // renames waiting for their new name survive
                 }
                 seen = Arc::as_ptr(arc);
                 dirty = true;

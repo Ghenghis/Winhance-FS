@@ -1384,8 +1384,29 @@ impl NameIndex {
         Ok(())
     }
 
+    /// Compacts this index in place for live updates: rebuilds the key maps and carries the renames still waiting
+    /// for their new name over to the new positions.
+    pub fn compact_live(&mut self, maps: &mut Vec<KeyMap>) {
+        let (compact, moved) = self.compacted_with_positions();
+        let mut fresh = compact.key_maps();
+        for (old, new) in maps.iter().zip(fresh.iter_mut()) {
+            for (&key, &i) in &old.pending {
+                if let Some(&j) = moved.get(i as usize).filter(|&&j| j != NONE) {
+                    new.pending.insert(key, j);
+                }
+            }
+        }
+        *self = compact;
+        *maps = fresh;
+    }
+
     /// A copy without deleted entries and without the text of replaced names (positions change).
     pub fn compacted(&self) -> NameIndex {
+        self.compacted_with_positions().0
+    }
+
+    /// [`NameIndex::compacted`], and each old position's new one (`NONE` for dropped entries).
+    fn compacted_with_positions(&self) -> (NameIndex, Vec<u32>) {
         let live = self.live_len();
         let mut out = NameIndex {
             roots: self.roots.clone(),
@@ -1414,7 +1435,7 @@ impl NameIndex {
                 self.keys[i as usize],
             );
         }
-        out
+        (out, moved)
     }
 
     /// Share of the table taken by deleted entries or by the text of replaced names, whichever is larger (live
@@ -1624,14 +1645,18 @@ impl NameIndex {
         }
         // A folder cannot be inside itself: a record that says so (out of order, or the index is behind) is
         // not applied, so every live entry keeps a live parent.
+        // Parents come before children, so each step up goes to a smaller position and the walk always ends,
+        // however deep the tree; a broken order is treated like a cycle and the move is not applied.
         let mut up = parent;
-        let mut depth = 0;
-        while up != NONE && depth < 4096 {
+        while up != NONE {
             if up == i {
                 return i;
             }
-            up = self.parent[up as usize];
-            depth += 1;
+            let next = self.parent[up as usize];
+            if next != NONE && next >= up {
+                return i;
+            }
+            up = next;
         }
         if parent < i {
             self.parent[i as usize] = parent;
@@ -1791,7 +1816,8 @@ impl NameIndex {
         applied
     }
 
-    /// A hard link was added or removed: index the name if it is on the disk, drop it if it is not.
+    /// A hard link was added or removed: the name is indexed for this file only while it names this file on the
+    /// disk (same file reference number). When the disk cannot be asked, nothing changes.
     fn reconcile_link(
         &mut self,
         map: &mut KeyMap,
@@ -1804,13 +1830,17 @@ impl NameIndex {
             self.full_path(parent).trim_end_matches('\\'),
             c.name
         );
-        let on_disk = fs::symlink_metadata(long_path(&path)).is_ok();
+        let ours = match usn::file_reference(&path) {
+            Ok(Some(frn)) => frn == c.frn,
+            Ok(None) => false,  // no such name
+            Err(_) => return 0, // unknown: leave the index as it is
+        };
         match (
             self.find_entry(map, c.frn, Some(parent), Some(&c.name)),
-            on_disk,
+            ours,
         ) {
             (Some(i), false) => {
-                self.delete_entry(map, i);
+                self.delete_entry(map, i); // removed, or the name now belongs to another file
                 1
             }
             (None, true) => {
@@ -2633,6 +2663,164 @@ mod tests {
         );
         assert_eq!(saved_build_id(&file), Some(theirs.build_id));
         assert_eq!(NameIndex::load(&file).unwrap().build_id, theirs.build_id);
+    }
+
+    #[test]
+    fn hard_link_records_follow_the_file_on_disk_not_just_the_name() {
+        use usn::*;
+        let dir = tempfile::tempdir().unwrap();
+        let root = format!("{}\\", dir.path().to_string_lossy().trim_end_matches('\\'));
+        let c = dir.path().join("c.txt");
+        let a = dir.path().join("a.txt");
+        fs::write(&c, "c").unwrap();
+        fs::write(&a, "a").unwrap();
+        let frn = |p: &Path| file_reference(p.to_str().unwrap()).unwrap().unwrap();
+        let (fc, fa) = (frn(&c), frn(&a));
+        let raw = |key: u64, name: &str| Raw {
+            key,
+            parent: 5,
+            name: name.into(),
+            attrs: 0,
+            size: 1,
+            mtime: 0,
+            stat: true,
+        };
+        let mut index = NameIndex::default();
+        index.add_tree(
+            &root,
+            vec![raw(fc, "c.txt"), raw(fa, "a.txt"), raw(fc, "bad<name>.txt")],
+            5,
+        );
+        index.roots.push(RootInfo {
+            path: root.clone(),
+            method: "mft".into(),
+            entries: 3,
+            error: None,
+            journal: None,
+            journal_error: None,
+        });
+        let mut maps = index.key_maps();
+        let names = |index: &NameIndex| -> Vec<String> {
+            let mut v: Vec<String> = (0..index.len() as u32)
+                .filter(|&i| !index.deleted(i) && index.flags[i as usize] & FLAG_ROOT == 0)
+                .map(|i| index.name(i).to_string())
+                .collect();
+            v.sort();
+            v
+        };
+
+        // a.txt now names another file: the old file's link is gone.
+        fs::rename(&a, dir.path().join("a-old.txt")).unwrap(); // the old file lives on elsewhere
+        fs::write(&a, "another file").unwrap();
+        assert_ne!(frn(&a), fa);
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(fa, 5, REASON_HARD_LINK_CHANGE, "a.txt", false)],
+        );
+        assert!(!names(&index).contains(&"a.txt".to_string()));
+
+        // A real new link of c.txt is added.
+        fs::hard_link(&c, dir.path().join("b.txt")).unwrap();
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(fc, 5, REASON_HARD_LINK_CHANGE, "b.txt", false)],
+        );
+        assert!(names(&index).contains(&"b.txt".to_string()));
+
+        // A name the disk cannot be asked about stays as it was.
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(
+                fc,
+                5,
+                REASON_HARD_LINK_CHANGE,
+                "bad<name>.txt",
+                false,
+            )],
+        );
+        assert!(names(&index).contains(&"bad<name>.txt".to_string()));
+    }
+
+    #[test]
+    fn a_rename_waiting_for_its_new_name_survives_compaction() {
+        use usn::*;
+        let mut index = drive(&[
+            (100, 5, "Docs", true),
+            (103, 5, "x.txt", false),
+            (103, 100, "x link.txt", false),
+            (104, 5, "gone.txt", false),
+        ]);
+        let mut maps = index.key_maps();
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[
+                change(104, 5, REASON_FILE_DELETE | REASON_CLOSE, "gone.txt", false),
+                change(103, 100, REASON_RENAME_OLD_NAME, "x link.txt", false),
+            ],
+        );
+        index.compact_live(&mut maps); // between the two records
+        assert_eq!(index.garbage(), 0.0);
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(
+                103,
+                100,
+                REASON_RENAME_NEW_NAME,
+                "renamed link.txt",
+                false,
+            )],
+        );
+        let all = paths(&index);
+        assert!(all.contains(&r"Q:\x.txt".to_string()), "{all:?}");
+        assert!(
+            all.contains(&r"Q:\Docs\renamed link.txt".to_string()),
+            "{all:?}"
+        );
+        assert!(!all.contains(&r"Q:\Docs\x link.txt".to_string()), "{all:?}");
+    }
+
+    #[test]
+    fn a_move_into_its_own_subtree_is_refused_at_any_depth() {
+        use usn::*;
+        // A folder chain 5,000 levels deep under "top".
+        let mut records = vec![(100u64, 5u64, "top".to_string(), true)];
+        for level in 1..=5000u64 {
+            records.push((100 + level, 100 + level - 1, format!("d{level}"), true));
+        }
+        let refs: Vec<(u64, u64, &str, bool)> = records
+            .iter()
+            .map(|(k, p, n, d)| (*k, *p, n.as_str(), *d))
+            .collect();
+        let mut index = drive(&refs);
+        let mut maps = index.key_maps();
+        let before = index.live_len();
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(100, 5100, REASON_RENAME_NEW_NAME, "top", true)],
+        );
+        assert_eq!(index.live_len(), before, "nothing was moved or deleted");
+        let deepest = (0..index.len() as u32)
+            .find(|&i| index.name(i) == "d5000")
+            .unwrap();
+        // Every level still reaches the root through live parents.
+        let (mut up, mut levels) = (deepest, 0);
+        while index.flags[up as usize] & FLAG_ROOT == 0 {
+            assert!(!index.deleted(up));
+            up = index.parent[up as usize];
+            levels += 1;
+        }
+        assert_eq!(levels, 5001);
+        assert_eq!(
+            index.compacted().live_len(),
+            before,
+            "compaction keeps the whole chain"
+        );
     }
 
     #[test]

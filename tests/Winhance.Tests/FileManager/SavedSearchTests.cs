@@ -152,4 +152,22 @@ public sealed class SavedSearchTests : IDisposable
         changed.Should().Be(0);
         new SavedSearchStore(File_).All.Select(x => x.Query).Should().Equal("keep me", "new one");
     }
+
+    [Fact]
+    public void Unpinning_That_Cannot_Be_Saved_Says_So()
+    {
+        var store = new SavedSearchStore(File_);
+        store.Add("keep me").Should().BeTrue();
+        var vm = new QuickSearchViewModel(null, store) { Query = "keep me" };
+        vm.IsSaved.Should().BeTrue();
+
+        using (new FileStream(File_, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            vm.ToggleSavedCommand.Execute(null);
+        }
+
+        vm.Status.Should().Contain("could not be removed");
+        vm.IsSaved.Should().BeTrue("it is still pinned");
+        store.Contains("keep me").Should().BeTrue();
+    }
 }

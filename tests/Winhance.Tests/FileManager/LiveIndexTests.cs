@@ -83,4 +83,21 @@ public sealed class LiveIndexTests : IDisposable
         FastSearchViewModel.DescribeLive(status).Should().Be(@"Kept up to date as files change: C:\ · not D:\Data (live updates need a whole NTFS drive)");
         FastSearchViewModel.DescribeLive(NexusLiveStatus.Off).Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task The_App_Never_Reloads_Its_Own_Build_But_Does_Reload_Another()
+    {
+        var mine = new NexusIndexerService(null, IndexFile);
+        await mine.BuildIndexAsync(new[] { Path.Combine(_root, "data") });
+        mine.IsOtherBuildSaved().Should().BeFalse("the file holds this app's own build");
+
+        // Another program builds (same second is fine: builds have their own id) and saves over the file.
+        var otherFile = Path.Combine(_root, "other", "search-index.bin");
+        var other = new NexusIndexerService(null, otherFile);
+        await other.BuildIndexAsync(new[] { Path.Combine(_root, "data") });
+        File.Copy(otherFile, IndexFile, overwrite: true);
+
+        mine.IsOtherBuildSaved().Should().BeTrue();
+        other.IsOtherBuildSaved().Should().BeFalse();
+    }
 }

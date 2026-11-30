@@ -113,4 +113,26 @@ public sealed class IndexDuplicatesTests : IDisposable
         var jpg = await finder.ScanIndexAsync(null, new DuplicateScanOptions { MinFileSize = 100, IncludeExtensions = new HashSet<string> { "jpg" } });
         jpg.Groups.Should().ContainSingle();
     }
+
+    [Fact]
+    public async Task Extension_Filters_Match_Any_Case_And_Exclude_The_Same_Way_As_A_Folder_Scan()
+    {
+        var c = Path.Combine(_root, "C");
+        Directory.CreateDirectory(c);
+        var bytes = Enumerable.Range(0, 3000).Select(i => (byte)(i % 13)).ToArray();
+        File.WriteAllBytes(Path.Combine(c, "UPPER.JPG"), bytes);
+        File.WriteAllBytes(Path.Combine(c, "lower.jpg"), bytes);
+        File.WriteAllBytes(Path.Combine(c, "other.png"), bytes);
+        var finder = await FinderAsync();
+        var folders = new[] { c };
+
+        var jpg = await finder.ScanIndexAsync(folders, new DuplicateScanOptions { MinFileSize = 100, IncludeExtensions = new HashSet<string> { "jpg" } });
+        jpg.Groups.Should().ContainSingle().Which.Files.Select(f => f.Name).Should().BeEquivalentTo("UPPER.JPG", "lower.jpg");
+
+        var noJpg = await finder.ScanIndexAsync(folders, new DuplicateScanOptions { MinFileSize = 100, ExcludeExtensions = new HashSet<string> { "jpg" } });
+        noJpg.Groups.Should().BeEmpty("only other.png is left");
+
+        var byFolderScan = await finder.ScanForDuplicatesAsync(folders, new DuplicateScanOptions { MinFileSize = 100, IncludeExtensions = new HashSet<string> { "jpg" } });
+        byFolderScan.Groups.Should().ContainSingle().Which.Files.Should().HaveCount(2, "the folder scan agrees");
+    }
 }

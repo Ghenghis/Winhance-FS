@@ -95,6 +95,62 @@ pub fn parse_records(bytes: &[u8]) -> (i64, Vec<UsnChange>) {
     (next, changes)
 }
 
+/// The file reference number (sequence number removed) of the file or folder at `path`, without following
+/// links: `Ok(None)` when nothing has that name, `Err` when it cannot be told (access denied, bad name, ...).
+#[cfg(windows)]
+pub fn file_reference(path: &str) -> Result<Option<u64>> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    let full = if path.starts_with(r"\\") {
+        path.to_string()
+    } else {
+        format!(r"\\?\{path}")
+    };
+    let wide: Vec<u16> = full.encode_utf16().chain(std::iter::once(0)).collect();
+    let handle = match unsafe {
+        CreateFileW(
+            PCWSTR(wide.as_ptr()),
+            0x80, // FILE_READ_ATTRIBUTES
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )
+    } {
+        Ok(h) => h,
+        Err(e)
+            if e.code() == ERROR_FILE_NOT_FOUND.to_hresult()
+                || e.code() == ERROR_PATH_NOT_FOUND.to_hresult() =>
+        {
+            return Ok(None)
+        }
+        Err(e) => {
+            return Err(NexusError::Windows(format!(
+                "{path} could not be checked ({e})"
+            )))
+        }
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    let ok = unsafe { GetFileInformationByHandle(handle, &mut info) };
+    let _ = unsafe { CloseHandle(handle) };
+    ok.map_err(|e| NexusError::Windows(format!("{path} could not be checked ({e})")))?;
+    Ok(Some(
+        (((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64) & FRN_MASK,
+    ))
+}
+
+/// Not available off Windows.
+#[cfg(not(windows))]
+pub fn file_reference(_path: &str) -> Result<Option<u64>> {
+    Err(NexusError::Windows("only available on Windows".into()))
+}
+
 /// An open volume whose journal can be read.
 #[cfg(windows)]
 pub struct Reader {

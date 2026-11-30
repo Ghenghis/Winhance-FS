@@ -218,7 +218,7 @@ public sealed class NexusIndexerService : INexusIndexerService
             try
             {
                 await Task.Delay(1500, cts.Token).ConfigureAwait(false);
-                if (_current == null || ReadBuildId(IndexFilePath) is not { } saved || saved == _buildId)
+                if (!IsOtherBuildSaved())
                 {
                     return; // our own build or checkpoint
                 }
@@ -227,7 +227,7 @@ public sealed class NexusIndexerService : INexusIndexerService
                 await _buildLock.WaitAsync(cts.Token).ConfigureAwait(false);
                 try
                 {
-                    if (ReadBuildId(IndexFilePath) is { } again && again != _buildId)
+                    if (IsOtherBuildSaved())
                     {
                         _log?.Log(LogLevel.Info, "A newer search index was saved by another program; loading it.");
                         await LoadSavedIndexAsync(cts.Token).ConfigureAwait(false);
@@ -245,6 +245,10 @@ public sealed class NexusIndexerService : INexusIndexerService
     }
 
     private string? _buildId;
+
+    /// <summary>The index file holds a different build than the one loaded here (another program saved it).</summary>
+    internal bool IsOtherBuildSaved() =>
+        _current != null && ReadBuildId(IndexFilePath) is { } saved && !string.Equals(saved, _buildId, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The build identity in an index file's header (format 2: a unique id per build, kept by live checkpoints;
@@ -356,7 +360,7 @@ public sealed class NexusIndexerService : INexusIndexerService
             }
 
             var info = ParseInfo(root) with { SaveError = saveError };
-            SetCurrent(info);
+            SetCurrent(info, BuildIdOf(root)); // its own saves and checkpoints never cause a reload
             _log?.Log(LogLevel.Info, $"Search index: {info.Entries:N0} items in {info.BuildMilliseconds} ms ({string.Join(", ", info.Roots.Select(r => $"{r.Path} {r.Method}"))})");
             return info;
         }

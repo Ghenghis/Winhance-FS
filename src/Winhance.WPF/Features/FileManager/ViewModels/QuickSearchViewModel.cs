@@ -68,8 +68,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             if (_saved.Contains(query))
             {
-                _saved.Remove(query);
-                Status = $"Removed \"{query}\" from Quick Access";
+                Status = _saved.Remove(query)
+                    ? $"Removed \"{query}\" from Quick Access"
+                    : $"\"{query}\" could not be removed: the saved searches file cannot be written right now.";
             }
             else if (_saved.Add(query))
             {
