@@ -56,6 +56,7 @@ builder.Services.AddSingleton<ILogService, StderrLog>();
 builder.Services.AddSingleton<INexusIndexerService>(sp => new NexusIndexerService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<IDuplicateFinderService>(sp => new DuplicateFinderService(sp.GetRequiredService<ILogService>()));
 builder.Services.AddSingleton<IForensicsService>(sp => new ForensicsService(sp.GetService<ILogService>()));
+builder.Services.AddSingleton<IDeletedFileService>(sp => new DeletedFileService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<SearchIndexHolder>();
 
 builder.Services
@@ -69,8 +70,9 @@ builder.Services
             "(from Zone.Identifier markers). " +
             "Use search_files to find files or folders by name on whole drives in milliseconds (it uses the index built by the " +
             "Winhance-FS app). Use largest_files to see what uses disk space. find_duplicates compares content (SHA-256). " +
-            "hidden_streams, check_file_contents, previous_versions and recycle_bin are forensic checks: hidden NTFS data and " +
-            "download markers, disguised or encrypted (ransomware-like) files, Windows snapshot copies, and deleted items. " +
+            "hidden_streams, check_file_contents, previous_versions, recycle_bin and deleted_files are forensic checks: hidden NTFS data and " +
+            "download markers, disguised or encrypted (ransomware-like) files, Windows snapshot copies, the Recycle Bin, and " +
+            "deleted files still in a drive's file table. " +
             "Paths are Windows paths such as C:\\Users\\Name\\Documents.";
     })
     .WithStdioServerTransport()

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'src', 'Winhance.Mcp', 'bin', 'Debug', 'net9.0-windows', 'Winhance-FS-MCP.exe')
@@ -108,7 +109,8 @@ def main():
 
     tools = {t['name']: t for t in c.request('tools/list')['result']['tools']}
     expected = {'search_files', 'largest_files', 'search_index_status', 'build_search_index', 'find_duplicates',
-                'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin', 'folder_sizes'}
+                'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin', 'folder_sizes',
+                'deleted_files'}
     check(f'tools/list has all {len(expected)} tools', set(tools) == expected, sorted(tools))
     ro = [n for n, t in tools.items() if n != 'build_search_index' and not t.get('annotations', {}).get('readOnlyHint')]
     check('every tool except build_search_index is marked read-only', not ro, ro)
@@ -179,6 +181,12 @@ def main():
     check('previous_versions answers (snapshots or none)', 'versions' in r or 'error' in r, r)
     r = c.tool('recycle_bin', limit=3)
     check('recycle_bin answers with totals', 'total' in r and 'items' in r, r)
+    # 2.0.0: deleted files from a drive's file table (needs Administrator rights; says so otherwise).
+    r = c.tool('deleted_files', drive='C:\\', filter='no-file-is-called-' + uuid.uuid4().hex, limit=3)
+    check('deleted_files reads the file table or explains the rights it needs',
+          ('files' in r and r.get('recordsRead', 0) > 1000) or 'Administrator' in json.dumps(r), r)
+    r = c.tool('deleted_files', drive=r'C:\Users')
+    check('deleted_files wants a drive, not a folder', 'drive such as' in r.get('error', ''), r)
     r = c.tool('hidden_streams', path=r'C:\no\such\folder')
     check('bad paths give a clear error', r.get('error', '').startswith('Not found'), r)
 

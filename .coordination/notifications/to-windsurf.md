@@ -142,6 +142,13 @@ Review follow-up (PR #3, user-authorized): `DualPaneBrowserViewModel.cs` only fi
 (overlapping tab switches), `DualPaneBrowserViewModel.Browsing.cs` saves the session when the active pane changes,
 and `Services/QuickSearchHotkey.cs` drops the quick-search window after Alt+F4 so the hotkey opens a new one.
 
+### 2026-11-30 — Claude Code: 2.0.0 deleted files (user-authorized, branch `claude/v2.0.0`)
+
+WPF edits, please pull before editing these files:
+- New `ViewModels/ForensicsViewModel.Deleted.cs` (Deleted Files section, `DeletedRow`); `ForensicsViewModel.cs`
+  takes an optional `IDeletedFileService` (wired in `FileManagerViewModel.cs`).
+- `Views/ForensicsView.xaml`: fifth section tab "Deleted Files" and its panel.
+
 ### 2026-11-30 — Claude Code: 1.9.0 (user-authorized, branch `claude/v1.9.0`)
 
 WPF edits, please pull before editing these files:

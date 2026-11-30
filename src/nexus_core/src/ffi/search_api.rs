@@ -4,6 +4,7 @@
 //! `nexus_free_string`. Functions never unwind across the boundary: a panic becomes `{"ok":false,...}`.
 
 use crate::search::name_index::{BuildControl, NameIndex, Query, SortBy};
+use crate::search::undelete;
 use crate::search::usn;
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -634,6 +635,108 @@ pub extern "C" fn nexus_index_live_status() -> *mut c_char {
     guarded(live_status_value)
 }
 
+// ------------------------------------------------------------------ deleted files (2.0.0)
+
+static UNDELETE: Lazy<RwLock<Arc<BuildControl>>> =
+    Lazy::new(|| RwLock::new(Arc::new(BuildControl::default())));
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UndeleteScanRequest {
+    root: String,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    limit: usize,
+    #[serde(default)]
+    include_overwritten: bool,
+}
+
+/// Lists deleted files still described in a drive's MFT. Needs Administrator rights.
+/// Request: `{"root":"D:\\","query":"report","limit":500,"includeOverwritten":false}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_undelete_scan(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: UndeleteScanRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let ctrl = Arc::new(BuildControl::default());
+        *UNDELETE.write() = ctrl.clone();
+        let opts = undelete::ScanOptions {
+            query: req.query,
+            limit: req.limit,
+            include_overwritten: req.include_overwritten,
+        };
+        match undelete::scan(&req.root, &opts, &ctrl) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+/// Cancels a running deleted-file scan.
+#[no_mangle]
+pub extern "C" fn nexus_undelete_cancel() {
+    UNDELETE.read().cancel.store(true, Ordering::Relaxed);
+}
+
+/// Drive-table records read so far by a running deleted-file scan.
+#[no_mangle]
+pub extern "C" fn nexus_undelete_progress() -> u64 {
+    UNDELETE.read().progress.load(Ordering::Relaxed)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UndeleteRecoverRequest {
+    root: String,
+    record: u64,
+    name: String,
+    destination: String,
+}
+
+/// Recovers one deleted file into a folder on another drive. Never overwrites.
+/// Request: `{"root":"D:\\","record":12345,"name":"report.docx","destination":"E:\\Recovered"}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: UndeleteRecoverRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        match undelete::recover(&req.root, req.record, &req.name, &req.destination) {
+            Ok(result) => {
+                let mut out = serde_json::to_value(result).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -798,6 +901,16 @@ mod tests {
             "the two files have different sizes"
         );
         assert_eq!(call(nexus_index_size_groups, "nope")["ok"], false);
+        assert_eq!(call(nexus_undelete_scan, "nope")["ok"], false);
+        assert_eq!(
+            call(nexus_undelete_scan, r#"{"root":"not a drive"}"#)["ok"],
+            false
+        );
+        let same = call(
+            nexus_undelete_recover,
+            &json!({"root": "C:\\", "record": 1_000_000, "name": "x.txt", "destination": std::env::temp_dir()}).to_string(),
+        );
+        assert_eq!(same["ok"], false, "{same}");
         assert_eq!(
             call(nexus_index_build, r#"{"roots":["Z:\\no\\such"]}"#)["ok"],
             false

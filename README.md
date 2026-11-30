@@ -89,13 +89,13 @@ operations use a throwaway sandbox folder; the Environment Doctor runs on a **de
 |------|----------------|-------------|
 | **File Manager section** | — | New: File Browser, Search, Batch Rename, Smart Organizer, Space Recovery, Environment Doctor, Duplicates, Forensics |
 | File search | — | Rust engine: whole NTFS drives read from the Master File Table (6 million files in about 6 s on a fast SSD), other drives and folders scanned; results while you type (tens of milliseconds); words, wildcards, path terms, exclusions, `ext:` and `file:`/`folder:` filters; sort by name match, size or date; index saved and reloaded |
-| AI assistants | — | `Winhance-FS-MCP.exe`: a read-only MCP server (search, largest files, duplicates, hidden streams, content check, previous versions, Recycle Bin) for Claude Desktop, Claude Code, VS Code, Windsurf, Cursor |
+| AI assistants | — | `Winhance-FS-MCP.exe`: a read-only MCP server (search, largest files, duplicates, hidden streams, content check, previous versions, Recycle Bin, deleted files) for Claude Desktop, Claude Code, VS Code, Windsurf, Cursor |
 | Dual-pane browser | — | F5/F6 copy/move between panes, Explorer-compatible cut/copy/paste, F2 rename with validation, Recycle Bin delete, right-click menu |
 | Batch rename | — | 8 rule types, live preview, conflict detection, undo of the last batch |
 | Folder organizer | — | By type / date / project / size / AI category, preview before moving, undo |
 | Space recovery | — | Finds temp files, AI model folders (LM Studio, Ollama, Hugging Face) and package caches; cleans old temp files; **relocates model folders to another drive** and leaves a link so the apps keep working |
 | Duplicate finder | — | Size → quick hash → SHA-256; keep rules (newest, oldest, shortest path, first folder); never follows junctions or counts hard links; every copy re-verified before it goes to the Recycle Bin |
-| Forensics | — | Hidden NTFS streams (Mark of the Web, hidden data, programs hidden in streams) with preview and removal; content check for encrypted (ransomware) and disguised files by header and entropy; previous versions from Windows snapshots; Recycle Bin search and restore |
+| Forensics | — | Hidden NTFS streams (Mark of the Web, hidden data, programs hidden in streams) with preview and removal; content check for encrypted (ransomware) and disguised files by header and entropy; previous versions from Windows snapshots; Recycle Bin search and restore; deleted files from the drive table, recovered to another drive |
 | Environment variables / PATH | — | Environment Doctor: detects 45 kinds of problems, command conflicts and runtime homes; previewed repairs with backup, verification and automatic rollback |
 | Updates | Checks memstechtips/Winhance | Checks this repository's releases; version history and rollback |
 | Other tooling | — | Python CLI and AI agents (`src/nexus_cli`, `src/nexus_ai`) and an earlier Python MCP server (`src/nexus_mcp`): separate, experimental components |
@@ -165,11 +165,9 @@ Winhance is useful to you, please support its developer:
 | [Environment Doctor](#environment-doctor--available) (environment variables and PATH) | ✅ Available |
 | [Undo / transaction log](#undo-and-safety) | ✅ Available (rename and organize) |
 | [Duplicate Finder](#duplicate-finder--available) | ✅ Available |
-| [Forensics](#forensics--available): hidden streams, content/entropy check, previous versions, Recycle Bin restore | ✅ Available |
+| [Forensics](#forensics--available): hidden streams, content/entropy check, previous versions, Recycle Bin restore, deleted files from the drive table | ✅ Available |
 | [AI model relocation](#space-recovery--available) | ✅ Available (Space Recovery → Relocate Selected) |
 | [MCP server for AI assistants](#mcp-server-for-ai-assistants--available) | ✅ Available (`Winhance-FS-MCP.exe`) |
-| Live index updates (USN journal) | 🚧 Planned: rebuild the index to pick up changes (seconds per drive) |
-| Raw-disk undelete (recovering files already removed from the Recycle Bin by reading the MFT) | 🚧 Planned |
 
 ---
 
@@ -347,9 +345,12 @@ The **Forensics** tab inspects a file or folder. All checks are read-only; remov
 | **Content Check** | Reads each file's header and measures its entropy (randomness, 0–8 bits per byte). Flags **programs disguised as documents** (`holiday.jpg` that is really an `.exe`), **likely encrypted** files — a `.docx`, `.pdf` or `.txt` with no valid header and random content, or a known ransomware extension — and **wrong extensions** (a `.png` that is really a JPEG). |
 | **Previous Versions** | Lists earlier copies of a file or folder kept in Windows snapshots (Volume Shadow Copies, made by System Restore and backups), one row per distinct version, compared with the current file. **Restore a Copy** saves it next to the original; **Replace Current** asks first. Shows which drives have snapshots and opens **System Protection** to turn them on. |
 | **Recycle Bin** | Lists deleted items for every drive with original location, date and size; filter by name; **Restore** puts items back where they were (recreating the folder), **Restore To** puts them elsewhere. Never overwrites an existing file. |
+| **Deleted Files** | Files deleted for good (Shift+Delete, an emptied Recycle Bin) whose entries are still in an NTFS drive's file table (MFT), newest first, with the folder they were in, size, date and whether they can come back: **Recoverable**, **Partly recoverable** (some of the space now holds other files or reads back blank), **Erased by the drive**, **Overwritten** or **Cannot recover** (compressed or encrypted files). **Recover To...** copies the ticked files to a folder on another drive and never overwrites. Needs Administrator rights; read-only on the scanned drive. |
 
-Not included: recovering files that were already removed from the Recycle Bin by reading raw disk structures
-(MFT). Look in **Previous Versions** for those.
+**About SSDs:** after a delete, Windows tells an SSD the space is free (TRIM) and most SSDs erase it within
+seconds. Deleted Files says so instead of handing back a file of blank bytes. Recovery works best on hard
+drives, USB sticks and memory cards, and right after the delete. Files with an earlier copy in Windows snapshots
+can also be found in **Previous Versions**.
 
 ---
 
@@ -358,8 +359,8 @@ Not included: recovering files that were already removed from the Recycle Bin by
 `Winhance-FS-MCP.exe` (one self-contained file from the release zip) is a read-only
 [Model Context Protocol](https://modelcontextprotocol.io) server. It gives Claude Desktop, Claude Code, VS Code,
 Windsurf, Cursor and other assistants these tools: `search_files`, `largest_files`, `search_index_status`,
-`build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions` and
-`recycle_bin`. It shares the app's search index and never changes, moves or deletes files; the only thing it
+`build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions`,
+`recycle_bin` and `deleted_files`. It shares the app's search index and never changes, moves or deletes files; the only thing it
 writes is that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`).
 Results can include file names, paths, hashes, original paths of deleted items and the download source URLs
 that Windows records on downloaded files.

@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Winhance.Core.Features.FileManager.Interfaces;
+
+/// <summary>How much of a deleted file can still be read back.</summary>
+public enum DeletedFileVerdict
+{
+    /// <summary>None of its space was reused (or the data is inside the drive table record).</summary>
+    Recoverable,
+
+    /// <summary>Some of its space now belongs to other files, or reads back blank: the copy will have damaged parts.</summary>
+    Partial,
+
+    /// <summary>All of its space was reused by other files.</summary>
+    Overwritten,
+
+    /// <summary>The record cannot be recovered from (compressed, encrypted, or split across records).</summary>
+    Unsupported,
+
+    /// <summary>The drive erased the freed space (SSD TRIM): nothing is left to recover.</summary>
+    Erased,
+}
+
+/// <summary>A deleted file still described in a drive's Master File Table.</summary>
+public sealed record DeletedFile(
+    long Record,
+    string Name,
+    string Path,
+    bool FolderKnown,
+    bool FolderDeleted,
+    long Size,
+    DateTime? Modified,
+    DeletedFileVerdict Verdict,
+    string? Reason,
+    long ReusedClusters,
+    long TotalClusters)
+{
+    public bool CanRecover => Verdict is DeletedFileVerdict.Recoverable or DeletedFileVerdict.Partial;
+}
+
+public sealed record DeletedFileScanOptions
+{
+    /// <summary>Part of the name or old path (case-insensitive); empty for every deleted file.</summary>
+    public string Query { get; init; } = string.Empty;
+
+    public int Limit { get; init; } = 1000;
+
+    /// <summary>Also list files whose space was entirely reused.</summary>
+    public bool IncludeOverwritten { get; init; }
+}
+
+public sealed record DeletedFileScan(
+    string Drive,
+    IReadOnlyList<DeletedFile> Files,
+    int Total,
+    bool Truncated,
+    long RecordsScanned,
+    string? Error = null)
+{
+    public bool Success => Error == null;
+}
+
+public sealed record DeletedFileRecovery(
+    bool Success,
+    string? Path,
+    long Bytes,
+    DeletedFileVerdict Verdict,
+    long ReusedClusters,
+    long BlankClusters,
+    string? Error);
+
+/// <summary>
+/// Lists files deleted from an NTFS drive whose drive-table records are still there, and copies them back to a folder
+/// on a different drive. Reads the drive directly (needs Administrator rights) and never writes to it.
+/// </summary>
+public interface IDeletedFileService
+{
+    /// <summary>Ready NTFS drives that can be scanned, e.g. <c>C:\</c>.</summary>
+    IReadOnlyList<string> ScannableDrives();
+
+    Task<DeletedFileScan> ScanAsync(string drive, DeletedFileScanOptions options, IProgress<long>? recordsRead = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// Copies the deleted file into <paramref name="destinationFolder"/>, which must be on another drive (writing to the same
+    /// drive could overwrite the very space being recovered). An existing file is never replaced.
+    /// </summary>
+    Task<DeletedFileRecovery> RecoverAsync(string drive, DeletedFile file, string destinationFolder, CancellationToken ct = default);
+
+    /// <summary>True when the folder is on the given drive (mount points included).</summary>
+    bool IsOnDrive(string folder, string drive);
+}

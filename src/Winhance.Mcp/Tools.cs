@@ -405,7 +405,7 @@ public sealed class SearchTools(SearchIndexHolder index)
 }
 
 [McpServerToolType]
-public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensicsService forensics)
+public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensicsService forensics, IDeletedFileService deletedFiles)
 {
     [McpServerTool(Name = "find_duplicates", Title = "Find duplicate files", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Finds files with identical content (size, quick hash, then SHA-256) in one or more folders and reports the space " +
@@ -603,6 +603,49 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
                 deleted = i.Deleted.ToString("yyyy-MM-dd HH:mm"),
                 size = Out.Size(i.Size),
                 type = i.IsFolder ? "folder" : "file",
+            }),
+        });
+    }
+
+    [McpServerTool(Name = "deleted_files", Title = "Deleted files still on a drive", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Lists files deleted from an NTFS drive (also emptied from the Recycle Bin or Shift+Deleted) whose entries are " +
+                 "still in the drive's file table, newest first, with their old path, size, date and whether they can be " +
+                 "recovered: 'recoverable', 'partial' (some space reused or blank), 'erased' (an SSD wiped the freed space, " +
+                 "common within seconds on SSDs), 'overwritten' or 'unsupported'. Reads the drive directly: needs " +
+                 "Administrator rights. Read-only: to recover, use Forensics > Deleted files in Winhance-FS, which saves to " +
+                 "another drive.")]
+    public async Task<string> DeletedFiles(
+        [Description("Drive to read, e.g. \"C:\\\\\" or \"E:\".")] string drive,
+        [Description("Only files whose name or old path contains this text (optional).")] string? filter = null,
+        [Description("Also list files whose space was entirely reused (default false).")] bool includeOverwritten = false,
+        [Description("Maximum files (default 50).")] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var scan = await deletedFiles.ScanAsync(
+            drive,
+            new DeletedFileScanOptions { Query = filter?.Trim() ?? string.Empty, Limit = Math.Clamp(limit, 1, 1000), IncludeOverwritten = includeOverwritten },
+            null,
+            cancellationToken);
+        if (!scan.Success)
+        {
+            return Out.Error(scan.Error!, "Reading a drive's file table needs Administrator rights and an NTFS drive.");
+        }
+
+        return Out.Json(new
+        {
+            drive = scan.Drive,
+            matching = scan.Total,
+            shown = scan.Files.Count,
+            recordsRead = scan.RecordsScanned,
+            files = scan.Files.Select(f => new
+            {
+                f.Name,
+                f.Path,
+                deleted = f.FolderDeleted ? "with its folder" : null,
+                modified = f.Modified?.ToString("yyyy-MM-dd HH:mm"),
+                size = Out.Size(f.Size),
+                recovery = f.Verdict.ToString().ToLowerInvariant(),
+                why = f.Reason,
             }),
         });
     }

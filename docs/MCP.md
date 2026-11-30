@@ -71,9 +71,10 @@ Restart the assistant after editing its configuration.
 | `check_file_contents` | Programs disguised as documents, files that look encrypted (ransomware sign), wrong extensions. | "Check Documents for encrypted or disguised files" |
 | `previous_versions` | Earlier copies of a file or folder in Windows snapshots (System Restore, backups). | "Are there older versions of report.docx?" |
 | `recycle_bin` | Deleted items on every drive with original location, date and size. | "What did I delete yesterday?" |
+| `deleted_files` | Files deleted for good (Shift+Delete, emptied bin) still in an NTFS drive's file table, with their old path and whether they can be recovered (`recoverable`, `partial`, `erased` by an SSD, `overwritten`, `unsupported`). Needs Administrator rights. | "Can I still get back the report I Shift+Deleted from E: this morning?" |
 
-To delete duplicates, remove hidden streams or restore files, use the Winhance-FS app (Duplicates and Forensics
-tabs). It previews, asks first and uses the Recycle Bin.
+To delete duplicates, remove hidden streams, restore or recover files, use the Winhance-FS app (Duplicates and
+Forensics tabs). It previews, asks first and uses the Recycle Bin.
 
 ## The search index
 

@@ -16,12 +16,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 {
     /// <summary>
     /// Forensics: hidden NTFS streams (incl. "downloaded from the internet" markers), content checks for encrypted or
-    /// disguised files, previous versions from Windows snapshots, and Recycle Bin recovery.
+    /// disguised files, previous versions from Windows snapshots, Recycle Bin recovery, and deleted files still in a drive's
+    /// file table.
     /// Scans are read-only; removing streams and restoring files always ask first and never overwrite silently.
     /// </summary>
     public partial class ForensicsViewModel : ObservableObject
     {
         private readonly IForensicsService? _forensics;
+        private readonly IDeletedFileService? _deletedFiles;
         private readonly object _sync = new();
         private string _streamsSummary = string.Empty;
         private string _contentSummary = string.Empty;
@@ -35,10 +37,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             RecycleView = CollectionViewSource.GetDefaultView(RecycleItems);
         }
 
-        public ForensicsViewModel(IForensicsService? forensics)
+        public ForensicsViewModel(IForensicsService? forensics, IDeletedFileService? deletedFiles = null)
         {
             _forensics = forensics;
-            foreach (var collection in new System.Collections.IEnumerable[] { Streams, Inspections, Protection, Versions, RecycleItems })
+            _deletedFiles = deletedFiles;
+            foreach (var collection in new System.Collections.IEnumerable[] { Streams, Inspections, Protection, Versions, RecycleItems, DeletedItems })
             {
                 BindingOperations.EnableCollectionSynchronization(collection, _sync); // results may arrive off the UI thread
             }

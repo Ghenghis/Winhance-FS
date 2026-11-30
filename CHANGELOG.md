@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased] - 2.0.0
+
+2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use).
+
+### Added
+- **Deleted files** (Forensics → Deleted Files): files deleted for good whose entries are still in an NTFS
+  drive's file table, newest first, with the folder they were in (rebuilt through deleted folders too), size,
+  date and an honest verdict: recoverable, partly recoverable (space reused by other files or reading back
+  blank), erased by the drive (SSD TRIM, detected by sampling the space), overwritten, or cannot recover
+  (compressed, encrypted or split records). **Recover To...** copies files to a folder on another drive only,
+  re-checks that the entry still describes the same file, never overwrites, and refuses a copy that would be
+  all blank. Engine: `undelete.rs` (`nexus_undelete_scan` / `_recover` / `_cancel` / `_progress`); the raw MFT
+  reader is shared through `Mft`.
+- MCP tool `deleted_files` (read-only).
+
 ## [1.9.0] - 2026-11-30
 
 Live index and space: the search index keeps itself up to date, and finding what to clean up gets a space map,
