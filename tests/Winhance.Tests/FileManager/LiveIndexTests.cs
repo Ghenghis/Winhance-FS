@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Winhance.Core.Features.FileManager.Interfaces;
@@ -99,5 +100,44 @@ public sealed class LiveIndexTests : IDisposable
 
         mine.IsOtherBuildSaved().Should().BeTrue();
         other.IsOtherBuildSaved().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_Watcher_Ignores_Its_Own_Checkpoints_And_Reloads_Another_Build_From_The_Same_Second()
+    {
+        var mine = new NexusIndexerService(null, IndexFile);
+        await mine.BuildIndexAsync(new[] { Path.Combine(_root, "data") });
+        await mine.StartLiveUpdatesAsync(); // starts the index-file watcher
+        var reloads = 0;
+        mine.IndexChanged += (_, _) => Interlocked.Increment(ref reloads);
+        try
+        {
+            // Our own checkpoint: the same build written again.
+            var own = File.ReadAllBytes(IndexFile);
+            File.WriteAllBytes(IndexFile, own);
+            await Task.Delay(3000);
+            reloads.Should().Be(0, "a save of this build is never reloaded");
+
+            // Another program's build, given exactly the same build time as ours: only the build id differs.
+            var otherFile = Path.Combine(_root, "other", "search-index.bin");
+            await new NexusIndexerService(null, otherFile).BuildIndexAsync(new[] { Path.Combine(_root, "data") });
+            var other = File.ReadAllBytes(otherFile);
+            Array.Copy(own, 8, other, 8, 8); // same "built" seconds
+            BitConverter.ToInt64(other, 8).Should().Be(BitConverter.ToInt64(own, 8));
+            BitConverter.ToUInt64(other, 24).Should().NotBe(BitConverter.ToUInt64(own, 24));
+            File.WriteAllBytes(IndexFile, other);
+
+            for (var n = 0; n < 50 && Volatile.Read(ref reloads) == 0; n++)
+            {
+                await Task.Delay(200);
+            }
+
+            reloads.Should().Be(1, "a different build from the same second is loaded");
+            mine.IsOtherBuildSaved().Should().BeFalse("what is loaded is now the saved build");
+        }
+        finally
+        {
+            mine.StopLiveUpdates();
+        }
     }
 }
