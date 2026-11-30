@@ -81,7 +81,9 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
 
         ui('setnamed', Name='Deleted file name contains', Value=prefix)
         ui('btnname', Value='Find Deleted Files')
-        done = wait(lambda: status() != '' and 'Reading the file table' not in status(), timeout=120, step=2)
+        # The scan's own result text (the section tab "Deleted Files (N)" matches status() before any scan).
+        finished = ('deleted file(s)', 'No deleted files', 'Could not read')
+        done = wait(lambda: any(t in status() for t in finished), timeout=120, step=2)
         msg = status()
         listed = [n for n in names(SB[:3]) if prefix in n]
         check('files deleted for good are found in the drive table with their folder',

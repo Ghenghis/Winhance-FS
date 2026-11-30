@@ -120,7 +120,8 @@ pub fn is_noise(path: &str, hidden: bool) -> bool {
     }
     let p = path.to_lowercase();
     let rest = p.get(2..).unwrap_or(&p); // after "C:"
-    const FOLDERS: [&str; 16] = [
+                                         // System folders are noise only at the drive root: a project can have its own "windows" or "recovery" folder.
+    const ROOT_FOLDERS: [&str; 10] = [
         "\\windows\\",
         "\\windows.old\\",
         "\\program files\\",
@@ -130,17 +131,19 @@ pub fn is_noise(path: &str, hidden: bool) -> bool {
         "\\system volume information\\",
         "\\$extend\\",
         "\\recovery\\",
+        "\\msocache\\",
+    ];
+    // Tool and app-data folders are noise at any depth.
+    const ANY_FOLDERS: [&str; 6] = [
         "\\appdata\\",
         "\\.git\\",
         "\\node_modules\\",
         "\\__pycache__\\",
         "\\.vs\\",
         "\\.cache\\",
-        "\\msocache\\",
     ];
-    if FOLDERS
-        .iter()
-        .any(|f| rest.starts_with(f) || rest.contains(f))
+    if ROOT_FOLDERS.iter().any(|f| rest.starts_with(f))
+        || ANY_FOLDERS.iter().any(|f| rest.contains(f))
     {
         return true;
     }
@@ -345,6 +348,9 @@ mod tests {
             r"C:\Users\Me\Downloads\movie.mkv",
             r"D:\Photos\2026\beach.jpg",
             r"E:\Backup\windows-notes.txt",
+            r"D:\code\app\windows\main.cpp", // a project's own "windows" folder (Flutter and others)
+            r"D:\Docs\Recovery\notes.txt",
+            r"D:\Work\Program Files\list.xlsx",
             r"C:\Temp\scratch\notes.txt", // the user's own folder; Windows' temp folders are below AppData or Windows
         ] {
             assert!(!is_noise(p, false), "{p}");
