@@ -53,11 +53,33 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap))]
         private string _mode = "Analyze";
 
-        public bool ShowAnalyze => Mode == "Analyze";
+        // The section buttons are RadioButtons bound TwoWay to these, so keyboard, screen readers and UI Automation
+        // (which check a radio button without clicking it) switch the section too.
+        public bool ShowAnalyze
+        {
+            get => Mode == "Analyze";
+            set => SetModeIf(value, "Analyze");
+        }
 
-        public bool ShowCleanup => Mode == "Cleanup";
+        public bool ShowCleanup
+        {
+            get => Mode == "Cleanup";
+            set => SetModeIf(value, "Cleanup");
+        }
 
-        public bool ShowSpaceMap => Mode == "Map";
+        public bool ShowSpaceMap
+        {
+            get => Mode == "Map";
+            set => SetModeIf(value, "Map");
+        }
+
+        private void SetModeIf(bool selected, string mode)
+        {
+            if (selected)
+            {
+                Mode = mode;
+            }
+        }
 
         /// <summary>Gets or sets the cleanup suggestions (1.9.0).</summary>
         public CleanupViewModel? Cleanup { get; set; }

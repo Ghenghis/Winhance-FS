@@ -119,4 +119,20 @@ public sealed class SpaceMapTests : IDisposable
         vm.Status.Should().Contain("Select", "the summed-up rest is not one item");
         Directory.Delete(bin, recursive: true);
     }
+
+    [Fact]
+    public void Space_Recovery_Sections_Switch_From_Their_Radio_Buttons()
+    {
+        var vm = new SpaceRecoveryViewModel(null) { SpaceMap = new SpaceMapViewModel(null, null, null) };
+        vm.ShowAnalyze.Should().BeTrue();
+
+        vm.ShowCleanup = true; // what checking the radio button by keyboard or UI Automation does
+        vm.Mode.Should().Be("Cleanup");
+        vm.ShowAnalyze.Should().BeFalse();
+
+        vm.ShowCleanup = false; // the group unchecks the old button: ignored
+        vm.ShowSpaceMap = true;
+        vm.Mode.Should().Be("Map");
+        vm.ShowSpaceMap.Should().BeTrue();
+    }
 }

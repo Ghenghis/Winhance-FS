@@ -49,6 +49,9 @@ switch ($Action) {
   }
   'btnname' {
     $bs = @(All $root $CT::Button | Where-Object { $_.Current.Name -eq $Value })
+    # Prefer buttons that are on screen (a collapsed template, e.g. a finished transfer's conflict choices, can still be listed)
+    $shown = @($bs | Where-Object { -not $_.Current.IsOffscreen })
+    if ($shown.Count -gt $Index) { $bs = $shown }
     if ($bs.Count -le $Index) { "NOT FOUND button '$Value' #$Index"; exit 1 }
     try { $bs[$Index].SetFocus() } catch {}
     (Pat $bs[$Index] ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "invoked '$Value' #$Index"
@@ -142,6 +145,12 @@ public static class M {
     $want = if ($Value -eq 'on') { 'On' } else { 'Off' }
     $n = 0; while ($tp.Current.ToggleState.ToString() -ne $want -and $n -lt 3) { $tp.Toggle(); $n++ }
     "checkbox '$Name' = $($tp.Current.ToggleState)"
+  }
+  'radio' {
+    # Select the radio button whose accessible name is $Name
+    $r = All $root $CT::RadioButton | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+    if (-not $r) { "NOT FOUND radio '$Name'"; exit 1 }
+    (Pat $r ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select(); "radio '$Name' selected"
   }
   'checks' { foreach ($c in (All $root $CT::CheckBox)) { $tp = Pat $c ([System.Windows.Automation.TogglePattern]::Pattern); "$($c.Current.Name) = $(if($tp){$tp.Current.ToggleState})" } }
   'texts' { foreach ($t in (All $root $CT::Text)) { $n = $t.Current.Name; if ($n -match $Value) { $n } } }
