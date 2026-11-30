@@ -7,7 +7,14 @@ using Xunit;
 
 namespace Winhance.Tests.FileManager;
 
+/// <summary>The race tests set static hooks in SafeDirectoryCopy, so nothing else may run at the same time.</summary>
+[CollectionDefinition("SafeDirectoryCopyHooks", DisableParallelization = true)]
+public class SafeDirectoryCopyHooksCollection
+{
+}
+
 /// <summary>1.6.0: folder copy/move used by F5/F6 and paste never follows links and never loses the source.</summary>
+[Collection("SafeDirectoryCopyHooks")]
 public class SafeDirectoryCopyTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "winhance-safecopy-" + Guid.NewGuid().ToString("N"));
@@ -113,6 +120,59 @@ public class SafeDirectoryCopyTests : IDisposable
         act.Should().Throw<IOException>().WithMessage("*already exists*");
         File.ReadAllText(Path.Combine(dst, "someone-elses.txt")).Should().Be("keep me");
         File.Exists(Path.Combine(_root, "src", "a.txt")).Should().BeTrue("the source stays when nothing was moved");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_FailedMove_KeepsFilesAConcurrentCopyWroteIntoTheDestination()
+    {
+        // Review fix: cleanup after a failed move deleted the reserved folder recursively, including files another
+        // operation had written into it meanwhile.
+        var dst = Path.Combine(_root, "dst");
+        SafeDirectoryCopy.AfterReserveForTests = d =>
+        {
+            File.WriteAllText(Path.Combine(d, "other-op.txt"), "theirs");
+            File.WriteAllText(Path.Combine(d, "a.txt"), "theirs too"); // makes the move's own copy of a.txt fail
+        };
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), dst);
+            act.Should().Throw<IOException>();
+        }
+        finally
+        {
+            SafeDirectoryCopy.AfterReserveForTests = null;
+        }
+
+        File.ReadAllText(Path.Combine(dst, "other-op.txt")).Should().Be("theirs");
+        File.ReadAllText(Path.Combine(dst, "a.txt")).Should().Be("theirs too");
+        File.ReadAllText(Path.Combine(_root, "src", "a.txt")).Should().Be("aaaa", "the source is untouched");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_KeepsASourceFileReplacedBySameSizeContentDuringTheMove()
+    {
+        // Review fix: removal compared only path and size, so a different same-size file was deleted.
+        var srcFile = Path.Combine(_root, "src", "a.txt");
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ =>
+        {
+            File.Delete(srcFile);
+            File.WriteAllText(srcFile, "zzzz"); // same 4 bytes, different file
+        };
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), Path.Combine(_root, "dst"));
+            act.Should().Throw<IOException>().WithMessage("*kept*");
+        }
+        finally
+        {
+            SafeDirectoryCopy.BeforeRemoveSourceForTests = null;
+        }
+
+        File.ReadAllText(srcFile).Should().Be("zzzz", "the replacement was never copied, so it must not be deleted");
+        File.ReadAllText(Path.Combine(_root, "dst", "a.txt")).Should().Be("aaaa");
+        File.Exists(Path.Combine(_root, "src", "sub", "b.txt")).Should().BeFalse("unchanged copied files are still moved");
     }
 
     [Fact]

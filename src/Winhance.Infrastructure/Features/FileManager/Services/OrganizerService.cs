@@ -181,6 +181,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                                 _logService.Log(LogLevel.Debug, $"Moved: {item.FileName} -> {category.Name}");
                             }
                         }
+                        catch (OperationCanceledException)
+                        {
+                            throw; // cancellation (also inside Task.Run) is handled once, below, with the undo record
+                        }
                         catch (Exception ex)
                         {
                             errors.Add($"{item.FileName}: {ex.Message}");

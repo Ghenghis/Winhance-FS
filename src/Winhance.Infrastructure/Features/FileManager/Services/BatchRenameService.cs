@@ -204,6 +204,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
                         _logService.Log(LogLevel.Info, $"Renamed: {preview.OriginalName} -> {preview.NewName}");
                     }
+                    catch (OperationCanceledException)
+                    {
+                        throw; // cancellation (also inside Task.Run) is handled once, below, with the undo record
+                    }
                     catch (Exception ex)
                     {
                         errors.Add(new RenameError

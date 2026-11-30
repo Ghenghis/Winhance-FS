@@ -147,6 +147,52 @@ public class FileManagerRegressionTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public async Task Organizer_CancelledAfterAMove_ThrowsWithTheUndoRecord_AndUndoRestoresIt()
+    {
+        // Review fix: a cancelled run saved its undo record but the caller never got the ID; and a cancel caught
+        // inside the per-file handling was reported as a failed file instead of a cancellation.
+        var a = MakeFile("a.pdf");
+        var b = MakeFile("b.pdf");
+        var docs = Path.Combine(_dir, "Documents");
+        var plan = new OrganizationPlan
+        {
+            SourcePath = _dir,
+            Categories = new[]
+            {
+                new OrganizationCategory
+                {
+                    Name = "Documents",
+                    DestinationFolder = docs,
+                    Items = new[]
+                    {
+                        new OrganizationItem { SourcePath = a, DestinationPath = Path.Combine(docs, "a.pdf"), FileName = "a.pdf" },
+                        new OrganizationItem { SourcePath = b, DestinationPath = Path.Combine(docs, "b.pdf"), FileName = "b.pdf" },
+                    },
+                },
+            },
+        };
+
+        using var cts = new CancellationTokenSource();
+        var log = new Mock<ILogService>();
+        log.Setup(l => l.Log(Winhance.Core.Features.Common.Enums.LogLevel.Debug, It.Is<string>(m => m.StartsWith("Moved:")), It.IsAny<Exception?>()))
+           .Callback(() => cts.Cancel()); // cancel right after the first move
+        var service = new OrganizerService(log.Object);
+
+        var act = () => service.ExecuteAsync(plan, cts.Token);
+        var thrown = (await act.Should().ThrowAsync<OperationCanceledException>()).Which;
+
+        var id = thrown.Data[OrganizerService.TransactionIdKey] as string;
+        id.Should().NotBeNullOrEmpty("one file was moved before the cancel");
+        ((OrganizationResult)thrown.Data[OrganizerService.ResultKey]!).FilesOrganized.Should().Be(1);
+        File.Exists(a).Should().BeFalse();
+        File.Exists(b).Should().BeTrue("the second file was not moved");
+
+        (await service.UndoAsync(id!)).FilesOrganized.Should().Be(1);
+        File.Exists(a).Should().BeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public async Task Organizer_ErrorPartWayThrough_StillSavesUndo_AndUndoRestoresMovedFiles()
     {
         // Regression (1.6.0): an error outside the per-file handling (here: the second category's folder
