@@ -4,6 +4,7 @@
 //! `nexus_free_string`. Functions never unwind across the boundary: a panic becomes `{"ok":false,...}`.
 
 use crate::search::name_index::{BuildControl, NameIndex, Query, SortBy};
+use crate::search::usn;
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use serde::Deserialize;
@@ -52,7 +53,7 @@ unsafe fn input<'a>(ptr: *const c_char) -> Result<&'a str, Value> {
 fn info(index: &NameIndex) -> Value {
     json!({
         "ok": true,
-        "entries": index.len(),
+        "entries": index.live_len(),
         "files": index.file_count(),
         "folders": index.folder_count(),
         "built": index.built,
@@ -302,6 +303,291 @@ pub unsafe extern "C" fn nexus_index_size_groups(request: *const c_char) -> *mut
     })
 }
 
+// ------------------------------------------------------------------ live updates (1.9.0)
+
+/// How live updates are doing, per root.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LiveRoot {
+    path: String,
+    live: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LiveStatus {
+    running: bool,
+    roots: Vec<LiveRoot>,
+    /// Journal records that changed the index since live updates started.
+    changes: u64,
+    /// Unix seconds of the last change applied (0: none yet).
+    last_change: i64,
+    /// Unix seconds of the last save (0: none yet).
+    saved: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+struct Live {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
+    status: Arc<parking_lot::Mutex<LiveStatus>>,
+}
+
+static LIVE: Lazy<parking_lot::Mutex<Option<Live>>> = Lazy::new(|| parking_lot::Mutex::new(None));
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// The live-update loop: every `interval`, reads each drive's change journal from where the index left off,
+/// applies the changes to the loaded index (copy-on-write under the index lock, so searches never see half a
+/// batch), compacts when deleted entries pile up, and saves at most every `save_every`.
+fn live_loop(
+    save_to: Option<std::path::PathBuf>,
+    interval: std::time::Duration,
+    save_every: std::time::Duration,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    status: Arc<parking_lot::Mutex<LiveStatus>>,
+) {
+    let mut seen: *const NameIndex = std::ptr::null();
+    let mut readers: Vec<Option<usn::Reader>> = Vec::new();
+    let mut maps = Vec::new();
+    let mut dirty = false;
+    let mut last_save = std::time::Instant::now();
+    let save = |status: &parking_lot::Mutex<LiveStatus>| {
+        if let (Some(path), Some(index)) = (save_to.as_deref(), INDEX.read().clone()) {
+            match index.save(path) {
+                Ok(()) => status.lock().saved = now(),
+                Err(e) => status.lock().error = Some(format!("The index could not be saved: {e}")),
+            }
+        }
+    };
+    while !stop.load(Ordering::Relaxed) {
+        let current = INDEX.read().clone();
+        let Some(current) = current else {
+            seen = std::ptr::null();
+            readers.clear();
+            status.lock().roots.clear();
+            sleep_unless(&stop, interval);
+            continue;
+        };
+        if Arc::as_ptr(&current) != seen {
+            // A new index (built, loaded, or compacted here): open each drive's journal again.
+            maps = current.key_maps();
+            readers.clear();
+            let mut roots = Vec::new();
+            for root in &current.roots {
+                let (reader, reason) = match root.journal {
+                    None if root.method == "mft" => (None, Some("the index was saved by an older version: rebuild it to turn on live updates".to_string())),
+                    None => (None, Some("live updates need a whole NTFS drive read from its drive table (as Administrator)".to_string())),
+                    Some(_) => match usn::Reader::open(&root.path) {
+                        Ok(r) => (Some(r), None),
+                        Err(e) => (None, Some(e.to_string())),
+                    },
+                };
+                roots.push(LiveRoot {
+                    path: root.path.clone(),
+                    live: reader.is_some(),
+                    reason,
+                });
+                readers.push(reader);
+            }
+            status.lock().roots = roots;
+            seen = Arc::as_ptr(&current);
+        }
+
+        let mut batches = Vec::new();
+        for (pos, reader) in readers.iter_mut().enumerate() {
+            let (Some(r), Some(journal)) = (reader.as_ref(), current.roots[pos].journal) else {
+                continue;
+            };
+            match r.read(journal, 8 << 20) {
+                Ok(outcome) if outcome.next_usn != journal.next_usn => {
+                    batches.push((pos, journal.id, outcome))
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    *reader = None;
+                    let mut st = status.lock();
+                    if let Some(root) = st.roots.get_mut(pos) {
+                        root.live = false;
+                        root.reason = Some(format!(
+                            "{e}: rebuild the index to turn live updates on again"
+                        ));
+                    }
+                }
+            }
+        }
+        drop(current);
+
+        if !batches.is_empty() {
+            let mut guard = INDEX.write();
+            if let Some(arc) = guard.as_mut().filter(|a| Arc::as_ptr(a) == seen) {
+                let index = Arc::make_mut(arc); // copies only while a search still holds the old one
+                let mut applied = 0usize;
+                for (pos, id, outcome) in &batches {
+                    applied += index.apply_changes(*pos, &mut maps[*pos], &outcome.changes);
+                    index.roots[*pos].journal = Some(usn::Journal {
+                        id: *id,
+                        next_usn: outcome.next_usn,
+                    });
+                }
+                if index.garbage() > 0.2 {
+                    *index = index.compacted();
+                    maps = index.key_maps();
+                }
+                seen = Arc::as_ptr(arc);
+                dirty = true;
+                if applied > 0 {
+                    let mut st = status.lock();
+                    st.changes += applied as u64;
+                    st.last_change = now();
+                }
+            }
+        }
+
+        if dirty && last_save.elapsed() >= save_every {
+            save(&status);
+            dirty = false;
+            last_save = std::time::Instant::now();
+        }
+        sleep_unless(&stop, interval);
+    }
+    if dirty {
+        save(&status);
+    }
+    status.lock().running = false;
+}
+
+fn sleep_unless(stop: &std::sync::atomic::AtomicBool, total: std::time::Duration) {
+    let step = std::time::Duration::from_millis(100);
+    let mut slept = std::time::Duration::ZERO;
+    while slept < total && !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(step);
+        slept += step;
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LiveRequest {
+    /// Where the updated index is saved (the same file the app loads at start).
+    #[serde(default)]
+    save_to: Option<String>,
+    #[serde(default = "default_interval")]
+    interval_ms: u64,
+    #[serde(default = "default_save_every")]
+    save_every_seconds: u64,
+}
+
+fn default_interval() -> u64 {
+    2000
+}
+
+fn default_save_every() -> u64 {
+    60
+}
+
+fn live_status_value() -> Value {
+    let live = LIVE.lock();
+    let status = live
+        .as_ref()
+        .map(|l| l.status.lock().clone())
+        .unwrap_or_default();
+    let mut out = serde_json::to_value(status).unwrap_or_else(|_| json!({}));
+    out["ok"] = json!(true);
+    out
+}
+
+/// Starts keeping the loaded index up to date from the drives' change journals (whole NTFS drives read from
+/// the drive table; needs Administrator rights). Request: `{"saveTo":"...\\index.bin","intervalMs":2000}`.
+/// Starting again while running only returns the status. Reply: the status (see `nexus_index_live_status`).
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_live_start(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: LiveRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        {
+            let mut live = LIVE.lock();
+            let running = live.as_ref().is_some_and(|l| !l.thread.is_finished());
+            if !running {
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let status = Arc::new(parking_lot::Mutex::new(LiveStatus {
+                    running: true,
+                    ..Default::default()
+                }));
+                let (s2, st2) = (stop.clone(), status.clone());
+                let save_to = req
+                    .save_to
+                    .filter(|p| !p.is_empty())
+                    .map(std::path::PathBuf::from);
+                let interval = std::time::Duration::from_millis(req.interval_ms.clamp(200, 60_000));
+                let save_every =
+                    std::time::Duration::from_secs(req.save_every_seconds.clamp(5, 3600));
+                let thread =
+                    std::thread::Builder::new()
+                        .name("nexus-live".into())
+                        .spawn(move || {
+                            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                live_loop(save_to, interval, save_every, s2, st2.clone())
+                            }));
+                            st2.lock().running = false;
+                        });
+                match thread {
+                    Ok(thread) => {
+                        *live = Some(Live {
+                            stop,
+                            thread,
+                            status,
+                        })
+                    }
+                    Err(e) => return failure(format!("Live updates could not start: {e}")),
+                }
+            }
+        }
+        // Give the loop a moment to open the journals so the reply already says which drives are live.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        live_status_value()
+    })
+}
+
+/// Stops live updates (saving pending changes first). Reply: the last status.
+#[no_mangle]
+pub extern "C" fn nexus_index_live_stop() -> *mut c_char {
+    guarded(|| {
+        let live = LIVE.lock().take();
+        if let Some(live) = live {
+            live.stop.store(true, Ordering::Relaxed);
+            let _ = live.thread.join();
+            let mut out =
+                serde_json::to_value(live.status.lock().clone()).unwrap_or_else(|_| json!({}));
+            out["ok"] = json!(true);
+            return out;
+        }
+        json!({ "ok": true, "running": false, "roots": [] })
+    })
+}
+
+/// Live-update status: `{"ok":true,"running":true,"roots":[{path,live,reason}],"changes":N,"lastChange":..,"saved":..}`.
+#[no_mangle]
+pub extern "C" fn nexus_index_live_status() -> *mut c_char {
+    guarded(live_status_value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,6 +648,32 @@ mod tests {
             &json!({ "path": dir.path() }).to_string(),
         );
         assert_eq!(inside["results"][0]["name"], "Quarterly Report.xlsx");
+        let live = call(nexus_index_live_start, r#"{"intervalMs":200}"#);
+        assert_eq!(live["ok"], true, "{live}");
+        assert_eq!(live["running"], true);
+        assert_eq!(
+            live["roots"][0]["live"], false,
+            "a scanned folder has no change journal"
+        );
+        assert!(live["roots"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("NTFS drive"));
+        let status: Value = {
+            let ptr = nexus_index_live_status();
+            let text = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
+            crate::ffi::nexus_free_string(ptr);
+            serde_json::from_str(&text).unwrap()
+        };
+        assert_eq!(status["running"], true);
+        let stopped: Value = {
+            let ptr = nexus_index_live_stop();
+            let text = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
+            crate::ffi::nexus_free_string(ptr);
+            serde_json::from_str(&text).unwrap()
+        };
+        assert_eq!(stopped["running"], false);
+
         let groups = call(nexus_index_size_groups, r#"{"minSize":1}"#);
         assert_eq!(groups["ok"], true, "{groups}");
         assert_eq!(
