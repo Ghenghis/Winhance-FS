@@ -4,7 +4,9 @@
 //! `nexus_free_string`. Functions never unwind across the boundary: a panic becomes `{"ok":false,...}`.
 
 use crate::search::activity;
+use crate::search::content::{self, ContentIndex, ContentQuery};
 use crate::search::name_index::{BuildControl, NameIndex, Query, SortBy};
+use crate::search::ocr;
 use crate::search::undelete;
 use crate::search::usn;
 use once_cell::sync::Lazy;
@@ -13,9 +15,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
-use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 static INDEX: Lazy<RwLock<Option<Arc<NameIndex>>>> = Lazy::new(|| RwLock::new(None));
 static CONTROL: Lazy<RwLock<Arc<BuildControl>>> =
@@ -852,6 +855,249 @@ pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut 
     })
 }
 
+// ----- search inside files (content index) -----
+
+static CONTENT_CONTROL: Lazy<RwLock<Arc<content::BuildControl>>> =
+    Lazy::new(|| RwLock::new(Arc::new(content::BuildControl::default())));
+static CONTENT_BUILDING: AtomicBool = AtomicBool::new(false);
+
+/// The loaded content index, kept while its file is unchanged (size and time).
+type ContentCache = Option<(PathBuf, (Option<SystemTime>, u64), Arc<ContentIndex>)>;
+static CONTENT_CACHE: Lazy<parking_lot::Mutex<ContentCache>> =
+    Lazy::new(|| parking_lot::Mutex::new(None));
+
+fn file_key(file: &Path) -> Option<(Option<SystemTime>, u64)> {
+    std::fs::metadata(file)
+        .ok()
+        .map(|m| (m.modified().ok(), m.len()))
+}
+
+/// The content index stored in `file`, loaded once and kept while the file is unchanged.
+fn content_index(file: &Path) -> Result<Option<Arc<ContentIndex>>, String> {
+    let Some(key) = file_key(file) else {
+        return Ok(None);
+    };
+    let mut cache = CONTENT_CACHE.lock();
+    if let Some((path, k, index)) = cache.as_ref() {
+        if path == file && *k == key {
+            return Ok(Some(index.clone()));
+        }
+    }
+    let index = Arc::new(ContentIndex::load(file).map_err(|e| e.to_string())?);
+    *cache = Some((file.to_path_buf(), key, index.clone()));
+    Ok(Some(index))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentBuildRequest {
+    index_file: String,
+    folders: Vec<String>,
+    #[serde(default = "yes")]
+    ocr: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Builds or updates the content index of the given folders and saves it. Files that did not change since the
+/// last build keep their words, so an update reads only new and changed files.
+/// Request: `{"indexFile":"...\\content-index.bin","folders":["C:\\Users\\Me\\Documents"],"ocr":true}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_build(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    if CONTENT_BUILDING.swap(true, Ordering::SeqCst) {
+        return reply(failure("The content index is already being built"));
+    }
+    let result = guarded(move || {
+        let req: ContentBuildRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let folders: Vec<String> = req
+            .folders
+            .iter()
+            .map(|f| f.trim().trim_end_matches(['\\', '/']).to_owned())
+            .map(|f| {
+                if f.len() == 2 && f.ends_with(':') {
+                    format!("{f}\\")
+                } else {
+                    f
+                }
+            })
+            .filter(|f| !f.is_empty())
+            .collect();
+        if let Some(missing) = folders.iter().find(|f| !Path::new(f).is_dir()) {
+            return failure(format!("Folder not found: {missing}"));
+        }
+        let file = PathBuf::from(&req.index_file);
+        let previous = content_index(&file).ok().flatten();
+        let ctrl = Arc::new(content::BuildControl::default());
+        *CONTENT_CONTROL.write() = ctrl.clone();
+        let opts = content::BuildOptions {
+            folders,
+            ocr: req.ocr,
+        };
+        let (index, report) = match ContentIndex::build(previous.as_deref(), &opts, &ctrl) {
+            Ok(r) => r,
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                return json!({"ok": false, "cancelled": true, "error": e.to_string()})
+            }
+            Err(e) => return failure(e.to_string()),
+        };
+        if let Err(e) = index.save(&file) {
+            return failure(format!("The index could not be saved: {e}"));
+        }
+        let index = Arc::new(index);
+        if let Some(key) = file_key(&file) {
+            *CONTENT_CACHE.lock() = Some((file, key, index.clone()));
+        }
+        let mut v = serde_json::to_value(&report).unwrap_or_else(|_| json!({}));
+        v["ok"] = json!(true);
+        v["folders"] = json!(index.folders);
+        v["built"] = json!(index.built);
+        v
+    });
+    CONTENT_BUILDING.store(false, Ordering::SeqCst);
+    result
+}
+
+/// Progress of a running content build: `{"phase":0|1|2,"total":n,"done":n,"building":bool}`
+/// (0 = finding files, 1 = reading them, 2 = saving).
+#[no_mangle]
+pub extern "C" fn nexus_content_progress() -> *mut c_char {
+    let c = CONTENT_CONTROL.read().clone();
+    reply(json!({
+        "ok": true,
+        "building": CONTENT_BUILDING.load(Ordering::Relaxed),
+        "phase": c.phase.load(Ordering::Relaxed),
+        "total": c.total.load(Ordering::Relaxed),
+        "done": c.done.load(Ordering::Relaxed),
+    }))
+}
+
+/// Stops a running content build; the saved index stays as it was.
+#[no_mangle]
+pub extern "C" fn nexus_content_cancel() {
+    CONTENT_CONTROL.read().cancel.store(true, Ordering::Relaxed);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentSearchRequest {
+    index_file: String,
+    #[serde(flatten)]
+    query: ContentQuery,
+}
+
+/// Searches inside the indexed files. Never reads PDFs or runs OCR (their text is in the index), so it is safe in
+/// the MCP server, whose protocol uses the console.
+/// Request: `{"indexFile":"...","query":"invoice \"Acme Corp\"","kinds":["pdf"],"folder":"C:\\Docs","limit":50}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_search(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ContentSearchRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let index = match content_index(Path::new(&req.index_file)) {
+            Ok(Some(i)) => i,
+            Ok(None) => {
+                return json!({"ok": false, "noIndex": true, "error": "There is no content index yet. Choose folders and build it in the Search tab (Inside files)."})
+            }
+            Err(e) => return failure(e),
+        };
+        let answer = index.search(&req.query);
+        json!({
+            "ok": true,
+            "hits": answer.hits,
+            "total": answer.total,
+            "words": answer.words,
+            "files": index.doc_count(),
+            "built": index.built,
+            "folders": index.folders,
+        })
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentStatusRequest {
+    index_file: String,
+    #[serde(default)]
+    check_ocr: bool,
+}
+
+/// What the content index holds: `{"exists","folders","files","built","ocr","readWithOcr","unreadable","bytes",
+/// "ocrAvailable","ocrLanguages"}` (the OCR fields only with `"checkOcr":true`).
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_status(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ContentStatusRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let file = Path::new(&req.index_file);
+        let mut v = match content_index(file) {
+            Ok(Some(index)) => {
+                let ocr_read = index
+                    .docs
+                    .iter()
+                    .filter(|d| {
+                        d.note.as_deref().is_some_and(|n| {
+                            n.contains("OCR") && !n.contains("failed") && !n.contains("off")
+                        })
+                    })
+                    .count();
+                let unreadable = index
+                    .docs
+                    .iter()
+                    .filter(|d| d.words == 0 && d.note.as_deref() != Some("no text"))
+                    .count();
+                json!({
+                    "ok": true,
+                    "exists": true,
+                    "folders": index.folders,
+                    "files": index.doc_count(),
+                    "built": index.built,
+                    "ocr": index.ocr,
+                    "readWithOcr": ocr_read,
+                    "unreadable": unreadable,
+                    "bytes": file_key(file).map(|k| k.1).unwrap_or(0),
+                })
+            }
+            Ok(None) => json!({"ok": true, "exists": false, "folders": [], "files": 0}),
+            Err(e) => json!({"ok": true, "exists": false, "folders": [], "files": 0, "damaged": e}),
+        };
+        if req.check_ocr {
+            v["ocrLanguages"] = json!(ocr::languages());
+            v["ocrAvailable"] = json!(ocr::available());
+        }
+        v
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -859,6 +1105,13 @@ mod tests {
     fn call(f: unsafe extern "C" fn(*const c_char) -> *mut c_char, arg: &str) -> Value {
         let c = CString::new(arg).unwrap();
         let ptr = unsafe { f(c.as_ptr()) };
+        let text = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
+        crate::ffi::nexus_free_string(ptr);
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn call_none(f: extern "C" fn() -> *mut c_char) -> Value {
+        let ptr = f();
         let text = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
         crate::ffi::nexus_free_string(ptr);
         serde_json::from_str(&text).unwrap()
@@ -1037,5 +1290,64 @@ mod tests {
             call(nexus_index_build, r#"{"roots":["Z:\\no\\such"]}"#)["ok"],
             false
         );
+    }
+
+    #[test]
+    fn content_index_is_built_searched_and_described() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(
+            docs.join("plan.md"),
+            "The migration plan moves the billing database on Sunday.",
+        )
+        .unwrap();
+        let file = dir.path().join("content-index.bin");
+        let req = json!({"indexFile": file, "folders": [docs], "ocr": false}).to_string();
+        let built = call(nexus_content_build, &req);
+        assert_eq!(built["ok"], true, "{built}");
+        assert_eq!(built["files"], 1);
+        assert_eq!(built["read"], 1);
+
+        let hits = call(
+            nexus_content_search,
+            &json!({"indexFile": file, "query": "billing sunday"}).to_string(),
+        );
+        assert_eq!(hits["ok"], true, "{hits}");
+        assert_eq!(hits["total"], 1);
+        assert_eq!(hits["hits"][0]["name"], "plan.md");
+        assert!(hits["hits"][0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("billing database"));
+
+        let again = call(nexus_content_build, &req);
+        assert_eq!(
+            (again["read"].as_u64(), again["reused"].as_u64()),
+            (Some(0), Some(1)),
+            "{again}"
+        );
+
+        let status = call(
+            nexus_content_status,
+            &json!({"indexFile": file, "checkOcr": true}).to_string(),
+        );
+        assert_eq!(status["exists"], true, "{status}");
+        assert_eq!(status["files"], 1);
+        assert!(status["ocrLanguages"].is_array());
+        let progress = call_none(nexus_content_progress);
+        assert_eq!(progress["building"], false);
+
+        let none = call(
+            nexus_content_search,
+            &json!({"indexFile": dir.path().join("missing.bin"), "query": "x"}).to_string(),
+        );
+        assert_eq!(none["noIndex"], true);
+        let missing = call(
+            nexus_content_build,
+            &json!({"indexFile": file, "folders": [r"Z:\no\such"]}).to_string(),
+        );
+        assert_eq!(missing["ok"], false);
+        assert_eq!(call(nexus_content_search, "nope")["ok"], false);
     }
 }

@@ -70,18 +70,124 @@ impl Kind {
 }
 
 const TEXT_EXTENSIONS: &[&str] = &[
-    "txt", "md", "markdown", "rst", "log", "csv", "tsv", "json", "jsonc", "xml", "yml", "yaml", "toml", "ini", "cfg",
-    "conf", "config", "properties", "sql", "tex", "srt", "vtt", "eml", "nfo", "org", "adoc", "rs", "cs", "fs", "vb",
-    "java", "kt", "kts", "scala", "go", "py", "pyw", "rb", "php", "pl", "lua", "r", "jl", "swift", "m", "mm", "c",
-    "h", "cc", "cpp", "cxx", "hpp", "hh", "js", "mjs", "cjs", "ts", "jsx", "tsx", "vue", "svelte", "css", "scss",
-    "less", "ps1", "psm1", "psd1", "bat", "cmd", "sh", "bash", "zsh", "fish", "xaml", "csproj", "fsproj", "vbproj",
-    "vcxproj", "props", "targets", "sln", "gradle", "cmake", "make", "mk", "dockerfile", "tf", "hcl", "proto",
-    "graphql", "gql", "ipynb", "bib", "asm", "s", "dart", "ex", "exs", "erl", "hs", "clj", "lisp", "el", "vim",
-    "reg", "inf", "manifest", "resx", "plist", "svg",
+    "txt",
+    "md",
+    "markdown",
+    "rst",
+    "log",
+    "csv",
+    "tsv",
+    "json",
+    "jsonc",
+    "xml",
+    "yml",
+    "yaml",
+    "toml",
+    "ini",
+    "cfg",
+    "conf",
+    "config",
+    "properties",
+    "sql",
+    "tex",
+    "srt",
+    "vtt",
+    "eml",
+    "nfo",
+    "org",
+    "adoc",
+    "rs",
+    "cs",
+    "fs",
+    "vb",
+    "java",
+    "kt",
+    "kts",
+    "scala",
+    "go",
+    "py",
+    "pyw",
+    "rb",
+    "php",
+    "pl",
+    "lua",
+    "r",
+    "jl",
+    "swift",
+    "m",
+    "mm",
+    "c",
+    "h",
+    "cc",
+    "cpp",
+    "cxx",
+    "hpp",
+    "hh",
+    "js",
+    "mjs",
+    "cjs",
+    "ts",
+    "jsx",
+    "tsx",
+    "vue",
+    "svelte",
+    "css",
+    "scss",
+    "less",
+    "ps1",
+    "psm1",
+    "psd1",
+    "bat",
+    "cmd",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "xaml",
+    "csproj",
+    "fsproj",
+    "vbproj",
+    "vcxproj",
+    "props",
+    "targets",
+    "sln",
+    "gradle",
+    "cmake",
+    "make",
+    "mk",
+    "dockerfile",
+    "tf",
+    "hcl",
+    "proto",
+    "graphql",
+    "gql",
+    "ipynb",
+    "bib",
+    "asm",
+    "s",
+    "dart",
+    "ex",
+    "exs",
+    "erl",
+    "hs",
+    "clj",
+    "lisp",
+    "el",
+    "vim",
+    "reg",
+    "inf",
+    "manifest",
+    "resx",
+    "plist",
+    "svg",
 ];
 const HTML_EXTENSIONS: &[&str] = &["html", "htm", "xhtml", "mht", "mhtml"];
-const OFFICE_EXTENSIONS: &[&str] = &["docx", "docm", "dotx", "xlsx", "xlsm", "pptx", "pptm", "odt", "ods", "odp", "epub"];
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff", "jfif", "webp", "heic"];
+const OFFICE_EXTENSIONS: &[&str] = &[
+    "docx", "docm", "dotx", "xlsx", "xlsm", "pptx", "pptm", "odt", "ods", "odp", "epub",
+];
+const IMAGE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff", "jfif", "webp", "heic",
+];
 
 /// The kind of a file by its extension, or None when its contents are not indexed.
 pub fn kind_of(path: &Path) -> Option<Kind> {
@@ -120,24 +226,42 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { ocr: true, max_ocr_pages: 30 }
+        Options {
+            ocr: true,
+            max_ocr_pages: 30,
+        }
     }
 }
 
 /// Text of one file. Never panics (the PDF reader is guarded).
 pub fn extract(path: &Path, kind: Kind, opts: &Options) -> Result<Extracted, String> {
     match kind {
-        Kind::Text => Ok(Extracted { text: read_text(path)?, note: None }),
-        Kind::Html => Ok(Extracted { text: html_to_text(&read_text(path)?), note: None }),
-        Kind::Rtf => Ok(Extracted { text: rtf_to_text(&read_text(path)?), note: None }),
-        Kind::Office => Ok(Extracted { text: office_text(path)?, note: None }),
+        Kind::Text => Ok(Extracted {
+            text: read_text(path)?,
+            note: None,
+        }),
+        Kind::Html => Ok(Extracted {
+            text: html_to_text(&read_text(path)?),
+            note: None,
+        }),
+        Kind::Rtf => Ok(Extracted {
+            text: rtf_to_text(&read_text(path)?),
+            note: None,
+        }),
+        Kind::Office => Ok(Extracted {
+            text: office_text(path)?,
+            note: None,
+        }),
         Kind::Pdf => pdf_text(path, opts),
         Kind::Image => {
             if !opts.ocr {
                 return Err("OCR is off".into());
             }
             let text = crate::search::ocr::image_text(path)?;
-            Ok(Extracted { note: Some("read with OCR".into()), text })
+            Ok(Extracted {
+                note: Some("read with OCR".into()),
+                text,
+            })
         }
     }
 }
@@ -158,9 +282,16 @@ pub fn decode_text(bytes: &[u8]) -> Option<String> {
     }
     if bytes.len() >= 2 && (bytes[..2] == [0xFF, 0xFE] || bytes[..2] == [0xFE, 0xFF]) {
         let le = bytes[0] == 0xFF;
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) })
+        let (pairs, _) = bytes[2..].as_chunks::<2>();
+        let units: Vec<u16> = pairs
+            .iter()
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
             .collect();
         return Some(String::from_utf16_lossy(&units));
     }
@@ -179,8 +310,9 @@ pub fn decode_text(bytes: &[u8]) -> Option<String> {
 
 fn cp1252(b: u8) -> char {
     const HIGH: [char; 32] = [
-        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8D}', 'Ž', '\u{8F}', '\u{90}', '‘',
-        '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}', 'ž', 'Ÿ',
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8D}', 'Ž',
+        '\u{8F}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}',
+        'ž', 'Ÿ',
     ];
     if (0x80..0xA0).contains(&b) {
         HIGH[(b - 0x80) as usize]
@@ -202,7 +334,8 @@ pub fn decode_entities(s: &str) -> String {
         let end = rest[..rest.len().min(12)].find(';');
         let decoded = end.and_then(|end| {
             let name = &rest[1..end];
-            let ch = if let Some(num) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
+            let ch = if let Some(num) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X"))
+            {
                 u32::from_str_radix(num, 16).ok().and_then(char::from_u32)
             } else if let Some(num) = name.strip_prefix('#') {
                 num.parse::<u32>().ok().and_then(char::from_u32)
@@ -258,9 +391,13 @@ pub fn html_to_text(html: &str) -> String {
         let skip_to = if lower[i..].starts_with("<!--") {
             lower[i..].find("-->").map(|e| i + e + 3)
         } else if lower[i..].starts_with("<script") {
-            lower[i..].find("</script").and_then(|e| lower[i + e..].find('>').map(|g| i + e + g + 1))
+            lower[i..]
+                .find("</script")
+                .and_then(|e| lower[i + e..].find('>').map(|g| i + e + g + 1))
         } else if lower[i..].starts_with("<style") {
-            lower[i..].find("</style").and_then(|e| lower[i + e..].find('>').map(|g| i + e + g + 1))
+            lower[i..]
+                .find("</style")
+                .and_then(|e| lower[i + e..].find('>').map(|g| i + e + g + 1))
         } else {
             lower[i..].find('>').map(|e| i + e + 1)
         };
@@ -322,9 +459,10 @@ pub fn rtf_to_text(rtf: &str) -> String {
                         continue;
                     }
                     match word {
-                        "fonttbl" | "colortbl" | "stylesheet" | "info" | "pict" | "header" | "footer" | "object"
-                        | "themedata" | "datastore" | "listtable" | "listoverridetable" | "rsidtbl" | "generator"
-                        | "xmlnstbl" | "latentstyles" => skip = Some(depth),
+                        "fonttbl" | "colortbl" | "stylesheet" | "info" | "pict" | "header"
+                        | "footer" | "object" | "themedata" | "datastore" | "listtable"
+                        | "listoverridetable" | "rsidtbl" | "generator" | "xmlnstbl"
+                        | "latentstyles" => skip = Some(depth),
                         "par" | "line" | "row" | "page" | "sect" => out.push('\n'),
                         "tab" | "cell" => out.push(' '),
                         "uc" => uc_skip = num.unwrap_or(1).max(0) as usize,
@@ -336,7 +474,12 @@ pub fn rtf_to_text(rtf: &str) -> String {
                                 }
                                 // Skip the fallback characters that follow.
                                 let mut left = if uc_skip == 0 { 1 } else { uc_skip };
-                                while left > 0 && i < b.len() && b[i] != b'\\' && b[i] != b'{' && b[i] != b'}' {
+                                while left > 0
+                                    && i < b.len()
+                                    && b[i] != b'\\'
+                                    && b[i] != b'{'
+                                    && b[i] != b'}'
+                                {
                                     i += 1;
                                     left -= 1;
                                 }
@@ -410,8 +553,12 @@ pub fn office_xml_text(xml: &str, out: &mut String) {
         let local = name.rsplit(':').next().unwrap_or(name);
         if closing || self_closing {
             match local {
-                "p" | "h" | "br" | "cr" | "si" | "row" | "tr" | "li" | "title" | "div" => out.push('\n'),
-                "tab" | "tc" | "c" | "td" | "s" | "cell" | "table-cell" | "line-break" => out.push(' '),
+                "p" | "h" | "br" | "cr" | "si" | "row" | "tr" | "li" | "title" | "div" => {
+                    out.push('\n')
+                }
+                "tab" | "tc" | "c" | "td" | "s" | "cell" | "table-cell" | "line-break" => {
+                    out.push(' ')
+                }
                 _ => {}
             }
         }
@@ -423,19 +570,26 @@ pub fn office_xml_text(xml: &str, out: &mut String) {
 /// Text of a Word, Excel, PowerPoint, OpenDocument or EPUB file (zip archives of XML).
 pub fn office_text(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).map_err(|_| "not a valid Office file".to_string())?;
+    let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file))
+        .map_err(|_| "not a valid Office file".to_string())?;
     let mut names: Vec<String> = zip.file_names().map(str::to_owned).collect();
     names.sort_by_key(|n| natural_key(n));
     let wanted = |n: &str| {
         let l = n.to_ascii_lowercase();
         l == "word/document.xml"
-            || (l.starts_with("word/") && (l.contains("header") || l.contains("footer") || l.contains("footnotes") || l.contains("endnotes")) && l.ends_with(".xml"))
+            || (l.starts_with("word/")
+                && (l.contains("header")
+                    || l.contains("footer")
+                    || l.contains("footnotes")
+                    || l.contains("endnotes"))
+                && l.ends_with(".xml"))
             || l == "xl/sharedstrings.xml"
             || (l.starts_with("xl/worksheets/sheet") && l.ends_with(".xml"))
             || (l.starts_with("ppt/slides/slide") && l.ends_with(".xml"))
             || (l.starts_with("ppt/notesslides/") && l.ends_with(".xml"))
             || l == "content.xml"
-            || ((l.ends_with(".xhtml") || l.ends_with(".html") || l.ends_with(".htm")) && !l.starts_with("meta-inf"))
+            || ((l.ends_with(".xhtml") || l.ends_with(".html") || l.ends_with(".htm"))
+                && !l.starts_with("meta-inf"))
     };
     let mut out = String::new();
     let mut budget: u64 = 64 << 20;
@@ -471,9 +625,24 @@ pub fn office_text(path: &Path) -> Result<String, String> {
 
 /// "slide10.xml" sorts after "slide9.xml".
 fn natural_key(name: &str) -> (String, u64) {
-    let digits: String = name.chars().rev().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
-    let n = digits.chars().rev().collect::<String>().parse().unwrap_or(0);
-    (name.trim_end_matches(|c: char| !c.is_ascii_digit()).trim_end_matches(|c: char| c.is_ascii_digit()).to_owned(), n)
+    let digits: String = name
+        .chars()
+        .rev()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    let n = digits
+        .chars()
+        .rev()
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0);
+    (
+        name.trim_end_matches(|c: char| !c.is_ascii_digit())
+            .trim_end_matches(|c: char| c.is_ascii_digit())
+            .to_owned(),
+        n,
+    )
 }
 
 /// Text of a PDF. A PDF with (almost) no text is a scan: its pages are read with OCR when it is on.
@@ -494,8 +663,14 @@ pub fn pdf_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
         return Ok(Extracted { text, note: None });
     }
     match crate::search::ocr::pdf_text(path, opts.max_ocr_pages) {
-        Ok(ocr) => Ok(Extracted { text: ocr, note: Some("scanned; read with OCR".into()) }),
-        Err(e) if letters > 0 => Ok(Extracted { text, note: Some(format!("OCR failed: {e}")) }),
+        Ok(ocr) => Ok(Extracted {
+            text: ocr,
+            note: Some("scanned; read with OCR".into()),
+        }),
+        Err(e) if letters > 0 => Ok(Extracted {
+            text,
+            note: Some(format!("OCR failed: {e}")),
+        }),
         Err(e) => Err(e),
     }
 }
@@ -523,7 +698,14 @@ mod tests {
         assert_eq!(kind_of(Path::new("a.htm")), Some(Kind::Html));
         assert_eq!(kind_of(Path::new("a.exe")), None);
         assert_eq!(kind_of(Path::new("Makefile")), None);
-        for k in [Kind::Text, Kind::Html, Kind::Rtf, Kind::Office, Kind::Pdf, Kind::Image] {
+        for k in [
+            Kind::Text,
+            Kind::Html,
+            Kind::Rtf,
+            Kind::Office,
+            Kind::Pdf,
+            Kind::Image,
+        ] {
             assert_eq!(Kind::from_u8(k.to_u8()), k);
         }
     }
@@ -541,7 +723,10 @@ mod tests {
 
     #[test]
     fn entities() {
-        assert_eq!(decode_entities("a &amp; b &lt;c&gt; &#233;&#xE9; &nbsp;&unknown; & x"), "a & b <c> éé  &unknown; & x");
+        assert_eq!(
+            decode_entities("a &amp; b &lt;c&gt; &#233;&#xE9; &nbsp;&unknown; & x"),
+            "a & b <c> éé  &unknown; & x"
+        );
     }
 
     #[test]
@@ -555,22 +740,42 @@ mod tests {
     fn rtf() {
         let rtf = r"{\rtf1\ansi{\fonttbl{\f0 Arial;}}{\colortbl;\red0\green0\blue0;}{\*\generator Riched20}\f0 Caf\'e9 \b bold\b0\par Second\tab line \u8364? euro\par}";
         let t = rtf_to_text(rtf);
-        assert_eq!(t.split_whitespace().collect::<Vec<_>>(), ["Café", "bold", "Second", "line", "€", "euro"]);
+        assert_eq!(
+            t.split_whitespace().collect::<Vec<_>>(),
+            ["Café", "bold", "Second", "line", "€", "euro"]
+        );
         assert!(!t.contains("Arial") && !t.contains("Riched"));
     }
 
     #[test]
     fn office_xml() {
         let mut out = String::new();
-        office_xml_text(r#"<w:body><w:p><w:r><w:t>Hel</w:t></w:r><w:r><w:t xml:space="preserve">lo there</w:t></w:r></w:p><w:p><w:r><w:t>Next&amp;more</w:t><w:tab/><w:t>tabbed</w:t></w:r></w:p></w:body>"#, &mut out);
-        assert_eq!(out.split_whitespace().collect::<Vec<_>>(), ["Hello", "there", "Next&more", "tabbed"]);
+        office_xml_text(
+            r#"<w:body><w:p><w:r><w:t>Hel</w:t></w:r><w:r><w:t xml:space="preserve">lo there</w:t></w:r></w:p><w:p><w:r><w:t>Next&amp;more</w:t><w:tab/><w:t>tabbed</w:t></w:r></w:p></w:body>"#,
+            &mut out,
+        );
+        assert_eq!(
+            out.split_whitespace().collect::<Vec<_>>(),
+            ["Hello", "there", "Next&more", "tabbed"]
+        );
         assert!(out.contains("there\n"));
     }
 
     #[test]
     fn natural_order_of_slides() {
-        let mut v = vec!["ppt/slides/slide10.xml", "ppt/slides/slide2.xml", "ppt/slides/slide1.xml"];
+        let mut v = vec![
+            "ppt/slides/slide10.xml",
+            "ppt/slides/slide2.xml",
+            "ppt/slides/slide1.xml",
+        ];
         v.sort_by_key(|n| natural_key(n));
-        assert_eq!(v, ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml", "ppt/slides/slide10.xml"]);
+        assert_eq!(
+            v,
+            [
+                "ppt/slides/slide1.xml",
+                "ppt/slides/slide2.xml",
+                "ppt/slides/slide10.xml"
+            ]
+        );
     }
 }
