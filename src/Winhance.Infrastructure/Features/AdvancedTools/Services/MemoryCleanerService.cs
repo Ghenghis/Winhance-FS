@@ -335,7 +335,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         return map;
     }
 
-    private const string Replaced = "it has ended and its process ID now belongs to another program, which was left alone";
+    internal const string Replaced = "it has ended and its process ID now belongs to another program, which was left alone";
 
     public ProcessActionResult TrimProcess(int processId, long createTime = 0)
     {
@@ -616,6 +616,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         }
     }
 
+    /// <summary>
+    /// Whether the old shell is gone after trying to end it: ended now, or already exited with its process ID
+    /// reused by another program (which was left alone). Any other refusal stops the restart.
+    /// </summary>
+    internal static bool ShellEnded(bool ok, string message) => ok || message == Replaced;
+
     public async Task<ProcessActionResult> RestartExplorerAsync(CancellationToken cancellationToken = default)
     {
         // The desktop shell, not any Explorer folder window, is what is restarted and then looked for.
@@ -623,7 +629,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         if (old.Pid != 0)
         {
             var (ok, message) = await Task.Run(() => Terminate(old.Pid, old.Created), cancellationToken).ConfigureAwait(false);
-            if (!ok)
+            if (!ShellEnded(ok, message))
             {
                 return new ProcessActionResult(false, $"Explorer could not be ended: {message}");
             }

@@ -24,6 +24,16 @@ public sealed class MemoryCleanerTests
     private const ulong MB = 1024 * 1024;
     private readonly MemoryCleanerService _service = new();
 
+    [Fact]
+    public void A_Shell_Whose_Process_Id_Was_Reused_Counts_As_Exited_For_A_Restart()
+    {
+        // The shell ended and Windows gave its ID to another program before it could be ended: that program is left
+        // alone, and the restart goes on to wait for the new shell instead of failing.
+        MemoryCleanerService.ShellEnded(false, MemoryCleanerService.Replaced).Should().BeTrue();
+        MemoryCleanerService.ShellEnded(true, "ended").Should().BeTrue();
+        MemoryCleanerService.ShellEnded(false, "Access is denied.").Should().BeFalse("other refusals still stop the restart");
+    }
+
     private static bool RealSystemTests =>
         Environment.GetEnvironmentVariable("WINHANCE_REAL_SYSTEM_TESTS") == "1"
         && new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
