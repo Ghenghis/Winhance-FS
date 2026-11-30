@@ -12,9 +12,34 @@ namespace Winhance.WPF.Features.FileManager.Views
         public DualPaneBrowserView()
         {
             InitializeComponent();
+            DataContextChanged += (_, e) =>
+            {
+                if (e.OldValue is DualPaneBrowserViewModel old)
+                {
+                    old.SelectionRestored -= OnSelectionRestored;
+                }
+
+                if (e.NewValue is DualPaneBrowserViewModel vm)
+                {
+                    vm.SelectionRestored += OnSelectionRestored;
+                }
+            };
         }
 
         private DualPaneBrowserViewModel? ViewModel => DataContext as DualPaneBrowserViewModel;
+
+        /// <summary>Re-selects every row of a multi-selection after the view model rebuilt a pane's list.</summary>
+        private void OnSelectionRestored(object? sender, PaneSelection selection)
+        {
+            var list = selection.IsLeft ? LeftPaneList : RightPaneList;
+            foreach (var item in selection.Items)
+            {
+                if (!list.SelectedItems.Contains(item))
+                {
+                    list.SelectedItems.Add(item);
+                }
+            }
+        }
 
         private bool IsLeft(object sender) => ReferenceEquals(sender, LeftPaneList);
 

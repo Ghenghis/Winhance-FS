@@ -89,6 +89,36 @@ public sealed class BrowserFeaturesTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public async Task Sorting_And_Refreshing_Keep_The_Whole_Selection_By_Path()
+    {
+        // Review (1.7): a re-sort kept only one selected item, and a refresh (new item objects) kept none.
+        var folder = @"C:\Sel";
+        var (vm, _) = Create(new()
+        {
+            [folder] = new[] { Entry(folder, "a.txt", size: 1), Entry(folder, "b.txt", size: 2), Entry(folder, "c.txt", size: 3) },
+        });
+        await vm.NavigateLeftCommand.ExecuteAsync(folder);
+        PaneSelection? restored = null;
+        vm.SelectionRestored += (_, s) => restored = s;
+        vm.SelectedLeftItem = vm.LeftPaneItems.Single(i => i.Name == "c.txt");
+        vm.SelectedLeftItems.Add(vm.LeftPaneItems.Single(i => i.Name == "a.txt"));
+
+        vm.SortByColumnCommand.Execute("Size");
+        vm.SelectedLeftItems.Select(i => i.Name).Should().BeEquivalentTo("a.txt", "c.txt");
+        vm.SelectedLeftItem!.Name.Should().Be("c.txt", "the current item stays current");
+        restored!.Items.Select(i => i.Name).Should().BeEquivalentTo("a.txt", "c.txt");
+
+        await vm.LoadLeftPaneCommand.ExecuteAsync(null); // new FileItemViewModel objects for the same files
+        vm.SelectedLeftItems.Select(i => i.Name).Should().BeEquivalentTo("a.txt", "c.txt");
+        vm.SelectedLeftItems.Should().OnlyContain(i => vm.LeftPaneItems.Contains(i), "the new items are selected, not the old ones");
+
+        vm.PaneFilter = "a";
+        vm.SelectedLeftItems.Select(i => i.Name).Should().Equal("a.txt");
+        vm.SelectedLeftItem!.Name.Should().Be("a.txt");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public async Task Back_And_Forward_Walk_The_History()
     {
         var (vm, _) = Create(new());

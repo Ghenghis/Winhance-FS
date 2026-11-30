@@ -781,6 +781,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                                 FullPath = dir.FullName,
                                 IsDirectory = true,
                                 LastModified = dir.LastWriteTime,
+                                Attributes = dir.Attributes,
+                                IsHidden = (dir.Attributes & FileAttributes.Hidden) != 0,
+                                IsSystem = (dir.Attributes & FileAttributes.System) != 0,
                             });
                         }
                         catch (Exception)
@@ -800,6 +803,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                                 Size = file.Length,
                                 LastModified = file.LastWriteTime,
                                 Extension = file.Extension,
+                                Attributes = file.Attributes,
+                                IsHidden = (file.Attributes & FileAttributes.Hidden) != 0,
+                                IsSystem = (file.Attributes & FileAttributes.System) != 0,
                             });
                         }
                         catch (Exception)
