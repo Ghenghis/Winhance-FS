@@ -142,5 +142,20 @@ Review follow-up (PR #3, user-authorized): `DualPaneBrowserViewModel.cs` only fi
 (overlapping tab switches), `DualPaneBrowserViewModel.Browsing.cs` saves the session when the active pane changes,
 and `Services/QuickSearchHotkey.cs` drops the quick-search window after Alt+F4 so the hotkey opens a new one.
 
+### 2026-11-30 — Claude Code: 1.9.0 (user-authorized, branch `claude/v1.9.0`)
+
+WPF edits, please pull before editing these files:
+- `ViewModels/DualPaneBrowserViewModel.Shell.cs` (new: Copy path, Open terminal here, Open in VS Code) and the
+  browser's context menus / Ctrl+Shift+C in `Views/DualPaneBrowserView.xaml`.
+- Saved searches: `QuickSearchViewModel.cs` (pin, Ctrl+S), `Views/QuickSearchWindow.xaml(.cs)`, new
+  `Services/QuickSearchLauncher.cs` (owns the quick-search window; the hotkey uses it), Quick Access items
+  (`DualPaneBrowserViewModel.Browsing.cs`) list saved searches and have a Remove menu.
+- Space Recovery has three sections (`SpaceRecoveryViewModel.Mode`): drive analysis, new `CleanupView` /
+  `CleanupViewModel`, and new `SpaceMapView` / `SpaceMapViewModel`. `Controls/TreeMapControl.xaml.cs`: layout fix,
+  `TreeMapItem.SizeDisplay`.
+- Duplicates: `UseIndex` option (`DuplicateFinderViewModel.cs`, `DuplicateFinderView.xaml`).
+- Search tab: `LiveSummary` line (`FastSearchViewModel.cs`, `FastSearchView.xaml`).
+- `Winhance.WPF.csproj` exposes internals to `Winhance.Tests`.
+
 ### Previous Messages:
 [Keep older messages below for reference]

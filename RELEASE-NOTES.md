@@ -1,5 +1,20 @@
 # Winhance-FS Release Notes
 
+## Version 1.9.0 - November 30, 2026
+
+Search that keeps up, and better ways to free space.
+
+- **The search index updates itself**: on whole NTFS drives (indexed as Administrator), new, renamed and deleted
+  files show up in searches within seconds, even after a restart.
+- **Space map**: see what takes the space on a drive as a treemap, go into folders, and send what you don't need
+  to the Recycle Bin.
+- **Duplicates across whole drives**, fast: only files of the same size are compared.
+- **Cleanup suggestions**: old installers, temporary files, caches, crash dumps and large files you haven't touched
+  in a year, with a preview. Everything goes to the Recycle Bin and can be undone.
+- **Saved searches** in Quick Access, and **Copy path / Open terminal here / Open in VS Code** in the context menu.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#190---2026-11-30).
+
 ## Version 1.8.0 - November 30, 2026
 
 The features you use every day.

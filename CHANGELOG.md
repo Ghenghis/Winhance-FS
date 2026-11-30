@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.9.0] - 2026-11-30
+
+Live index and space: the search index keeps itself up to date, and finding what to clean up gets a space map,
+whole-drive duplicates and cleanup suggestions (see `docs/ROADMAP.md`).
+
+### Added
+- **Live index updates**: whole NTFS drives indexed from their drive table (as Administrator) are kept up to
+  date from the NTFS change journal: new, renamed, moved and deleted files show up in searches within seconds,
+  and the index picks up where it left off at the next start (changes made while the app was closed included).
+  The Search tab says which drives are live and why others are not. The index file moves to format 2 (format 1
+  files still load; rebuild them once for live updates). The app reloads the index when the MCP server saves a
+  newly built one.
+- **Space map** (Space Recovery → Space map): a treemap of a drive or folder from the search index, with no disk
+  scan, next to the same items as a list. Double-click to go into a folder, Up / Backspace / the path to go back;
+  send the selected file or folder to the Recycle Bin (asks first; Undo in the File Browser brings it back).
+- **Whole-drive duplicates** (Duplicates → "Use the search index"): file sizes come from the index and only
+  files that share a size are read (sample hash, then a streamed SHA-256), across every indexed drive or only the
+  listed folders. New engine call `nexus_index_size_groups`.
+- **Cleanup suggestions** (Space Recovery → Cleanup suggestions): installers and disk images in Downloads not
+  changed for 30 days, temporary items nothing wrote to for 7 days, caches programs rebuild (npm, pip, NuGet,
+  Yarn, DirectX shaders), crash dumps and error reports, and files of 1 GB or more not modified for a year (from
+  the index). The list is the preview; only old temporary items and crash dumps are pre-ticked. **Send to
+  Recycle Bin** asks first, and Undo (Ctrl+Z) in the File Browser restores everything.
+- **Saved searches**: pin a search in quick search (pin button or Ctrl+S); it shows in the File Browser's Quick
+  Access, opens quick search with that query, and can be removed with a right-click (pinned folders too).
+- **Context menu**: Copy path (Ctrl+Shift+C) and Copy as quoted path, Open terminal here (Windows Terminal, or
+  PowerShell), Open in VS Code.
+
+### Fixed
+- The treemap's layout gave later rows too little or too much space (each row was measured against the whole
+  total instead of what was left).
+
 ## [1.8.0] - 2026-11-30
 
 The daily-use set: tabs, a clickable path bar, quick search from anywhere, a copy queue and Undo for everything
