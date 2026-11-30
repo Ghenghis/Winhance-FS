@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.8.0] - 2026-11-29
+## [1.8.0] - 2026-11-30
 
 The daily-use set: tabs, a clickable path bar, quick search from anywhere, a copy queue and Undo for everything
 (see `docs/ROADMAP.md`).
@@ -35,11 +35,29 @@ The daily-use set: tabs, a clickable path bar, quick search from anywhere, a cop
 - Delete sends items to the Recycle Bin off the UI thread.
 - File copies use `CopyFileEx` and moves `MoveFileWithProgress` (progress inside large files; a cancelled copy
   leaves no partial file). Folder copies and cross-drive folder moves still go through the link-safe, verified
-  `SafeDirectoryCopy`.
+  `SafeDirectoryCopy`, now also pausable and cancellable inside a large file.
+- Items go to the Recycle Bin through a handle that is checked and then moved into the user's `$Recycle.Bin`
+  (with its `$I` record, as Explorer does), so Replace and Undo recycle exactly the item that was checked, and
+  Undo restores exactly the record it created. Where a drive has no Recycle Bin folder for the user, a checked
+  recycle keeps the item instead.
+
+### Safety
+- Undo of a copy removes a file only while it is unchanged (file ID, size, times, NTFS change time, or a content
+  hash on FAT / exFAT) and still holds the same data as the file it was copied from; copied folders only while
+  they are the folders the copy created. Anything added, edited, replaced or unverifiable is kept and reported.
+- Replace only replaces the file the prompt described; a file changed or swapped meanwhile is asked about again.
+- Cross-drive folder moves carry and verify named streams (for example the "downloaded from the internet" mark),
+  refuse folders that carry them and drives that cannot store them, keep each copy locked from its last check
+  until its original is deleted, and report a partial move so Undo can still put everything back.
+- A destination that is a junction into the source, or whose real path cannot be resolved, is refused.
 
 ### Fixed
 - Path-bar and Quick Access buttons are visible to screen readers after the list is rebuilt (list items are no
   longer records, whose equality made WPF reuse stale accessibility peers).
+- Copies to a drive root (`C:\`) no longer land in that drive's current folder.
+- Switching tabs quickly can no longer show one folder's files under another folder's path; a folder that fails
+  to open no longer shows the previous folder's files.
+- Quick search opens again after it was closed with Alt+F4; the active pane is saved with the session.
 
 ## [1.7.0] - 2026-11-29
 
