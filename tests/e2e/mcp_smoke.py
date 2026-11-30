@@ -110,7 +110,7 @@ def main():
     tools = {t['name']: t for t in c.request('tools/list')['result']['tools']}
     expected = {'search_files', 'largest_files', 'search_index_status', 'build_search_index', 'find_duplicates',
                 'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin', 'folder_sizes',
-                'deleted_files'}
+                'deleted_files', 'recent_changes'}
     check(f'tools/list has all {len(expected)} tools', set(tools) == expected, sorted(tools))
     ro = [n for n, t in tools.items() if n != 'build_search_index' and not t.get('annotations', {}).get('readOnlyHint')]
     check('every tool except build_search_index is marked read-only', not ro, ro)
@@ -185,6 +185,10 @@ def main():
     r = c.tool('deleted_files', drive='C:\\', filter='no-file-is-called-' + uuid.uuid4().hex, limit=3)
     check('deleted_files reads the file table or explains the rights it needs',
           ('files' in r and r.get('recordsRead', 0) > 1000) or 'Administrator' in json.dumps(r), r)
+    r = c.tool('recent_changes', period='week', limit=5)
+    check('recent_changes answers (changes, or a note on how to record them)', 'changes' in r and 'total' in r, r)
+    r = c.tool('recent_changes', kinds='exploded')
+    check('recent_changes names the kinds it knows', 'created, modified' in r.get('hint', ''), r)
     r = c.tool('deleted_files', drive=r'C:\Users')
     check('deleted_files wants a drive, not a folder', 'drive such as' in r.get('error', ''), r)
     r = c.tool('hidden_streams', path=r'C:\no\such\folder')

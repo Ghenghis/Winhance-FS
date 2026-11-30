@@ -21,6 +21,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all blank. Engine: `undelete.rs` (`nexus_undelete_scan` / `_recover` / `_cancel` / `_progress`); the raw MFT
   reader is shared through `Mft`.
 - MCP tool `deleted_files` (read-only).
+- **Activity tab ("What changed")**: files created, changed, renamed, moved or deleted on live drives, newest first,
+  with time, folder, size and the old name or folder of renames and moves; filters for period, kind and name; open,
+  show in folder, open in the File Browser, copy path. "Only my files" hides Windows, program, app-data and temporary
+  churn. One event per file close (a download written in pieces is one "new" event). Changes made while the app was
+  closed are replayed with their real times; 30 days are kept next to the index. Engine: `activity.rs`,
+  `apply_changes_logged`, journal timestamps, `nexus_activity`.
+- MCP tool `recent_changes` (read-only): reads the activity the app recorded.
+
+### Changed
+- File Manager tabs are a little narrower so the ninth tab (Activity) fits.
 
 ## [1.9.0] - 2026-11-30
 

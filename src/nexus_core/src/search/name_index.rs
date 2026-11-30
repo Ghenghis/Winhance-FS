@@ -11,6 +11,7 @@
 //! when the index is saved or compacted), renames rewrite the name, and a move into a folder created later
 //! re-appends the moved subtree, so a parent always comes before its children in the table.
 
+use super::activity;
 use super::usn::{self, Journal, UsnChange};
 use crate::{NexusError, Result};
 use rayon::prelude::*;
@@ -1395,6 +1396,7 @@ impl NameIndex {
                     new.pending.insert(key, j);
                 }
             }
+            new.old_paths.clone_from(&old.old_paths);
         }
         *self = compact;
         *maps = fresh;
@@ -1523,6 +1525,8 @@ pub struct KeyMap {
     by_key: HashMap<u64, Vec<u32>>,
     /// Renames whose old-name record has been seen but not the new one yet (a read can end between them).
     pending: HashMap<u64, u32>,
+    /// Paths before a rename, kept until the rename's close record (activity log).
+    old_paths: HashMap<u64, String>,
 }
 
 impl KeyMap {
@@ -1709,100 +1713,32 @@ impl NameIndex {
         map: &mut KeyMap,
         changes: &[UsnChange],
     ) -> usize {
+        self.apply_changes_logged(root_pos, map, changes, None)
+    }
+
+    /// [`NameIndex::apply_changes`], and when `log` is given, one activity event per close record: what
+    /// happened to the file since it was opened (created, deleted, renamed, moved or modified).
+    pub fn apply_changes_logged(
+        &mut self,
+        root_pos: usize,
+        map: &mut KeyMap,
+        changes: &[UsnChange],
+        mut log: Option<&mut Vec<activity::Event>>,
+    ) -> usize {
         let Some(root_idx) = self.root_index(root_pos) else {
             return 0;
         };
         let root_key = self.keys[root_idx as usize];
         let mut applied = 0usize;
         let mut touched: Vec<u32> = Vec::new();
+        // Events whose entry's size is known only after the sizes are read from the disk.
+        let mut sized: Vec<(usize, u32)> = Vec::new();
         for c in changes {
-            let parent = if c.parent == root_key {
-                Some(root_idx)
+            if let Some(events) = log.as_deref_mut() {
+                applied +=
+                    self.apply_logged(map, c, root_idx, root_key, &mut touched, events, &mut sized);
             } else {
-                self.find_entry(map, c.parent, None, None)
-                    .filter(|&p| self.flags[p as usize] & FLAG_DIR != 0)
-            };
-            if c.reason & usn::REASON_FILE_DELETE != 0 {
-                if let Some(i) = self
-                    .find_entry(map, c.frn, parent, Some(&c.name))
-                    .or_else(|| self.find_entry(map, c.frn, None, None))
-                {
-                    self.delete_entry(map, i);
-                    applied += 1;
-                }
-                continue;
-            }
-            if c.reason & usn::REASON_RENAME_OLD_NAME != 0 {
-                if let Some(i) = self.find_entry(map, c.frn, parent, Some(&c.name)) {
-                    map.pending.insert(c.frn, i); // kept across reads until the new name arrives
-                }
-                continue;
-            }
-            let structural = usn::REASON_FILE_CREATE | usn::REASON_RENAME_NEW_NAME;
-            if c.reason & usn::REASON_HARD_LINK_CHANGE != 0 && c.reason & structural == 0 {
-                // The same reason is used for a link added and a link removed: the disk says which.
-                if c.reason & usn::REASON_CLOSE == 0 {
-                    if let Some(parent) = parent {
-                        applied += self.reconcile_link(map, c, parent, &mut touched);
-                    }
-                }
-                continue;
-            }
-            if c.reason & structural != 0 {
-                let Some(parent) = parent else {
-                    // Moved somewhere the index does not cover (or under a folder it skipped).
-                    if let Some(i) = map.pending.remove(&c.frn) {
-                        self.delete_entry(map, i);
-                        applied += 1;
-                    }
-                    continue;
-                };
-                if let Some(same) = self.find_entry(map, c.frn, Some(parent), Some(&c.name)) {
-                    // Already there (a repeat at close, or a change the drive table already showed).
-                    touched.push(same);
-                    map.pending.remove(&c.frn);
-                    continue;
-                }
-                let existing = map
-                    .pending
-                    .remove(&c.frn)
-                    .filter(|&i| !self.deleted(i))
-                    .or_else(|| {
-                        // Without the old name only a file with one name can be identified safely.
-                        let links = map.get(c.frn);
-                        (c.reason & usn::REASON_FILE_CREATE == 0 && links.len() == 1)
-                            .then(|| links[0])
-                            .filter(|&i| !self.deleted(i))
-                    });
-                let i = match existing {
-                    Some(i) => {
-                        self.rename_entry(i, &c.name);
-                        self.move_entry(map, i, parent, &mut touched)
-                    }
-                    None => {
-                        let mut flags = FLAG_NO_STAT;
-                        if c.attrs & ATTR_DIRECTORY != 0 {
-                            flags |= FLAG_DIR;
-                        }
-                        let i = self.push(&c.name, parent, flags, 0, UNKNOWN_TIME, c.frn);
-                        map.add(c.frn, i);
-                        i
-                    }
-                };
-                self.set_attributes(i, c.attrs);
-                touched.push(i);
-                applied += 1;
-                continue;
-            }
-            if c.reason & (usn::REASON_DATA | usn::REASON_BASIC_INFO_CHANGE) != 0 {
-                for &i in map.get(c.frn) {
-                    if !self.deleted(i) {
-                        touched.push(i);
-                    }
-                }
-                if let Some(&i) = map.get(c.frn).first() {
-                    self.set_attributes(i, c.attrs);
-                }
+                applied += self.apply_one(map, c, root_idx, root_key, &mut touched);
             }
         }
         touched.sort_unstable();
@@ -1810,8 +1746,235 @@ impl NameIndex {
         for i in touched {
             self.refresh_stat(i);
         }
+        if let Some(events) = log {
+            for (e, i) in sized {
+                if !self.deleted(i) && self.flags[i as usize] & FLAG_DIR == 0 {
+                    events[e].size = self.size[i as usize];
+                }
+            }
+        }
         if applied > 0 || !changes.is_empty() {
             self.totals = OnceLock::new();
+        }
+        applied
+    }
+
+    fn parent_of_change(
+        &self,
+        map: &KeyMap,
+        c: &UsnChange,
+        root_idx: u32,
+        root_key: u64,
+    ) -> Option<u32> {
+        if c.parent == root_key {
+            Some(root_idx)
+        } else {
+            self.find_entry(map, c.parent, None, None)
+                .filter(|&p| self.flags[p as usize] & FLAG_DIR != 0)
+        }
+    }
+
+    /// The entry a change record names, if the index has it.
+    fn entry_of_change(
+        &self,
+        map: &KeyMap,
+        c: &UsnChange,
+        root_idx: u32,
+        root_key: u64,
+    ) -> Option<u32> {
+        let parent = self.parent_of_change(map, c, root_idx, root_key);
+        self.find_entry(map, c.frn, parent, Some(&c.name))
+            .or_else(|| self.find_entry(map, c.frn, None, None))
+    }
+
+    /// Applies one record and turns a close record into an activity event.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_logged(
+        &mut self,
+        map: &mut KeyMap,
+        c: &UsnChange,
+        root_idx: u32,
+        root_key: u64,
+        touched: &mut Vec<u32>,
+        events: &mut Vec<activity::Event>,
+        sized: &mut Vec<(usize, u32)>,
+    ) -> usize {
+        use activity::{Event, Kind};
+        let close = c.reason & usn::REASON_CLOSE != 0;
+        let created = c.reason & usn::REASON_FILE_CREATE != 0;
+        let deleted = c.reason & usn::REASON_FILE_DELETE != 0;
+        let hidden = c.attrs & (ATTR_HIDDEN | ATTR_SYSTEM) != 0;
+        let is_dir = c.attrs & ATTR_DIRECTORY != 0;
+        if c.reason & usn::REASON_RENAME_OLD_NAME != 0 {
+            if let Some(i) = self.entry_of_change(map, c, root_idx, root_key) {
+                map.old_paths
+                    .entry(c.frn)
+                    .or_insert_with(|| self.full_path(i));
+            }
+        }
+        // A delete is described before the entry goes away.
+        let gone = (close && deleted && !created).then(|| {
+            match self.entry_of_change(map, c, root_idx, root_key) {
+                Some(i) => Some((self.full_path(i), self.size[i as usize])),
+                None => self.parent_of_change(map, c, root_idx, root_key).map(|p| {
+                    (
+                        format!("{}\\{}", self.full_path(p).trim_end_matches('\\'), c.name),
+                        0,
+                    )
+                }),
+            }
+        });
+        let applied = self.apply_one(map, c, root_idx, root_key, touched);
+        if !close {
+            return applied;
+        }
+        let old_path = map.old_paths.remove(&c.frn);
+        if created && deleted {
+            return applied; // created and deleted while open: a temporary file
+        }
+        let event = |kind: Kind, path: String, old_path: Option<String>, size: u64| Event {
+            time: c.time,
+            kind,
+            path,
+            old_path,
+            is_dir,
+            size,
+            hidden,
+        };
+        if let Some(found) = gone {
+            if let Some((path, size)) = found {
+                events.push(event(Kind::Deleted, path, None, size));
+            }
+            return applied;
+        }
+        let renamed = c.reason & usn::REASON_RENAME_NEW_NAME != 0;
+        let kind = if created {
+            Kind::Created
+        } else if renamed {
+            Kind::Renamed
+        } else if c.reason & usn::REASON_DATA != 0 {
+            Kind::Modified
+        } else {
+            return applied; // attributes or security only
+        };
+        let Some(i) = self.entry_of_change(map, c, root_idx, root_key) else {
+            return applied; // outside the indexed area
+        };
+        let path = self.full_path(i);
+        let (kind, old_path) = match (kind, old_path) {
+            (Kind::Renamed, Some(old)) => {
+                let folder = |p: &str| p.rsplit_once('\\').map(|(f, _)| f.to_lowercase());
+                let kind = if folder(&old) == folder(&path) {
+                    Kind::Renamed
+                } else {
+                    Kind::Moved
+                };
+                (kind, Some(old))
+            }
+            (Kind::Renamed, None) => (Kind::Renamed, None),
+            (k, _) => (k, None),
+        };
+        sized.push((events.len(), i));
+        events.push(event(kind, path, old_path, 0));
+        applied
+    }
+
+    fn apply_one(
+        &mut self,
+        map: &mut KeyMap,
+        c: &UsnChange,
+        root_idx: u32,
+        root_key: u64,
+        touched: &mut Vec<u32>,
+    ) -> usize {
+        let mut applied = 0usize;
+        let parent = if c.parent == root_key {
+            Some(root_idx)
+        } else {
+            self.find_entry(map, c.parent, None, None)
+                .filter(|&p| self.flags[p as usize] & FLAG_DIR != 0)
+        };
+        if c.reason & usn::REASON_FILE_DELETE != 0 {
+            if let Some(i) = self
+                .find_entry(map, c.frn, parent, Some(&c.name))
+                .or_else(|| self.find_entry(map, c.frn, None, None))
+            {
+                self.delete_entry(map, i);
+                applied += 1;
+            }
+            return applied;
+        }
+        if c.reason & usn::REASON_RENAME_OLD_NAME != 0 {
+            if let Some(i) = self.find_entry(map, c.frn, parent, Some(&c.name)) {
+                map.pending.insert(c.frn, i); // kept across reads until the new name arrives
+            }
+            return applied;
+        }
+        let structural = usn::REASON_FILE_CREATE | usn::REASON_RENAME_NEW_NAME;
+        if c.reason & usn::REASON_HARD_LINK_CHANGE != 0 && c.reason & structural == 0 {
+            // The same reason is used for a link added and a link removed: the disk says which.
+            if c.reason & usn::REASON_CLOSE == 0 {
+                if let Some(parent) = parent {
+                    applied += self.reconcile_link(map, c, parent, touched);
+                }
+            }
+            return applied;
+        }
+        if c.reason & structural != 0 {
+            let Some(parent) = parent else {
+                // Moved somewhere the index does not cover (or under a folder it skipped).
+                if let Some(i) = map.pending.remove(&c.frn) {
+                    self.delete_entry(map, i);
+                    applied += 1;
+                }
+                return applied;
+            };
+            if let Some(same) = self.find_entry(map, c.frn, Some(parent), Some(&c.name)) {
+                // Already there (a repeat at close, or a change the drive table already showed).
+                touched.push(same);
+                map.pending.remove(&c.frn);
+                return applied;
+            }
+            let existing = map
+                .pending
+                .remove(&c.frn)
+                .filter(|&i| !self.deleted(i))
+                .or_else(|| {
+                    // Without the old name only a file with one name can be identified safely.
+                    let links = map.get(c.frn);
+                    (c.reason & usn::REASON_FILE_CREATE == 0 && links.len() == 1)
+                        .then(|| links[0])
+                        .filter(|&i| !self.deleted(i))
+                });
+            let i = match existing {
+                Some(i) => {
+                    self.rename_entry(i, &c.name);
+                    self.move_entry(map, i, parent, touched)
+                }
+                None => {
+                    let mut flags = FLAG_NO_STAT;
+                    if c.attrs & ATTR_DIRECTORY != 0 {
+                        flags |= FLAG_DIR;
+                    }
+                    let i = self.push(&c.name, parent, flags, 0, UNKNOWN_TIME, c.frn);
+                    map.add(c.frn, i);
+                    i
+                }
+            };
+            self.set_attributes(i, c.attrs);
+            touched.push(i);
+            applied += 1;
+            return applied;
+        }
+        if c.reason & (usn::REASON_DATA | usn::REASON_BASIC_INFO_CHANGE) != 0 {
+            for &i in map.get(c.frn) {
+                if !self.deleted(i) {
+                    touched.push(i);
+                }
+            }
+            if let Some(&i) = map.get(c.frn).first() {
+                self.set_attributes(i, c.attrs);
+            }
         }
         applied
     }
@@ -2360,6 +2523,7 @@ mod tests {
             reason,
             attrs: if dir { ATTR_DIRECTORY } else { 0 },
             name: name.into(),
+            time: 1_700_000_000,
         }
     }
 
@@ -2747,6 +2911,140 @@ mod tests {
             )],
         );
         assert!(names(&index).contains(&"bad<name>.txt".to_string()));
+    }
+
+    #[test]
+    fn close_records_become_one_activity_event_each() {
+        use super::activity::Kind;
+        use usn::*;
+        let mut index = drive(&[
+            (100, 5, "Docs", true),
+            (101, 5, "Photos", true),
+            (102, 100, "draft.txt", false),
+            (103, 100, "old.txt", false),
+            (104, 100, "notes.txt", false),
+        ]);
+        let mut maps = index.key_maps();
+        let mut events = Vec::new();
+        let close = REASON_CLOSE;
+        index.apply_changes_logged(
+            0,
+            &mut maps[0],
+            &[
+                // a new file: create, a write, then the close that sums them up
+                change(200, 100, REASON_FILE_CREATE, "new.txt", false),
+                change(200, 100, REASON_FILE_CREATE | 0x2, "new.txt", false),
+                change(200, 100, REASON_FILE_CREATE | 0x2 | close, "new.txt", false),
+                // renamed in place
+                change(102, 100, REASON_RENAME_OLD_NAME, "draft.txt", false),
+                change(102, 100, REASON_RENAME_NEW_NAME, "final.txt", false),
+                change(102, 100, REASON_RENAME_NEW_NAME | close, "final.txt", false),
+                // moved to another folder
+                change(104, 100, REASON_RENAME_OLD_NAME, "notes.txt", false),
+                change(104, 101, REASON_RENAME_NEW_NAME | close, "notes.txt", false),
+                // written
+                change(103, 100, 0x2 | close, "old.txt", false),
+                // a temporary file: created and deleted before it was closed
+                change(300, 100, REASON_FILE_CREATE, "~tmp1.tmp", false),
+                change(
+                    300,
+                    100,
+                    REASON_FILE_CREATE | REASON_FILE_DELETE | close,
+                    "~tmp1.tmp",
+                    false,
+                ),
+                // deleted
+                change(103, 100, REASON_FILE_DELETE | close, "old.txt", false),
+                // attributes only: not activity
+                change(101, 5, REASON_BASIC_INFO_CHANGE | close, "Photos", true),
+            ],
+            Some(&mut events),
+        );
+        let got: Vec<(Kind, &str, Option<&str>)> = events
+            .iter()
+            .map(|e| (e.kind, e.path.as_str(), e.old_path.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Kind::Created, r"Q:\Docs\new.txt", None),
+                (
+                    Kind::Renamed,
+                    r"Q:\Docs\final.txt",
+                    Some(r"Q:\Docs\draft.txt")
+                ),
+                (
+                    Kind::Moved,
+                    r"Q:\Photos\notes.txt",
+                    Some(r"Q:\Docs\notes.txt")
+                ),
+                (Kind::Modified, r"Q:\Docs\old.txt", None),
+                (Kind::Deleted, r"Q:\Docs\old.txt", None),
+            ]
+        );
+        assert!(events.iter().all(|e| e.time == 1_700_000_000 && !e.is_dir));
+
+        // The same records without a log change the index the same way.
+        let mut plain = drive(&[
+            (100, 5, "Docs", true),
+            (101, 5, "Photos", true),
+            (102, 100, "draft.txt", false),
+            (103, 100, "old.txt", false),
+            (104, 100, "notes.txt", false),
+        ]);
+        let mut plain_maps = plain.key_maps();
+        plain.apply_changes(
+            0,
+            &mut plain_maps[0],
+            &[
+                change(200, 100, REASON_FILE_CREATE | close, "new.txt", false),
+                change(102, 100, REASON_RENAME_OLD_NAME, "draft.txt", false),
+                change(102, 100, REASON_RENAME_NEW_NAME | close, "final.txt", false),
+                change(104, 100, REASON_RENAME_OLD_NAME, "notes.txt", false),
+                change(104, 101, REASON_RENAME_NEW_NAME | close, "notes.txt", false),
+                change(103, 100, REASON_FILE_DELETE | close, "old.txt", false),
+            ],
+        );
+        assert_eq!(paths(&plain), paths(&index));
+    }
+
+    #[test]
+    fn a_rename_split_by_compaction_still_reports_its_old_path() {
+        use super::activity::Kind;
+        use usn::*;
+        let mut index = drive(&[
+            (100, 5, "Docs", true),
+            (102, 100, "a.txt", false),
+            (103, 5, "gone.txt", false),
+        ]);
+        let mut maps = index.key_maps();
+        let mut events = Vec::new();
+        index.apply_changes_logged(
+            0,
+            &mut maps[0],
+            &[
+                change(103, 5, REASON_FILE_DELETE | REASON_CLOSE, "gone.txt", false),
+                change(102, 100, REASON_RENAME_OLD_NAME, "a.txt", false),
+            ],
+            Some(&mut events),
+        );
+        index.compact_live(&mut maps);
+        index.apply_changes_logged(
+            0,
+            &mut maps[0],
+            &[change(
+                102,
+                100,
+                REASON_RENAME_NEW_NAME | REASON_CLOSE,
+                "b.txt",
+                false,
+            )],
+            Some(&mut events),
+        );
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1].kind, Kind::Renamed);
+        assert_eq!(events[1].path, r"Q:\Docs\b.txt");
+        assert_eq!(events[1].old_path.as_deref(), Some(r"Q:\Docs\a.txt"));
     }
 
     #[test]

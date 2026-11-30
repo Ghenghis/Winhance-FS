@@ -3,6 +3,7 @@
 //! Every function takes and returns UTF-8 JSON. Returned strings are owned by Rust and must be released with
 //! `nexus_free_string`. Functions never unwind across the boundary: a panic becomes `{"ok":false,...}`.
 
+use crate::search::activity;
 use crate::search::name_index::{BuildControl, NameIndex, Query, SortBy};
 use crate::search::undelete;
 use crate::search::usn;
@@ -354,6 +355,53 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// The activity log fed by live updates, and the file it is kept in.
+#[derive(Default)]
+struct ActivityState {
+    log: activity::Log,
+    file: Option<std::path::PathBuf>,
+    dirty: bool,
+}
+
+static ACTIVITY: Lazy<parking_lot::Mutex<ActivityState>> =
+    Lazy::new(|| parking_lot::Mutex::new(ActivityState::default()));
+
+/// The activity file kept next to an index file: `search-index.bin` -> `search-index.activity.jsonl`.
+fn activity_file_for(index_file: &Path) -> std::path::PathBuf {
+    let stem = index_file
+        .file_stem()
+        .map_or_else(|| "index".into(), |s| s.to_string_lossy().into_owned());
+    index_file.with_file_name(format!("{stem}.activity.jsonl"))
+}
+
+/// Uses the activity file of `index_file` (loading it when it is not the one in memory already).
+fn use_activity_file(index_file: Option<&Path>) {
+    let file = index_file.map(activity_file_for);
+    let mut state = ACTIVITY.lock();
+    if state.file != file {
+        state.log = file.as_deref().map_or_else(activity::Log::default, |f| {
+            activity::Log::load(f, activity::DEFAULT_CAPACITY, now())
+        });
+        state.file = file;
+        state.dirty = false;
+    }
+}
+
+/// Writes the activity log when it has unsaved events. Failures are retried at the next save.
+fn save_activity() {
+    let mut state = ACTIVITY.lock();
+    if !state.dirty {
+        return;
+    }
+    if let Some(file) = state.file.clone() {
+        if state.log.save(&file).is_ok() {
+            state.dirty = false;
+        }
+    } else {
+        state.dirty = false;
+    }
+}
+
 /// The live-update loop: every `interval`, reads each drive's change journal from where the index left off,
 /// applies the changes to the loaded index (copy-on-write under the index lock, so searches never see half a
 /// batch), compacts when deleted entries pile up, and saves at most every `save_every`.
@@ -464,11 +512,17 @@ fn live_loop(
 
         if !batches.is_empty() {
             let mut guard = INDEX.write();
+            let mut events = Vec::new();
             if let Some(arc) = guard.as_mut().filter(|a| Arc::as_ptr(a) == seen) {
                 let index = Arc::make_mut(arc); // copies only while a search still holds the old one
                 let mut applied = 0usize;
                 for (pos, id, outcome) in &batches {
-                    applied += index.apply_changes(*pos, &mut maps[*pos], &outcome.changes);
+                    applied += index.apply_changes_logged(
+                        *pos,
+                        &mut maps[*pos],
+                        &outcome.changes,
+                        Some(&mut events),
+                    );
                     index.roots[*pos].journal = Some(usn::Journal {
                         id: *id,
                         next_usn: outcome.next_usn,
@@ -485,11 +539,18 @@ fn live_loop(
                     st.last_change = now();
                 }
             }
+            drop(guard);
+            if !events.is_empty() {
+                let mut state = ACTIVITY.lock();
+                state.log.push(events, now());
+                state.dirty = true;
+            }
         }
 
         if dirty && last_save.elapsed() >= save_every {
             // A failed save stays pending and is tried again after the next interval.
             dirty = !save(&status);
+            save_activity();
             last_save = std::time::Instant::now();
         }
         sleep_unless(&stop, interval);
@@ -497,6 +558,7 @@ fn live_loop(
     if dirty {
         save(&status);
     }
+    save_activity();
     status.lock().running = false;
 }
 
@@ -571,6 +633,7 @@ pub unsafe extern "C" fn nexus_index_live_start(request: *const c_char) -> *mut 
                     .save_to
                     .filter(|p| !p.is_empty())
                     .map(std::path::PathBuf::from);
+                use_activity_file(save_to.as_deref());
                 let interval = std::time::Duration::from_millis(req.interval_ms.clamp(200, 60_000));
                 let save_every =
                     std::time::Duration::from_secs(req.save_every_seconds.clamp(5, 3600));
@@ -633,6 +696,58 @@ pub extern "C" fn nexus_index_live_stop() -> *mut c_char {
 #[no_mangle]
 pub extern "C" fn nexus_index_live_status() -> *mut c_char {
     guarded(live_status_value)
+}
+
+// ------------------------------------------------------------------ activity (2.0.0)
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivityRequest {
+    #[serde(flatten)]
+    query: activity::Query,
+    /// Index file whose activity to read when live updates are not running in this process (the MCP server
+    /// reads what the app recorded).
+    #[serde(default)]
+    index_file: Option<String>,
+}
+
+/// What changed recently, newest first, from live updates. Request (all optional):
+/// `{"since":1700000000,"kinds":["created","deleted"],"text":"report","myFilesOnly":true,"includeFolders":false,
+/// "limit":500,"indexFile":"...\search-index.bin"}`. Reply: `{"ok":true,"events":[...],"total":N,"oldest":T,
+/// "live":bool}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_activity(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ActivityRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let live = LIVE
+            .lock()
+            .as_ref()
+            .is_some_and(|l| !l.thread.is_finished());
+        let answer = match req.index_file.filter(|f| !f.is_empty() && !live) {
+            // Read from the file, fresh each time: another process is the one recording.
+            Some(file) => activity::Log::load(
+                &activity_file_for(Path::new(&file)),
+                activity::DEFAULT_CAPACITY,
+                now(),
+            )
+            .query(&req.query),
+            None => ACTIVITY.lock().log.query(&req.query),
+        };
+        let mut out = serde_json::to_value(answer).unwrap_or_else(|_| json!({}));
+        out["ok"] = json!(true);
+        out["live"] = json!(live);
+        out
+    })
 }
 
 // ------------------------------------------------------------------ deleted files (2.0.0)
@@ -902,6 +1017,13 @@ mod tests {
         );
         assert_eq!(call(nexus_index_size_groups, "nope")["ok"], false);
         assert_eq!(call(nexus_undelete_scan, "nope")["ok"], false);
+        let activity = call(nexus_activity, r#"{"kinds":["created"],"limit":5}"#);
+        assert_eq!(activity["ok"], true, "{activity}");
+        assert!(activity["events"].is_array());
+        assert_eq!(
+            call(nexus_activity, r#"{"kinds":["exploded"]}"#)["ok"],
+            false
+        );
         assert_eq!(
             call(nexus_undelete_scan, r#"{"root":"not a drive"}"#)["ok"],
             false

@@ -43,6 +43,8 @@ pub struct UsnChange {
     pub reason: u32,
     pub attrs: u32,
     pub name: String,
+    /// When the change was recorded (unix seconds).
+    pub time: i64,
 }
 
 /// Changes read, and where to continue next time.
@@ -70,6 +72,7 @@ pub fn parse_records(bytes: &[u8]) -> (i64, Vec<UsnChange>) {
         if major == 2 {
             let frn = u64::from_le_bytes(rec[8..16].try_into().unwrap()) & FRN_MASK;
             let parent = u64::from_le_bytes(rec[16..24].try_into().unwrap()) & FRN_MASK;
+            let filetime = i64::from_le_bytes(rec[32..40].try_into().unwrap());
             let reason = u32::from_le_bytes(rec[40..44].try_into().unwrap());
             let attrs = u32::from_le_bytes(rec[52..56].try_into().unwrap());
             let name_len = u16::from_le_bytes(rec[56..58].try_into().unwrap()) as usize;
@@ -87,6 +90,7 @@ pub fn parse_records(bytes: &[u8]) -> (i64, Vec<UsnChange>) {
                     reason,
                     attrs,
                     name: String::from_utf16_lossy(&units),
+                    time: filetime / 10_000_000 - 11_644_473_600,
                 });
             }
         }

@@ -69,7 +69,8 @@ builder.Services
             "Results can include file names, paths, hashes, original paths of deleted items and download source URLs " +
             "(from Zone.Identifier markers). " +
             "Use search_files to find files or folders by name on whole drives in milliseconds (it uses the index built by the " +
-            "Winhance-FS app). Use largest_files to see what uses disk space. find_duplicates compares content (SHA-256). " +
+            "Winhance-FS app). recent_changes lists files created, changed, renamed, moved or deleted recently on live drives. " +
+            "Use largest_files to see what uses disk space. find_duplicates compares content (SHA-256). " +
             "hidden_streams, check_file_contents, previous_versions, recycle_bin and deleted_files are forensic checks: hidden NTFS data and " +
             "download markers, disguised or encrypted (ransomware-like) files, Windows snapshot copies, the Recycle Bin, and " +
             "deleted files still in a drive's file table. " +

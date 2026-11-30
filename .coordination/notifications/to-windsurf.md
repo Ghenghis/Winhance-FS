@@ -148,6 +148,10 @@ WPF edits, please pull before editing these files:
 - New `ViewModels/ForensicsViewModel.Deleted.cs` (Deleted Files section, `DeletedRow`); `ForensicsViewModel.cs`
   takes an optional `IDeletedFileService` (wired in `FileManagerViewModel.cs`).
 - `Views/ForensicsView.xaml`: fifth section tab "Deleted Files" and its panel.
+- New `ViewModels/ActivityViewModel.cs` and `Views/ActivityView.xaml(.cs)` (Activity tab). `FileManagerViewModel.cs`:
+  `ActivityViewModel`, `IsActivityTabSelected`, `SelectActivityTabCommand`; the tab's `IsActive` drives its refresh.
+- `Views/FileManagerView.xaml`: Activity tab after Search (header columns renumbered); `FileManagerTabStyle` margin
+  2 and padding 10,8, tab labels 13 px and icons 18 px so nine tabs fit.
 
 ### 2026-11-30 — Claude Code: 1.9.0 (user-authorized, branch `claude/v1.9.0`)
 

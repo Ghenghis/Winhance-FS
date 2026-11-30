@@ -53,6 +53,13 @@ public interface INexusIndexerService
     /// <summary>Gets how live updates are doing.</summary>
     NexusLiveStatus GetLiveStatus();
 
+    /// <summary>
+    /// What changed recently on the live drives, newest first: files created, deleted, renamed, moved or
+    /// modified, as seen by live updates (including changes made while the app was closed, replayed from the
+    /// change journal at start). Kept for 30 days next to <see cref="IndexFilePath"/>.
+    /// </summary>
+    Task<NexusActivityReport> GetActivityAsync(NexusActivityQuery query, CancellationToken cancellationToken = default);
+
     /// <summary>Loads the saved index, if one exists. Returns null when there is none or it cannot be read.</summary>
     Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default);
 
@@ -170,6 +177,52 @@ public sealed record NexusLiveStatus(bool Running, IReadOnlyList<NexusLiveRoot> 
 
 /// <summary>One root's live state.</summary>
 public sealed record NexusLiveRoot(string Path, bool Live, string? Reason);
+
+/// <summary>What happened to a file or folder.</summary>
+public enum NexusActivityKind
+{
+    Created,
+    Deleted,
+    Renamed,
+    Moved,
+    Modified,
+}
+
+/// <summary>One change seen by live updates.</summary>
+/// <param name="Time">When it happened (local time).</param>
+/// <param name="OldPath">The path before a rename or move.</param>
+public sealed record NexusActivity(DateTime Time, NexusActivityKind Kind, string Path, string? OldPath, bool IsFolder, long Size)
+{
+    public string Name => System.IO.Path.GetFileName(Path.TrimEnd('\\'));
+}
+
+/// <summary>Which activity to return.</summary>
+public sealed record NexusActivityQuery
+{
+    /// <summary>Only changes at or after this time; null for everything kept.</summary>
+    public DateTime? Since { get; init; }
+
+    /// <summary>Only these kinds; null or empty for all.</summary>
+    public IReadOnlyList<NexusActivityKind>? Kinds { get; init; }
+
+    /// <summary>Part of the path (or the old path), any case.</summary>
+    public string Text { get; init; } = string.Empty;
+
+    /// <summary>Hide Windows, program, app-data and temporary-file churn.</summary>
+    public bool MyFilesOnly { get; init; } = true;
+
+    public bool IncludeFolders { get; init; }
+
+    public int Limit { get; init; } = 500;
+}
+
+/// <param name="Total">Matching changes before the limit.</param>
+/// <param name="Oldest">The oldest change still kept, or null when none are.</param>
+/// <param name="Live">Live updates are running in this process (otherwise the saved activity was read).</param>
+public sealed record NexusActivityReport(IReadOnlyList<NexusActivity> Events, int Total, DateTime? Oldest, bool Live)
+{
+    public static NexusActivityReport Empty { get; } = new(Array.Empty<NexusActivity>(), 0, null, false);
+}
 
 /// <summary>Search results; <see cref="Total"/> counts every match, <see cref="Results"/> the best ones.</summary>
 public sealed record NexusSearchResult(long Total, long Milliseconds, IReadOnlyList<NexusFileEntry> Results);

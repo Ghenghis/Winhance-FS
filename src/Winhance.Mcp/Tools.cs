@@ -210,6 +210,68 @@ public sealed class SearchTools(SearchIndexHolder index)
         });
     }
 
+    [McpServerTool(Name = "recent_changes", Title = "What changed recently", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Lists files created, changed, renamed, moved or deleted recently on the drives the Winhance-FS app keeps " +
+                 "live (whole NTFS drives indexed as Administrator), newest first, from the activity the app records. " +
+                 "Windows, program, app-data and temporary files are hidden unless myFilesOnly is false. Answers questions " +
+                 "like 'where did the file I just downloaded go?' or 'what did I change today?'. Kept for 30 days.")]
+    public async Task<string> RecentChanges(
+        [Description("How far back: 'hour', 'today' (default), 'week' or 'month', or a number of hours such as '6'.")] string period = "today",
+        [Description("Only these kinds, comma-separated: created, modified, renamed, moved, deleted (default: all).")] string? kinds = null,
+        [Description("Only changes whose path (or old path) contains this text (optional).")] string? filter = null,
+        [Description("Hide Windows, program and temporary files (default true).")] bool myFilesOnly = true,
+        [Description("Maximum changes to list, 1-500 (default 50).")] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.Now;
+        DateTime? since = period?.Trim().ToLowerInvariant() switch
+        {
+            "hour" or "last hour" => now.AddHours(-1),
+            "week" or "7d" or "last 7 days" => now.Date.AddDays(-6),
+            "month" or "30d" or "last 30 days" => now.Date.AddDays(-29),
+            "all" => null,
+            var h when double.TryParse(h, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours > 0 => now.AddHours(-hours),
+            _ => now.Date,
+        };
+        var wanted = new List<NexusActivityKind>();
+        foreach (var k in (kinds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!Enum.TryParse<NexusActivityKind>(k, true, out var kind))
+            {
+                return Out.Error($"Unknown kind '{k}'.", "Use created, modified, renamed, moved or deleted.");
+            }
+
+            wanted.Add(kind);
+        }
+
+        if (!index.Engine.IsAvailable)
+        {
+            return index.NoIndex();
+        }
+
+        var report = await index.Engine.GetActivityAsync(
+            new NexusActivityQuery { Since = since, Kinds = wanted, Text = filter?.Trim() ?? string.Empty, MyFilesOnly = myFilesOnly, Limit = Math.Clamp(limit, 1, 500) },
+            cancellationToken);
+        return Out.Json(new
+        {
+            total = report.Total,
+            shown = report.Events.Count,
+            recordedSince = report.Oldest?.ToString("yyyy-MM-dd HH:mm"),
+            note = report.Oldest == null
+                ? "No activity recorded yet: the Winhance-FS app records it while it keeps a whole NTFS drive's search index live (Search tab, as Administrator)."
+                : null,
+            changes = report.Events.Select(e => new
+            {
+                when = e.Time.ToString("yyyy-MM-dd HH:mm:ss"),
+                what = e.Kind.ToString().ToLowerInvariant(),
+                e.Path,
+                was = e.OldPath,
+                type = e.IsFolder ? "folder" : "file",
+                size = e.IsFolder || e.Kind == NexusActivityKind.Deleted && e.Size == 0 ? null : Out.Size(e.Size),
+            }),
+        });
+    }
+
     [McpServerTool(Name = "largest_files", Title = "Largest files", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the largest files on all indexed drives, or under one folder, to see what uses disk space. " +
                  "Optionally only some file types. Uses the search index, so it answers in milliseconds.")]

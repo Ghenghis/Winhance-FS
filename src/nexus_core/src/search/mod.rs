@@ -1,5 +1,6 @@
 //! Search: the instant file-name index (`name_index`) and a Tantivy full-text engine.
 
+pub mod activity;
 pub(crate) mod mft_raw;
 pub mod name_index;
 #[cfg(feature = "fulltext")]

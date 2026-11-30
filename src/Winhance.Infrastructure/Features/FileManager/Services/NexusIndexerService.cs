@@ -465,6 +465,53 @@ public sealed class NexusIndexerService : INexusIndexerService
             root.TryGetProperty("missing", out var m) ? m.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList() : new List<string>());
     }
 
+    /// <inheritdoc />
+    public async Task<NexusActivityReport> GetActivityAsync(NexusActivityQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!IsAvailable)
+        {
+            return NexusActivityReport.Empty;
+        }
+
+        var request = JsonSerializer.Serialize(new
+        {
+            since = query.Since is { } since ? new DateTimeOffset(since.ToUniversalTime()).ToUnixTimeSeconds() : 0,
+            kinds = (query.Kinds ?? Array.Empty<NexusActivityKind>()).Select(k => JsonNamingPolicy.CamelCase.ConvertName(k.ToString())).ToArray(),
+            text = query.Text ?? string.Empty,
+            myFilesOnly = query.MyFilesOnly,
+            includeFolders = query.IncludeFolders,
+            limit = Math.Clamp(query.Limit, 1, 10_000),
+            indexFile = IndexFilePath,
+        });
+        var reply = await Task.Run(() => Call(Native.nexus_activity(request)), cancellationToken).ConfigureAwait(false);
+        return ParseActivity(reply);
+    }
+
+    internal static NexusActivityReport ParseActivity(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var root = doc.RootElement;
+        var events = root.GetProperty("events").EnumerateArray().Select(e => new NexusActivity(
+            DateTimeOffset.FromUnixTimeSeconds(e.GetProperty("time").GetInt64()).LocalDateTime,
+            Enum.TryParse<NexusActivityKind>(e.GetProperty("kind").GetString(), true, out var kind) ? kind : NexusActivityKind.Modified,
+            e.GetProperty("path").GetString() ?? string.Empty,
+            e.TryGetProperty("oldPath", out var old) ? old.GetString() : null,
+            e.GetProperty("isDir").GetBoolean(),
+            e.GetProperty("size").GetInt64())).ToList();
+        var oldest = root.GetProperty("oldest").GetInt64();
+        return new NexusActivityReport(
+            events,
+            root.GetProperty("total").GetInt32(),
+            oldest > 0 ? DateTimeOffset.FromUnixTimeSeconds(oldest).LocalDateTime : null,
+            root.TryGetProperty("live", out var live) && live.GetBoolean());
+    }
+
     private void EnsureAvailable()
     {
         if (!IsAvailable)
@@ -570,6 +617,9 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_live_status();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_activity([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);

@@ -159,6 +159,7 @@ Winhance is useful to you, please support its developer:
 |------|--------|
 | [File Browser](#file-browser--available) | ✅ Available |
 | [Search](#search--available) (Rust engine, NTFS file table) | ✅ Available |
+| [Activity](#activity--available): what changed on your drives | ✅ Available |
 | [Batch Rename](#batch-rename--available) | ✅ Available |
 | [Smart Organizer](#smart-organizer--available) | ✅ Available |
 | [Space Recovery](#space-recovery--available) | ✅ Available |
@@ -241,6 +242,23 @@ and changes made while the app was closed are picked up at the next start. The S
 live, and why others are not. Live updates need the drive's NTFS change journal (Windows keeps one on system drives;
 if it was not available when the drive was indexed, rebuilding helps only once it is). Folders and other drives are
 updated by building the index again.
+
+---
+
+## Activity ✅ Available
+
+The **Activity** tab answers "what changed?": files created, changed, renamed, moved or deleted on the drives that
+live updates keep (see Search), newest first, with the time, folder, size and, for renames and moves, the old name or
+folder. Show the last hour, today, the last 7 or 30 days; only new, changed, renamed/moved or deleted files; filter by
+name or folder. Double-click (or Enter) opens a file; **Show in Folder** selects it in Explorer; **Open in File
+Browser** opens its folder in the app. The list refreshes by itself while the tab is open.
+
+- **Only my files** (on by default) hides Windows, program, app-data and temporary files, so a download, a saved
+  document or a renamed photo is not buried under the churn of the system.
+- A file written many times while it is open is one event; writes a moment after it was created are part of it.
+- Changes made while the app was closed are replayed from the change journal at the next start, with their real
+  times. Activity is kept for 30 days, next to the search index (`search-index.activity.jsonl`).
+- When live updates are off, the tab says why instead of showing an empty list.
 
 ---
 
@@ -360,7 +378,7 @@ can also be found in **Previous Versions**.
 [Model Context Protocol](https://modelcontextprotocol.io) server. It gives Claude Desktop, Claude Code, VS Code,
 Windsurf, Cursor and other assistants these tools: `search_files`, `largest_files`, `search_index_status`,
 `build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions`,
-`recycle_bin` and `deleted_files`. It shares the app's search index and never changes, moves or deletes files; the only thing it
+`recycle_bin`, `deleted_files` and `recent_changes`. It shares the app's search index and never changes, moves or deletes files; the only thing it
 writes is that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`).
 Results can include file names, paths, hashes, original paths of deleted items and the download source URLs
 that Windows records on downloaded files.

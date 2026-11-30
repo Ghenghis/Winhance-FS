@@ -1,4 +1,5 @@
-"""2.0.0 checks: Forensics > Deleted Files lists a file deleted for good (imported by e2e.py)."""
+"""2.0.0 checks: Forensics > Deleted Files lists files deleted for good; the Activity tab shows what changed
+(imported by e2e.py)."""
 import os
 import time
 import uuid
@@ -46,4 +47,26 @@ def install(e2e):
               f'{len(listed)} listed; ' + msg.replace('\n', ' | ')[:240])
         shot('forensics-deleted-files')
 
-    return [forensics_v20]
+    def activity_v20():
+        out = ui('tab', Value='Activity'); time.sleep(1.5)
+        check('Activity tab selectable', 'selected' in out, out)
+        check('the Activity tab has its period, kind and name filters and the list',
+              all(n in names('') for n in ('Time period', 'Kind of change', 'Filter activity', 'Recent changes')))
+        state = ui('texts', Value=r'^Watching |^Live updates are off')
+        if 'Watching' not in state:
+            check('without live updates the tab says why', 'Live updates are off' in state, state[:200])
+            return
+        name = f'wfs-e2e-activity-{uuid.uuid4().hex[:10]}.txt'
+        path = os.path.join(SB, name)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('hello')
+        ui('setnamed', Name='Filter activity', Value=name)
+        seen = wait(lambda: any(name in n for n in names(SB[:3])), timeout=30, step=1)
+        check('a new file shows up in the feed within seconds', seen, state[:200])
+        os.remove(path)
+        gone = wait(lambda: 'Deleted' in ui('texts', Value='^Deleted$'), timeout=30, step=1)
+        check('deleting it shows up too', gone)
+        shot('activity')
+        ui('setnamed', Name='Filter activity', Value='')
+
+    return [forensics_v20, activity_v20]
