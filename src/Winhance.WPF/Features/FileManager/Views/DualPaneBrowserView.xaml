@@ -226,6 +226,7 @@
               <KeyBinding Key="P" Modifiers="Alt" Command="{Binding TogglePreviewCommand}" />
               <KeyBinding Key="D" Modifiers="Control" Command="{Binding ToggleFavoriteFolderCommand}" />
               <KeyBinding Key="Enter" Modifiers="Alt" Command="{Binding ShowPropertiesCommand}" />
+              <KeyBinding Key="C" Modifiers="Control+Shift" Command="{Binding CopyPathCommand}" />
           </ListView.InputBindings>
             <ListView.ContextMenu>
               <ContextMenu>
@@ -248,6 +249,10 @@
                 <MenuItem Header="Refresh" InputGestureText="Ctrl+R" Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Add folder to Quick Access / remove" InputGestureText="Ctrl+D" Command="{Binding PlacementTarget.DataContext.ToggleFavoriteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Open in Explorer" Command="{Binding PlacementTarget.DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Copy path" InputGestureText="Ctrl+Shift+C" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Copy as quoted path" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="Quoted" />
+                <MenuItem Header="Open terminal here" Command="{Binding PlacementTarget.DataContext.OpenTerminalHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Open in VS Code" Command="{Binding PlacementTarget.DataContext.OpenInVsCodeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Properties" InputGestureText="Alt+Enter" Command="{Binding PlacementTarget.DataContext.ShowPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
               </ContextMenu>
             </ListView.ContextMenu>
@@ -433,6 +438,7 @@
               <KeyBinding Key="P" Modifiers="Alt" Command="{Binding TogglePreviewCommand}" />
               <KeyBinding Key="D" Modifiers="Control" Command="{Binding ToggleFavoriteFolderCommand}" />
               <KeyBinding Key="Enter" Modifiers="Alt" Command="{Binding ShowPropertiesCommand}" />
+              <KeyBinding Key="C" Modifiers="Control+Shift" Command="{Binding CopyPathCommand}" />
           </ListView.InputBindings>
             <ListView.ContextMenu>
               <ContextMenu>
@@ -455,6 +461,10 @@
                 <MenuItem Header="Refresh" InputGestureText="Ctrl+R" Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Add folder to Quick Access / remove" InputGestureText="Ctrl+D" Command="{Binding PlacementTarget.DataContext.ToggleFavoriteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Open in Explorer" Command="{Binding PlacementTarget.DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Copy path" InputGestureText="Ctrl+Shift+C" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Copy as quoted path" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="Quoted" />
+                <MenuItem Header="Open terminal here" Command="{Binding PlacementTarget.DataContext.OpenTerminalHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Open in VS Code" Command="{Binding PlacementTarget.DataContext.OpenInVsCodeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Properties" InputGestureText="Alt+Enter" Command="{Binding PlacementTarget.DataContext.ShowPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
               </ContextMenu>
             </ListView.ContextMenu>

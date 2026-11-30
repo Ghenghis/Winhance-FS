@@ -25,6 +25,10 @@
   </PropertyGroup>
   <!-- Theme files are now included by default -->
   <ItemGroup>
+    <InternalsVisibleTo Include="Winhance.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Update="**\*.xaml.cs">
       <DependentUpon>%(Filename)</DependentUpon>
     </Compile>
