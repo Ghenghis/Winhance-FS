@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.7.0] - Unreleased
+## [1.7.0] - 2026-11-29
 
 File Browser upgrade (part C of `docs/REVIEW-2026-11-29-v1.6.0.md`, see `docs/ROADMAP.md`).
 
