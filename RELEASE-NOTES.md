@@ -1,5 +1,19 @@
 # Winhance-FS Release Notes
 
+## Version 1.7.0 - November 29, 2026
+
+A File Browser upgrade.
+
+- **Back and Forward** per pane (Alt+Left / Alt+Right, Alt+Up for the parent folder).
+- **Sort by clicking a column header** (Name, Size, Modified); click again to reverse.
+- **Filter the active pane** (Ctrl+F) by text or `*` / `?` patterns, and show or hide **hidden items** (Ctrl+H).
+- **Folder sizes** right in the browser when the search index covers the folder.
+- **Quick Access**: your usual folders, pinned folders (Ctrl+D) and drives.
+- **Preview pane** (Alt+P) for pictures, text and code, and folder totals.
+- Re-sorting or refreshing no longer loses the selection; a folder that cannot be opened says why.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#170---2026-11-29).
+
 ## Version 1.6.0 - November 29, 2026
 
 A safety release, plus faster ways to find what uses your disk space.

@@ -115,7 +115,19 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// Human-readable file size computed from <see cref="Size"/>.
         /// Directories display "&lt;DIR&gt;".
         /// </summary>
-        public string SizeDisplay => IsDirectory ? "<DIR>" : FormatSize(Size);
+        public string SizeDisplay => IsDirectory
+            ? (FolderSize is { } total ? FormatSize(total) : "<DIR>")
+            : FormatSize(Size);
+
+        /// <summary>
+        /// Gets or sets the total size of a folder's contents when known (from the search index), else null.
+        /// </summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(SizeDisplay))]
+        private long? _folderSize;
+
+        /// <summary>Formats a byte count the way the file lists do (e.g. "1.5 MB").</summary>
+        public static string FormatBytes(long bytes) => FormatSize(bytes);
 
         public FileItemViewModel()
         {

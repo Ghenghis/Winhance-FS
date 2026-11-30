@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -12,9 +13,51 @@ namespace Winhance.WPF.Features.FileManager.Views
         public DualPaneBrowserView()
         {
             InitializeComponent();
+            DataContextChanged += (_, e) =>
+            {
+                if (e.OldValue is DualPaneBrowserViewModel old)
+                {
+                    old.SelectionRestored -= OnSelectionRestored;
+                }
+
+                if (e.NewValue is DualPaneBrowserViewModel vm)
+                {
+                    vm.SelectionRestored += OnSelectionRestored;
+                }
+            };
         }
 
         private DualPaneBrowserViewModel? ViewModel => DataContext as DualPaneBrowserViewModel;
+
+        private bool _restoringSelection;
+
+        /// <summary>
+        /// Re-selects every row of a multi-selection after the view model rebuilt a pane's list. Each added row raises
+        /// SelectionChanged, so mirroring into the view model is paused meanwhile and done once at the end (otherwise
+        /// restoring n rows would copy the growing selection n times).
+        /// </summary>
+        private void OnSelectionRestored(object? sender, PaneSelection selection)
+        {
+            var list = selection.IsLeft ? LeftPaneList : RightPaneList;
+            var already = new HashSet<object>(list.SelectedItems.Cast<object>());
+            _restoringSelection = true;
+            try
+            {
+                foreach (var item in selection.Items)
+                {
+                    if (already.Add(item))
+                    {
+                        list.SelectedItems.Add(item);
+                    }
+                }
+            }
+            finally
+            {
+                _restoringSelection = false;
+            }
+
+            MirrorSelection(list);
+        }
 
         private bool IsLeft(object sender) => ReferenceEquals(sender, LeftPaneList);
 
@@ -37,12 +80,22 @@ namespace Winhance.WPF.Features.FileManager.Views
         /// </summary>
         private void Pane_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ViewModel == null || sender is not ListView list)
+            if (ViewModel == null || sender is not ListView list || _restoringSelection)
             {
                 return;
             }
 
-            var target = IsLeft(sender) ? ViewModel.SelectedLeftItems : ViewModel.SelectedRightItems;
+            MirrorSelection(list);
+        }
+
+        private void MirrorSelection(ListView list)
+        {
+            if (ViewModel == null)
+            {
+                return;
+            }
+
+            var target = IsLeft(list) ? ViewModel.SelectedLeftItems : ViewModel.SelectedRightItems;
             var selected = list.SelectedItems.OfType<FileItemViewModel>().Where(i => !i.IsParentDirectory).ToList();
             target.Clear();
             foreach (var item in selected)
@@ -57,6 +110,51 @@ namespace Winhance.WPF.Features.FileManager.Views
             {
                 ActivatePane(sender);
                 PromptRename();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                // Ctrl+F: filter the active pane.
+                ActivatePane(sender);
+                FilterBox.Focus();
+                FilterBox.SelectAll();
+                e.Handled = true;
+            }
+        }
+
+        private void FilterBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && DataContext is ViewModels.DualPaneBrowserViewModel vm)
+            {
+                vm.PaneFilter = string.Empty;
+                (vm.IsLeftPaneActive ? LeftPaneList : RightPaneList).Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down && DataContext is ViewModels.DualPaneBrowserViewModel vm2)
+            {
+                // Down arrow moves into the filtered list. Apply the text typed in the last 150 ms first (the binding
+                // is delayed), so the row chosen is one the filter keeps.
+                FilterBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+                var list = vm2.IsLeftPaneActive ? LeftPaneList : RightPaneList;
+                if (list.Items.Count > 0)
+                {
+                    list.SelectedIndex = Math.Min(list.Items.Count - 1, list.Items[0] is ViewModels.FileItemViewModel { IsParentDirectory: true } ? 1 : 0);
+
+                    // The list is virtualized: a scrolled-away row has no container until it is brought into view.
+                    var item = list.SelectedItem;
+                    list.ScrollIntoView(item);
+                    if (list.ItemContainerGenerator.ContainerFromItem(item) is UIElement row)
+                    {
+                        row.Focus();
+                    }
+                    else
+                    {
+                        list.Dispatcher.BeginInvoke(
+                            System.Windows.Threading.DispatcherPriority.Loaded,
+                            () => ((list.ItemContainerGenerator.ContainerFromItem(item) as UIElement) ?? list).Focus());
+                    }
+                }
+
                 e.Handled = true;
             }
         }

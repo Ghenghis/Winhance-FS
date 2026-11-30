@@ -6,19 +6,31 @@
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:DualPaneBrowserViewModel}" mc:Ignorable="d">
 
+  <!--
+    Element order matters for UI Automation tests (tests/e2e): the left path box must stay the first edit box of the
+    view and the left file list the first list. New controls (Quick Access, preview, options bar) come after both
+    panes in the markup and are placed with Grid.Row / Grid.Column.
+  -->
   <DockPanel>
   <Border DockPanel.Dock="Bottom" Margin="0,6,0,0" Padding="10,4" CornerRadius="6" Background="{DynamicResource CardBackground}">
-    <TextBlock Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusMessage}" Foreground="{DynamicResource SubTextColor}" />
+    <TextBlock Text="{Binding StatusMessage}" TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusMessage}" Foreground="{DynamicResource SubTextColor}" AutomationProperties.LiveSetting="Polite" />
   </Border>
   <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+  <Grid Grid.Row="0">
     <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="Auto" />
       <ColumnDefinition Width="*" />
       <ColumnDefinition Width="Auto" />
       <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="Auto" />
     </Grid.ColumnDefinitions>
 
     <!-- Left Pane -->
-    <Border Grid.Column="0" Background="{DynamicResource CardBackground}" CornerRadius="8" Margin="0,0,2,0">
+    <Border Grid.Column="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Margin="0,0,2,0">
       <Border.Style>
         <Style TargetType="Border">
           <Setter Property="BorderThickness" Value="2" />
@@ -44,26 +56,24 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Back Button -->
-            <Button Grid.Column="0" Width="32" Height="32" Command="{Binding GoBackLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Back">
+            <Button Grid.Column="0" Width="32" Height="32" Command="{Binding GoBackLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Back" AutomationProperties.Name="Go Back">
               <iconPacks:PackIconMaterial Kind="ArrowLeft" Width="16" Height="16" />
             </Button>
-
-            <!-- Up Button -->
-            <Button Grid.Column="1" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding NavigateUpLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Up">
+            <Button Grid.Column="1" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding GoForwardLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Forward (Alt+Right)" AutomationProperties.Name="Go Forward">
+              <iconPacks:PackIconMaterial Kind="ArrowRight" Width="16" Height="16" />
+            </Button>
+            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding NavigateUpLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Up" AutomationProperties.Name="Go Up">
               <iconPacks:PackIconMaterial Kind="ArrowUp" Width="16" Height="16" />
             </Button>
-
-            <!-- Refresh Button -->
-            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding LoadLeftPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Refresh">
+            <Button Grid.Column="3" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding LoadLeftPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Refresh" AutomationProperties.Name="Refresh">
               <iconPacks:PackIconMaterial Kind="Refresh" Width="16" Height="16" />
             </Button>
 
-            <!-- Path Display -->
-            <TextBox Grid.Column="3" Text="{Binding LeftPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter">
+            <TextBox Grid.Column="4" Text="{Binding LeftPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter" AutomationProperties.Name="Left pane path">
               <TextBox.InputBindings>
                 <KeyBinding Key="Enter" Command="{Binding LoadLeftPaneCommand}" />
               </TextBox.InputBindings>
@@ -76,7 +86,7 @@
           <ItemsControl ItemsSource="{Binding Drives}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" />
+                <WrapPanel Orientation="Horizontal" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
@@ -88,11 +98,14 @@
         </Border>
 
         <!-- File List -->
-        <ListView x:Name="LeftPaneList" Grid.Row="2" ItemsSource="{Binding LeftPaneItems}" SelectedItem="{Binding SelectedLeftItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+        <ListView x:Name="LeftPaneList" Grid.Row="2" ItemsSource="{Binding LeftPaneItems}" SelectedItem="{Binding SelectedLeftItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Left pane files">
           <ListView.InputBindings>
               <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedLeftItem}" />
               <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedLeftItem}" />
               <KeyBinding Key="Back" Command="{Binding NavigateUpLeftCommand}" />
+              <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding GoBackLeftCommand}" />
+              <KeyBinding Key="Right" Modifiers="Alt" Command="{Binding GoForwardLeftCommand}" />
+              <KeyBinding Key="Up" Modifiers="Alt" Command="{Binding NavigateUpLeftCommand}" />
               <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopyToClipboardCommand}" />
               <KeyBinding Key="X" Modifiers="Control" Command="{Binding CutToClipboardCommand}" />
               <KeyBinding Key="V" Modifiers="Control" Command="{Binding PasteFromClipboardCommand}" />
@@ -101,6 +114,9 @@
               <KeyBinding Key="F6" Command="{Binding MoveToOtherPaneCommand}" />
               <KeyBinding Key="N" Modifiers="Control+Shift" Command="{Binding NewFolderCommand}" />
               <KeyBinding Key="R" Modifiers="Control" Command="{Binding RefreshCommand}" />
+              <KeyBinding Key="H" Modifiers="Control" Command="{Binding ToggleHiddenFilesCommand}" />
+              <KeyBinding Key="P" Modifiers="Alt" Command="{Binding TogglePreviewCommand}" />
+              <KeyBinding Key="D" Modifiers="Control" Command="{Binding ToggleFavoriteFolderCommand}" />
               <KeyBinding Key="Enter" Modifiers="Alt" Command="{Binding ShowPropertiesCommand}" />
           </ListView.InputBindings>
             <ListView.ContextMenu>
@@ -119,6 +135,7 @@
                 <Separator />
                 <MenuItem Header="New folder" InputGestureText="Ctrl+Shift+N" Command="{Binding PlacementTarget.DataContext.NewFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Refresh" InputGestureText="Ctrl+R" Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Add folder to Quick Access / remove" InputGestureText="Ctrl+D" Command="{Binding PlacementTarget.DataContext.ToggleFavoriteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Open in Explorer" Command="{Binding PlacementTarget.DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Properties" InputGestureText="Alt+Enter" Command="{Binding PlacementTarget.DataContext.ShowPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
               </ContextMenu>
@@ -132,15 +149,36 @@
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Name" Width="320">
+              <GridViewColumn Width="320">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Content="{Binding DataContext.NameHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Name" ToolTip="Sort by name" />
+                </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsHidden}" Value="True">
+                              <Setter Property="Opacity" Value="0.6" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Size" Width="80" DisplayMemberBinding="{Binding SizeDisplay}" />
-              <GridViewColumn Header="Modified" Width="130" DisplayMemberBinding="{Binding DateModified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+              <GridViewColumn Width="80" DisplayMemberBinding="{Binding SizeDisplay}">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Content="{Binding DataContext.SizeHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Size" ToolTip="Sort by size (folder sizes come from the search index)" />
+                </GridViewColumn.Header>
+              </GridViewColumn>
+              <GridViewColumn Width="130" DisplayMemberBinding="{Binding DateModified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Content="{Binding DataContext.DateHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Date" ToolTip="Sort by date modified" />
+                </GridViewColumn.Header>
+              </GridViewColumn>
             </GridView>
           </ListView.View>
         </ListView>
@@ -148,10 +186,10 @@
     </Border>
 
     <!-- Splitter -->
-    <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch" Background="{DynamicResource MainContainerBorderBrush}" />
+    <GridSplitter Grid.Column="2" Width="5" HorizontalAlignment="Stretch" Background="{DynamicResource MainContainerBorderBrush}" />
 
     <!-- Right Pane -->
-    <Border Grid.Column="2" Background="{DynamicResource CardBackground}" CornerRadius="8" Margin="2,0,0,0">
+    <Border Grid.Column="3" Background="{DynamicResource CardBackground}" CornerRadius="8" Margin="2,0,0,0">
       <Border.Style>
         <Style TargetType="Border">
           <Setter Property="BorderThickness" Value="2" />
@@ -177,22 +215,24 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Button Grid.Column="0" Width="32" Height="32" Command="{Binding GoBackRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Back">
+            <Button Grid.Column="0" Width="32" Height="32" Command="{Binding GoBackRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Back" AutomationProperties.Name="Go Back">
               <iconPacks:PackIconMaterial Kind="ArrowLeft" Width="16" Height="16" />
             </Button>
-
-            <Button Grid.Column="1" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding NavigateUpRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Up">
+            <Button Grid.Column="1" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding GoForwardRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Forward (Alt+Right)" AutomationProperties.Name="Go Forward">
+              <iconPacks:PackIconMaterial Kind="ArrowRight" Width="16" Height="16" />
+            </Button>
+            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding NavigateUpRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Up" AutomationProperties.Name="Go Up">
               <iconPacks:PackIconMaterial Kind="ArrowUp" Width="16" Height="16" />
             </Button>
-
-            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding LoadRightPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Refresh">
+            <Button Grid.Column="3" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding LoadRightPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Refresh" AutomationProperties.Name="Refresh">
               <iconPacks:PackIconMaterial Kind="Refresh" Width="16" Height="16" />
             </Button>
 
-            <TextBox Grid.Column="3" Text="{Binding RightPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter">
+            <TextBox Grid.Column="4" Text="{Binding RightPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter" AutomationProperties.Name="Right pane path">
               <TextBox.InputBindings>
                 <KeyBinding Key="Enter" Command="{Binding LoadRightPaneCommand}" />
               </TextBox.InputBindings>
@@ -205,7 +245,7 @@
           <ItemsControl ItemsSource="{Binding Drives}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" />
+                <WrapPanel Orientation="Horizontal" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
@@ -217,11 +257,14 @@
         </Border>
 
         <!-- File List -->
-        <ListView x:Name="RightPaneList" Grid.Row="2" ItemsSource="{Binding RightPaneItems}" SelectedItem="{Binding SelectedRightItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+        <ListView x:Name="RightPaneList" Grid.Row="2" ItemsSource="{Binding RightPaneItems}" SelectedItem="{Binding SelectedRightItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Right pane files">
           <ListView.InputBindings>
               <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedRightItem}" />
               <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedRightItem}" />
               <KeyBinding Key="Back" Command="{Binding NavigateUpRightCommand}" />
+              <KeyBinding Key="Left" Modifiers="Alt" Command="{Binding GoBackRightCommand}" />
+              <KeyBinding Key="Right" Modifiers="Alt" Command="{Binding GoForwardRightCommand}" />
+              <KeyBinding Key="Up" Modifiers="Alt" Command="{Binding NavigateUpRightCommand}" />
               <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopyToClipboardCommand}" />
               <KeyBinding Key="X" Modifiers="Control" Command="{Binding CutToClipboardCommand}" />
               <KeyBinding Key="V" Modifiers="Control" Command="{Binding PasteFromClipboardCommand}" />
@@ -230,6 +273,9 @@
               <KeyBinding Key="F6" Command="{Binding MoveToOtherPaneCommand}" />
               <KeyBinding Key="N" Modifiers="Control+Shift" Command="{Binding NewFolderCommand}" />
               <KeyBinding Key="R" Modifiers="Control" Command="{Binding RefreshCommand}" />
+              <KeyBinding Key="H" Modifiers="Control" Command="{Binding ToggleHiddenFilesCommand}" />
+              <KeyBinding Key="P" Modifiers="Alt" Command="{Binding TogglePreviewCommand}" />
+              <KeyBinding Key="D" Modifiers="Control" Command="{Binding ToggleFavoriteFolderCommand}" />
               <KeyBinding Key="Enter" Modifiers="Alt" Command="{Binding ShowPropertiesCommand}" />
           </ListView.InputBindings>
             <ListView.ContextMenu>
@@ -248,6 +294,7 @@
                 <Separator />
                 <MenuItem Header="New folder" InputGestureText="Ctrl+Shift+N" Command="{Binding PlacementTarget.DataContext.NewFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Refresh" InputGestureText="Ctrl+R" Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Add folder to Quick Access / remove" InputGestureText="Ctrl+D" Command="{Binding PlacementTarget.DataContext.ToggleFavoriteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Open in Explorer" Command="{Binding PlacementTarget.DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Properties" InputGestureText="Alt+Enter" Command="{Binding PlacementTarget.DataContext.ShowPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
               </ContextMenu>
@@ -261,36 +308,129 @@
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Name" Width="320">
+              <GridViewColumn Width="320">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Content="{Binding DataContext.NameHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Name" ToolTip="Sort by name" />
+                </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsHidden}" Value="True">
+                              <Setter Property="Opacity" Value="0.6" />
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Size" Width="80" DisplayMemberBinding="{Binding SizeDisplay}" />
-              <GridViewColumn Header="Modified" Width="130" DisplayMemberBinding="{Binding DateModified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+              <GridViewColumn Width="80" DisplayMemberBinding="{Binding SizeDisplay}">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Content="{Binding DataContext.SizeHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Size" ToolTip="Sort by size (folder sizes come from the search index)" />
+                </GridViewColumn.Header>
+              </GridViewColumn>
+              <GridViewColumn Width="130" DisplayMemberBinding="{Binding DateModified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}">
+                <GridViewColumn.Header>
+                  <GridViewColumnHeader Content="{Binding DataContext.DateHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Date" ToolTip="Sort by date modified" />
+                </GridViewColumn.Header>
+              </GridViewColumn>
             </GridView>
           </ListView.View>
         </ListView>
       </Grid>
     </Border>
 
-    <!-- Action Buttons (Bottom Center) -->
-    <StackPanel Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="4,0">
-      <Button Width="40" Height="40" Margin="0,5" Command="{Binding CopyToOtherPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Copy to other pane (F5)">
+    <!-- Action Buttons (between the panes) -->
+    <StackPanel Grid.Column="2" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="4,0">
+      <Button Width="40" Height="40" Margin="0,5" Command="{Binding CopyToOtherPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Copy to other pane (F5)" AutomationProperties.Name="Copy to other pane">
         <iconPacks:PackIconMaterial Kind="ContentCopy" Width="20" Height="20" />
       </Button>
-      <Button Width="40" Height="40" Margin="0,5" Command="{Binding MoveToOtherPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Move to other pane (F6)">
+      <Button Width="40" Height="40" Margin="0,5" Command="{Binding MoveToOtherPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Move to other pane (F6)" AutomationProperties.Name="Move to other pane">
         <iconPacks:PackIconMaterial Kind="ArrowRightBold" Width="20" Height="20" />
       </Button>
-      <Button Width="40" Height="40" Margin="0,5" Command="{Binding DeleteCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Delete selected (Del)">
+      <Button Width="40" Height="40" Margin="0,5" Command="{Binding DeleteCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Delete selected (Del)" AutomationProperties.Name="Delete selected">
         <iconPacks:PackIconMaterial Kind="Delete" Width="20" Height="20" />
       </Button>
-      <Button Width="40" Height="40" Margin="0,5" Command="{Binding NewFolderCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="New folder (Ctrl+Shift+N)">
+      <Button Width="40" Height="40" Margin="0,5" Command="{Binding NewFolderCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="New folder (Ctrl+Shift+N)" AutomationProperties.Name="New folder">
         <iconPacks:PackIconMaterial Kind="FolderPlus" Width="20" Height="20" />
       </Button>
     </StackPanel>
+
+    <!-- Quick Access (left column; after the panes in markup, see the note at the top) -->
+    <Border Grid.Column="0" Width="170" Margin="0,0,6,0" Padding="6" CornerRadius="8" Background="{DynamicResource CardBackground}" Visibility="{Binding ShowQuickAccess, Converter={StaticResource BooleanToVisibilityConverter}}">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="Quick Access" FontWeight="SemiBold" Margin="4,2,0,6" Foreground="{DynamicResource PrimaryTextColor}" />
+        <Button DockPanel.Dock="Bottom" Margin="0,6,0,0" Height="28" Command="{Binding ToggleFavoriteFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Add the active pane's folder to Quick Access, or remove it (Ctrl+D)" AutomationProperties.Name="Pin or unpin current folder">
+          <StackPanel Orientation="Horizontal">
+            <iconPacks:PackIconMaterial Kind="Star" Width="12" Height="12" VerticalAlignment="Center" />
+            <TextBlock Text=" Pin / unpin folder" />
+          </StackPanel>
+        </Button>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <ItemsControl ItemsSource="{Binding QuickAccessItems}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Margin="0,1" Padding="6,4" HorizontalAlignment="Stretch" Command="{Binding DataContext.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Name, StringFormat='Quick Access: {0}'}">
+                  <!-- The icon button template centres its content; a fixed-width panel keeps the list left-aligned. -->
+                  <StackPanel Orientation="Horizontal" Width="140">
+                    <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                    <TextBlock Text="{Binding Name}" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="120" Foreground="{DynamicResource PrimaryTextColor}" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- Preview (right column) -->
+    <Border Grid.Column="4" Width="300" Margin="6,0,0,0" Padding="10" CornerRadius="8" Background="{DynamicResource CardBackground}" Visibility="{Binding IsPreviewVisible, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="Preview">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewDetails}" Margin="0,2,0,8" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
+        <Grid>
+          <Image Source="{Binding PreviewImage}" Stretch="Uniform" VerticalAlignment="Top" Visibility="{Binding PreviewImage, Converter={StaticResource InverseNullToVisibilityConverter}}" />
+          <TextBox Text="{Binding PreviewText, Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource PrimaryTextColor}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Visibility="{Binding PreviewText, Converter={StaticResource InverseNullToVisibilityConverter}}" AutomationProperties.Name="Preview text" />
+        </Grid>
+      </DockPanel>
+    </Border>
+  </Grid>
+
+  <!-- Options bar: filter for the active pane and view toggles -->
+  <Border Grid.Row="1" Margin="0,6,0,0" Padding="8,4" CornerRadius="6" Background="{DynamicResource CardBackground}">
+    <DockPanel LastChildFill="False">
+      <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="FilterVariant" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+      <Grid DockPanel.Dock="Left" Width="220" Margin="6,0,0,0">
+        <!-- Placeholder shown while the box is empty (behind the transparent text box). -->
+        <TextBlock Text="Filter this pane (Ctrl+F)" Margin="4,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" IsHitTestVisible="False">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Setter Property="Visibility" Value="Collapsed" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding PaneFilter}" Value="">
+                  <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+        <TextBox x:Name="FilterBox" VerticalContentAlignment="Center" Text="{Binding PaneFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=150}" KeyDown="FilterBox_KeyDown" Background="Transparent" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SubTextColor}" ToolTip="Filter the active pane (Ctrl+F): names containing the text, or * and ? patterns. Esc clears." AutomationProperties.Name="Filter active pane" />
+      </Grid>
+      <Button DockPanel.Dock="Left" Width="24" Height="24" Margin="2,0,0,0" Command="{Binding ClearPaneFilterCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Clear filter (Esc)" AutomationProperties.Name="Clear filter">
+        <iconPacks:PackIconMaterial Kind="Close" Width="10" Height="10" />
+      </Button>
+      <CheckBox DockPanel.Dock="Left" Margin="16,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowHiddenFiles}" Content="Hidden items" ToolTip="Show hidden and system files and folders (Ctrl+H)" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowFolderSizes}" Content="Folder sizes" ToolTip="Show folder sizes from the search index (File Manager → Search → Build Index) when it covers the folder" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding FoldersFirst}" Content="Folders first" ToolTip="List folders before files" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding IsPreviewVisible}" Content="Preview" ToolTip="Show a preview of the selected file (Alt+P)" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowQuickAccess}" Content="Quick Access" ToolTip="Show the Quick Access list" Foreground="{DynamicResource PrimaryTextColor}" />
+    </DockPanel>
+  </Border>
   </Grid>
   </DockPanel>
 </UserControl>

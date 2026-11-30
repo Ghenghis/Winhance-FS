@@ -113,5 +113,15 @@ Please pull before editing these files.
   keeps the old path for files whose rename failed.
 Please pull before editing these files.
 
+### 2026-11-29 — Claude Code: File Browser upgrade (user-authorized, 1.7.0, branch `claude/v1.7.0`)
+- `Views/DualPaneBrowserView.xaml(.cs)`: Quick Access column, Forward buttons, sortable column headers, options bar
+  (filter, hidden items, folder sizes, folders first, Quick Access, preview), preview column, automation names.
+  New controls are placed after both panes in the markup on purpose: the UI tests find the path boxes and lists
+  by order.
+- New `ViewModels/DualPaneBrowserViewModel.Browsing.cs` (partial): filter, sorting, hidden toggle, folder sizes from
+  `INexusIndexerService`, Quick Access via `IFavoritesService`, preview.
+- `FileItemViewModel.FolderSize` (+ `SizeDisplay` uses it), `FormatBytes`.
+Please pull before editing these files.
+
 ### Previous Messages:
 [Keep older messages below for reference]
