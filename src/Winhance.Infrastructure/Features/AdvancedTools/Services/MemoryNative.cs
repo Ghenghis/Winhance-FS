@@ -97,6 +97,17 @@ internal static class MemoryNative
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+
+    /// <summary>Whether the open handle is still the process that started at <paramref name="createTime"/> (0: any).</summary>
+    public static bool SameProcess(IntPtr process, long createTime) =>
+        createTime == 0 || (GetProcessTimes(process, out var creation, out _, out _, out _) && creation == createTime);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetShellWindow();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsProcessCritical(IntPtr process, [MarshalAs(UnmanagedType.Bool)] out bool critical);
 
     [DllImport("kernel32.dll", EntryPoint = "K32EmptyWorkingSet", SetLastError = true)]
@@ -431,14 +442,15 @@ internal static class MemoryNative
                 PrivateBytes = Size(p + offPrivate),
             };
 
-            // Suspended: every thread waits with the reason "Suspended" (state 5 = waiting, reason 5 = suspended).
+            // Suspended: every thread waits with a suspend reason (state 5 = waiting; reason 5 = Suspended, 26 = WrSuspended).
             if (threads > 0 && pid > 4)
             {
                 var all = true;
                 for (var t = 0; t < threads && all; t++)
                 {
                     var th = p + offThreads + t * threadSize;
-                    all = Marshal.ReadInt32(th, offThreadState) == 5 && Marshal.ReadInt32(th, offWaitReason) == 5;
+                    var reason = Marshal.ReadInt32(th, offWaitReason);
+                    all = Marshal.ReadInt32(th, offThreadState) == 5 && (reason == 5 || reason == 26);
                 }
 
                 raw.Suspended = all;

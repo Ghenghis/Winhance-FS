@@ -25,7 +25,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
         "Using the most memory", "All processes", "Not responding", "Suspended", "Background (no window)", "Apps with a window",
     };
 
-    public static readonly string[] ServiceFilters = { "Running", "All services", "Stuck starting or stopping", "Stopped" };
+    public static readonly string[] ServiceFilters = { "Running", "All services", "Starting or stopping", "Stopped" };
 
     public static readonly MemoryOperation[] QuickOperations =
     {
@@ -37,8 +37,11 @@ public partial class MemoryCleanerViewModel : ObservableObject
     private readonly IMemoryCleanerService? _service;
     private readonly string? _settingsFile;
     private Timer? _timer;
-    private int _tick;
+    private Timer? _autoTimer;
+    private bool _background;
     private int _refreshing;
+    private int _autoChecking;
+    private CancellationTokenSource _pageCts = new();
     private DateTime _lastAutoClean = DateTime.MinValue;
     private List<ProcessEntry> _processes = new();
     private List<ServiceEntry> _services = new();
@@ -118,6 +121,24 @@ public partial class MemoryCleanerViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isBusy;
+
+    // A section opened while something else ran is loaded once that finishes.
+    partial void OnIsBusyChanged(bool value)
+    {
+        if (value)
+        {
+            return;
+        }
+
+        if (IsProcessesSection && _processes.Count == 0)
+        {
+            _ = RefreshProcessesAsync();
+        }
+        else if (IsServicesSection && _services.Count == 0)
+        {
+            _ = RefreshServicesAsync();
+        }
+    }
 
     [ObservableProperty]
     private string _statusMessage = "Ready";
@@ -219,9 +240,10 @@ public partial class MemoryCleanerViewModel : ObservableObject
 
     public async Task<MemoryCleanResult?> CleanAsync(IReadOnlyCollection<MemoryOperation> operations, string what)
     {
-        if (_service == null || operations.Count == 0)
+        if (_service == null || IsBusy || operations.Count == 0)
         {
-            StatusMessage = operations.Count == 0 ? "Tick at least one operation." : StatusMessage;
+            // While something runs, its status stays; a second clean never overlaps it.
+            StatusMessage = operations.Count == 0 && !IsBusy ? "Tick at least one operation." : StatusMessage;
             return null;
         }
 
@@ -256,7 +278,9 @@ public partial class MemoryCleanerViewModel : ObservableObject
     {
         var failed = result.Steps.Count(s => !s.Succeeded);
         var gained = result.AvailableGained;
-        var text = $"{what} at {when:HH:mm}: " + (gained >= 0 ? $"{Size((ulong)gained)} more available" : "available memory unchanged");
+        var text = $"{what} at {when:HH:mm}: " + (gained >= 0
+            ? $"{Size((ulong)gained)} more available"
+            : $"available memory went down by {Size((ulong)(-gained))} (other programs took memory meanwhile)");
         if (result.EmptyGained is { } empty && empty > 0)
         {
             text += $", {Size((ulong)empty)} emptied";
@@ -300,6 +324,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     partial void OnIsAutoCleanChanged(bool value)
     {
         SaveSettings();
+        UpdateAutoTimer();
         AutoStatus = value ? $"On: a quick clean runs when less than {AutoThreshold}% of memory is available (at most every 5 minutes, while Winhance is open)." : string.Empty;
     }
 
@@ -312,15 +337,67 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
     }
 
-    /// <summary>Runs a quick clean when memory is low and the last automatic clean was 5 minutes ago or more.</summary>
-    public async Task<bool> AutoCleanIfNeededAsync()
+    /// <summary>
+    /// Starts the work that runs while the app is open, page or not: automatic cleaning when it is on. Called once
+    /// at startup (the page's own timer only refreshes the figures while it is on screen).
+    /// </summary>
+    public void StartBackground()
     {
-        if (!IsAutoClean || Snapshot == null || IsBusy || Snapshot.AvailablePercent >= AutoThreshold || Now() - _lastAutoClean < TimeSpan.FromMinutes(5))
+        _background = true;
+        UpdateAutoTimer();
+    }
+
+    private void UpdateAutoTimer()
+    {
+        var run = _background && IsAutoClean && _service != null;
+        if (run && _autoTimer == null)
+        {
+            _autoTimer = new Timer(_ => Dispatch(() => _ = AutoTickAsync()), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+        }
+        else if (!run && _autoTimer != null)
+        {
+            _autoTimer.Dispose();
+            _autoTimer = null;
+        }
+    }
+
+    private async Task AutoTickAsync()
+    {
+        if (Interlocked.Exchange(ref _autoChecking, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            var sample = await Task.Run(() => _service!.GetSnapshot());
+            await AutoCleanIfNeededAsync(sample);
+        }
+        catch (Exception)
+        {
+            // An unreadable sample never starts a clean; the next check tries again.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _autoChecking, 0);
+        }
+    }
+
+    /// <summary>
+    /// Runs a quick clean when memory is low and the last automatic clean was 5 minutes ago or more (also across
+    /// restarts). <paramref name="sample"/> is a fresh reading; the page's figures are used when none is given.
+    /// </summary>
+    public async Task<bool> AutoCleanIfNeededAsync(MemorySnapshot? sample = null)
+    {
+        var reading = sample ?? Snapshot;
+        if (!IsAutoClean || reading is not { TotalPhysical: > 0 } || IsBusy || reading.AvailablePercent >= AutoThreshold
+            || Now() - _lastAutoClean < TimeSpan.FromMinutes(5))
         {
             return false;
         }
 
         _lastAutoClean = Now();
+        SaveSettings();
         var result = await CleanAsync(QuickOperations, "Auto-clean");
         if (result != null)
         {
@@ -339,6 +416,17 @@ public partial class MemoryCleanerViewModel : ObservableObject
     {
         _timer?.Dispose();
         _timer = null;
+        if (!value)
+        {
+            // Scans the page started stop when it closes.
+            _pageCts.Cancel();
+        }
+        else if (_pageCts.IsCancellationRequested)
+        {
+            _pageCts.Dispose();
+            _pageCts = new CancellationTokenSource();
+        }
+
         if (value && _service != null)
         {
             RefreshSnapshot();
@@ -355,15 +443,9 @@ public partial class MemoryCleanerViewModel : ObservableObject
 
         try
         {
-            _tick++;
             if (!IsBusy)
             {
                 Snapshot = await Task.Run(() => _service!.GetSnapshot());
-            }
-
-            if (_tick % 15 == 0)
-            {
-                await AutoCleanIfNeededAsync();
             }
         }
         catch (Exception ex)
@@ -404,7 +486,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [RelayCommand]
     public async Task FindWhatToCleanAsync()
     {
-        if (_service == null)
+        if (_service == null || IsBusy)
         {
             return;
         }
@@ -413,8 +495,8 @@ public partial class MemoryCleanerViewModel : ObservableObject
         StatusMessage = "Looking at memory, processes and services...";
         try
         {
-            var processes = _service.GetProcessesAsync(TimeSpan.FromSeconds(1));
-            var services = _service.GetServicesAsync();
+            var processes = _service.GetProcessesAsync(TimeSpan.FromSeconds(1), _pageCts.Token);
+            var services = _service.GetServicesAsync(_pageCts.Token);
             _processes = (await processes).ToList();
             _services = (await services).ToList();
             Snapshot = _service.GetSnapshot();
@@ -433,6 +515,10 @@ public partial class MemoryCleanerViewModel : ObservableObject
                 : $"{found.Count} suggestion(s), about {Size(total)} in all.";
             StatusMessage = SuggestionSummary;
         }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Stopped looking (the page was closed).";
+        }
         catch (Exception ex)
         {
             StatusMessage = $"Could not look: {ex.Message}";
@@ -446,7 +532,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [RelayCommand]
     public async Task ApplySuggestionAsync(SuggestionRow? row)
     {
-        if (row == null)
+        if (row == null || row.Done || IsBusy)
         {
             return;
         }
@@ -459,10 +545,9 @@ public partial class MemoryCleanerViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            row.Result = await ApplyAsync(row.Suggestion);
-            row.Done = true;
+            await ApplyRowAsync(row);
             StatusMessage = row.Result;
-            Snapshot = _service?.GetSnapshot() ?? Snapshot;
+            RefreshSnapshot();
         }
         finally
         {
@@ -474,7 +559,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     public async Task ApplyAllSuggestionsAsync()
     {
         var pending = Suggestions.Where(s => !s.Done).ToList();
-        if (pending.Count == 0)
+        if (pending.Count == 0 || IsBusy)
         {
             return;
         }
@@ -494,12 +579,12 @@ public partial class MemoryCleanerViewModel : ObservableObject
             foreach (var row in pending)
             {
                 StatusMessage = $"Applying {++n} of {pending.Count}: {row.Title}";
-                row.Result = await ApplyAsync(row.Suggestion);
-                row.Done = true;
+                await ApplyRowAsync(row);
             }
 
-            Snapshot = _service?.GetSnapshot() ?? Snapshot;
-            StatusMessage = $"Applied {pending.Count} suggestion(s); {AvailableText} available now.";
+            RefreshSnapshot();
+            var failed = pending.Count(r => !r.Done);
+            StatusMessage = $"Applied {pending.Count - failed} of {pending.Count} suggestion(s)" + (failed > 0 ? $" ({failed} failed; they can be tried again)" : string.Empty) + $"; {AvailableText} available now.";
         }
         finally
         {
@@ -507,27 +592,46 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
     }
 
+    /// <summary>Applies one suggestion. Only a success marks it done; a failure keeps it for another try.</summary>
+    private async Task ApplyRowAsync(SuggestionRow row)
+    {
+        try
+        {
+            var (ok, message) = await ApplyAsync(row.Suggestion);
+            row.Result = message;
+            row.Done = ok;
+        }
+        catch (Exception ex)
+        {
+            row.Result = $"Failed: {ex.Message}";
+            row.Done = false;
+        }
+    }
+
+    private long CreateTimeOf(int id) => _processes.FirstOrDefault(p => p.Id == id)?.CreateTime ?? 0;
+
     private static bool Ends(MemorySuggestion s) => s.Kind is SuggestionKind.EndNotResponding or SuggestionKind.EndSuspended or SuggestionKind.ForceStopService;
 
-    private async Task<string> ApplyAsync(MemorySuggestion s)
+    private async Task<(bool Ok, string Message)> ApplyAsync(MemorySuggestion s)
     {
         if (_service == null)
         {
-            return "Not available";
+            return (false, "Not available");
         }
 
         switch (s.Kind)
         {
             case SuggestionKind.EndNotResponding:
             case SuggestionKind.EndSuspended:
-                return (await _service.EndProcessAsync(s.ProcessIds[0])).Message;
+                var end = await _service.EndProcessAsync(s.ProcessIds[0], false, CreateTimeOf(s.ProcessIds[0]));
+                return (end.Succeeded, end.Message);
             case SuggestionKind.TrimIdle:
             case SuggestionKind.TrimGroup:
                 ulong freed = 0;
                 var ok = 0;
                 foreach (var id in s.ProcessIds)
                 {
-                    var r = await Task.Run(() => _service.TrimProcess(id));
+                    var r = await Task.Run(() => _service.TrimProcess(id, CreateTimeOf(id)));
                     if (r.Succeeded)
                     {
                         ok++;
@@ -535,15 +639,20 @@ public partial class MemoryCleanerViewModel : ObservableObject
                     }
                 }
 
-                return $"Trimmed {ok} process(es): {Size(freed)} moved out of RAM";
+                return (ok > 0, ok == s.ProcessIds.Count
+                    ? $"Trimmed {ok} process(es): {Size(freed)} moved out of RAM"
+                    : $"Trimmed {ok} of {s.ProcessIds.Count} process(es): {Size(freed)} moved out of RAM");
             case SuggestionKind.ForceStopService:
-                return (await _service.StopServiceAsync(s.ServiceName!, force: true)).Message;
+                var stop = await _service.StopServiceAsync(s.ServiceName!, force: true);
+                return (stop.Succeeded, stop.Message);
             case SuggestionKind.FlushModified:
-                return StepText((await _service.CleanAsync(new[] { MemoryOperation.FlushModifiedList })).Steps[0]);
+                var flush = (await _service.CleanAsync(new[] { MemoryOperation.FlushModifiedList })).Steps[0];
+                return (flush.Succeeded, StepText(flush));
             case SuggestionKind.PurgeStandby:
-                return StepText((await _service.CleanAsync(new[] { MemoryOperation.PurgeLowPriorityStandby })).Steps[0]);
+                var purge = (await _service.CleanAsync(new[] { MemoryOperation.PurgeLowPriorityStandby })).Steps[0];
+                return (purge.Succeeded, StepText(purge));
             default:
-                return "Nothing to do";
+                return (false, "Nothing to do");
         }
     }
 
@@ -581,9 +690,13 @@ public partial class MemoryCleanerViewModel : ObservableObject
         StatusMessage = "Reading processes...";
         try
         {
-            _processes = (await _service.GetProcessesAsync()).ToList();
+            _processes = (await _service.GetProcessesAsync(null, _pageCts.Token)).ToList();
             ApplyProcessFilter();
             StatusMessage = ProcessSummary;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Stopped reading processes (the page was closed).";
         }
         catch (Exception ex)
         {
@@ -633,38 +746,51 @@ public partial class MemoryCleanerViewModel : ObservableObject
     public Task TrimSelectedAsync() => TrimAsync(SelectedProcesses.Select(r => r.Entry).ToList());
 
     [RelayCommand]
-    public Task TrimAllBackgroundAsync() => TrimAsync(_processes.Where(p => !p.HasWindow && p.SessionId > 0 && !p.Critical && p.Id != Environment.ProcessId).ToList());
+    public Task TrimAllBackgroundAsync() => TrimAsync(_processes.Where(p => !p.HasWindow && p.SessionId == CurrentSession && !p.Critical && p.Id != Environment.ProcessId).ToList());
+
+    private static readonly int CurrentSession = Process.GetCurrentProcess().SessionId;
 
     private async Task TrimAsync(IReadOnlyList<ProcessEntry> targets)
     {
-        if (_service == null || targets.Count == 0)
+        if (_service == null || IsBusy)
+        {
+            return;
+        }
+
+        if (targets.Count == 0)
         {
             StatusMessage = "Select one or more processes first.";
             return;
         }
 
         IsBusy = true;
+        ulong freed = 0;
+        var ok = 0;
         try
         {
-            ulong freed = 0;
-            var ok = 0;
             var n = 0;
             foreach (var p in targets)
             {
                 StatusMessage = $"Trimming {++n} of {targets.Count}: {p.Name}";
-                var r = await Task.Run(() => _service.TrimProcess(p.Id));
-                if (r.Succeeded)
+                try
                 {
-                    ok++;
-                    freed += r.FreedBytes;
+                    var r = await Task.Run(() => _service.TrimProcess(p.Id, p.CreateTime));
+                    if (r.Succeeded)
+                    {
+                        ok++;
+                        freed += r.FreedBytes;
+                    }
+                }
+                catch (Exception)
+                {
+                    // Counted as not trimmed; the others go on.
                 }
             }
-
-            Snapshot = _service.GetSnapshot();
-            StatusMessage = $"Trimmed {ok} of {targets.Count} process(es): {Size(freed)} moved out of RAM.";
         }
         finally
         {
+            RefreshSnapshot();
+            StatusMessage = $"Trimmed {ok} of {targets.Count} process(es): {Size(freed)} moved out of RAM.";
             IsBusy = false;
         }
 
@@ -682,7 +808,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
 
     private async Task EndAsync(IReadOnlyList<ProcessEntry> targets, bool tree)
     {
-        if (_service == null)
+        if (_service == null || IsBusy)
         {
             return;
         }
@@ -708,34 +834,41 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
 
         IsBusy = true;
+        ulong freed = 0;
+        var ok = 0;
+        var failures = new List<string>();
         try
         {
-            ulong freed = 0;
-            var ok = 0;
-            var failures = new List<string>();
             var n = 0;
             foreach (var p in ending)
             {
                 StatusMessage = $"Ending {++n} of {ending.Count}: {p.Name}";
-                var r = await _service.EndProcessAsync(p.Id, tree);
-                if (r.Succeeded)
+                try
                 {
-                    ok++;
+                    var r = await _service.EndProcessAsync(p.Id, tree, p.CreateTime);
                     freed += r.FreedBytes;
+                    if (r.Succeeded)
+                    {
+                        ok++;
+                    }
+                    else
+                    {
+                        failures.Add($"{p.Name}: {r.Message}");
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    failures.Add($"{p.Name}: {r.Message}");
+                    failures.Add($"{p.Name}: {ex.Message}");
                 }
             }
-
-            Snapshot = _service.GetSnapshot();
-            StatusMessage = $"Ended {ok} of {ending.Count} process(es), {Size(freed)} released."
-                + (protectedOnes.Count > 0 ? $" {protectedOnes.Count} skipped (Windows needs them)." : string.Empty)
-                + (failures.Count > 0 ? " " + string.Join("; ", failures.Take(3)) : string.Empty);
         }
         finally
         {
+            // What did end is reported and the list refreshed, even when a later step failed.
+            RefreshSnapshot();
+            StatusMessage = $"Ended {ok} of {ending.Count} process(es), {Size(freed)} released."
+                + (protectedOnes.Count > 0 ? $" {protectedOnes.Count} skipped (Windows needs them)." : string.Empty)
+                + (failures.Count > 0 ? " " + string.Join("; ", failures.Take(3)) : string.Empty);
             IsBusy = false;
         }
 
@@ -745,14 +878,24 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [RelayCommand]
     public async Task ToggleEfficiencyAsync()
     {
-        if (_service == null || SelectedProcesses.Count == 0)
+        if (_service == null || IsBusy || SelectedProcesses.Count == 0)
         {
             StatusMessage = "Select one or more processes first.";
             return;
         }
 
         var on = !SelectedProcesses.All(r => r.Entry.EfficiencyMode);
-        var results = SelectedProcesses.Select(r => _service.SetEfficiencyMode(r.Entry.Id, on)).ToList();
+        var results = SelectedProcesses.Select(r =>
+        {
+            try
+            {
+                return _service.SetEfficiencyMode(r.Entry.Id, on, r.Entry.CreateTime);
+            }
+            catch (Exception ex)
+            {
+                return new ProcessActionResult(false, ex.Message);
+            }
+        }).ToList();
         StatusMessage = $"Efficiency mode {(on ? "on" : "off")} for {results.Count(r => r.Succeeded)} of {results.Count} process(es)."
             + string.Concat(results.Where(r => !r.Succeeded).Take(2).Select(r => " " + r.Message));
         await RefreshProcessesQuietlyAsync();
@@ -761,7 +904,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [RelayCommand]
     public async Task RestartExplorerAsync()
     {
-        if (_service == null || !Confirm("Restart Explorer", "Restart Windows Explorer? The taskbar and folder windows close and come back in a few seconds."))
+        if (_service == null || IsBusy || !Confirm("Restart Explorer", "Restart Windows Explorer? The taskbar and folder windows close and come back in a few seconds."))
         {
             return;
         }
@@ -770,6 +913,10 @@ public partial class MemoryCleanerViewModel : ObservableObject
         try
         {
             StatusMessage = (await _service.RestartExplorerAsync()).Message;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Explorer could not be restarted: {ex.Message}";
         }
         finally
         {
@@ -838,9 +985,13 @@ public partial class MemoryCleanerViewModel : ObservableObject
         StatusMessage = "Reading services...";
         try
         {
-            _services = (await _service.GetServicesAsync()).ToList();
+            _services = (await _service.GetServicesAsync(_pageCts.Token)).ToList();
             ApplyServiceFilter();
             StatusMessage = ServiceSummary;
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "Stopped reading services (the page was closed).";
         }
         catch (Exception ex)
         {
@@ -857,7 +1008,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
         IEnumerable<ServiceEntry> rows = ServiceFilter switch
         {
             "Running" => _services.Where(s => s.State == ServiceState.Running),
-            "Stuck starting or stopping" => _services.Where(s => s.Pending),
+            "Starting or stopping" => _services.Where(s => s.Pending).OrderByDescending(s => s.Stuck),
             "Stopped" => _services.Where(s => s.State == ServiceState.Stopped),
             _ => _services,
         };
@@ -874,8 +1025,10 @@ public partial class MemoryCleanerViewModel : ObservableObject
             Services.Add(new ServiceRow(s));
         }
 
-        var stuck = _services.Count(s => s.Pending);
-        ServiceSummary = $"{list.Count} of {_services.Count} services; {_services.Count(s => s.State == ServiceState.Running)} running" + (stuck > 0 ? $"; {stuck} stuck" : string.Empty);
+        var stuck = _services.Count(s => s.Stuck);
+        var pending = _services.Count(s => s.Pending) - stuck;
+        ServiceSummary = $"{list.Count} of {_services.Count} services; {_services.Count(s => s.State == ServiceState.Running)} running"
+            + (stuck > 0 ? $"; {stuck} stuck" : string.Empty) + (pending > 0 ? $"; {pending} starting or stopping" : string.Empty);
     }
 
     [RelayCommand]
@@ -890,7 +1043,12 @@ public partial class MemoryCleanerViewModel : ObservableObject
     private async Task ServiceActionAsync(bool force, bool restart)
     {
         var targets = SelectedServices.Select(r => r.Entry).ToList();
-        if (_service == null || targets.Count == 0)
+        if (_service == null || IsBusy)
+        {
+            return;
+        }
+
+        if (targets.Count == 0)
         {
             StatusMessage = "Select one or more services first.";
             return;
@@ -905,20 +1063,26 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
 
         IsBusy = true;
+        var results = new List<ProcessActionResult>();
         try
         {
-            var results = new List<ProcessActionResult>();
             var n = 0;
             foreach (var s in targets)
             {
                 StatusMessage = $"{verb}: {++n} of {targets.Count}: {s.DisplayName}";
-                results.Add(restart ? await _service.RestartServiceAsync(s.Name) : await _service.StopServiceAsync(s.Name, force));
+                try
+                {
+                    results.Add(restart ? await _service.RestartServiceAsync(s.Name) : await _service.StopServiceAsync(s.Name, force));
+                }
+                catch (Exception ex)
+                {
+                    results.Add(new ProcessActionResult(false, $"{s.Name}: {ex.Message}"));
+                }
             }
-
-            StatusMessage = $"{verb}: {results.Count(r => r.Succeeded)} of {results.Count} done." + string.Concat(results.Where(r => !r.Succeeded).Take(3).Select(r => " " + r.Message));
         }
         finally
         {
+            StatusMessage = $"{verb}: {results.Count(r => r.Succeeded)} of {targets.Count} done." + string.Concat(results.Where(r => !r.Succeeded).Take(3).Select(r => " " + r.Message));
             IsBusy = false;
         }
 
@@ -946,6 +1110,16 @@ public partial class MemoryCleanerViewModel : ObservableObject
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(_settingsFile));
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            if (root.TryGetProperty("lastAutoClean", out var last) && last.ValueKind == JsonValueKind.String && last.TryGetDateTime(out var when))
+            {
+                _lastAutoClean = when;
+            }
+
             if (root.TryGetProperty("autoThreshold", out var t) && t.TryGetInt32(out var threshold) && threshold is >= 1 and <= 90)
             {
                 _autoThreshold = threshold;
@@ -972,7 +1146,12 @@ public partial class MemoryCleanerViewModel : ObservableObject
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_settingsFile)!);
-            File.WriteAllText(_settingsFile, JsonSerializer.Serialize(new { autoClean = IsAutoClean, autoThreshold = AutoThreshold }));
+            File.WriteAllText(_settingsFile, JsonSerializer.Serialize(new
+            {
+                autoClean = IsAutoClean,
+                autoThreshold = AutoThreshold,
+                lastAutoClean = _lastAutoClean == DateTime.MinValue ? null : _lastAutoClean.ToString("o"),
+            }));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1099,8 +1278,8 @@ public sealed class ServiceRow
 
     public string StateText => Entry.State switch
     {
-        ServiceState.StartPending => "Starting (stuck?)",
-        ServiceState.StopPending => "Stopping (stuck?)",
+        ServiceState.StartPending => Entry.Stuck ? "Starting (stuck)" : "Starting",
+        ServiceState.StopPending => Entry.Stuck ? "Stopping (stuck)" : "Stopping",
         ServiceState.PausePending => "Pausing",
         ServiceState.ContinuePending => "Resuming",
         _ => Entry.State.ToString(),

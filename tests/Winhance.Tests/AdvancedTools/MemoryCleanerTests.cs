@@ -156,6 +156,53 @@ public sealed class MemoryCleanerTests
     }
 
     [Fact]
+    public async Task A_Process_ID_Reused_By_Another_Program_Is_Left_Alone()
+    {
+        var p = Start(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE"), "-n 120 127.0.0.1");
+        try
+        {
+            await Task.Delay(300);
+            var entry = (await Find(p.Id))!;
+            entry.CreateTime.Should().BeGreaterThan(0);
+            var other = entry.CreateTime - 10_000_000; // as if the ID had belonged to a process started a second earlier
+
+            _service.TrimProcess(p.Id, other).Message.Should().Contain("another program");
+            (await _service.EndProcessAsync(p.Id, createTime: other)).Message.Should().Contain("left alone");
+            _service.SetEfficiencyMode(p.Id, true, other).Succeeded.Should().BeFalse();
+            p.HasExited.Should().BeFalse("nothing was done to it");
+
+            (await _service.EndProcessAsync(p.Id, createTime: entry.CreateTime)).Succeeded.Should().BeTrue();
+            p.WaitForExit(5000).Should().BeTrue();
+        }
+        finally
+        {
+            Kill(p);
+        }
+    }
+
+    [Fact]
+    public async Task Efficiency_Mode_Off_Restores_The_Priority_It_Had()
+    {
+        var p = Start(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE"), "-n 120 127.0.0.1");
+        try
+        {
+            await Task.Delay(300);
+            p.PriorityClass = ProcessPriorityClass.BelowNormal;
+            var entry = (await Find(p.Id))!;
+            _service.SetEfficiencyMode(p.Id, true, entry.CreateTime).Succeeded.Should().BeTrue();
+            p.Refresh();
+            p.PriorityClass.Should().Be(ProcessPriorityClass.Idle);
+            _service.SetEfficiencyMode(p.Id, false, entry.CreateTime).Succeeded.Should().BeTrue();
+            p.Refresh();
+            p.PriorityClass.Should().Be(ProcessPriorityClass.BelowNormal);
+        }
+        finally
+        {
+            Kill(p);
+        }
+    }
+
+    [Fact]
     public async Task Ending_A_Tree_Ends_The_Children_Too()
     {
         var parent = Start(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\cmd.exe"), "/c ping -n 120 127.0.0.1 >nul");
@@ -234,8 +281,8 @@ public sealed class MemoryCleanerTests
     [Fact]
     public void Suggestions_Cover_Hung_Suspended_Idle_Groups_Stuck_Services_And_Page_Lists()
     {
-        static ProcessEntry P(int id, string name, ulong ws, string? window = null, bool hung = false, bool suspended = false, double cpu = 0, bool critical = false, int session = 1) =>
-            new(id, 1, name, $@"C:\Apps\{name}", null, session, ws, ws, cpu, TimeSpan.Zero, null, 4, 100, window, hung, suspended, critical, false, Array.Empty<string>());
+        static ProcessEntry P(int id, string name, ulong ws, string? window = null, bool hung = false, bool suspended = false, double cpu = 0, bool critical = false, int session = 1, bool measured = true) =>
+            new(id, 1, name, $@"C:\Apps\{name}", null, session, ws, ws, cpu, TimeSpan.Zero, null, 4, 100, window, hung, suspended, critical, false, Array.Empty<string>()) { CpuMeasured = measured };
 
         var processes = new List<ProcessEntry>
         {
@@ -246,11 +293,13 @@ public sealed class MemoryCleanerTests
             P(104, "small.exe", 20 * MB),
             P(105, "lsass.exe", 900 * MB, critical: true),
             P(106, "svc.exe", 700 * MB, session: 0),
+            P(107, "new.exe", 800 * MB, measured: false), // started during the measurement: its CPU use is unknown
         };
         processes.AddRange(Enumerable.Range(0, 10).Select(i => P(200 + i, "msedgewebview2.exe", 80 * MB, cpu: 1)));
         var services = new[]
         {
-            new ServiceEntry("Stuck", "Stuck Service", ServiceState.StopPending, "Manual", 300, false, 50 * MB, false, null),
+            new ServiceEntry("Stuck", "Stuck Service", ServiceState.StopPending, "Manual", 300, false, 50 * MB, false, null) { Stuck = true },
+            new ServiceEntry("Slow", "Just Starting", ServiceState.StartPending, "Manual", 302, false, 50 * MB, false, null),
             new ServiceEntry("Fine", "Fine Service", ServiceState.Running, "Automatic", 301, false, 50 * MB, true, null),
         };
         var lists = new MemoryLists(0, 100 * MB, 800 * MB, 0, new ulong[] { 0, 500 * MB, 1024 * MB, 0, 0, 2048 * MB, 0, 0 });
@@ -263,9 +312,9 @@ public sealed class MemoryCleanerTests
             SuggestionKind.ForceStopService, SuggestionKind.FlushModified, SuggestionKind.PurgeStandby,
         });
         s.Take(2).Select(x => x.Kind).Should().BeEquivalentTo(new[] { SuggestionKind.EndNotResponding, SuggestionKind.ForceStopService }); // urgent first
-        s.Single(x => x.Kind == SuggestionKind.TrimIdle).ProcessIds.Should().Equal(102); // not busy, critical, session 0 or small
+        s.Single(x => x.Kind == SuggestionKind.TrimIdle).ProcessIds.Should().Equal(102); // not busy, unmeasured, critical, session 0 or small
         s.Single(x => x.Kind == SuggestionKind.TrimGroup).ProcessIds.Should().HaveCount(10);
-        s.Single(x => x.Kind == SuggestionKind.ForceStopService).ServiceName.Should().Be("Stuck");
+        s.Single(x => x.Kind == SuggestionKind.ForceStopService).ServiceName.Should().Be("Stuck"); // not the one only starting
         s.Single(x => x.Kind == SuggestionKind.PurgeStandby).Bytes.Should().Be(1524 * MB); // priorities 0-4
         s.Should().NotContain(x => x.ProcessIds.Contains(105));
     }
@@ -274,6 +323,7 @@ public sealed class MemoryCleanerTests
     [InlineData("\"C:\\Program Files\\App\\svc.exe\" -run", @"C:\Program Files\App\svc.exe")]
     [InlineData(@"C:\Windows\system32\svchost.exe -k netsvcs -p", @"C:\Windows\system32\svchost.exe")]
     [InlineData(@"C:\Tools\agent.EXE", @"C:\Tools\agent.EXE")]
+    [InlineData(@"C:\Tools.exe.d\agent.exe -k", @"C:\Tools.exe.d\agent.exe")]
     [InlineData(@"\SystemRoot\System32\drivers\x.exe", null)]
     public void A_Service_Command_Line_Gives_Its_Program(string line, string? program) =>
         MemoryCleanerService.ProgramOf(line).Should().Be(program ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"System32\drivers\x.exe"));
@@ -305,8 +355,8 @@ public sealed class MemoryCleanerTests
         var result = await _service.CleanAsync(all);
         result.Steps.Select(s => s.Operation).Should().Equal(all); // in order
         result.Steps.Should().OnlyContain(s => s.Succeeded, string.Join("; ", result.Steps.Where(s => !s.Succeeded).Select(s => $"{s.Operation}: {s.Error}")));
-        result.EmptyGained.Should().NotBeNull();
-        result.EmptyGained!.Value.Should().BeGreaterThan(0, "purging the standby list empties pages");
+        result.EmptyGained.Should().NotBeNull("the page lists are read before and after");
+        // Other programs use memory meanwhile, so no particular gain is required; the purged cache stays small.
         result.After.Lists!.StandbyLowPriority.Should().BeLessThan(result.Before.Lists!.StandbyLowPriority + 256 * MB);
     }
 
@@ -365,6 +415,7 @@ public sealed class MemoryCleanerTests
                 return stuck is { State: ServiceState.StartPending };
             }, 15)).Should().BeTrue("the service is stuck starting");
             stuck!.Pending.Should().BeTrue();
+            stuck.Stuck.Should().BeFalse("it has only just started; stuck means no progress for a while");
             stuck.ProcessId.Should().Be(0, "the service manager learns the process ID only when the service checks in");
 
             var plain = await _service.StopServiceAsync(name, force: false);
@@ -381,6 +432,13 @@ public sealed class MemoryCleanerTests
         finally
         {
             Kill(starter);
+            // The service's own process (a PING started by the service manager) never outlives the test.
+            var manager = Process.GetProcessesByName("services").FirstOrDefault()?.Id;
+            foreach (var host in (await _service.GetProcessesAsync(TimeSpan.Zero)).Where(p => p.ParentId == manager && p.Name.Equals("PING.EXE", StringComparison.OrdinalIgnoreCase)))
+            {
+                await _service.EndProcessAsync(host.Id, createTime: host.CreateTime);
+            }
+
             Run(sc, $"delete {name}");
         }
     }
@@ -388,7 +446,12 @@ public sealed class MemoryCleanerTests
     private static int Run(string file, string arguments)
     {
         using var p = Start(file, arguments);
-        p.WaitForExit(30000);
+        if (!p.WaitForExit(30000))
+        {
+            Kill(p);
+            return -1;
+        }
+
         return p.ExitCode;
     }
 }

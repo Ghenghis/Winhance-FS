@@ -53,7 +53,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     {
         EnsurePrivileges();
         var status = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
-        GlobalMemoryStatusEx(ref status);
+        if (!GlobalMemoryStatusEx(ref status) || status.TotalPhys == 0)
+        {
+            // Zeros would read as "no memory available" and could start an automatic clean.
+            throw new InvalidOperationException($"Physical memory could not be read: {LastError()}");
+        }
+
         GetPerformanceInfo(out var perf, (uint)Marshal.SizeOf<PerformanceInformation>());
         var page = (ulong)perf.PageSize;
         if (page == 0)
@@ -213,9 +218,8 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             foreach (var p in second)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var cpu = wait > TimeSpan.Zero && elapsed > 0 && before.TryGetValue((p.Id, p.CreateTime), out var t0)
-                    ? Math.Clamp(100.0 * (p.CpuTime - t0) / elapsed / cores, 0, 100)
-                    : 0;
+                var measured = wait > TimeSpan.Zero && elapsed > 0 && before.TryGetValue((p.Id, p.CreateTime), out var t0);
+                var cpu = measured ? Math.Clamp(100.0 * (p.CpuTime - before[(p.Id, p.CreateTime)]) / elapsed / cores, 0, 100) : 0;
                 var (path, critical, efficiency) = Inspect(p.Id);
                 windows.TryGetValue(p.Id, out var window);
                 list.Add(new ProcessEntry(
@@ -237,7 +241,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                     p.Suspended,
                     critical || CoreSystemProcesses.Contains(p.Name),
                     efficiency,
-                    services.TryGetValue(p.Id, out var names) ? names : Array.Empty<string>()));
+                    services.TryGetValue(p.Id, out var names) ? names : Array.Empty<string>())
+                {
+                    CreateTime = p.CreateTime,
+                    CpuMeasured = measured,
+                });
             }
 
             return (IReadOnlyList<ProcessEntry>)list;
@@ -326,7 +334,9 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         return map;
     }
 
-    public ProcessActionResult TrimProcess(int processId)
+    private const string Replaced = "it has ended and its process ID now belongs to another program, which was left alone";
+
+    public ProcessActionResult TrimProcess(int processId, long createTime = 0)
     {
         EnsurePrivileges();
         var h = OpenProcess(ProcessSetQuota | ProcessQueryLimitedInformation, false, processId);
@@ -337,6 +347,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
         try
         {
+            if (!SameProcess(h, createTime))
+            {
+                return new ProcessActionResult(false, $"Process {processId}: {Replaced}");
+            }
+
             var before = WorkingSetOf(h);
             if (!EmptyWorkingSet(h))
             {
@@ -356,7 +371,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     private static ulong WorkingSetOf(IntPtr h) =>
         GetProcessMemoryInfo(h, out var counters, (uint)Marshal.SizeOf<ProcessMemoryCounters>()) ? (ulong)counters.WorkingSetSize : 0;
 
-    public async Task<ProcessActionResult> EndProcessAsync(int processId, bool tree = false, CancellationToken cancellationToken = default)
+    public async Task<ProcessActionResult> EndProcessAsync(int processId, bool tree = false, long createTime = 0, CancellationToken cancellationToken = default)
     {
         EnsurePrivileges();
         var all = await Task.Run(ReadProcesses, cancellationToken).ConfigureAwait(false);
@@ -364,6 +379,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         if (target == null)
         {
             return new ProcessActionResult(true, $"Process {processId} has already ended");
+        }
+
+        if (createTime != 0 && target.CreateTime != createTime)
+        {
+            return new ProcessActionResult(true, $"Process {processId} has already ended; its ID now belongs to {target.Name}, which was left alone");
         }
 
         var victims = new List<RawProcess> { target };
@@ -390,7 +410,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         foreach (var v in victims)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (ok, message) = await Task.Run(() => Terminate(v.Id), cancellationToken).ConfigureAwait(false);
+            var (ok, message) = await Task.Run(() => Terminate(v.Id, v.CreateTime), cancellationToken).ConfigureAwait(false);
             if (ok)
             {
                 ended++;
@@ -403,9 +423,10 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         }
 
         var what = victims.Count == 1 ? target.Name : $"{ended} of {victims.Count} processes";
+        // Only a complete success is a success; a partly ended tree reports what ended and what did not.
         return failures.Count == 0
             ? new ProcessActionResult(true, $"Ended {what}; {Format(freed)} released", freed)
-            : new ProcessActionResult(ended > 0, (ended > 0 ? $"Ended {what}. " : string.Empty) + string.Join("; ", failures), freed);
+            : new ProcessActionResult(false, (ended > 0 ? $"Ended only {what} ({Format(freed)} released). Not ended: " : string.Empty) + string.Join("; ", failures), freed);
     }
 
     /// <summary>
@@ -421,7 +442,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         "dwm.exe", "fontdrvhost.exe", "sihost.exe",
     };
 
-    private static (bool Ok, string Message) Terminate(int pid)
+    private static (bool Ok, string Message) Terminate(int pid, long createTime = 0)
     {
         if (pid <= 4 || pid == Environment.ProcessId)
         {
@@ -430,7 +451,13 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
         try
         {
-            if (CoreSystemProcesses.Contains(ReadProcesses().FirstOrDefault(p => p.Id == pid)?.Name ?? string.Empty))
+            var current = ReadProcesses().FirstOrDefault(p => p.Id == pid);
+            if (current == null)
+            {
+                return (true, "already ended");
+            }
+
+            if (CoreSystemProcesses.Contains(current.Name))
             {
                 return (false, "Windows cannot run without it; ending it would stop Windows with a blue screen");
             }
@@ -449,6 +476,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
         try
         {
+            // The identity is checked on the handle that ends it: an ID reused after the list was read is never ended.
+            if (!SameProcess(h, createTime))
+            {
+                return (false, Replaced);
+            }
+
             if (IsProcessCritical(h, out var critical) && critical)
             {
                 return (false, "Windows marks it critical; ending it would stop Windows with a blue screen");
@@ -469,7 +502,10 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         }
     }
 
-    public ProcessActionResult SetEfficiencyMode(int processId, bool on)
+    /// <summary>Priority a process had before Efficiency mode was turned on here, by process ID and start time.</summary>
+    private static readonly ConcurrentDictionary<(int, long), uint> PriorPriority = new();
+
+    public ProcessActionResult SetEfficiencyMode(int processId, bool on, long createTime = 0)
     {
         EnsurePrivileges();
         var h = OpenProcess(ProcessSetInformation | ProcessQueryLimitedInformation, false, processId);
@@ -480,22 +516,44 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
         try
         {
+            if (!SameProcess(h, createTime))
+            {
+                return new ProcessActionResult(false, $"Process {processId}: {Replaced}");
+            }
+
             if (IsProcessCritical(h, out var critical) && critical)
             {
                 return new ProcessActionResult(false, "Windows marks it critical; its priority stays as Windows set it");
             }
 
-            var state = new PowerThrottlingState
+            GetProcessTimes(h, out var started, out _, out _, out _);
+            var key = (processId, started);
+            var prior = GetPriorityClass(h);
+            if (!Throttle(h, on))
             {
-                Version = 1,
-                ControlMask = on ? ThrottleExecutionSpeed : 0,
-                StateMask = on ? ThrottleExecutionSpeed : 0,
-            };
-            var ok = SetProcessInformation(h, ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<PowerThrottlingState>())
-                & SetPriorityClass(h, on ? IdlePriorityClass : NormalPriorityClass);
-            return ok
-                ? new ProcessActionResult(true, on ? "Efficiency mode on" : "Efficiency mode off")
-                : new ProcessActionResult(false, $"Could not change it: {LastError()}");
+                return new ProcessActionResult(false, $"Could not change it: {LastError()}");
+            }
+
+            // Priority goes with throttling: on, to idle (remembering the priority it had); off, back to that priority.
+            var priority = on ? IdlePriorityClass : PriorPriority.TryRemove(key, out var saved) ? saved : NormalPriorityClass;
+            if (!on && prior != IdlePriorityClass)
+            {
+                priority = prior; // changed since by someone else: leave it
+            }
+
+            if (!SetPriorityClass(h, priority))
+            {
+                var error = LastError();
+                Throttle(h, !on); // all or nothing
+                return new ProcessActionResult(false, $"Could not change its priority: {error}");
+            }
+
+            if (on && prior != 0 && prior != IdlePriorityClass)
+            {
+                PriorPriority[key] = prior;
+            }
+
+            return new ProcessActionResult(true, on ? "Efficiency mode on" : "Efficiency mode off");
         }
         finally
         {
@@ -503,27 +561,68 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         }
     }
 
-    public async Task<ProcessActionResult> RestartExplorerAsync(CancellationToken cancellationToken = default)
+    private static bool Throttle(IntPtr h, bool on)
     {
-        var session = Process.GetCurrentProcess().SessionId;
-        var shells = Process.GetProcessesByName("explorer").Where(p => p.SessionId == session).ToList();
-        foreach (var p in shells)
+        var state = new PowerThrottlingState
         {
-            await Task.Run(() => Terminate(p.Id), cancellationToken).ConfigureAwait(false);
+            Version = 1,
+            ControlMask = on ? ThrottleExecutionSpeed : 0,
+            StateMask = on ? ThrottleExecutionSpeed : 0,
+        };
+        return SetProcessInformation(h, ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<PowerThrottlingState>());
+    }
+
+    /// <summary>The process that owns the desktop (taskbar and desktop window), or 0 when there is none.</summary>
+    private static int ShellProcess()
+    {
+        var shell = GetShellWindow();
+        if (shell == IntPtr.Zero)
+        {
+            return 0;
         }
 
-        // Windows restarts its shell by itself (AutoRestartShell); start it only when it did not.
-        for (var i = 0; i < 20; i++)
+        GetWindowThreadProcessId(shell, out var pid);
+        return pid;
+    }
+
+    public async Task<ProcessActionResult> RestartExplorerAsync(CancellationToken cancellationToken = default)
+    {
+        // The desktop shell, not any Explorer folder window, is what is restarted and then looked for.
+        var old = ShellProcess();
+        if (old != 0)
         {
-            await Task.Delay(250, cancellationToken).ConfigureAwait(false);
-            if (Process.GetProcessesByName("explorer").Any(p => p.SessionId == session))
+            var (ok, message) = await Task.Run(() => Terminate(old), cancellationToken).ConfigureAwait(false);
+            if (!ok)
             {
-                return new ProcessActionResult(true, "Explorer restarted");
+                return new ProcessActionResult(false, $"Explorer could not be ended: {message}");
             }
         }
 
+        async Task<bool> ShellBackAsync()
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                await Task.Delay(250, cancellationToken).ConfigureAwait(false);
+                var now = ShellProcess();
+                if (now != 0 && now != old)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Windows restarts its shell by itself (AutoRestartShell); start it only when it did not.
+        if (await ShellBackAsync().ConfigureAwait(false))
+        {
+            return new ProcessActionResult(true, "Explorer restarted");
+        }
+
         Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true });
-        return new ProcessActionResult(true, "Explorer started again");
+        return await ShellBackAsync().ConfigureAwait(false)
+            ? new ProcessActionResult(true, "Explorer started again")
+            : new ProcessActionResult(false, "Explorer did not come back; start it from Task Manager (File > Run new task > explorer)");
     }
 
     // ---------------- Services ----------------
@@ -611,6 +710,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         try
         {
             var raw = EnumServices(scm);
+            var now = DateTime.UtcNow;
+            foreach (var gone in Progress.Keys.Where(k => raw.All(r => r.Name != k || !IsPending(r.Status))).ToList())
+            {
+                Progress.TryRemove(gone, out _);
+            }
+
             var perProcess = raw.Where(s => s.Status.ProcessId != 0).GroupBy(s => s.Status.ProcessId).ToDictionary(g => g.Key, g => g.Count());
             var list = new List<ServiceEntry>(raw.Count);
             foreach (var s in raw)
@@ -628,7 +733,10 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                     pid != 0 && perProcess.TryGetValue(s.Status.ProcessId, out var n) && n > 1,
                     pid != 0 && memory.TryGetValue(pid, out var bytes) ? bytes : 0,
                     (s.Status.ControlsAccepted & 1) != 0 && state is ServiceState.Running or ServiceState.Paused,
-                    description));
+                    description)
+                {
+                    Stuck = IsPending(s.Status) && StuckFor(s.Name, s.Status, now),
+                });
             }
 
             return (IReadOnlyList<ServiceEntry>)list.OrderBy(e => e.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -638,6 +746,22 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             CloseServiceHandle(scm);
         }
     }, cancellationToken);
+
+    /// <summary>Last state and checkpoint seen for each pending service, and since when (to tell stuck from slow).</summary>
+    private static readonly ConcurrentDictionary<string, (uint State, uint CheckPoint, DateTime Since)> Progress = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How long a pending service must show no progress before it counts as stuck (or its wait hint, if longer).</summary>
+    public static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(15);
+
+    private static bool IsPending(ServiceStatusProcess s) => s.CurrentState is 2 or 3 or 5 or 6;
+
+    private static bool StuckFor(string name, ServiceStatusProcess s, DateTime now)
+    {
+        var seen = Progress.AddOrUpdate(name, (s.CurrentState, s.CheckPoint, now), (_, old) =>
+            old.State == s.CurrentState && old.CheckPoint == s.CheckPoint ? old : (s.CurrentState, s.CheckPoint, now));
+        var limit = TimeSpan.FromMilliseconds(Math.Max(StuckAfter.TotalMilliseconds, s.WaitHint));
+        return now - seen.Since >= limit;
+    }
 
     private static (string StartType, string? Description) Config(IntPtr scm, string name)
     {
@@ -731,7 +855,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             return new ProcessActionResult(false, $"The service manager could not be opened: {LastError()}");
         }
 
-        var svc = OpenService(scm, name, ServiceStop | ServiceQueryStatus | ServiceStart);
+        var svc = OpenService(scm, name, ServiceStop | ServiceQueryStatus);
         if (svc == IntPtr.Zero)
         {
             var error = LastError();
@@ -770,7 +894,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 }
             }
 
-            if (WaitFor(svc, ServiceState.Stopped, force && pending ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(20), ct))
+            // A pending service gets its own wait hint (3 to 10 seconds) to make progress before it is forced.
+            var checkPoint = status.CheckPoint;
+            var wait = force && pending
+                ? TimeSpan.FromMilliseconds(Math.Clamp(status.WaitHint, 3000, 10000))
+                : TimeSpan.FromSeconds(20);
+            if (WaitFor(svc, ServiceState.Stopped, wait, ct))
             {
                 return new ProcessActionResult(true, $"Stopped {name}");
             }
@@ -780,17 +909,44 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"{name} did not stop within 20 seconds (Force stop ends its process)");
             }
 
-            // Force: end the process hosting it, but only when it hosts nothing else.
-            Status(svc, out status);
+            // Force: end the process hosting it, only after a fresh status read shows it still not stopped, and only
+            // when that process provably hosts nothing else.
+            if (!Status(svc, out status))
+            {
+                return new ProcessActionResult(false, $"{name}: its state could not be read again ({LastError()}); nothing was ended");
+            }
+
+            if ((ServiceState)status.CurrentState == ServiceState.Stopped)
+            {
+                return new ProcessActionResult(true, $"Stopped {name}");
+            }
+
+            if (pending && status.CurrentState == (uint)ServiceState.StartPending && status.CheckPoint != checkPoint)
+            {
+                return new ProcessActionResult(false, $"{name} is still making progress starting; nothing was ended (try again if it stays stuck)");
+            }
+
+            // Own-process services run alone in their process; a shared-process service's host may run services this
+            // account cannot even see, so it is never ended.
+            if ((status.ServiceType & 0x10) == 0 || (status.ServiceType & 0x20) != 0)
+            {
+                return new ProcessActionResult(false, $"{name} runs in a process that can host other services; ending it could stop those too, so nothing was ended");
+            }
+
             var pid = (int)status.ProcessId;
             if (pid == 0)
             {
+                if ((ServiceState)status.CurrentState != ServiceState.StartPending)
+                {
+                    return new ProcessActionResult(false, $"{name}: Windows reports no process for it; nothing was ended");
+                }
+
                 // A service stuck starting has no process ID yet (it never checked in with the service manager):
-                // find the one child of services.exe that runs the service's program.
+                // find the one child of services.exe that runs the service's program and hosts no service.
                 pid = StartingProcess(scm, name, out var why);
                 if (pid == 0)
                 {
-                    return new ProcessActionResult(false, $"{name}: {why}");
+                    return new ProcessActionResult(false, $"{name}: {why}; nothing was ended");
                 }
             }
 
@@ -896,8 +1052,9 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             return end > 1 ? line[1..end] : null;
         }
 
-        var exe = line.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
-        var path = exe > 0 ? line[..(exe + 4)] : line.Split(' ')[0];
+        // Unquoted: the first ".exe" that ends a token, so a folder named "Tools.exe.d" does not cut the path short.
+        var match = System.Text.RegularExpressions.Regex.Match(line, @"^.*?\.exe(?=\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var path = match.Success ? match.Value : line.Split(' ')[0];
         if (path.StartsWith(@"\??\", StringComparison.Ordinal))
         {
             path = path[4..];
@@ -1007,7 +1164,7 @@ public static class MemoryAdvisor
         }
 
         var idle = processes
-            .Where(p => !p.HasWindow && p.SessionId > 0 && !p.Critical && !p.Suspended && p.CpuPercent == 0 && p.Services.Count == 0 && p.WorkingSet >= IdleTrimThreshold)
+            .Where(p => !p.HasWindow && p.SessionId > 0 && !p.Critical && !p.Suspended && p.CpuMeasured && p.CpuPercent == 0 && p.Services.Count == 0 && p.WorkingSet >= IdleTrimThreshold)
             .ToList();
         foreach (var p in idle)
         {
@@ -1015,7 +1172,9 @@ public static class MemoryAdvisor
                 $"No window and no CPU use while measured, with {Format(p.WorkingSet)} in RAM. Trimming moves it out until it is needed.", p.WorkingSet, new[] { p.Id }));
         }
 
-        foreach (var g in processes.Where(p => p.SessionId > 0 && !p.Critical).GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+        // Groups leave out processes already suggested alone, so no memory is counted twice.
+        var alone = idle.Select(p => p.Id).ToHashSet();
+        foreach (var g in processes.Where(p => p.SessionId > 0 && !p.Critical && !alone.Contains(p.Id)).GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
         {
             var count = g.Count();
             var ws = (ulong)g.Sum(p => (long)p.WorkingSet);
@@ -1026,7 +1185,7 @@ public static class MemoryAdvisor
             }
         }
 
-        foreach (var s in services.Where(s => s.Pending))
+        foreach (var s in services.Where(s => s.Stuck))
         {
             list.Add(new MemorySuggestion(SuggestionKind.ForceStopService, $"Force stop {s.DisplayName} ({StateText(s.State)})",
                 s.SharedProcess ? "It shares its process with other services, so only a normal stop is tried." : $"Its process holds {Format(s.HostMemory)}.",

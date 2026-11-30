@@ -764,7 +764,8 @@ public sealed class SystemTools(IMemoryCleanerService memory)
             }),
             notResponding = processes.Where(p => p.NotResponding).Select(p => new { name = p.Name, pid = p.Id, window = p.WindowTitle, memory = Size(p.PrivateBytes) }),
             suspended = processes.Where(p => p.Suspended && p.SessionId > 0).Select(p => new { name = p.Name, pid = p.Id, memory = Size(p.PrivateBytes) }),
-            stuckServices = services.Where(x => x.Pending).Select(x => new { x.Name, x.DisplayName, state = x.State.ToString() }),
+            stuckServices = services.Where(x => x.Stuck).Select(x => new { x.Name, x.DisplayName, state = x.State.ToString() }),
+            startingOrStopping = services.Where(x => x.Pending && !x.Stuck).Select(x => new { x.Name, x.DisplayName, state = x.State.ToString() }),
             suggestions = suggestions.Select(x => new { kind = x.Kind.ToString(), x.Title, x.Detail, releases = Size(x.Bytes) }),
         });
     }

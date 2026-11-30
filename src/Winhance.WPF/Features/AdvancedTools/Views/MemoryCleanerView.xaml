@@ -300,10 +300,14 @@
         </Grid>
 
         <!-- Status -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
+        <Grid Grid.Row="2" Margin="0,10,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
           <iconPacks:PackIconMaterial Kind="Loading" Width="16" Height="16" Spin="True" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-          <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
-        </StackPanel>
+          <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+        </Grid>
       </Grid>
     </Border>
   </Grid>

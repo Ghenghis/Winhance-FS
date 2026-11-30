@@ -521,6 +521,16 @@ namespace Winhance.WPF
                         _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>(),
                         _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.ISavedSearchStore>())),
                 _host.Services.GetService<ILogService>());
+
+            // Automatic memory cleaning (when the user turned it on) runs while the app is open, page or not.
+            try
+            {
+                _host.Services.GetService<Features.AdvancedTools.ViewModels.MemoryCleanerViewModel>()?.StartBackground();
+            }
+            catch (Exception ex)
+            {
+                LogStartupMessage($"Memory Cleaner background start failed: {ex.Message}");
+            }
         }
 
         private static void CloseLoadingWindow(LoadingWindow? loadingWindow)
