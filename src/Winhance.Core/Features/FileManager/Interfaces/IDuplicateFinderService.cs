@@ -104,6 +104,9 @@ namespace Winhance.Core.Features.FileManager.Interfaces
     {
         public List<DuplicateFileGroup> Groups { get; set; } = new();
 
+        /// <summary>Gets what the scan could not cover (for example limits of an index scan), for the user.</summary>
+        public List<string> Notes { get; } = new();
+
         public long TotalFilesScanned { get; set; }
 
         public long TotalBytesScanned { get; set; }

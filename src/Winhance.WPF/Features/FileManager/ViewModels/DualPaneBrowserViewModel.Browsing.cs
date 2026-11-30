@@ -348,7 +348,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             void Add(string name, string? path, string icon, bool favorite = false)
             {
                 if (!string.IsNullOrEmpty(path) && Directory.Exists(path) &&
-                    !QuickAccessItems.Any(q => string.Equals(q.Path, path, StringComparison.OrdinalIgnoreCase)))
+                    !QuickAccessItems.Any(q => q.Query == null && string.Equals(q.Path, path, StringComparison.OrdinalIgnoreCase)))
                 {
                     QuickAccessItems.Add(new QuickAccessItem(name, path, icon, favorite));
                 }

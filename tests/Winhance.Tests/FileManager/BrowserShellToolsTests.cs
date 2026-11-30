@@ -124,7 +124,9 @@ public sealed class BrowserShellToolsTests : IDisposable
         vm.OpenTerminalHereCommand.Execute(null);
 
         var info = _started.Should().ContainSingle().Which;
-        info.FileName.Should().Be("powershell.exe");
+        info.FileName.Should().Be(DualPaneBrowserViewModel.SystemPowerShell(), "never looked up in the folder being opened");
+        Path.IsPathFullyQualified(info.FileName).Should().BeTrue();
+        info.UseShellExecute.Should().BeFalse();
         info.WorkingDirectory.Should().Be(_root);
     }
 

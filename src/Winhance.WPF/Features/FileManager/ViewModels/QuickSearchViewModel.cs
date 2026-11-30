@@ -45,6 +45,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         {
             _engine = engine;
             _saved = saved;
+            if (_saved != null)
+            {
+                // Pinned or removed elsewhere (Quick Access in the browser): the pin follows.
+                _saved.Changed += (_, _) => IsSaved = _saved.Contains(Query);
+            }
         }
 
         /// <summary>Gets a value indicating whether searches can be pinned (a store is available).</summary>
@@ -70,9 +75,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 Status = $"Pinned \"{query}\" to Quick Access in the File Browser";
             }
-            else
+            else if (query.Length > Winhance.Infrastructure.Features.FileManager.Services.SavedSearchStore.MaxQueryLength)
+            {
+                Status = $"This search is too long to pin (at most {Winhance.Infrastructure.Features.FileManager.Services.SavedSearchStore.MaxQueryLength} characters).";
+            }
+            else if (_saved.All.Count >= Winhance.Infrastructure.Features.FileManager.Services.SavedSearchStore.MaxSearches)
             {
                 Status = "Quick Access holds as many saved searches as it can; remove one first.";
+            }
+            else
+            {
+                Status = "The search could not be pinned: the saved searches file cannot be written right now.";
             }
 
             IsSaved = _saved.Contains(query);

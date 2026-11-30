@@ -27,6 +27,7 @@ public sealed class SavedSearchStore : ISavedSearchStore
     private readonly ILogService? _log;
     private readonly object _lock = new();
     private List<SavedSearch>? _searches;
+    private bool _readFailed;
 
     /// <summary>Initializes a new instance of the <see cref="SavedSearchStore"/> class.</summary>
     /// <param name="path">The file; defaults to the per-user Winhance folder.</param>
@@ -74,6 +75,11 @@ public sealed class SavedSearchStore : ISavedSearchStore
         lock (_lock)
         {
             var list = Loaded();
+            if (_readFailed)
+            {
+                return false; // never replace a file that could not be read
+            }
+
             if (list.Any(s => Key(s.Query) == Key(text)))
             {
                 return true; // already saved
@@ -84,8 +90,13 @@ public sealed class SavedSearchStore : ISavedSearchStore
                 return false;
             }
 
-            list.Add(new SavedSearch(string.IsNullOrWhiteSpace(name) ? text : name.Trim(), text));
-            Persist(list);
+            var candidate = new List<SavedSearch>(list) { new SavedSearch(string.IsNullOrWhiteSpace(name) ? text : name.Trim(), text) };
+            if (!Persist(candidate))
+            {
+                return false;
+            }
+
+            _searches = candidate;
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
@@ -99,12 +110,18 @@ public sealed class SavedSearchStore : ISavedSearchStore
         lock (_lock)
         {
             var list = Loaded();
-            if (list.RemoveAll(s => Key(s.Query) == key) == 0)
+            if (_readFailed)
             {
                 return false;
             }
 
-            Persist(list);
+            var candidate = list.Where(s => Key(s.Query) != key).ToList();
+            if (candidate.Count == list.Count || !Persist(candidate))
+            {
+                return false;
+            }
+
+            _searches = candidate;
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
@@ -113,6 +130,10 @@ public sealed class SavedSearchStore : ISavedSearchStore
 
     private static string Key(string? query) => (query ?? string.Empty).Trim().ToUpperInvariant();
 
+    /// <summary>
+    /// The saved searches, read on first use. A file that exists but cannot be read is not taken as empty: the
+    /// read is tried again next time, and changes are refused until it works.
+    /// </summary>
     private List<SavedSearch> Loaded()
     {
         if (_searches != null)
@@ -120,7 +141,7 @@ public sealed class SavedSearchStore : ISavedSearchStore
             return _searches;
         }
 
-        _searches = new List<SavedSearch>();
+        var loaded = new List<SavedSearch>();
         try
         {
             if (File.Exists(_path))
@@ -128,22 +149,31 @@ public sealed class SavedSearchStore : ISavedSearchStore
                 var stored = JsonSerializer.Deserialize<List<SavedSearch>>(File.ReadAllText(_path), Json) ?? new List<SavedSearch>();
                 foreach (var search in stored.Where(s => s != null && !string.IsNullOrWhiteSpace(s.Query) && s.Query.Length <= MaxQueryLength))
                 {
-                    if (_searches.Count < MaxSearches && !_searches.Any(s => Key(s.Query) == Key(search.Query)))
+                    if (loaded.Count < MaxSearches && !loaded.Any(s => Key(s.Query) == Key(search.Query)))
                     {
-                        _searches.Add(new SavedSearch(string.IsNullOrWhiteSpace(search.Name) ? search.Query.Trim() : search.Name, search.Query.Trim()));
+                        loaded.Add(new SavedSearch(string.IsNullOrWhiteSpace(search.Name) ? search.Query.Trim() : search.Name, search.Query.Trim()));
                     }
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log?.Log(LogLevel.Warning, $"Saved searches could not be read from {_path}: {ex.Message}");
+            _readFailed = true;
+            return loaded; // not cached: tried again next time
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            // Damaged contents: start over (the damaged file is replaced by the next change).
+            _log?.Log(LogLevel.Warning, $"Saved searches in {_path} are damaged and were ignored: {ex.Message}");
         }
 
+        _readFailed = false;
+        _searches = loaded;
         return _searches;
     }
 
-    private void Persist(List<SavedSearch> list)
+    private bool Persist(List<SavedSearch> list)
     {
         try
         {
@@ -151,10 +181,12 @@ public sealed class SavedSearchStore : ISavedSearchStore
             var temp = _path + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(list, Json));
             File.Move(temp, _path, overwrite: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _log?.Log(LogLevel.Warning, $"Saved searches could not be written to {_path}: {ex.Message}");
+            return false;
         }
     }
 }

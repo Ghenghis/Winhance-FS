@@ -94,6 +94,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private async Task FindAsync()
         {
+            if (IsBusy)
+            {
+                return; // a removal is running
+            }
+
             if (_advisor == null)
             {
                 Status = "Cleanup suggestions are not available.";
@@ -180,6 +185,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private async Task RecycleSelectedAsync()
         {
+            if (IsBusy)
+            {
+                Status = "Wait until the search for suggestions has finished.";
+                return;
+            }
+
             var chosen = Items.Where(i => i.IsSelected).ToList();
             if (chosen.Count == 0)
             {

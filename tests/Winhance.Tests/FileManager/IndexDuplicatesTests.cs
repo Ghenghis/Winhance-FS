@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -92,5 +93,24 @@ public sealed class IndexDuplicatesTests : IDisposable
         var act = () => finder.ScanIndexAsync(null, new DuplicateScanOptions());
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*search index*");
+    }
+
+    [Fact]
+    public async Task An_Index_Scan_Says_Which_Folders_It_Could_Not_Search_And_Honours_No_Subfolders()
+    {
+        var finder = await FinderAsync();
+        var elsewhere = Path.Combine(Path.GetTempPath(), "winhance-not-indexed-" + Guid.NewGuid().ToString("N"));
+
+        var result = await finder.ScanIndexAsync(new[] { Path.Combine(_root, "A"), Path.Combine(_root, "B"), elsewhere }, new DuplicateScanOptions { MinFileSize = 100 });
+        result.Notes.Should().ContainSingle(n => n.Contains("Not in the search index") && n.Contains(elsewhere));
+        result.Groups.Should().ContainSingle().Which.Files.Should().HaveCount(3);
+
+        // Without subfolders, B\deep\photo copy.jpg is not part of B.
+        var flat = await finder.ScanIndexAsync(new[] { Path.Combine(_root, "A"), Path.Combine(_root, "B") }, new DuplicateScanOptions { MinFileSize = 100, ScanSubfolders = false });
+        flat.Groups.Should().ContainSingle().Which.Files.Select(f => f.Name).Should().BeEquivalentTo("photo.jpg", "photo again.jpg");
+
+        // Extensions are compared the way a folder scan compares them (no dot, any case).
+        var jpg = await finder.ScanIndexAsync(null, new DuplicateScanOptions { MinFileSize = 100, IncludeExtensions = new HashSet<string> { "jpg" } });
+        jpg.Groups.Should().ContainSingle();
     }
 }

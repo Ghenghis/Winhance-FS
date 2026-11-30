@@ -20,17 +20,18 @@ def install(e2e):
         ui('clicktext', Value='File Browser'); time.sleep(1)
         set_panes(L, R)
 
-        ui('select', Index=0, Value='sub'); ui('keys', Value='+{F10}'); time.sleep(1)
-        items = ui('menuitems')
         wanted = ['Copy path', 'Copy as quoted path', 'Open terminal here', 'Open in VS Code']
-        check('the context menu has Copy path, Open terminal here and Open in VS Code',
-              all(w in items for w in wanted), items.replace('\n', ','))
+        ui('select', Index=0, Value='sub'); ui('keys', Value='+{F10}')
+        opened = wait(lambda: all(w in ui('menuitems') for w in wanted), 6, 0.4)
+        items = ui('menuitems')
+        check('the context menu has Copy path, Open terminal here and Open in VS Code', opened, items.replace('\n', ','))
         shot('context-menu-v19')
         ui('keys', Value='{ESC}'); time.sleep(0.5)
 
-        ui('select', Index=0, Value='sub'); ui('keys', Value='^+c'); time.sleep(0.8)
-        copied = clipboard()
-        check('Ctrl+Shift+C copies the selected path', copied.lower() == os.path.join(L, 'sub').lower(), copied)
+        ui('select', Index=0, Value='sub'); ui('keys', Value='^+c')
+        want = os.path.join(L, 'sub').lower()
+        copied_ok = wait(lambda: clipboard().lower() == want, 6, 0.4)
+        check('Ctrl+Shift+C copies the selected path', copied_ok, clipboard())
 
     def space_v19():
         ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
@@ -43,7 +44,7 @@ def install(e2e):
         found = wait(lambda: ui('texts', Value=r'suggestions, |Nothing to clean up').strip() != '', timeout=120, step=2)
         status = ui('texts', Value=r'suggestions, |Nothing to clean up|Looking')
         check('cleanup suggestions finish with a summary', found, status.replace('\n', ' | '))
-        check('nothing is removed without asking', 'Send to Recycle Bin' in ' '.join(names('Send ')))
+        check('nothing is removed without asking', 'Send ticked items to the Recycle Bin' in names('Send '))
         shot('cleanup-suggestions')
 
         ui('radio', Name='Space map'); time.sleep(1)
@@ -65,7 +66,9 @@ def install(e2e):
         ui('btnname', Value='Find Duplicates')
         done = wait(lambda: ui('texts', Value=r'^Checked |search index|Scan failed').strip() != '', timeout=90, step=2)
         msg = ui('texts', Value=r'^Checked |search index|Scan failed')
-        check('an index scan finishes with a result or says what it needs', done, msg.replace('\n', ' | ')[:200])
+        # A finished scan, or a clear "not in the index" message; a crash or other failure is not a pass.
+        good = done and ('Checked ' in msg or 'search index' in msg) and 'Scan failed: Unable' not in msg and 'Exception' not in msg
+        check('an index scan finishes with a result or says what it needs', good, msg.replace('\n', ' | ')[:200])
         shot('duplicates-index')
         ui('check', Name='Use the search index', Value='off')
 

@@ -187,6 +187,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (!string.IsNullOrWhiteSpace(NewFolder))
             {
                 AddFolder();
+                if (!string.IsNullOrWhiteSpace(NewFolder))
+                {
+                    return; // the typed folder could not be added (the message says why); do not search elsewhere
+                }
             }
 
             if (Folders.Count == 0 && !UseIndex)
@@ -247,6 +251,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     : result.Groups.Count == 0
                         ? $"Checked {result.TotalFilesScanned:N0} files: no duplicates found."
                         : $"Checked {result.TotalFilesScanned:N0} files in {result.ScanDuration.TotalSeconds:0.0}s. Choose a keep rule and click Mark, or tick copies yourself.";
+                if (result.Notes.Count > 0)
+                {
+                    StatusMessage += " " + string.Join(" ", result.Notes);
+                }
+
                 FilesView.Refresh();
             }
             catch (OperationCanceledException)

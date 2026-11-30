@@ -31,6 +31,8 @@ def install(e2e):
         # centre toolbar buttons are visible and use the same commands
         ui('select', Index=0, Value='beta.txt')
         out = ui('btnhelp', Value='Copy to other pane (F5)')
+        # beta.txt can already be on the right from an earlier step: answer the name conflict so the queue moves on
+        e2e.wait(lambda: 'invoked' in ui('btnname', Value='Keep both'), 3, 0.4)
         check('toolbar Copy button works', 'invoked' in out and wait(lambda: any(n.startswith('beta') for n in ls(R))), out)
         status = ui('texts', Value='Copied')
         check('status bar reports the copy', 'Copied' in status, status)

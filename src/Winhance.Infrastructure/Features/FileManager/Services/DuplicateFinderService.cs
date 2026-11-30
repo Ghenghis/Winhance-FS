@@ -62,12 +62,15 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 .Select(f => Path.GetFullPath(f).TrimEnd('\\'))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            // Without subfolders only files directly in a listed folder count.
             bool InRoots(string path) => roots.Count == 0 ||
-                roots.Any(r => path.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase));
+                (options.ScanSubfolders
+                    ? roots.Any(r => path.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase))
+                    : roots.Any(r => string.Equals(Path.GetDirectoryName(path)?.TrimEnd('\\'), r, StringComparison.OrdinalIgnoreCase)));
 
-            // One folder: the index looks only there. Several: across everything indexed, then only theirs.
+            // The index looks only in the listed folders (all of them together, so pairs across them count).
             progress?.Report(new DuplicateScanProgress { Phase = "Reading file sizes from the search index" });
-            var report = await _nexusIndexer.GetSizeGroupsAsync(roots.Count == 1 ? roots[0] : null, Math.Max(1, options.MinFileSize), MaxIndexGroups, MaxIndexPathsPerGroup, ct);
+            var report = await _nexusIndexer.GetSizeGroupsAsync(roots, options.MinFileSize, MaxIndexGroups, MaxIndexPathsPerGroup, ct);
             var folder = roots.Count == 0 ? null : string.Join(", ", roots);
 
             // The index can be older than the disk: keep only files that still exist with that size, are not links,
@@ -111,6 +114,29 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 TotalFilesScanned = files,
                 TotalBytesScanned = sizeGroups.Sum(g => g.Sum(f => f.Length)),
             };
+
+            // Say what the scan did not cover, instead of presenting a partial result as complete.
+            if (report.Missing.Count > 0)
+            {
+                result.Notes.Add($"Not in the search index, so not searched: {string.Join(", ", report.Missing)}. Rebuild the index with these folders, or untick \"Use the search index\".");
+            }
+
+            if (report.TotalGroups > report.Groups.Count)
+            {
+                result.Notes.Add($"Only the {report.Groups.Count:N0} of {report.TotalGroups:N0} sizes that could waste the most space were checked; raise the minimum size or list fewer folders to check the rest.");
+            }
+
+            var capped = report.Groups.Count(g => g.Count > g.Paths.Count);
+            if (capped > 0)
+            {
+                result.Notes.Add($"{capped:N0} size(s) are shared by more than {MaxIndexPathsPerGroup:N0} files; only the first {MaxIndexPathsPerGroup:N0} of each were compared.");
+            }
+
+            if (!report.Complete)
+            {
+                result.Notes.Add("Some file sizes are not in the search index (it was built without administrator rights), so those files were not compared.");
+            }
+
             await HashSizeGroupsAsync(sizeGroups, options, progress, result, ct);
             sw.Stop();
             result.ScanDuration = sw.Elapsed;
@@ -131,7 +157,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 return false;
             }
 
-            var extension = file.Extension;
+            var extension = file.Extension.TrimStart('.').ToLowerInvariant(); // as a folder scan compares them
             if ((options.IncludeExtensions != null && !options.IncludeExtensions.Contains(extension)) ||
                 (options.ExcludeExtensions != null && options.ExcludeExtensions.Contains(extension)))
             {
@@ -457,7 +483,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             pos += 8;
 
             // Read first chunk
-            var firstRead = await stream.ReadAsync(buffer.AsMemory(pos, Math.Min(sampleSize, (int)fileInfo.Length)), ct);
+            var firstRead = await stream.ReadAsync(buffer.AsMemory(pos, (int)Math.Min(sampleSize, fileInfo.Length)), ct);
             pos += firstRead;
 
             // Read last chunk if file is large enough

@@ -123,4 +123,33 @@ public sealed class SavedSearchTests : IDisposable
         store.Contains("ext:pdf").Should().BeFalse();
         vm.QuickAccessItems.Where(i => i.Query != null).Select(i => i.Query).Should().Equal("size:>1gb");
     }
+
+    [Fact]
+    public void A_File_That_Cannot_Be_Read_Is_Never_Replaced_And_Write_Failures_Are_Reported()
+    {
+        new SavedSearchStore(File_).Add("keep me").Should().BeTrue();
+
+        // Locked while the app starts: nothing is read, and nothing may replace it.
+        var store = new SavedSearchStore(File_);
+        using (new FileStream(File_, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            store.All.Should().BeEmpty();
+            store.Add("new one").Should().BeFalse();
+        }
+
+        store.Add("new one").Should().BeTrue("the read works once the lock is gone");
+        store.All.Select(x => x.Query).Should().Equal("keep me", "new one");
+
+        // A save that fails is reported and changes nothing.
+        var changed = 0;
+        store.Changed += (_, _) => changed++;
+        using (new FileStream(File_, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            store.Add("not saved").Should().BeFalse();
+            store.Remove("keep me").Should().BeFalse();
+        }
+
+        changed.Should().Be(0);
+        new SavedSearchStore(File_).All.Select(x => x.Query).Should().Equal("keep me", "new one");
+    }
 }

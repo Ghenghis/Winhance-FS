@@ -182,8 +182,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         partial void OnCurrentFolderChanged(string? value) => OnPropertyChanged(nameof(CanGoUp));
 
+        private int _load;
+
         private async Task LoadAsync(string? folder)
         {
+            var load = ++_load; // only the newest navigation may fill the map
             if (_index is not { IsAvailable: true })
             {
                 Status = _index?.UnavailableReason ?? "The search engine is not available.";
@@ -206,6 +209,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
 
                 var report = await _index.GetFolderSizesAsync(folder, largest: false, limit: Limit);
+                if (load != _load)
+                {
+                    return;
+                }
+
                 Items.Clear();
                 foreach (var row in report.Results.Where(r => r.Size > 0))
                 {
@@ -235,11 +243,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             catch (InvalidOperationException ex)
             {
-                Status = ex.Message;
+                if (load == _load)
+                {
+                    Status = ex.Message;
+                }
             }
             finally
             {
-                IsBusy = false;
+                if (load == _load)
+                {
+                    IsBusy = false;
+                }
             }
         }
 

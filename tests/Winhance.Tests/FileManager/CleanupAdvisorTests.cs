@@ -59,6 +59,7 @@ public sealed class CleanupAdvisorTests : IDisposable
         CacheFolders: new[]
         {
             new CleanupLocation(Path.Combine(_root, "CrashDumps"), "Crash dumps", CleanupKind.CrashDump),
+            new CleanupLocation(Path.Combine(_root, "old-dumps"), "Old error reports", CleanupKind.CrashDump),
             new CleanupLocation(Path.Combine(_root, "npm-cache"), "npm cache", CleanupKind.Cache),
             new CleanupLocation(Path.Combine(_root, "empty-cache"), "Empty cache", CleanupKind.Cache),
         });
@@ -77,19 +78,21 @@ public sealed class CleanupAdvisorTests : IDisposable
         Age("Temp/oldfolder", 20);
         Make("Temp/busy/old.bin", 100, 60);
         Make("Temp/busy/fresh.bin", 100, 0); // something still writes here: the folder is kept
-        Make("CrashDumps/app.dmp", 4000, 2);
+        Make("CrashDumps/app.dmp", 4000, 2); // a fresh crash: suggested, not ticked
+        Make("old-dumps/old.dmp", 4000, 60);
+        Age("old-dumps", 60);
         Make("npm-cache/_cacache/x", 700, 100);
         Directory.CreateDirectory(Path.Combine(_root, "empty-cache"));
 
         var report = await new CleanupAdvisor(null, () => Now).FindAsync(Options());
 
         var byName = report.Suggestions.ToDictionary(s => Path.GetFileName(s.Path), StringComparer.OrdinalIgnoreCase);
-        byName.Keys.Should().BeEquivalentTo("setup-old.exe", "tool.msi", "old.tmp", "oldfolder", "CrashDumps", "npm-cache");
+        byName.Keys.Should().BeEquivalentTo("setup-old.exe", "tool.msi", "old.tmp", "oldfolder", "CrashDumps", "old-dumps", "npm-cache");
         byName["oldfolder"].Size.Should().Be(500);
         byName["oldfolder"].IsDirectory.Should().BeTrue();
         byName["setup-old.exe"].Kind.Should().Be(CleanupKind.OldInstaller);
         report.Suggestions.Where(s => s.Recommended).Select(s => Path.GetFileName(s.Path))
-            .Should().BeEquivalentTo(new[] { "old.tmp", "oldfolder", "CrashDumps" }, "only clearly disposable items are pre-ticked");
+            .Should().BeEquivalentTo(new[] { "old.tmp", "oldfolder", "old-dumps" }, "only clearly disposable items are pre-ticked: old temporary items and old crash dumps");
         report.Skipped.Should().ContainSingle().Which.Should().Contain("search engine");
     }
 

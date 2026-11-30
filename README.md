@@ -240,7 +240,9 @@ everything inside.
 **Live updates:** whole NTFS drives indexed from their drive table (run Winhance-FS as Administrator) stay up to
 date by themselves from the NTFS change journal: new, renamed, moved and deleted files show up within seconds,
 and changes made while the app was closed are picked up at the next start. The Search tab says which drives are
-live. Folders and other drives are updated by building the index again.
+live, and why others are not. Live updates need the drive's NTFS change journal (Windows keeps one on system drives;
+if it was not available when the drive was indexed, rebuilding helps only once it is). Folders and other drives are
+updated by building the index again.
 
 ---
 

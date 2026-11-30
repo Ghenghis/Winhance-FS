@@ -85,12 +85,13 @@ public interface INexusIndexerService
     Task<NexusFolderReport> GetFolderSizesAsync(string? folder, bool largest = false, int limit = 100, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Files that share their size with at least one other file of <paramref name="minSize"/> bytes or more, under
-    /// <paramref name="folder"/> (or everything indexed), from the index without reading the disk: the only files
-    /// that can be duplicates. Groups that could waste the most space come first. Throws
-    /// <see cref="InvalidOperationException"/> when there is no index or the folder is not in it.
+    /// Files that share their size with at least one other file of <paramref name="minSize"/> bytes or more (0
+    /// includes empty files), in any of <paramref name="folders"/> (or everything indexed when null or empty), from
+    /// the index without reading the disk: the only files that can be duplicates. Groups that could waste the most
+    /// space come first. Folders that are not in the index are listed in the report; throws
+    /// <see cref="InvalidOperationException"/> when there is no index or none of the folders is in it.
     /// </summary>
-    Task<NexusSizeGroupReport> GetSizeGroupsAsync(string? folder, long minSize, int limit = 500, int maxPaths = 200, CancellationToken cancellationToken = default);
+    Task<NexusSizeGroupReport> GetSizeGroupsAsync(IReadOnlyList<string>? folders, long minSize, int limit = 500, int maxPaths = 200, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Files of one size (paths capped; <see cref="Count"/> is the real number).</summary>
@@ -101,9 +102,10 @@ public sealed record NexusSizeGroup(long Size, long Count, IReadOnlyList<string>
 /// <param name="Groups">The groups, most possible waste first.</param>
 /// <param name="TotalGroups">Groups before the limit.</param>
 /// <param name="TotalFiles">Files in those groups.</param>
-/// <param name="Complete">False when some sizes were missing from the index.</param>
+/// <param name="Complete">False when some sizes in the scope were missing from the index.</param>
 /// <param name="Milliseconds">Time taken.</param>
-public sealed record NexusSizeGroupReport(string? Folder, IReadOnlyList<NexusSizeGroup> Groups, long TotalGroups, long TotalFiles, bool Complete, long Milliseconds);
+/// <param name="Missing">Requested folders that are not in the index (not searched).</param>
+public sealed record NexusSizeGroupReport(string? Folder, IReadOnlyList<NexusSizeGroup> Groups, long TotalGroups, long TotalFiles, bool Complete, long Milliseconds, IReadOnlyList<string> Missing);
 
 /// <summary>Folder sizes for one folder (or all indexed roots).</summary>
 /// <param name="Folder">The folder reported on; null for all indexed roots.</param>

@@ -57,6 +57,7 @@ fn info(index: &NameIndex) -> Value {
         "files": index.file_count(),
         "folders": index.folder_count(),
         "built": index.built,
+        "buildId": format!("{:016x}", index.build_id),
         "ms": index.build_ms,
         "roots": index.roots,
     })
@@ -256,6 +257,9 @@ struct SizeGroupsRequest {
     /// Folder to look in; absent or empty for the whole index.
     #[serde(default)]
     path: Option<String>,
+    /// Several folders (files in any of them); with `path`, both count.
+    #[serde(default)]
+    paths: Vec<String>,
     #[serde(default = "default_min_size")]
     min_size: u64,
     #[serde(default = "default_limit")]
@@ -292,7 +296,9 @@ pub unsafe extern "C" fn nexus_index_size_groups(request: *const c_char) -> *mut
         let Some(index) = INDEX.read().clone() else {
             return failure("No index yet");
         };
-        match index.size_groups(req.path.as_deref(), req.min_size, req.limit, req.max_paths) {
+        let mut folders = req.paths;
+        folders.extend(req.path.filter(|p| !p.trim().is_empty()));
+        match index.size_groups(&folders, req.min_size, req.limit, req.max_paths) {
             Ok(report) => {
                 let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
                 out["ok"] = json!(true);
@@ -362,11 +368,29 @@ fn live_loop(
     let mut maps = Vec::new();
     let mut dirty = false;
     let mut last_save = std::time::Instant::now();
-    let save = |status: &parking_lot::Mutex<LiveStatus>| {
-        if let (Some(path), Some(index)) = (save_to.as_deref(), INDEX.read().clone()) {
-            match index.save(path) {
-                Ok(()) => status.lock().saved = now(),
-                Err(e) => status.lock().error = Some(format!("The index could not be saved: {e}")),
+    // A checkpoint of this build: never written over a newer index another program saved meanwhile.
+    // Returns whether the pending changes are taken care of (saved, nothing to save, or superseded).
+    let save = |status: &parking_lot::Mutex<LiveStatus>| -> bool {
+        let (Some(path), Some(index)) = (save_to.as_deref(), INDEX.read().clone()) else {
+            return true;
+        };
+        match index.save_checked(path, true) {
+            Ok(true) => {
+                let mut st = status.lock();
+                st.saved = now();
+                st.error = None;
+                true
+            }
+            Ok(false) => {
+                status.lock().error = Some(
+                    "A newer index was saved by another program; it is used from now on.".into(),
+                );
+                true
+            }
+            Err(e) => {
+                status.lock().error =
+                    Some(format!("The index could not be saved (retried later): {e}"));
+                false
             }
         }
     };
@@ -390,7 +414,8 @@ fn live_loop(
             let mut roots = Vec::new();
             for root in &current.roots {
                 let (reader, reason) = match root.journal {
-                    None if root.method == "mft" => (None, Some("the index was saved by an older version: rebuild it to turn on live updates".to_string())),
+                    None if root.journal_error.is_some() => (None, Some(format!("the drive's change journal was not available when it was indexed ({}); rebuilding helps only once the journal is available", root.journal_error.as_deref().unwrap_or_default()))),
+                    None if root.method == "mft" => (None, Some("the index was saved without a change-journal position (an older version, or the journal was not available): rebuild it to turn on live updates".to_string())),
                     None => (None, Some("live updates need a whole NTFS drive read from its drive table (as Administrator)".to_string())),
                     Some(_) => match usn::Reader::open(&root.path) {
                         Ok(r) => (Some(r), None),
@@ -463,8 +488,8 @@ fn live_loop(
         }
 
         if dirty && last_save.elapsed() >= save_every {
-            save(&status);
-            dirty = false;
+            // A failed save stays pending and is tried again after the next interval.
+            dirty = !save(&status);
             last_save = std::time::Instant::now();
         }
         sleep_unless(&stop, interval);
@@ -589,8 +614,10 @@ pub unsafe extern "C" fn nexus_index_live_start(request: *const c_char) -> *mut 
 #[no_mangle]
 pub extern "C" fn nexus_index_live_stop() -> *mut c_char {
     guarded(|| {
-        let live = LIVE.lock().take();
-        if let Some(live) = live {
+        // The slot stays locked until the worker has finished its last save, so a new start cannot run a
+        // second worker on the same file meanwhile.
+        let mut slot = LIVE.lock();
+        if let Some(live) = slot.take() {
             live.stop.store(true, Ordering::Relaxed);
             let _ = live.thread.join();
             let mut out =
@@ -647,7 +674,9 @@ mod tests {
     #[test]
     #[ignore = "needs Administrator rights and C:\\ on NTFS; run with --ignored"]
     fn live_updates_follow_real_changes_on_c() {
-        let built = call(nexus_index_build, r#"{"roots":["C:\\"]}"#);
+        let temp = std::env::temp_dir();
+        let drive = format!("{}\\", &temp.to_string_lossy()[..2]);
+        let built = call(nexus_index_build, &json!({ "roots": [drive] }).to_string());
         assert_eq!(built["ok"], true, "{built}");
         assert_eq!(built["roots"][0]["method"], "mft", "{built}");
         assert!(built["roots"][0]["journal"].is_object(), "{built}");

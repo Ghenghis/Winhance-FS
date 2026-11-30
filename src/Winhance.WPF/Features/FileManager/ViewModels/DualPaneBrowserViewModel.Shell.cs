@@ -94,7 +94,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var terminal = WindowsTerminalPath();
             var info = terminal != null
                 ? new ProcessStartInfo(terminal) { UseShellExecute = false, WorkingDirectory = folder, ArgumentList = { "-d", "." } }
-                : new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = folder, ArgumentList = { "-NoExit" } };
+                : new ProcessStartInfo(SystemPowerShell()) { UseShellExecute = false, WorkingDirectory = folder, ArgumentList = { "-NoExit" } };
             Launch(info, terminal != null ? "Windows Terminal" : "PowerShell", folder);
         }
 
@@ -123,6 +123,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             Launch(info, "Visual Studio Code", paths.Count == 1 ? paths[0] : $"{paths.Count} items");
         }
+
+        /// <summary>
+        /// Windows PowerShell by its full path in the system folder: a program is never looked up in the folder being
+        /// opened (a downloaded folder could contain its own powershell.exe).
+        /// </summary>
+        internal static string SystemPowerShell() =>
+            Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
 
         /// <summary>Windows Terminal's launcher, or null when it is not installed.</summary>
         internal string? WindowsTerminalPath()

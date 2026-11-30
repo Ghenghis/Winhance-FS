@@ -54,6 +54,18 @@ public sealed class TransferAndUndoTests : IDisposable
         return path;
     }
 
+    /// <summary>
+    /// A source-cleanup hook that only acts on this test's folders: the hooks are static, and a transfer left
+    /// running by an earlier test (a view model's queue) must not trigger it.
+    /// </summary>
+    private Action<string> OnlyMine(Action<string> hook) => path =>
+    {
+        if (path.StartsWith(_root, StringComparison.OrdinalIgnoreCase))
+        {
+            hook(path);
+        }
+    };
+
     private FileTransferService Engine() => new() { Recycle = _bin.Send };
 
     private FileUndoService Undo() => new(_bin.Service) { Recycle = _bin.Send };
@@ -419,7 +431,7 @@ public sealed class TransferAndUndoTests : IDisposable
         var b = Write("src/folder/b.txt", "bravo");
         var copyOfB = Path.Combine(_dst, "folder", "b.txt");
         FileTransferService.FolderMovesAcrossDrivesForTests = true;
-        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ =>
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = OnlyMine(_ =>
         {
             // Another program touches the copy of b before the originals are removed, so b's original is kept.
             if (deleteCopy)
@@ -430,7 +442,7 @@ public sealed class TransferAndUndoTests : IDisposable
             {
                 File.WriteAllText(copyOfB, "BRAVO"); // same size
             }
-        };
+        });
         TransferResult result;
         try
         {
@@ -598,7 +610,7 @@ public sealed class TransferAndUndoTests : IDisposable
     {
         Write("src/folder/a.txt", "alpha");
         var b = Write("src/folder/b.txt", "bravo");
-        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ => File.AppendAllText(b, "!");
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = OnlyMine(_ => File.AppendAllText(b, "!"));
         try
         {
             var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_src, "folder"), Path.Combine(_dst, "folder"));
@@ -769,7 +781,7 @@ public sealed class TransferAndUndoTests : IDisposable
         }
 
         // Before the original is removed: it is kept.
-        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ => SafeDirectoryCopy.StreamListResultForTests = FailAfterFirst;
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = OnlyMine(_ => SafeDirectoryCopy.StreamListResultForTests = FailAfterFirst);
         try
         {
             var act = () => SafeDirectoryCopy.MoveAcrossVolumes(folder, target);
@@ -1200,7 +1212,7 @@ public sealed class TransferAndUndoTests : IDisposable
         Write("src/folder/full/c.txt", "charlie");
         Write("src/folder/b.txt", "bravo");
         FileTransferService.FolderMovesAcrossDrivesForTests = true;
-        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ => File.AppendAllText(Path.Combine(_dst, "folder", "b.txt"), "!");
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = OnlyMine(_ => File.AppendAllText(Path.Combine(_dst, "folder", "b.txt"), "!"));
         TransferResult result;
         try
         {
@@ -1260,12 +1272,12 @@ public sealed class TransferAndUndoTests : IDisposable
         var a = Write("src/folder/a.txt", "alpha");
         File.WriteAllText(a + ":Zone.Identifier", "ZoneId=3");
         var copy = Path.Combine(_dst, "folder", "a.txt");
-        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ =>
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = OnlyMine(_ =>
         {
             var written = File.GetLastWriteTimeUtc(copy);
             File.WriteAllText(copy + ":Zone.Identifier", "ZoneId=0");
             File.SetLastWriteTimeUtc(copy, written);
-        };
+        });
         try
         {
             var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_src, "folder"), Path.Combine(_dst, "folder"));

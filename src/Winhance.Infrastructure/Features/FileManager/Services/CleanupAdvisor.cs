@@ -128,7 +128,7 @@ public sealed class CleanupAdvisor : ICleanupAdvisor
                 {
                     ct.ThrowIfCancellationRequested();
                     progress?.Report($"Checking {cache.Label}");
-                    CacheFolder(cache, found, ct);
+                    CacheFolder(cache, now.AddDays(-options.TempAgeDays), found, ct);
                 }
             },
             ct).ConfigureAwait(false);
@@ -222,7 +222,7 @@ public sealed class CleanupAdvisor : ICleanupAdvisor
         }
     }
 
-    private static void CacheFolder(CleanupLocation cache, List<CleanupCandidate> found, CancellationToken ct)
+    private static void CacheFolder(CleanupLocation cache, DateTime oldBefore, List<CleanupCandidate> found, CancellationToken ct)
     {
         var info = new DirectoryInfo(cache.Path);
         if (!info.Exists || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
@@ -245,7 +245,7 @@ public sealed class CleanupAdvisor : ICleanupAdvisor
             cache.Kind == CleanupKind.CrashDump
                 ? $"{cache.Label}: only needed to report a crash"
                 : $"{cache.Label}: rebuilt when needed (things may be downloaded again)",
-            Recommended: cache.Kind == CleanupKind.CrashDump));
+            Recommended: cache.Kind == CleanupKind.CrashDump && written < oldBefore)); // a fresh crash may still be needed
     }
 
     private async Task LargeFilesAsync(CleanupOptions options, DateTime now, List<CleanupCandidate> found, List<string> skipped, CancellationToken ct)
