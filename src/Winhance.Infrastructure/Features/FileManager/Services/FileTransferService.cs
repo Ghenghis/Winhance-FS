@@ -137,8 +137,15 @@ public sealed class FileTransferService : IFileTransferService
         string.Equals(Path.GetPathRoot(Path.GetFullPath(a)), Path.GetPathRoot(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Total size of a folder tree, not following links, skipping what cannot be read.</summary>
+    /// <summary>Test hook: folder moves on one drive take the other-drive path (copy, verify, remove).</summary>
+    internal static bool FolderMovesAcrossDrivesForTests { get; set; }
+
+    /// <summary>Test hook: runs as each folder is measured for the progress total.</summary>
+    internal static Action<string>? WhileMeasuringForTests { get; set; }
+
     private static long MeasureFolder(DirectoryInfo dir, CancellationToken ct)
     {
+        WhileMeasuringForTests?.Invoke(dir.FullName);
         long bytes = 0;
         var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = false };
         try
@@ -414,7 +421,7 @@ public sealed class FileTransferService : IFileTransferService
             meter.WaitWhilePaused(); // blocking: SafeDirectoryCopy runs synchronously; throws when cancelled
         }
 
-        if (isMove && SameVolume(source, target))
+        if (isMove && SameVolume(source, target) && !FolderMovesAcrossDrivesForTests)
         {
             Directory.Move(source, target);
             steps.Add(new UndoStep(UndoStepKind.MoveBack, target, source));
@@ -438,7 +445,12 @@ public sealed class FileTransferService : IFileTransferService
                     steps.Add(new UndoStep(UndoStepKind.RemoveCreated, folder, OnlyIfEmpty: true));
                 }
 
-                steps.AddRange(partial.CopiedOnly.Select(CreatedFile));
+                // Recorded from what the move wrote, not read again now: a copy that is missing or was changed since
+                // is kept by undo, and the moved files are always recorded.
+                steps.AddRange(partial.CopiedOnly.Select(c => new UndoStep(
+                    UndoStepKind.RemoveCreated,
+                    c.Target,
+                    Fingerprint: c.Fingerprint ?? "unknown")));
                 steps.AddRange(partial.Moved.Select(m => new UndoStep(UndoStepKind.MoveBack, m.Target, m.Source)));
                 throw;
             }

@@ -386,14 +386,82 @@ public sealed class TransferAndUndoTests : IDisposable
     public async Task Cancelling_During_The_Size_Scan_Finishes_The_Job_As_Cancelled()
     {
         Write("src/folder/a.txt", "a");
+        Write("src/folder/sub/b.txt", "b");
+        Write("src/folder/sub/deeper/c.txt", "c");
         using var cts = new CancellationTokenSource();
-        cts.Cancel();
+        var measured = new List<string>();
+        FileTransferService.WhileMeasuringForTests = dir =>
+        {
+            measured.Add(dir);
+            cts.Cancel(); // the user cancels while the first folder is being measured
+        };
+        try
+        {
+            var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { Path.Combine(_src, "folder") }, _dst), Never, cancellationToken: cts.Token);
 
-        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { Path.Combine(_src, "folder") }, _dst), Never, cancellationToken: cts.Token);
+            measured.Should().ContainSingle("the scan stopped inside the folder tree");
+            result.Cancelled.Should().BeTrue();
+            result.Items.Should().OnlyContain(i => i.Outcome == TransferOutcome.Skipped);
+            Directory.EnumerateFileSystemEntries(_dst).Should().BeEmpty();
+        }
+        finally
+        {
+            FileTransferService.WhileMeasuringForTests = null;
+        }
+    }
 
-        result.Cancelled.Should().BeTrue();
-        result.Items.Should().OnlyContain(i => i.Outcome == TransferOutcome.Skipped);
-        Directory.EnumerateFileSystemEntries(_dst).Should().BeEmpty();
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Undoing_A_Partial_Folder_Move_Moves_Back_What_Moved_And_Keeps_A_Copy_That_Changed_Or_Went(bool deleteCopy)
+    {
+        var a = Write("src/folder/a.txt", "alpha");
+        var b = Write("src/folder/b.txt", "bravo");
+        var copyOfB = Path.Combine(_dst, "folder", "b.txt");
+        FileTransferService.FolderMovesAcrossDrivesForTests = true;
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ =>
+        {
+            // Another program touches the copy of b before the originals are removed, so b's original is kept.
+            if (deleteCopy)
+            {
+                File.Delete(copyOfB);
+            }
+            else
+            {
+                File.WriteAllText(copyOfB, "BRAVO"); // same size
+            }
+        };
+        TransferResult result;
+        try
+        {
+            result = await Engine().TransferAsync(new TransferRequest(TransferKind.Move, new[] { Path.Combine(_src, "folder") }, _dst), Never);
+        }
+        finally
+        {
+            FileTransferService.FolderMovesAcrossDrivesForTests = false;
+            SafeDirectoryCopy.BeforeRemoveSourceForTests = null;
+        }
+
+        result.Items.Should().ContainSingle().Which.Outcome.Should().Be(TransferOutcome.Failed);
+        File.Exists(a).Should().BeFalse("a was moved");
+        File.ReadAllText(b).Should().Be("bravo", "b's original was kept");
+
+        var undo = Undo();
+        undo.Record(result.Undo!);
+        await undo.UndoAsync();
+
+        File.ReadAllText(a).Should().Be("alpha", "the moved file goes back");
+        File.ReadAllText(b).Should().Be("bravo");
+        if (deleteCopy)
+        {
+            Directory.Exists(Path.Combine(_dst, "folder")).Should().BeFalse("the folder the move created is empty again and removed");
+            _bin.Items.Should().OnlyContain(i => i.IsFolder);
+        }
+        else
+        {
+            File.ReadAllText(copyOfB).Should().Be("BRAVO", "a copy changed by another program is not this move's to remove");
+            _bin.Items.Should().BeEmpty();
+        }
     }
 
     [Fact]
@@ -537,7 +605,7 @@ public sealed class TransferAndUndoTests : IDisposable
 
             var partial = act.Should().Throw<PartialMoveException>().Which;
             partial.Moved.Should().ContainSingle().Which.Source.Should().EndWith("a.txt");
-            partial.CopiedOnly.Should().ContainSingle().Which.Should().EndWith("b.txt");
+            partial.CopiedOnly.Should().ContainSingle().Which.Target.Should().EndWith("b.txt");
             partial.CreatedFolders.Should().ContainSingle();
             File.Exists(b).Should().BeTrue("the changed original is kept");
         }

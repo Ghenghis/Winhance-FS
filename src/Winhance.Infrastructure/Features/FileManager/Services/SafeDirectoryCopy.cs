@@ -58,8 +58,9 @@ public static class SafeDirectoryCopy
     /// A source file and its copy: the source's identity and SHA-256 when it was read, and the copy's identity from
     /// its creation handle.
     /// </summary>
-    /// <remarks><c>Streams</c> is the SHA-256 of the file's named data streams (names and contents), null when it has none.</remarks>
-    private sealed record CopiedFile(FileIdentity Source, byte[] Sha256, byte[]? Streams, string Target, FileIdentity TargetIdentity);
+    /// <remarks><c>Streams</c> is the SHA-256 of the file's named data streams (names and contents), null when it has none.
+    /// <c>Fingerprint</c> is the copy's fingerprint right after it was written (see <see cref="Fingerprint"/>).</remarks>
+    private sealed record CopiedFile(FileIdentity Source, byte[] Sha256, byte[]? Streams, string Target, FileIdentity TargetIdentity, string? Fingerprint);
 
     /// <summary>Test hook: runs right after the destination is reserved (to simulate a concurrent writer).</summary>
     internal static Action<string>? AfterReserveForTests { get; set; }
@@ -380,7 +381,7 @@ public static class SafeDirectoryCopy
             throw new PartialMoveException(
                 $"'{source.Name}' was copied to {destDir}, but {left} item(s) in the original folder changed during the move and were kept there: {sourceDir}",
                 removed.Select(s => (s, copied[s].Target)).ToList(),
-                copied.Where(c => !moved.Contains(c.Key)).Select(c => c.Value.Target).ToList(),
+                copied.Where(c => !moved.Contains(c.Key)).Select(c => (c.Value.Target, c.Value.Fingerprint)).ToList(),
                 created.Where(c => c.IsDirectory).Select(c => c.Path).ToList());
         }
     }
@@ -484,7 +485,10 @@ public static class SafeDirectoryCopy
                 throw new IOException($"'{file.Name}' changed while it was being copied. The original was kept.");
             }
 
-            copied[file.FullName] = new CopiedFile(before, sha256, streams, target, targetIdentity);
+            // The copy as this move wrote it (only if it is still that file), so a later undo never takes a copy
+            // that was changed or replaced since for this move's own.
+            var fingerprint = TryIdentify(target, out var written) && written.Matches(targetIdentity, isDirectory: false) ? Fingerprint(target) : null;
+            copied[file.FullName] = new CopiedFile(before, sha256, streams, target, targetIdentity, fingerprint);
             files++;
             bytes += file.Length;
         }
@@ -1127,7 +1131,7 @@ public sealed class PartialMoveException : IOException
     public PartialMoveException(
         string message,
         IReadOnlyList<(string Source, string Target)> moved,
-        IReadOnlyList<string> copiedOnly,
+        IReadOnlyList<(string Target, string? Fingerprint)> copiedOnly,
         IReadOnlyList<string> createdFolders)
         : base(message)
     {
@@ -1139,8 +1143,11 @@ public sealed class PartialMoveException : IOException
     /// <summary>Gets the files whose original was removed: they are now only at the target.</summary>
     public IReadOnlyList<(string Source, string Target)> Moved { get; }
 
-    /// <summary>Gets the copies whose original was kept (it changed during the move).</summary>
-    public IReadOnlyList<string> CopiedOnly { get; }
+    /// <summary>
+    /// Gets the copies whose original was kept (it changed during the move), with their fingerprint as written (null
+    /// when it could not be read; such a copy is never removed by undo).
+    /// </summary>
+    public IReadOnlyList<(string Target, string? Fingerprint)> CopiedOnly { get; }
 
     /// <summary>Gets the folders the move created, parents first.</summary>
     public IReadOnlyList<string> CreatedFolders { get; }
