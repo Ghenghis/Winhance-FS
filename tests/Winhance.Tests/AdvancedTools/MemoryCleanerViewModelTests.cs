@@ -201,14 +201,17 @@ public sealed class MemoryCleanerViewModelTests
     public async Task Trimming_Many_Processes_Adds_Up_What_Moved_Out()
     {
         var (vm, service, _) = Create();
+        // Trim All Background acts on this Windows session only (CI runs tests as a service, in session 0).
+        var session = System.Diagnostics.Process.GetCurrentProcess().SessionId;
         service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { P(12, "a.exe", 300), P(13, "b.exe", 200), P(14, "c.exe", 100, window: "C") });
+            .ReturnsAsync(new[] { P(12, "a.exe", 300, session: session), P(13, "b.exe", 200, session: session), P(14, "c.exe", 100, window: "C", session: session), P(15, "other.exe", 400, session: session + 1) });
         service.Setup(s => s.TrimProcess(It.IsAny<int>(), It.IsAny<long>())).Returns((int id, long _) => new ProcessActionResult(true, "ok", (ulong)(id * 10) * MB));
         await vm.RefreshProcessesAsync();
         await vm.TrimAllBackgroundCommand.ExecuteAsync(null);
         service.Verify(s => s.TrimProcess(12, 1012));
         service.Verify(s => s.TrimProcess(13, 1013));
         service.Verify(s => s.TrimProcess(14, It.IsAny<long>()), Times.Never, "it has a window");
+        service.Verify(s => s.TrimProcess(15, It.IsAny<long>()), Times.Never, "another user's session");
         vm.StatusMessage.Should().Be("Trimmed 2 of 2 process(es): 250 MB moved out of RAM.");
     }
 

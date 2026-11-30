@@ -364,8 +364,15 @@ impl ContentIndex {
         }
         let n = self.docs.len() as f64;
         let kinds: Vec<&str> = q.kinds.iter().map(|k| k.as_str()).collect();
+        // The folder as stored (real path: long names, real case), however it was typed ("RUNNER~1", "/").
         let folder = q
             .folder
+            .as_deref()
+            .map(|f| {
+                canonical(Path::new(&f.replace('/', "\\")))
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .as_deref()
             .map(folder_key)
             .filter(|f| !f.is_empty());
@@ -1557,7 +1564,10 @@ mod tests {
         let d = dir.path();
         write(d, "note.txt", "alpha");
         let (idx, _) = build(d, None);
-        write(d, "note.txt", "omega"); // same size, same second
+        // Same size, same second. (The clock behind file times moves in ticks of up to about 16 ms; two writes
+        // within one tick get the same time, which no index based on file times can tell apart.)
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        write(d, "note.txt", "omega");
         let (idx2, r) = build(d, Some(&idx));
         assert_eq!(r.read, 1, "{r:?}");
         assert_eq!(names(&idx2, "omega"), ["note.txt"]);
