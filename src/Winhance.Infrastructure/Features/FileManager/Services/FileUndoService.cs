@@ -20,9 +20,6 @@ public sealed class FileUndoService : IFileUndoService
     /// <summary>How many operations the history keeps.</summary>
     public const int MaxEntries = 50;
 
-    /// <summary>Recycle Bin times and the clock can differ slightly; matches allow this much earlier.</summary>
-    private static readonly TimeSpan RecycleTolerance = TimeSpan.FromSeconds(2);
-
     private readonly object _lock = new();
     private readonly List<UndoEntry> _entries = new();
     private readonly IForensicsService? _recycleBin;
@@ -65,8 +62,8 @@ public sealed class FileUndoService : IFileUndoService
         }
     }
 
-    /// <summary>Sends one item to the Recycle Bin (replaced for tests).</summary>
-    internal Func<string, RecycleOutcome> Recycle { get; set; } = RecycleBin.Send;
+    /// <summary>Replaces the Recycle Bin for tests; null uses the real one.</summary>
+    internal Func<string, RecycleOutcome>? Recycle { get; set; }
 
     /// <inheritdoc />
     public void Record(UndoEntry entry)
@@ -219,22 +216,18 @@ public sealed class FileUndoService : IFileUndoService
             return null; // already gone
         }
 
-        var error = Recycle(path).Error;
+        // A file is checked again through the handle that moves it into the Recycle Bin.
+        var check = File.Exists(path) && step.Fingerprint != null ? new RecycleCheck(null, step.Fingerprint) : null;
+        var error = RecycleBin.Send(path, check, Recycle).Error;
         return error == null ? null : $"\"{name}\" could not be sent to the Recycle Bin: {error}";
     }
 
-    /// <summary>A created file is still exactly as created (by its fingerprint; older steps: size and time).</summary>
-    private static bool Unchanged(string path, UndoStep step)
-    {
-        if (step.Fingerprint != null)
-        {
-            return string.Equals(SafeDirectoryCopy.Fingerprint(path), step.Fingerprint, StringComparison.Ordinal);
-        }
-
-        var info = new FileInfo(path);
-        return (step.Size is not { } size || info.Length == size) &&
-               (step.LastWriteUtc is not { } written || Math.Abs((info.LastWriteTimeUtc - written).TotalSeconds) <= 2);
-    }
+    /// <summary>
+    /// A created file is still exactly as created, by the fingerprint taken when it was written. Without one there is
+    /// no evidence of its content, so it counts as changed and is kept.
+    /// </summary>
+    private static bool Unchanged(string path, UndoStep step) =>
+        step.Fingerprint != null && string.Equals(SafeDirectoryCopy.Fingerprint(path), step.Fingerprint, StringComparison.Ordinal);
 
     /// <summary>
     /// Undoes a folder copy: removes exactly what the copy created and nothing else. When the folder is the copy's
@@ -254,7 +247,7 @@ public sealed class FileUndoService : IFileUndoService
         var contents = step.Contents!;
         if (contents.Any(c => c.IsDirectory && c.RelativePath.Length == 0) && HoldsExactly(root, contents))
         {
-            var error = Recycle(root).Error;
+            var error = RecycleBin.Send(root, null, Recycle).Error;
             return error == null ? null : $"\"{name}\" could not be sent to the Recycle Bin: {error}";
         }
 
@@ -274,7 +267,7 @@ public sealed class FileUndoService : IFileUndoService
                 continue;
             }
 
-            var error = Recycle(path).Error;
+            var error = RecycleBin.Send(path, new RecycleCheck(null, file.Fingerprint), Recycle).Error;
             if (error != null)
             {
                 kept++;
@@ -369,39 +362,18 @@ public sealed class FileUndoService : IFileUndoService
             return $"\"{name}\" is in the Recycle Bin; restore it from there.";
         }
 
-        RecycleBinItem item;
-        if (step.RecycledAs != null)
+        if (step.RecycledAs == null)
         {
-            // Exactly the Recycle Bin record this operation created; never another version with the same name.
-            var exact = recycled.FirstOrDefault(i => string.Equals(Path.GetFullPath(i.InfoPath), Path.GetFullPath(step.RecycledAs), StringComparison.OrdinalIgnoreCase));
-            if (exact == null)
-            {
-                return $"\"{name}\" is no longer in the Recycle Bin.";
-            }
-
-            item = exact;
+            // The record was not identified when recycling. Any item with the same name could be another version
+            // (the intended one may be gone), so undo does not guess.
+            return $"\"{name}\" is in the Recycle Bin, but Undo cannot tell which item it is; restore it from there.";
         }
-        else
+
+        // Exactly the Recycle Bin record this operation created; never another version with the same name.
+        var item = recycled.FirstOrDefault(i => string.Equals(Path.GetFullPath(i.InfoPath), Path.GetFullPath(step.RecycledAs), StringComparison.OrdinalIgnoreCase));
+        if (item == null)
         {
-            // The record was not identified when recycling: restore only when exactly one item fits (same original
-            // path, recycled at or after the recorded time); with several, choosing could restore the wrong version.
-            var since = (step.AtUtc ?? DateTime.MinValue) - RecycleTolerance;
-            var candidates = recycled
-                .Where(i => string.Equals(Path.GetFullPath(i.OriginalPath), Path.GetFullPath(original), StringComparison.OrdinalIgnoreCase)
-                            && i.Deleted.ToUniversalTime() >= since
-                            && (step.Size is not { } size || i.IsFolder || i.Size == size))
-                .ToList();
-            if (candidates.Count == 0)
-            {
-                return $"\"{name}\" is no longer in the Recycle Bin.";
-            }
-
-            if (candidates.Count > 1)
-            {
-                return $"\"{name}\" is in the Recycle Bin more than once; restore the right version from there.";
-            }
-
-            item = candidates[0];
+            return $"\"{name}\" is no longer in the Recycle Bin.";
         }
 
         var restored = await _recycleBin.RestoreFromRecycleBinAsync(item, null, ct).ConfigureAwait(false);

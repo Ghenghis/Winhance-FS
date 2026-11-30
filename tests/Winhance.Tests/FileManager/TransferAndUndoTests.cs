@@ -578,7 +578,7 @@ public sealed class TransferAndUndoTests : IDisposable
         var undone = await undo.UndoAsync();
 
         File.Exists(a).Should().BeFalse();
-        undone!.Problems.Should().ContainSingle().Which.Should().Contain("more than once");
+        undone!.Problems.Should().ContainSingle().Which.Should().Contain("cannot tell which");
     }
 
     [Fact]
@@ -642,6 +642,248 @@ public sealed class TransferAndUndoTests : IDisposable
             File.Exists(Path.Combine(target, "big.bin")).Should().BeFalse("the partial copy is removed");
             File.Exists(Path.Combine(folder, "big.bin")).Should().BeTrue();
         }
+    }
+
+    // ---------------------------------------------------------------- 1.8.0 review, round 3
+
+    [Fact]
+    public async Task A_Folder_Is_Not_Copied_Where_Windows_Cannot_Resolve_The_Destination()
+    {
+        Write("src/folder/a.txt", "a");
+        SafeDirectoryCopy.RealPathForTests = path => string.Equals(path.TrimEnd('\\'), _dst, StringComparison.OrdinalIgnoreCase) ? null : path;
+        try
+        {
+            var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { Path.Combine(_src, "folder") }, _dst), Never);
+
+            result.Items.Should().ContainSingle().Which.Outcome.Should().Be(TransferOutcome.Failed);
+            Directory.EnumerateFileSystemEntries(_dst).Should().BeEmpty();
+        }
+        finally
+        {
+            SafeDirectoryCopy.RealPathForTests = null;
+        }
+    }
+
+    [Fact]
+    public async Task A_File_Replaced_Right_After_It_Was_Copied_Is_Never_Removed_By_Undo()
+    {
+        var single = Write("src/single.txt", "mine");
+        Write("src/folder/a.txt", "mine");
+        Write("src/folder/b.txt", "bravo");
+        SafeDirectoryCopy.AfterCopyFileForTests = path =>
+        {
+            if (path.EndsWith("a.txt", StringComparison.OrdinalIgnoreCase) || path.EndsWith("single.txt", StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(path);
+                File.WriteAllText(path, "theirs"); // another program puts its own file there
+            }
+        };
+        TransferResult result;
+        try
+        {
+            result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { single, Path.Combine(_src, "folder") }, _dst), Never);
+        }
+        finally
+        {
+            SafeDirectoryCopy.AfterCopyFileForTests = null;
+        }
+
+        var undo = Undo();
+        undo.Record(result.Undo!);
+        await undo.UndoAsync();
+
+        File.ReadAllText(Path.Combine(_dst, "single.txt")).Should().Be("theirs");
+        File.ReadAllText(Path.Combine(_dst, "folder", "a.txt")).Should().Be("theirs");
+        File.Exists(Path.Combine(_dst, "folder", "b.txt")).Should().BeFalse("the copy's own file is still removed");
+    }
+
+    [Fact]
+    public async Task Without_A_Change_Time_Large_Copies_Are_Compared_By_Content()
+    {
+        var big = Path.Combine(_src, "big.bin");
+        File.WriteAllBytes(big, new byte[65 << 20]);
+        SafeDirectoryCopy.NoChangeTimeForTests = true;
+        try
+        {
+            var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { big }, _dst), Never);
+            var copy = Path.Combine(_dst, "big.bin");
+            var written = File.GetLastWriteTimeUtc(copy);
+            using (var stream = new FileStream(copy, FileMode.Open, FileAccess.Write))
+            {
+                stream.Position = 40 << 20;
+                stream.WriteByte(1); // same size
+            }
+
+            File.SetLastWriteTimeUtc(copy, written);
+
+            var undo = Undo();
+            undo.Record(result.Undo!);
+            var undone = await undo.UndoAsync();
+
+            File.Exists(copy).Should().BeTrue("the edit is seen in the content");
+            undone!.Problems.Should().ContainSingle();
+        }
+        finally
+        {
+            SafeDirectoryCopy.NoChangeTimeForTests = false;
+        }
+    }
+
+    [Fact]
+    public async Task A_Created_File_Without_A_Fingerprint_Is_Kept()
+    {
+        var file = Write("dst/made.txt", "made");
+        var info = new FileInfo(file);
+        var undo = Undo();
+        undo.Record(new UndoEntry("Copy", new[] { new UndoStep(UndoStepKind.RemoveCreated, file, Size: info.Length, LastWriteUtc: info.LastWriteTimeUtc) }));
+
+        var undone = await undo.UndoAsync();
+
+        File.Exists(file).Should().BeTrue("there is no evidence it is still the file created");
+        undone!.Problems.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void A_Failure_To_List_Named_Streams_Never_Loses_Them()
+    {
+        Write("src/folder/a.txt", "alpha");
+        var folder = Path.Combine(_src, "folder");
+        var target = Path.Combine(_dst, "folder");
+
+        // While copying: the move fails and nothing is removed.
+        SafeDirectoryCopy.StreamErrorForTests = _ => 5;
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(folder, target);
+            act.Should().Throw<IOException>().Which.Should().NotBeOfType<PartialMoveException>();
+            File.ReadAllText(Path.Combine(folder, "a.txt")).Should().Be("alpha");
+            Directory.Exists(target).Should().BeFalse();
+        }
+        finally
+        {
+            SafeDirectoryCopy.StreamErrorForTests = null;
+        }
+
+        // Before the original is removed: it is kept.
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ => SafeDirectoryCopy.StreamErrorForTests = _ => 5;
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(folder, target);
+            act.Should().Throw<PartialMoveException>().Which.Moved.Should().BeEmpty();
+            File.ReadAllText(Path.Combine(folder, "a.txt")).Should().Be("alpha");
+        }
+        finally
+        {
+            SafeDirectoryCopy.BeforeRemoveSourceForTests = null;
+            SafeDirectoryCopy.StreamErrorForTests = null;
+        }
+    }
+
+    [Fact]
+    public async Task Replace_Never_Recycles_A_File_Swapped_In_After_The_Check()
+    {
+        var a = Write("src/a.txt", "new");
+        var existing = Write("dst/a.txt", "old");
+        FileTransferService.BeforeReplaceRecycleForTests = path =>
+        {
+            File.Delete(path);
+            File.WriteAllText(path, "swapped"); // after the prompt's check, before the recycle
+        };
+        TransferResult result;
+        try
+        {
+            result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { a }, _dst), _ => Task.FromResult(ConflictChoice.Replace));
+        }
+        finally
+        {
+            FileTransferService.BeforeReplaceRecycleForTests = null;
+        }
+
+        result.Items.Should().ContainSingle().Which.Outcome.Should().Be(TransferOutcome.Failed);
+        File.ReadAllText(existing).Should().Be("swapped");
+        _bin.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_Real_Recycle_Bin_Path_Moves_The_Checked_Item_And_Undo_Restores_That_Record()
+    {
+        var bin = Path.Combine(_root, "realbin");
+        Directory.CreateDirectory(bin);
+        RecycleBin.FolderForTests = bin;
+        try
+        {
+            var engine = new FileTransferService();
+            var undo = new FileUndoService(new ForensicsService(null, null, () => new[] { bin }));
+
+            // Delete, recycle a second version of the same size, undo the second: that exact version comes back.
+            var a = Write("src/a.txt", "one");
+            (await engine.RecycleAsync(new[] { a })).Recycled.Should().ContainSingle();
+            Write("src/a.txt", "two");
+            var second = await engine.RecycleAsync(new[] { a });
+            File.Exists(a).Should().BeFalse();
+            Directory.EnumerateFiles(bin, "$I*").Should().HaveCount(2);
+            ForensicsService.TryParseRecycleRecord(second.Undo!.Steps[0].RecycledAs!)!.OriginalPath.Should().Be(Path.GetFullPath(a));
+
+            undo.Record(second.Undo!);
+            (await undo.UndoAsync())!.Problems.Should().BeEmpty();
+            File.ReadAllText(a).Should().Be("two");
+
+            // A check that no longer matches keeps the item where it is.
+            var b = Write("src/b.txt", "bravo");
+            SafeDirectoryCopy.TryIdentify(b, out var identity).Should().BeTrue();
+            File.WriteAllText(b, "BRAVO!");
+            RecycleBin.Send(b, new RecycleCheck(identity, null), null).Error.Should().NotBeNull();
+            File.ReadAllText(b).Should().Be("BRAVO!");
+
+            // Folders go the same way.
+            Write("src/folder/x.txt", "x");
+            var folder = await engine.RecycleAsync(new[] { Path.Combine(_src, "folder") });
+            folder.Errors.Should().BeEmpty();
+            Directory.Exists(Path.Combine(_src, "folder")).Should().BeFalse();
+            undo.Record(folder.Undo!);
+            (await undo.UndoAsync())!.Problems.Should().BeEmpty();
+            File.ReadAllText(Path.Combine(_src, "folder", "x.txt")).Should().Be("x");
+        }
+        finally
+        {
+            RecycleBin.FolderForTests = null;
+        }
+    }
+
+    [Fact]
+    public async Task A_Moved_Copy_Replaced_Before_Its_Fingerprint_Is_Taken_Is_Never_Removed_By_Undo()
+    {
+        var a = Write("src/folder/a.txt", "alpha");
+        var b = Write("src/folder/b.txt", "bravo");
+        var copyOfB = Path.Combine(_dst, "folder", "b.txt");
+        FileTransferService.FolderMovesAcrossDrivesForTests = true;
+        SafeDirectoryCopy.AfterFileCopiedForTests = path =>
+        {
+            if (path.EndsWith("b.txt", StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(path);
+                File.WriteAllText(path, "theirs"); // replaced between the copy closing and its fingerprint
+            }
+        };
+        TransferResult result;
+        try
+        {
+            result = await Engine().TransferAsync(new TransferRequest(TransferKind.Move, new[] { Path.Combine(_src, "folder") }, _dst), Never);
+        }
+        finally
+        {
+            FileTransferService.FolderMovesAcrossDrivesForTests = false;
+            SafeDirectoryCopy.AfterFileCopiedForTests = null;
+        }
+
+        File.ReadAllText(b).Should().Be("bravo", "b's copy is not the file the move wrote, so its original is kept");
+        var undo = Undo();
+        undo.Record(result.Undo!);
+        await undo.UndoAsync();
+
+        File.ReadAllText(a).Should().Be("alpha");
+        File.ReadAllText(copyOfB).Should().Be("theirs", "the replacement is not this move's to remove");
+        _bin.Items.Should().BeEmpty();
     }
 
     private static void MakeJunction(string link, string target)
