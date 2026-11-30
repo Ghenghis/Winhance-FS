@@ -53,6 +53,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                         Name = "..",
                         FullPath = dirInfo.Parent.FullName,
                         IsDirectory = true,
+                        IsParentDirectory = true,
                         DateModified = dirInfo.Parent.LastWriteTime,
                     });
                 }
@@ -276,7 +277,25 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
                         if (Directory.Exists(sourcePath))
                         {
-                            await Task.Run(() => Directory.Move(sourcePath, destPath), cancellationToken);
+                            var sameVolume = string.Equals(
+                                Path.GetPathRoot(Path.GetFullPath(sourcePath)),
+                                Path.GetPathRoot(Path.GetFullPath(destPath)),
+                                StringComparison.OrdinalIgnoreCase);
+
+                            // Directory.Move cannot cross drives: copy, verify, then remove the source.
+                            await Task.Run(
+                                () =>
+                                {
+                                    if (sameVolume)
+                                    {
+                                        Directory.Move(sourcePath, destPath);
+                                    }
+                                    else
+                                    {
+                                        SafeDirectoryCopy.MoveAcrossVolumes(sourcePath, destPath, cancellationToken);
+                                    }
+                                },
+                                cancellationToken);
                         }
                         else if (File.Exists(sourcePath))
                         {
@@ -663,21 +682,13 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
         private async Task CopyDirectoryAsync(string sourcePath, string destPath, CancellationToken cancellationToken)
         {
-            Directory.CreateDirectory(destPath);
-
-            foreach (var file in Directory.GetFiles(sourcePath))
+            // Never follows junctions/symlinks (profile folders contain looping "Application Data" junctions).
+            var stats = await Task.Run(() => SafeDirectoryCopy.Copy(sourcePath, destPath, cancellationToken), cancellationToken);
+            if (stats.SkippedLinks > 0)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var destFile = Path.Combine(destPath, Path.GetFileName(file));
-                await Task.Run(() => File.Copy(file, destFile, false), cancellationToken);
-            }
-
-            foreach (var dir in Directory.GetDirectories(sourcePath))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var dirName = new DirectoryInfo(dir).Name;
-                var destDir = Path.Combine(destPath, dirName);
-                await CopyDirectoryAsync(dir, destDir, cancellationToken);
+                _logService.Log(
+                    LogLevel.Warning,
+                    $"Copied {sourcePath}: {stats.SkippedLinks} linked folder(s) inside it were skipped, not followed.");
             }
         }
 

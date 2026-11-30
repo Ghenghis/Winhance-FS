@@ -94,6 +94,50 @@ public sealed class SearchIndexHolder(INexusIndexerService engine)
         }
     }
 
+    /// <summary>
+    /// Returns the roots of the existing index that would no longer be covered by <paramref name="requested"/>
+    /// (a root is covered when it equals, or lies inside, one of the requested roots).
+    /// </summary>
+    public static List<string> RootsNotCovered(IEnumerable<string> existing, IEnumerable<string> requested)
+    {
+        static string Norm(string p) => NormalizeRoot(p).TrimEnd('\\') + "\\";
+
+        var wanted = requested.Where(r => !string.IsNullOrWhiteSpace(r)).Select(Norm).ToList();
+        return existing
+            .Where(e => !string.IsNullOrWhiteSpace(e))
+            .Where(e => !wanted.Any(w => Norm(e).StartsWith(w, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// The one form of a root used for both the coverage check and the build: environment variables expanded,
+    /// <c>..</c> resolved, <c>C:</c> as <c>C:\</c>, folders without a trailing backslash.
+    /// </summary>
+    public static string NormalizeRoot(string root)
+    {
+        var p = Environment.ExpandEnvironmentVariables(root.Trim().Trim('"'));
+        if (p.Length == 2 && p[1] == ':')
+        {
+            p += "\\"; // "C:" means the drive, not the current folder on it
+        }
+
+        try
+        {
+            p = Path.GetFullPath(p);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+        }
+
+        return p.Length > 3 ? p.TrimEnd('\\', '/') : p;
+    }
+
+    /// <summary>
+    /// After a build that could not be saved: the next check reloads the saved (shared) index instead of trusting
+    /// the unsaved one in memory, so a later non-replacing build is checked against what is really on disk.
+    /// </summary>
+    public void MarkUnsaved() => _loadedFileTime = DateTime.MinValue;
+
     public void MarkBuilt() => _loadedFileTime = File.Exists(engine.IndexFilePath) ? File.GetLastWriteTimeUtc(engine.IndexFilePath) : DateTime.UtcNow;
 
     public string NoIndex() => engine.IsAvailable
@@ -110,8 +154,8 @@ public sealed class SearchTools(SearchIndexHolder index)
     {
         path = e.Path,
         type = e.IsDirectory ? "folder" : "file",
-        size = e.IsDirectory ? null : Out.Size(e.Size),
-        bytes = e.IsDirectory ? (long?)null : e.Size,
+        size = Out.Size(e.Size), // folders: everything inside
+        bytes = e.Size,
         modified = e.Modified?.ToString("yyyy-MM-dd HH:mm"),
         missing = e.Missing ? true : (bool?)null,
     };
@@ -121,7 +165,10 @@ public sealed class SearchTools(SearchIndexHolder index)
                  "Query rules (case-insensitive): all words must appear in the name ('tax 2024'); \"quoted text\" is one term; " +
                  "* and ? match the whole name ('*.iso', 'IMG_????.jpg'); a term containing \\ matches the full path " +
                  "('projects\\ readme', 'C:\\Users\\Me\\Documents\\ report'); !word excludes; ext:pdf;docx keeps those types; " +
-                 "file: or folder: keeps only files or folders. Results include size and modified date.")]
+                 "file: or folder: keeps only files or folders; size:>1gb, size:<10kb, size:10mb..2gb filter by size " +
+                 "(folders by their total size); dm:today, dm:7d (last 7 days), dm:>30d (older than 30 days), dm:2024-03, " +
+                 "dm:2024-01..2024-06 filter by modified date; regex:^IMG_\\d+\\.jpe?g$ matches the name with a regular " +
+                 "expression (!regex: excludes). Results include size and modified date.")]
     public async Task<string> SearchFiles(
         [Description("What to look for, using the rules above. May be empty when sort is 'size' or 'modified'.")] string query,
         [Description("'relevance' (best name match, default), 'size' (largest first) or 'modified' (newest first).")] string sort = "relevance",
@@ -144,7 +191,16 @@ public sealed class SearchTools(SearchIndexHolder index)
             return Out.Error("Give a query, or sort by 'size' or 'modified' to list everything.");
         }
 
-        var result = await index.Engine.SearchAsync(query ?? string.Empty, Math.Clamp(limit, 1, 500), cancellationToken, order);
+        NexusSearchResult result;
+        try
+        {
+            result = await index.Engine.SearchAsync(query ?? string.Empty, Math.Clamp(limit, 1, 500), cancellationToken, order);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Out.Error(ex.Message, "Check the query rules in this tool's description.");
+        }
+
         return Out.Json(new
         {
             totalMatches = result.Total,
@@ -204,6 +260,58 @@ public sealed class SearchTools(SearchIndexHolder index)
         });
     }
 
+    [McpServerTool(Name = "folder_sizes", Title = "Folder sizes", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Shows what takes the space in a folder or drive: its subfolders and files with their total sizes, " +
+                 "largest first (like WizTree or TreeSize). With largest=true, lists the largest folders anywhere below " +
+                 "it instead. Uses the search index, so it answers in milliseconds without scanning the disk; files " +
+                 "with several names (hard links) count once per name.")]
+    public async Task<string> FolderSizes(
+        [Description("Folder or drive, e.g. C:\\ or C:\\Users\\Me. Empty = the indexed drives and folders.")] string? folder = null,
+        [Description("false (default): what is directly inside. true: the largest folders anywhere below.")] bool largest = false,
+        [Description("How many rows to return, 1-200 (default 25).")] int count = 25,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await index.EnsureAsync(cancellationToken))
+        {
+            return index.NoIndex();
+        }
+
+        NexusFolderReport report;
+        try
+        {
+            report = await index.Engine.GetFolderSizesAsync(
+                string.IsNullOrWhiteSpace(folder) ? null : folder.Trim().Trim('"'),
+                largest,
+                Math.Clamp(count, 1, 200),
+                cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Out.Error(
+                ex.Message,
+                $"Indexed: {string.Join(", ", index.Engine.Current!.Roots.Select(r => r.Path))}. Add it in Winhance-FS > Search, or call build_search_index.");
+        }
+
+        return Out.Json(new
+        {
+            folder = report.Folder ?? "all indexed drives and folders",
+            totalSize = Out.Size(report.Size),
+            totalBytes = report.Size,
+            files = report.Files,
+            complete = report.Complete ? (bool?)null : false,
+            note = report.Complete ? null : "Some file sizes were not in the index (it was built without reading the file table); totals are low.",
+            items = report.Results.Select(r => new
+            {
+                path = r.Path,
+                type = r.IsDirectory ? "folder" : "file",
+                size = Out.Size(r.Size),
+                bytes = r.Size,
+                files = r.IsDirectory ? r.Files : (long?)null,
+                share = report.Size > 0 ? $"{100.0 * r.Size / report.Size:0.#}%" : null,
+            }),
+        });
+    }
+
     [McpServerTool(Name = "search_index_status", Title = "Search index status", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Shows which drives and folders the search index covers, how many items it holds and when it was built.")]
     public async Task<string> Status(CancellationToken cancellationToken = default)
@@ -228,10 +336,13 @@ public sealed class SearchTools(SearchIndexHolder index)
 
     [McpServerTool(Name = "build_search_index", Title = "Build the search index", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Builds (or rebuilds) the search index for drives like 'C:\\' or folders, and saves it for the Winhance-FS app too. " +
-                 "Reads names only; no file is changed. Whole NTFS drives are read from the file table in seconds when this server " +
-                 "runs as Administrator; otherwise folders are scanned, which can take minutes for a whole drive.")]
+                 "This is the only tool that writes anything: it replaces the shared index file; no user file is changed. " +
+                 "Whole NTFS drives are read from the file table in seconds when this server runs as Administrator; otherwise folders " +
+                 "are scanned, which can take minutes for a whole drive. If the current index covers drives or folders that are not " +
+                 "in 'roots', the build is refused unless replace=true, so the app's index is not narrowed by accident.")]
     public async Task<string> Build(
         [Description("Drives and folders to index, e.g. [\"C:\\\\\", \"D:\\\\Projects\"]. Replaces the previous index.")] string[] roots,
+        [Description("Set to true to replace an index that covers drives or folders not listed in 'roots'.")] bool replace = false,
         CancellationToken cancellationToken = default)
     {
         if (!index.Engine.IsAvailable)
@@ -239,14 +350,39 @@ public sealed class SearchTools(SearchIndexHolder index)
             return index.NoIndex();
         }
 
-        if (roots == null || roots.Length == 0)
+        // Normalize once: the coverage check and the engine must see exactly the same roots.
+        var normalized = (roots ?? Array.Empty<string>())
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Select(SearchIndexHolder.NormalizeRoot)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (normalized.Length == 0)
         {
             return Out.Error("Give at least one drive or folder.");
         }
 
+        if (!replace && await index.EnsureAsync(cancellationToken) && index.Engine.Current is { } current)
+        {
+            var dropped = SearchIndexHolder.RootsNotCovered(current.Roots.Select(r => r.Path), normalized);
+            if (dropped.Count > 0)
+            {
+                return Out.Error(
+                    "The current index also covers " + string.Join(", ", dropped) + ", which this build would remove.",
+                    "Include those roots in 'roots', or call again with replace=true to narrow the index on purpose.");
+            }
+        }
+
         try
         {
-            var info = await index.Engine.BuildIndexAsync(roots, null, cancellationToken);
+            var info = await index.Engine.BuildIndexAsync(normalized, null, cancellationToken);
+            if (info.SaveError != null)
+            {
+                index.MarkUnsaved();
+                return Out.Error(
+                    $"The index was built but could not be saved ({info.SaveError}). The shared index was not updated.",
+                    $"Check that {index.Engine.IndexFilePath} is writable, then build again.");
+            }
+
             index.MarkBuilt();
             return Out.Json(new
             {

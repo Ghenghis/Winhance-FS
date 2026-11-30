@@ -214,7 +214,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 IsHidden = (entry.Attributes & FileAttributes.Hidden) != 0,
                 IsSystem = (entry.Attributes & FileAttributes.System) != 0,
                 IsReadOnly = (entry.Attributes & FileAttributes.ReadOnly) != 0,
-                IsParentDirectory = false
+                IsParentDirectory = entry.IsParentDirectory
             };
 
             InitializeProperties();

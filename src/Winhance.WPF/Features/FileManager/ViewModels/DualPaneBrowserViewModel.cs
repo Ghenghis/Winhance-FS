@@ -721,6 +721,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                             Name = entry.Name,
                             FullPath = entry.FullPath,
                             IsDirectory = entry.IsDirectory,
+                            IsParentDirectory = entry.IsParentDirectory,
                             Size = entry.Size,
                             LastModified = entry.DateModified,
                             Extension = entry.Extension,
@@ -1161,6 +1162,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             StatusMessage = $"Pasting {sources.Count} item(s)...";
             var done = 0;
             var skipped = new List<string>();
+            var skippedLinks = 0;
 
             try
             {
@@ -1203,14 +1205,16 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                             {
                                 Directory.Move(sourceFull, destItemPath);
                             }
+                            else if (isCut)
+                            {
+                                // Cross-volume move: copy, verify, and only then remove the source.
+                                Winhance.Infrastructure.Features.FileManager.Services.SafeDirectoryCopy.MoveAcrossVolumes(sourceFull, destItemPath);
+                            }
                             else
                             {
-                                CopyDirectory(sourceFull, destItemPath);
-                                if (isCut)
-                                {
-                                    // Cross-volume move: only remove the source after a complete copy.
-                                    Directory.Delete(sourceFull, recursive: true);
-                                }
+                                // Never follows junctions/symlinks, so looping profile junctions cannot recurse forever.
+                                var stats = Winhance.Infrastructure.Features.FileManager.Services.SafeDirectoryCopy.Copy(sourceFull, destItemPath);
+                                System.Threading.Interlocked.Add(ref skippedLinks, stats.SkippedLinks);
                             }
                         }
                         else if (isCut)
@@ -1247,6 +1251,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 StatusMessage = skipped.Count == 0
                     ? $"Pasted {done} item(s)"
                     : $"Pasted {done} item(s); skipped {skipped.Count}: {string.Join(", ", skipped)}";
+                if (skippedLinks > 0)
+                {
+                    // Linked folders and files (junctions, symbolic links) are not followed, so the copy is not complete.
+                    StatusMessage += $". {skippedLinks} linked item(s) inside the copied folders were not copied (links are never followed)";
+                }
                 await RefreshAsync();
             }
             catch (Exception ex)
@@ -1280,23 +1289,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             } while (File.Exists(newPath) || Directory.Exists(newPath));
 
             return newPath;
-        }
-
-        private static void CopyDirectory(string sourceDir, string destDir)
-        {
-            Directory.CreateDirectory(destDir);
-
-            foreach (var file in Directory.GetFiles(sourceDir))
-            {
-                var destFile = Path.Combine(destDir, Path.GetFileName(file));
-                File.Copy(file, destFile, true);
-            }
-
-            foreach (var dir in Directory.GetDirectories(sourceDir))
-            {
-                var destSubDir = Path.Combine(destDir, Path.GetFileName(dir));
-                CopyDirectory(dir, destSubDir);
-            }
         }
 
         /// <summary>
@@ -1703,16 +1695,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private void NavigateHome()
         {
+            // Home selects the first real item; the ".." row (always first) is skipped.
             var items = IsLeftPaneActive ? LeftPaneItems : RightPaneItems;
-            if (items.Count > 0 && !items[0].IsParentDirectory)
+            var first = items.FirstOrDefault(i => !i.IsParentDirectory);
+            if (first != null)
             {
                 if (IsLeftPaneActive)
                 {
-                    SelectedLeftItem = items[0];
+                    SelectedLeftItem = first;
                 }
                 else
                 {
-                    SelectedRightItem = items[0];
+                    SelectedRightItem = first;
                 }
             }
         }

@@ -50,11 +50,38 @@ public interface INexusIndexerService
     /// <summary>
     /// Searches file and folder names. All words must appear in the name; <c>"quoted text"</c> is one term;
     /// <c>*</c> and <c>?</c> match the whole name; a term with <c>\</c> matches the full path; <c>!word</c>
-    /// excludes; <c>ext:pdf;docx</c>, <c>file:</c> and <c>folder:</c> filter. Sorted by
-    /// <see cref="NexusSort.Size"/> or <see cref="NexusSort.Modified"/>, an empty query matches everything.
+    /// excludes; <c>ext:pdf;docx</c>, <c>file:</c> and <c>folder:</c> filter; <c>size:&gt;1gb</c>,
+    /// <c>size:10mb..2gb</c>, <c>dm:today</c>, <c>dm:7d</c>, <c>dm:2024-03</c>, <c>dm:&gt;30d</c> (older than) and
+    /// <c>regex:^IMG_\d+</c> filter by size, modified date and pattern. Folders report the total size of
+    /// everything inside. Sorted by <see cref="NexusSort.Size"/> or <see cref="NexusSort.Modified"/>, an empty
+    /// query matches everything. Throws <see cref="InvalidOperationException"/> when part of the query is not
+    /// understood (for example a bad regular expression).
     /// </summary>
     Task<NexusSearchResult> SearchAsync(string query, int limit = 200, CancellationToken cancellationToken = default, NexusSort sort = NexusSort.Relevance);
+
+    /// <summary>
+    /// Folder sizes from the index, without scanning the disk. With <paramref name="largest"/> false: what is
+    /// directly inside <paramref name="folder"/> (files and subfolders, largest first), or the indexed drives
+    /// and folders when <paramref name="folder"/> is null. With <paramref name="largest"/> true: the largest
+    /// folders anywhere below it. Throws <see cref="InvalidOperationException"/> when there is no index or the
+    /// folder is not in it.
+    /// </summary>
+    Task<NexusFolderReport> GetFolderSizesAsync(string? folder, bool largest = false, int limit = 100, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Folder sizes for one folder (or all indexed roots).</summary>
+/// <param name="Folder">The folder reported on; null for all indexed roots.</param>
+/// <param name="Complete">False when some file sizes were not in the index (they count as 0).</param>
+public sealed record NexusFolderReport(
+    string? Folder,
+    long Size,
+    long Files,
+    bool Complete,
+    long Milliseconds,
+    IReadOnlyList<NexusFolderSize> Results);
+
+/// <summary>One file or folder in a <see cref="NexusFolderReport"/>; <see cref="Files"/> is 0 for a file.</summary>
+public sealed record NexusFolderSize(string Path, string Name, bool IsDirectory, long Size, long Files);
 
 /// <summary>Order of search results.</summary>
 public enum NexusSort
@@ -76,7 +103,14 @@ public sealed record NexusIndexInfo(
     long Folders,
     DateTime BuiltUtc,
     long BuildMilliseconds,
-    IReadOnlyList<NexusRootInfo> Roots);
+    IReadOnlyList<NexusRootInfo> Roots)
+{
+    /// <summary>
+    /// Gets why a freshly built index could not be saved, or null. When set, the index is searchable in this
+    /// process only; the saved (shared) index file was not replaced.
+    /// </summary>
+    public string? SaveError { get; init; }
+}
 
 /// <summary>One indexed drive or folder.</summary>
 /// <param name="Method">"mft" (read from the drive's file table) or "scan" (folder walk).</param>

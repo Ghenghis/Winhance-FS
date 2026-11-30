@@ -1,5 +1,24 @@
 # Claude Code - Completed Tasks
 
+## 2026-11-29 — v1.6.0 parts A + B: safety fixes and release pipeline (branch `claude/v1.6.0`)
+
+From the five-agent review in `docs/REVIEW-2026-11-29-v1.6.0.md`.
+
+| Task | Result |
+|------|--------|
+| ".." row acted on the parent folder | `FileSystemEntry.IsParentDirectory`, set by the service, mapped by both ViewModels |
+| `scripts/relocation/*.ps1` | Removed (unused; a second run could delete the only copy) |
+| Zip-slip | `ArchiveService.ResolveEntryPath` blocks entries outside the destination (both extraction paths) |
+| Update verification | `VersionService` checks SHA-256 (GitHub digest / `.sha256` file), write-locks the file until launch |
+| Undo durability | Organizer + Batch Rename checkpoint the undo log every 100 items, always save in `finally`, atomic write; aborted batches no longer reported as success; VMs keep Undo after partial failure |
+| PowerShell injection | `WimUtilService.PsQuote` for ISO/working paths; terminal launcher escaped |
+| Relocation | `OrganizerService.JunctionTargetProblem` (local fixed NTFS/ReFS only); junction via PowerShell literals instead of `cmd /c mklink` |
+| F6 cross-drive / junction loops | `SafeDirectoryCopy` (Copy skips links; MoveAcrossVolumes refuses links, verifies, then deletes) |
+| MCP | `build_search_index` refuses to narrow the index without `replace=true`; honest server instructions; per-process index temp file |
+| Dependencies | Microsoft.Windows.Compatibility + System.* 9.0.0 → 9.0.23 (High advisories in Cryptography.Pkcs/Xml) |
+| CI | `dotnet test` in ci.yml (after building nexus_core); audit.yml replaced with NuGet + RustSec audit; versions derived in tests; e2e.py exit code; conftest fix; release.ps1 aligned |
+| Tests | Rust 19, C# 233 (26 new), MCP smoke 33/33, Python 74 + benchmark |
+
 ## 2026-11-23 — v1.5.0: Rust search engine in the app, MCP server exe
 
 | Task | Result |

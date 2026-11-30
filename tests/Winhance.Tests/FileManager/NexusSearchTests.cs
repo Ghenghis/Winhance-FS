@@ -61,7 +61,7 @@ public sealed class NexusSearchTests : IDisposable
     {
         var service = NewService();
         service.IsAvailable.Should().BeTrue(service.UnavailableReason);
-        service.EngineVersion.Should().Be("1.5.0");
+        service.EngineVersion.Should().Be(CargoWorkspaceVersion(), "the loaded nexus_core.dll must be the one built from this source tree");
 
         var progress = new SyncProgress();
         var info = await service.BuildIndexAsync(new[] { _root }, progress);
@@ -118,6 +118,76 @@ public sealed class NexusSearchTests : IDisposable
         cancelled.Cancel();
         var cancel = () => service.BuildIndexAsync(new[] { _root }, null, cancelled.Token);
         await cancel.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task Size_Date_Regex_Filters_And_Folder_Sizes()
+    {
+        var service = NewService();
+        await service.BuildIndexAsync(new[] { _root });
+
+        (await service.SearchAsync("size:>1kb file:")).Results.Select(r => r.Name).Should().Equal("IMG_0001.jpg");
+        (await service.SearchAsync(@"regex:^img_\d+\.jpg$")).Total.Should().Be(2);
+        (await service.SearchAsync("tax dm:today")).Total.Should().Be(1);
+        (await service.SearchAsync("tax dm:>30d")).Total.Should().Be(0);
+        var badRegex = () => service.SearchAsync("regex:([");
+        await badRegex.Should().ThrowAsync<InvalidOperationException>();
+
+        var trip = (await service.SearchAsync("2024 trip folder:")).Results.Single();
+        trip.Size.Should().Be(4106, "folder results carry the total size of their files");
+
+        var top = await service.GetFolderSizesAsync(_root);
+        top.Folder.Should().Be(_root);
+        top.Files.Should().Be(6);
+        top.Complete.Should().BeTrue();
+        top.Results.Select(r => r.Name).Should().Equal("Photos", "Projects");
+        top.Results[0].Files.Should().Be(4);
+
+        var largest = await service.GetFolderSizesAsync(_root, largest: true, limit: 1);
+        largest.Results.Single().Name.Should().Be("Photos");
+
+        var roots = await service.GetFolderSizesAsync(null);
+        roots.Results.Should().ContainSingle().Which.Path.Should().Be(_root);
+
+        var notIndexed = () => service.GetFolderSizesAsync(@"Q:\not\indexed");
+        await notIndexed.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task A_Build_That_Cannot_Be_Saved_Reports_SaveError()
+    {
+        // Review fix (MCP): an unsaved build was treated as the shared index. The service now reports it.
+        var blocker = Path.Combine(_root, "not-a-folder");
+        File.WriteAllText(blocker, "x");
+        var service = new NexusIndexerService(null, Path.Combine(blocker, "search-index.bin"));
+
+        var info = await service.BuildIndexAsync(new[] { _root });
+
+        info.Files.Should().BeGreaterThan(0, "the index itself was built");
+        info.SaveError.Should().NotBeNullOrEmpty("it could not be written under a file");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task SearchTab_Rejected_Query_Clears_The_Previous_Results()
+    {
+        // Review fix: after a bad query, the previous query's rows stayed and could be opened.
+        var service = NewService();
+        await service.BuildIndexAsync(new[] { _root });
+        var vm = new FastSearchViewModel(service);
+        await vm.EnsureLoadedAsync();
+
+        vm.Query = "readme";
+        await vm.SearchNowCommand.ExecuteAsync(null);
+        vm.Results.Should().ContainSingle();
+
+        vm.Query = "regex:([";
+        await vm.SearchNowCommand.ExecuteAsync(null);
+        vm.Results.Should().BeEmpty();
+        vm.SelectedResult.Should().BeNull();
+        vm.ResultSummary.Should().StartWith("Search failed");
     }
 
     [Fact]
@@ -193,5 +263,23 @@ public sealed class NexusSearchTests : IDisposable
         public long Last { get; private set; }
 
         public void Report(long value) => Last = value;
+    }
+
+    /// <summary>The version in src/Cargo.toml ([workspace.package]), which the engine reports.</summary>
+    private static string CargoWorkspaceVersion()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "src", "Cargo.toml")))
+        {
+            dir = dir.Parent;
+        }
+
+        dir.Should().NotBeNull("the tests run inside the repository");
+        var match = System.Text.RegularExpressions.Regex.Match(
+            File.ReadAllText(Path.Combine(dir!.FullName, "src", "Cargo.toml")),
+            "^version\\s*=\\s*\"([^\"]+)\"",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+        match.Success.Should().BeTrue();
+        return match.Groups[1].Value;
     }
 }

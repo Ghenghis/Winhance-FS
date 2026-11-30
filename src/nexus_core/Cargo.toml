@@ -45,6 +45,7 @@ dashmap = "6.0"
 rayon = "1.10"
 num_cpus = "1.16"
 once_cell = "1.19"
+regex = "1.12"
 
 [features]
 # Tantivy full-text engine (search::SearchEngine). Off by default: the app uses the name index, and Tantivy

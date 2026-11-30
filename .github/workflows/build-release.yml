@@ -289,6 +289,9 @@ jobs:
 
       - name: Protocol smoke test (x64)
         if: matrix.arch == 'x64'
+        env:
+          # The exe is published with the tag's version; the smoke test also checks src/Cargo.toml matches it.
+          WINHANCE_EXPECTED_VERSION: ${{ steps.version.outputs.version_num }}
         run: python tests/e2e/mcp_smoke.py "${{ github.workspace }}\publish\mcp\Winhance-FS-MCP.exe"
 
       - name: Package MCP server

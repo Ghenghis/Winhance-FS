@@ -147,9 +147,13 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     cancellationToken.ThrowIfCancellationRequested();
 
                     var entry = entries[i];
-                    var destPath = options.PreserveDirectoryStructure
-                        ? Path.Combine(destinationPath, entry.FullName)
-                        : Path.Combine(destinationPath, entry.Name);
+                    var destPath = ResolveEntryPath(destinationPath, options.PreserveDirectoryStructure ? entry.FullName : entry.Name);
+                    if (destPath == null)
+                    {
+                        result.EntriesFailed++;
+                        result.Errors.Add($"{entry.FullName}: blocked, the entry points outside the destination folder");
+                        continue;
+                    }
 
                     // Check exclude patterns
                     if (options.ExcludePatterns != null && MatchesPattern(entry.Name, options.ExcludePatterns))
@@ -243,9 +247,13 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    var destPath = options.PreserveDirectoryStructure
-                        ? Path.Combine(destinationPath, entry.FullName)
-                        : Path.Combine(destinationPath, entry.Name);
+                    var destPath = ResolveEntryPath(destinationPath, options.PreserveDirectoryStructure ? entry.FullName : entry.Name);
+                    if (destPath == null)
+                    {
+                        result.EntriesFailed++;
+                        result.Errors.Add($"{entry.FullName}: blocked, the entry points outside the destination folder");
+                        continue;
+                    }
 
                     try
                     {
@@ -522,6 +530,32 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             }
 
             return entries;
+        }
+
+        /// <summary>
+        /// Maps an archive entry name to a path inside <paramref name="destinationPath"/>, or returns null when the
+        /// entry would land outside it ("zip-slip": <c>..\</c> segments, absolute or drive-rooted names).
+        /// </summary>
+        internal static string? ResolveEntryPath(string destinationPath, string entryName)
+        {
+            if (string.IsNullOrEmpty(entryName))
+                return null;
+
+            var root = Path.GetFullPath(destinationPath);
+            if (!root.EndsWith(Path.DirectorySeparatorChar))
+                root += Path.DirectorySeparatorChar;
+
+            string full;
+            try
+            {
+                full = Path.GetFullPath(Path.Combine(root, entryName));
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.Length > root.Length ? full : null;
         }
 
         private bool IsZipArchive(string path)

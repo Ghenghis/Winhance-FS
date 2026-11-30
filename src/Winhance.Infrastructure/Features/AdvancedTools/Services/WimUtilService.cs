@@ -29,6 +29,12 @@ namespace Winhance.Infrastructure.Features.AdvancedTools.Services
         /// Validates and escapes a path for safe use in PowerShell scripts.
         /// Prevents command injection by ensuring the path contains only valid characters.
         /// </summary>
+        /// <summary>
+        /// Returns <paramref name="value"/> as a PowerShell single-quoted literal. Inside single quotes nothing is
+        /// expanded, and doubling embedded quotes stops a file name such as <c>x';evil;'.iso</c> from ending the literal.
+        /// </summary>
+        internal static string PsQuote(string value) => Winhance.Infrastructure.Common.PowerShellQuoting.Literal(value);
+
         private static string ValidateAndEscapePath(string path, string parameterName)
         {
             ArgumentNullException.ThrowIfNull(path, parameterName);
@@ -953,8 +959,8 @@ catch {{
                     try
                     {
                         var script = $@",
-                            Get-ChildItem -Path '{workingDirectory}' -Recurse -Force | ForEach-Object {{ $_.Attributes = 'Normal' }}
-                            Remove-Item -Path '{workingDirectory}' -Recurse -Force -ErrorAction Stop
+                            Get-ChildItem -Path {PsQuote(workingDirectory)} -Recurse -Force | ForEach-Object {{ $_.Attributes = 'Normal' }}
+                            Remove-Item -Path {PsQuote(workingDirectory)} -Recurse -Force -ErrorAction Stop
                         ";
 
                         var removeProcess = new System.Diagnostics.Process
@@ -1015,7 +1021,7 @@ catch {{
                     StartInfo = new System.Diagnostics.ProcessStartInfo
                     {
                         FileName = "powershell.exe",
-                        Arguments = $"-Command \"(Mount-DiskImage -ImagePath '{isoPath}' -PassThru | Get-Volume).DriveLetter\"",
+                        Arguments = $"-Command \"(Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru | Get-Volume).DriveLetter\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
                         UseShellExecute = false,
@@ -1058,7 +1064,7 @@ catch {{
                     StartInfo = new System.Diagnostics.ProcessStartInfo
                     {
                         FileName = "powershell.exe",
-                        Arguments = $"-Command \"Dismount-DiskImage -ImagePath '{isoPath}'\"",
+                        Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
                         UseShellExecute = false,
@@ -1109,7 +1115,7 @@ catch {{
                             StartInfo = new System.Diagnostics.ProcessStartInfo
                             {
                                 FileName = "powershell.exe",
-                                Arguments = $"-Command \"Dismount-DiskImage -ImagePath '{isoPath}'\"",
+                                Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
                                 RedirectStandardOutput = true,
                                 RedirectStandardError = true,
                                 UseShellExecute = false,
@@ -1146,7 +1152,7 @@ catch {{
                             StartInfo = new System.Diagnostics.ProcessStartInfo
                             {
                                 FileName = "powershell.exe",
-                                Arguments = $"-Command \"Dismount-DiskImage -ImagePath '{isoPath}'\"",
+                                Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
                                 RedirectStandardOutput = true,
                                 RedirectStandardError = true,
                                 UseShellExecute = false,

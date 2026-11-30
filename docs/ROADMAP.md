@@ -1,357 +1,77 @@
-# Winhance-FS Enhancement Roadmap 🗺️
-
-This document outlines the implementation roadmap for advanced file management features in Winhance-FS.
-
----
-
-## Project Vision
-
-Winhance-FS combines the power of the original Winhance Windows optimization tool with an AI-powered file management system (originally codenamed "NexusFS"). The goal is to create a comprehensive Windows 11 native application that:
-
-- **Outperforms Everything Search** using MFT/USN Journal + SIMD
-- **Provides AI-powered file organization** with semantic search
-- **Integrates with AI tools** via MCP (Claude Code, Windsurf, LM Studio)
-- **Manages storage intelligently** with space recovery and model relocation
-- **Offers professional file management** with dual-pane browser, batch rename, and more
-
----
-
-## Implementation Phases
-
-### Phase 1: Foundation ✅
-*Status: Completed*
-
-| Component            | Description                     | Status |
-| -------------------- | ------------------------------- | ------ |
-| 3-Tier Architecture  | WPF + C# Service + Rust Backend | ✅ Done |
-| UniFFI Integration   | Rust-C# interop bindings        | ✅ Done |
-| Borg Theme Studio    | 5-color theming system          | ✅ Done |
-| Storage Intelligence | Drive analysis, space recovery  | ✅ Done |
-| Deep Scan            | MFT-based file indexing         | ✅ Done |
-| Transaction System   | Rollback support for operations | ✅ Done |
-| MCP Server           | Basic AI tool integration       | ✅ Done |
-| Python Agents        | File discovery, classification  | ✅ Done |
-
-### Phase 2: Advanced File Manager 🔄
-*Status: In Progress*
-
-| Component             | Description                 | Status    | Priority |
-| --------------------- | --------------------------- | --------- | -------- |
-| Dual-Pane Browser     | Side-by-side directory view | 🔄 Design  | High     |
-| Tabbed Interface      | Multiple locations in tabs  | 🔄 Design  | High     |
-| Quick Access Panel    | Favorites, drives, recent   | 🔄 Design  | High     |
-| Breadcrumb Navigation | Click-to-navigate paths     | 🔄 Design  | Medium   |
-| Column Customization  | Show/hide file attributes   | 📋 Planned | Medium   |
-| Preview Pane          | Quick file preview          | 📋 Planned | Low      |
-
-### Phase 3: Batch Rename System 📋
-*Status: Planned*
-
-| Component           | Description                 | Status    | Priority |
-| ------------------- | --------------------------- | --------- | -------- |
-| Rename Rules Engine | Find/replace, counter, case | 📋 Planned | High     |
-| Live Preview        | Real-time rename preview    | 📋 Planned | High     |
-| Regex Support       | Advanced pattern matching   | 📋 Planned | High     |
-| Metadata Extraction | EXIF, ID3 tags in names     | 📋 Planned | Medium   |
-| Presets System      | Save/load rule combinations | 📋 Planned | Medium   |
-| Context Menu        | Right-click batch rename    | 📋 Planned | High     |
-| CLI Integration     | Command-line renaming       | 📋 Planned | Medium   |
-
-### Phase 4: Smart Organizer 📋
-*Status: Planned*
-
-| Component               | Description                  | Status    | Priority |
-| ----------------------- | ---------------------------- | --------- | -------- |
-| Type-Based Organization | Organize by file extension   | 📋 Planned | High     |
-| Date-Based Organization | Organize by date             | 📋 Planned | High     |
-| AI Classification       | Semantic categorization      | 📋 Planned | Medium   |
-| Custom Rules Engine     | User-defined organization    | 📋 Planned | Medium   |
-| Watch Folders           | Auto-organize on changes     | 📋 Planned | Medium   |
-| Scheduled Tasks         | Recurring organization       | 📋 Planned | Low      |
-| Duplicate Detection     | Hash and perceptual matching | 📋 Planned | High     |
-
-### Phase 5: Space Management 📋
-*Status: Planned*
-
-| Component         | Description                  | Status    | Priority |
-| ----------------- | ---------------------------- | --------- | -------- |
-| Model Relocator   | Move AI models with symlinks | 📋 Planned | Critical |
-| Cache Cleaner     | Clean dev caches safely      | 📋 Planned | High     |
-| Duplicate Remover | Remove duplicate files       | 📋 Planned | High     |
-| Temp File Cleaner | Safe temp cleanup            | 📋 Planned | Medium   |
-| Archive Manager   | Old files to archive drive   | 📋 Planned | Medium   |
-
-### Phase 6: Enhanced Search 📋
-*Status: Planned*
-
-| Component          | Description              | Status    | Priority |
-| ------------------ | ------------------------ | --------- | -------- |
-| SIMD String Search | memchr-based fast search | 📋 Planned | High     |
-| Bloom Filter       | Fast negative lookups    | 📋 Planned | High     |
-| Size/Date Filters  | Advanced filter syntax   | 📋 Planned | High     |
-| Content Search     | Search inside files      | 📋 Planned | Medium   |
-| Regex Search       | Pattern matching         | 📋 Planned | Medium   |
-| Semantic Search    | AI-powered by meaning    | 📋 Planned | Medium   |
-| Saved Searches     | Store frequent queries   | 📋 Planned | Low      |
-
-### Phase 7: Windows Integration 📋
-*Status: Planned*
-
-| Component          | Description             | Status    | Priority |
-| ------------------ | ----------------------- | --------- | -------- |
-| Shell Context Menu | Explorer right-click    | 📋 Planned | High     |
-| Quick Access       | Pin to Explorer sidebar | 📋 Planned | Medium   |
-| Thumbnail Provider | Custom file previews    | 📋 Planned | Low      |
-| Jump Lists         | Taskbar recent items    | 📋 Planned | Low      |
-| Notifications      | Toast notifications     | 📋 Planned | Medium   |
-
----
-
-## Technical Architecture
-
-### Component Stack
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                         WINHANCE-FS ARCHITECTURE                             │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                              │
-│  ┌─ PRESENTATION LAYER (Winhance.WPF) ──────────────────────────────────┐  │
-│  │                                                                       │  │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │  │
-│  │  │ File Manager│  │ Batch Rename│  │  Organizer  │  │   Storage   │  │  │
-│  │  │  Dashboard  │  │  Dashboard  │  │  Dashboard  │  │   Intel     │  │  │
-│  │  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │  │
-│  │                                                                       │  │
-│  │  ┌─────────────────────────────────────────────────────────────────┐  │  │
-│  │  │                    Borg Theme Studio                             │  │  │
-│  │  └─────────────────────────────────────────────────────────────────┘  │  │
-│  │                                                                       │  │
-│  └───────────────────────────────────────────────────────────────────────┘  │
-│                                      │                                       │
-│                                      ▼                                       │
-│  ┌─ SERVICE LAYER (Winhance.Infrastructure) ────────────────────────────┐  │
-│  │                                                                       │  │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │  │
-│  │  │ FileManager │  │ BatchRename │  │  Organizer  │  │  Transaction│  │  │
-│  │  │   Service   │  │   Service   │  │   Service   │  │   Manager   │  │  │
-│  │  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │  │
-│  │                                                                       │  │
-│  └───────────────────────────────────────────────────────────────────────┘  │
-│                                      │                                       │
-│                                      ▼                                       │
-│  ┌─ DOMAIN LAYER (Winhance.Core) ───────────────────────────────────────┐  │
-│  │                                                                       │  │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │  │
-│  │  │IFileManager │  │IBatchRename │  │ IOrganizer  │  │ITransaction │  │  │
-│  │  │   Service   │  │   Service   │  │   Service   │  │   Service   │  │  │
-│  │  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │  │
-│  │                                                                       │  │
-│  └───────────────────────────────────────────────────────────────────────┘  │
-│                                      │                                       │
-│                                      ▼                                       │
-│  ┌─ NATIVE LAYER (nexus-native - Rust) ─────────────────────────────────┐  │
-│  │                                                                       │  │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │  │
-│  │  │ MFT Parser  │  │SIMD Search  │  │Bloom Filter │  │  Tantivy    │  │  │
-│  │  │(ntfs crate) │  │  (memchr)   │  │ (fastbloom) │  │  (search)   │  │  │
-│  │  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │  │
-│  │                                                                       │  │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │  │
-│  │  │ USN Journal │  │  xxHash     │  │  SHA256     │  │  Windows    │  │  │
-│  │  │  (monitor)  │  │  (fast)     │  │  (verify)   │  │   APIs      │  │  │
-│  │  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │  │
-│  │                                                                       │  │
-│  └───────────────────────────────────────────────────────────────────────┘  │
-│                                      │                                       │
-│                                      ▼                                       │
-│  ┌─ AI LAYER (nexus-agents - Python) ───────────────────────────────────┐  │
-│  │                                                                       │  │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │  │
-│  │  │   MCP       │  │  Embeddings │  │  Vector DB  │  │    OCR      │  │  │
-│  │  │   Server    │  │(transformers│  │  (Qdrant)   │  │  (Surya)    │  │  │
-│  │  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │  │
-│  │                                                                       │  │
-│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │  │
-│  │  │ File Agent  │  │Classification│  │ Organization│  │  Cleanup    │  │  │
-│  │  │ (discovery) │  │   Agent     │  │    Agent    │  │   Agent     │  │  │
-│  │  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │  │
-│  │                                                                       │  │
-│  └───────────────────────────────────────────────────────────────────────┘  │
-│                                                                              │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-### Performance Targets
-
-| Metric                | Target   | Technology          |
-| --------------------- | -------- | ------------------- |
-| Index 1M files        | < 1 sec  | MFT direct access   |
-| Search latency        | < 5 ms   | SIMD + Bloom filter |
-| Memory per 1M files   | < 30 MB  | Compressed entries  |
-| Batch rename preview  | < 100 ms | Parallel processing |
-| Organization analysis | < 2 sec  | Multi-threaded scan |
-
----
-
-## Feature Integration Points
-
-### File Manager Dashboard
-
-```csharp
-// FeatureIds.cs - New features to add
-public const string FileManager = "FileManager";
-public const string FileManagerBrowser = "FileManager.Browser";
-public const string FileManagerBatchRename = "FileManager.BatchRename";
-public const string FileManagerOrganizer = "FileManager.Organizer";
-public const string FileManagerSearch = "FileManager.Search";
-
-// FeatureDefinitions.cs - Dashboard registration
-new(FeatureIds.FileManager, "File Manager", "FolderMultiple", "Files", 1),
-new(FeatureIds.FileManagerBatchRename, "Batch Rename", "RenameBox", "Files", 2),
-new(FeatureIds.FileManagerOrganizer, "Smart Organizer", "FolderStar", "Files", 3),
-new(FeatureIds.FileManagerSearch, "Advanced Search", "Search", "Files", 4),
-```
-
-### MCP Tools Extension
-
-```python
-# New MCP tools to implement
-@mcp.tool()
-async def fm_browse(path: str) -> dict: ...
-@mcp.tool()
-async def fm_batch_rename(files: list, rules: list) -> dict: ...
-@mcp.tool()
-async def fm_organize(source: str, strategy: str) -> dict: ...
-@mcp.tool()
-async def fm_search(query: str, options: dict) -> list: ...
-@mcp.tool()
-async def fm_space_recovery(drive: str) -> dict: ...
-@mcp.tool()
-async def fm_relocate_models(source: str, dest: str) -> dict: ...
-```
-
-### CLI Commands Extension
-
-```bash
-# New CLI commands
-winhance-fs fm browse [path]
-winhance-fs fm rename --pattern "*.jpg" --rules "..."
-winhance-fs fm organize --source Downloads --strategy type
-winhance-fs fm search "query" --filters "..."
-winhance-fs fm space C:\ --recover
-```
-
----
-
-## Dependencies
-
-### New Rust Crates
-
-```toml
-# Cargo.toml additions
-[dependencies]
-memchr = "2.7"          # SIMD string search
-fastbloom = "0.7"       # Bloom filter
-rayon = "1.10"          # Parallel processing
-regex = "1.10"          # Regex for batch rename
-walkdir = "2.5"         # Directory traversal
-xxhash-rust = "0.8"     # Fast hashing
-sha2 = "0.10"           # Integrity verification
-```
-
-### New Python Packages
-
-```toml
-# pyproject.toml additions
-dependencies = [
-    "qdrant-client>=1.7",
-    "sentence-transformers>=2.2",
-    "chromadb>=0.4",
-    "watchdog>=4.0",
-    "aiofiles>=23.0",
-]
-```
-
-### New NuGet Packages
-
-```xml
-<!-- .csproj additions -->
-<PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
-<PackageReference Include="Microsoft.WindowsAPICodePack" Version="1.1.5" />
-```
-
----
-
-## Timeline Estimates
-
-| Phase                        | Duration  | Dependencies      |
-| ---------------------------- | --------- | ----------------- |
-| Phase 2: File Manager        | 4-6 weeks | Phase 1           |
-| Phase 3: Batch Rename        | 2-3 weeks | Phase 2           |
-| Phase 4: Organizer           | 3-4 weeks | Phase 2, AI Layer |
-| Phase 5: Space Management    | 2-3 weeks | Phase 4           |
-| Phase 6: Enhanced Search     | 3-4 weeks | Rust Backend      |
-| Phase 7: Windows Integration | 2-3 weeks | All phases        |
-
-**Total Estimated Duration: 16-23 weeks**
-
----
-
-## Open Source Integration
-
-| Project                                                     | Purpose           | Integration Point       |
-| ----------------------------------------------------------- | ----------------- | ----------------------- |
-| [fd](https://github.com/sharkdp/fd)                         | Fast file finding | Search engine reference |
-| [Tantivy](https://github.com/quickwit-oss/tantivy)          | Full-text search  | Already integrated      |
-| [AIFS](https://github.com/OpenInterpreter/aifs)             | Semantic search   | AI classification       |
-| [LlamaFS](https://github.com/iyaja/llama-fs)                | AI organization   | Organization patterns   |
-| [Qdrant](https://github.com/qdrant/qdrant)                  | Vector database   | Embedding storage       |
-| [Bulk Rename Utility](https://www.bulkrenameutility.co.uk/) | Rename features   | Feature reference       |
-
----
-
-## Success Metrics
-
-### Performance
-
-- [ ] Index 1M files in < 1 second
-- [ ] Search returns results in < 5ms
-- [ ] Batch rename preview updates in < 100ms
-- [ ] Organization analysis completes in < 2 seconds
-
-### Functionality
-
-- [ ] All file manager features working
-- [ ] Batch rename with 10+ rule types
-- [ ] Smart organizer with 5+ strategies
-- [ ] Context menu integration working
-- [ ] MCP tools fully functional
-
-### User Experience
-
-- [ ] Silk-smooth operation (60 FPS)
-- [ ] Never laggy or unresponsive
-- [ ] Intuitive UI matching Winhance style
-- [ ] Complete undo/rollback support
-- [ ] Comprehensive documentation
-
----
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on contributing to these features.
-
-### Priority Contributions Needed
-
-1. **Rust Backend**: SIMD search optimization
-2. **WPF UI**: File manager components
-3. **Python AI**: Classification models
-4. **Testing**: Unit and integration tests
-5. **Documentation**: User guides
-
----
-
-*Last updated: January 18, 2026*
-
-*See also: [ARCHITECTURE.md](ARCHITECTURE.md) | [DEVELOPMENT.md](DEVELOPMENT.md) | [FEATURES.md](FEATURES.md)*
+# Winhance-FS roadmap (from 2026-11-29)
+
+Based on the end-to-end review in `docs/REVIEW-2026-11-29-v1.6.0.md`. Each release ships when its tests pass
+locally and in CI (`ci.yml`, `audit.yml`) and the release workflow's MCP smoke test passes on the built exe.
+A signed tag is never moved: changed bytes get a new version.
+
+This replaces the earlier phase plan from the alpha (see `git show 9e49315f:docs/ROADMAP.md`), which no longer
+matched what ships.
+
+## Where users hit gaps today
+
+| Area | Gap | Release |
+|------|-----|---------|
+| File Browser | No tabs, no Quick Access / favorites, no breadcrumbs, no Forward button, columns not sortable, no quick filter, no hidden-files toggle | 1.7 |
+| File Browser | No preview pane (backend `PreviewService` already renders image, text, code and hex) | 1.7 |
+| File Browser | Delete, rename and new folder run on the UI thread; errors show only in the status bar | 1.7 |
+| File Browser | Long copies have no progress, cancel or conflict dialog | 1.8 |
+| Search | Index is rebuilt by hand; changes after the build are not seen (USN journal not used) | 1.8 |
+| Search | No content search (names only) | 2.0 (optional) |
+| Space | Folder sizes exist in the engine and MCP (1.6) but the app has no folder-size view or treemap from the index | 1.7 |
+| Space | Duplicates are found per folder; no whole-drive duplicate search from the index; the hasher reads whole files into memory | 1.8 |
+| Forensics | Deleted files still in the MFT are not listed (raw reader discards not-in-use records) | 1.8 (list), 1.9 (recover to another drive) |
+| Tools | Folder compare and one-way sync have services but no UI; mirror deletes permanently; bidirectional sync is not real | 1.9 |
+| Tools | Watch folders: rename loop, permanent delete, runs scripts from imported JSON | 1.9 (fix before any UI) |
+| Accessibility | Icon buttons lack names; hard-coded colours ignore the theme | 1.7 |
+| Distribution | Exe is not Authenticode-signed (needs a certificate); updates from 1.5.0 use the old unverified updater | when a certificate is available |
+| Code health | Dead code: legacy `ffi/mod.rs` exports, `indexer/`, `watcher/`, Python `nexus_mcp`, Playwright suite, stub ViewModels, `src/Winhance.Infrastructure/Tests` | 1.7 |
+
+## 1.6.0: safety, pipeline, search filters (this release)
+
+- Part A: data-loss and security fixes (".." row, zip-slip, verified updates, durable undo, PowerShell quoting,
+  relocation checks, cross-drive folder moves, junction loops, MCP index narrowing, vulnerable packages).
+- Part B: CI runs the C# tests and a NuGet + RustSec audit; versions are derived instead of pinned.
+- Search: `size:`, `dm:`, `regex:` filters; folder totals; MCP `folder_sizes`; cancel race fixed.
+
+## 1.7.0: a browser people can live in
+
+1. Tabs (Ctrl+T / Ctrl+W / Ctrl+Tab) using `TabService` (fix reopen order and session-load history first).
+2. Quick Access sidebar: favorites (`FavoritesService`, one store) and recent / frequent locations.
+3. Breadcrumb address bar with typed-path fallback; Back / Forward / Up.
+4. Sortable columns, quick filter box, hidden-files toggle (fix the secondary-sort bug in `SortingService`).
+5. Preview pane (images, text, code, hex) from `PreviewService`.
+6. Folder-size view in the Space tab from the index (`GetFolderSizesAsync`), with drill-down.
+7. File operations off the UI thread with a busy indicator and visible error messages.
+8. Accessibility names on icon buttons; theme brushes instead of hard-coded colours.
+9. Remove the dead code listed above.
+
+## 1.8.0: live index, deleted files, big copies
+
+1. USN journal live updates for whole NTFS drives: FRN column, tombstones, `RwLock`, index format v2 storing the
+   last USN per volume; resume on start; the app reloads when the MCP server saves a newer index.
+2. Deleted files still in the MFT: list them (app Forensics tab + read-only MCP tool), with names, original
+   folder, size and deletion likelihood.
+3. Whole-drive duplicates from the index: group by size, hash only candidates, streaming hasher.
+4. Copy / move queue with progress, cancel, pause and a conflict dialog (`OperationQueueService` fixes).
+
+## 1.9.0: compare, sync, automate
+
+1. Folder compare UI (`CompareService`; bounded memory for text diffs).
+2. One-way sync / mirror with a preview of every change; deletions go to the Recycle Bin.
+3. Watch folders after the safety fixes (no rename loop, Recycle Bin, never run scripts from imported files).
+4. Recover deleted files from the MFT to a different drive (never to the same volume).
+
+## 2.0.0: optional content search
+
+- Tantivy full-text index behind the `fulltext` feature, opt-in per folder, with an MCP tool.
+- Signed binaries if a code-signing certificate is available.
+
+## How each release is validated
+
+1. `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` (src).
+2. `dotnet build -c Release` with 0 warnings; `dotnet test tests/Winhance.Tests`.
+3. `python tests/e2e/mcp_smoke.py` against the built MCP exe (CI runs it on the release build).
+4. `ruff`, `black --check`, `pytest -m "not slow"` for the Python tools.
+5. Desktop UI sweep (`tests/e2e/e2e.py`) on a machine nobody is using, before the tag.
+6. After the release workflow: download the published assets, check them against their `.sha256` files and run
+   the MCP exe's `--version`.

@@ -19,6 +19,18 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
     {
         private readonly ILogService _logService;
         private readonly string _transactionLogPath;
+
+        /// <summary>The undo log is saved after every this many moves, and always at the end.</summary>
+        private const int UndoCheckpointInterval = 100;
+
+        /// <summary>Key in <see cref="Exception.Data"/> of a cancellation: the undo transaction ID (or null).</summary>
+        public const string TransactionIdKey = "TransactionId";
+
+        /// <summary>Key in <see cref="Exception.Data"/> of a cancellation: the partial <see cref="OrganizationResult"/>.</summary>
+        public const string ResultKey = "Result";
+
+        /// <summary>Test hook: runs just before each file is moved (inside the per-file handling).</summary>
+        internal Action<string>? BeforeMoveForTests { get; set; }
         private readonly string _rulesPath;
         private readonly Dictionary<string, string[]> _fileTypeCategories;
 
@@ -120,6 +132,8 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             var errors = new List<string>();
             var transactionId = Guid.NewGuid().ToString();
             var transactionLog = new List<OrganizationTransaction>();
+            OperationCanceledException? cancelled = null;
+            var checkpointed = 0; // entries covered by the last checkpoint that was saved
 
             try
             {
@@ -141,6 +155,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                             {
                                 var destPath = GetUniqueDestinationPath(item.DestinationPath);
 
+                                BeforeMoveForTests?.Invoke(item.SourcePath);
                                 await Task.Run(() => File.Move(item.SourcePath, destPath), cancellationToken);
 
                                 transactionLog.Add(new OrganizationTransaction
@@ -154,8 +169,27 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                                 result.FilesOrganized++;
                                 result.BytesProcessed += item.Size;
 
+                                // Checkpoint the undo log so a crash part-way through a big batch can still be undone.
+                                // A failed checkpoint is not a failed move; the final save below reports it.
+                                if (transactionLog.Count % UndoCheckpointInterval == 0)
+                                {
+                                    try
+                                    {
+                                        await SaveTransactionAsync(transactionId, transactionLog);
+                                        checkpointed = transactionLog.Count;
+                                    }
+                                    catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
+                                    {
+                                        _logService.Log(LogLevel.Warning, $"Undo checkpoint not saved: {saveEx.Message}");
+                                    }
+                                }
+
                                 _logService.Log(LogLevel.Debug, $"Moved: {item.FileName} -> {category.Name}");
                             }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw; // cancellation (also inside Task.Run) is handled once, below, with the undo record
                         }
                         catch (Exception ex)
                         {
@@ -166,27 +200,59 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     }
                 }
 
-                // Save transaction log
-                await SaveTransactionAsync(transactionId, transactionLog);
-                result.TransactionId = transactionId;
-
                 _logService.Log(
                     LogLevel.Info,
                     $"Organization complete: {result.FilesOrganized} files organized, {result.FilesFailed} failed");
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException ex)
             {
                 result.Success = false;
-                throw;
+                cancelled = ex;
             }
             catch (Exception ex)
             {
                 result.Success = false;
+                errors.Add(ex.Message);
                 _logService.Log(LogLevel.Error, $"Organization failed: {ex.Message}");
             }
 
+            // Always keep an undo record for whatever was moved, including after a cancel or an error. A failed
+            // save is reported in the result (never thrown past it), and no transaction ID is given for it: an
+            // earlier checkpoint would not cover every move.
+            if (transactionLog.Count > 0)
+            {
+                try
+                {
+                    await SaveTransactionAsync(transactionId, transactionLog);
+                    result.TransactionId = transactionId;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    result.Success = false;
+                    errors.Add($"The undo record could not be saved ({ex.Message}); the {transactionLog.Count} moved files cannot be undone automatically." +
+                            (checkpointed > 0
+                                ? $" A partial undo record ({transactionId}) covers only the first {checkpointed} of {transactionLog.Count} moved files."
+                                : string.Empty));
+                    _logService.Log(LogLevel.Error, $"Undo record not saved: {ex.Message}");
+                }
+            }
+
             result.Errors = errors;
-            result.Success = result.FilesFailed == 0;
+            result.Success = result.Success && result.FilesFailed == 0;   // an aborted batch is never a success
+
+            if (cancelled != null)
+            {
+                // Cancellation still surfaces as an exception, carrying the undo record for what was moved.
+                var canceled = new OperationCanceledException(
+                    result.TransactionId != null
+                        ? $"Cancelled after moving {result.FilesOrganized} file(s). Undo record: {result.TransactionId}"
+                        : $"Cancelled after moving {result.FilesOrganized} file(s).",
+                    cancelled,
+                    cancellationToken);
+                canceled.Data[TransactionIdKey] = result.TransactionId;
+                canceled.Data[ResultKey] = result;
+                throw canceled;
+            }
 
             return result;
         }
@@ -479,6 +545,15 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
                 {
                     errors.Add("The destination folder must be empty or not exist yet, so nothing is overwritten.");
+                    result.Errors = errors;
+                    return result;
+                }
+
+                // Checked before anything moves: a junction can only point at a local NTFS/ReFS folder. Moving the
+                // models first and then failing to create the link would leave LM Studio / Ollama without them.
+                if (createSymlinks && JunctionTargetProblem(destination) is { } targetProblem)
+                {
+                    errors.Add(targetProblem);
                     result.Errors = errors;
                     return result;
                 }
@@ -921,7 +996,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         {
             var filePath = Path.Combine(_transactionLogPath, $"{transactionId}.json");
             var json = JsonSerializer.Serialize(transactions, new JsonSerializerOptions { WriteIndented = true });
-            await File.WriteAllTextAsync(filePath, json);
+
+            // Write-then-replace so a crash during a checkpoint never leaves a truncated undo log.
+            Directory.CreateDirectory(_transactionLogPath);
+            var tempPath = filePath + ".tmp";
+            await File.WriteAllTextAsync(tempPath, json);
+            File.Move(tempPath, filePath, overwrite: true);
         }
 
         private async Task CleanupEmptyFoldersAsync(
@@ -951,6 +1031,48 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             }
         }
 
+        /// <summary>
+        /// Returns why <paramref name="destination"/> cannot be the target of a directory junction, or null when it
+        /// can (a folder on a local fixed NTFS or ReFS drive).
+        /// </summary>
+        public static string? JunctionTargetProblem(string destination)
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(destination));
+            if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                return "The destination is a network location. Folder links (junctions) can only point to a local drive; choose a folder on an internal NTFS drive.";
+            }
+
+            DriveInfo drive;
+            try
+            {
+                drive = new DriveInfo(root);
+                if (!drive.IsReady)
+                {
+                    return $"Drive {root} is not ready.";
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                return $"Drive {root} could not be checked: {ex.Message}";
+            }
+
+            if (drive.DriveType != DriveType.Fixed)
+            {
+                return $"Drive {root} is a {drive.DriveType} drive. Folder links need an internal (fixed) drive, so the models stay reachable when removable or network drives are disconnected.";
+            }
+
+            if (!string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(drive.DriveFormat, "ReFS", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"Drive {root} uses {drive.DriveFormat}. Folder links need an NTFS (or ReFS) drive.";
+            }
+
+            return null;
+        }
+
+        private static string PsQuote(string value) => Winhance.Infrastructure.Common.PowerShellQuoting.Literal(value);
+
         /// <summary>Creates a directory junction (no admin needed). Returns null on success, else the error.</summary>
         private static async Task<string?> CreateSymbolicLinkAsync(string linkPath, string targetPath)
         {
@@ -960,8 +1082,11 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 {
                     StartInfo = new System.Diagnostics.ProcessStartInfo
                     {
-                        FileName = "cmd.exe",
-                        Arguments = $"/c mklink /J \"{linkPath}\" \"{targetPath}\"",
+                        // PowerShell single-quoted literals: unlike "cmd /c mklink", nothing in the path
+                        // (%NAME%, &, ^) is expanded or interpreted.
+                        FileName = "powershell.exe",
+                        Arguments = "-NoProfile -NonInteractive -Command \"New-Item -ItemType Junction -Path " +
+                                    PsQuote(linkPath) + " -Target " + PsQuote(targetPath) + " -ErrorAction Stop | Out-Null\"",
                         UseShellExecute = false,
                         CreateNoWindow = true,
                         RedirectStandardOutput = true,

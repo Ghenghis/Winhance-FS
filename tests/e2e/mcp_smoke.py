@@ -6,6 +6,7 @@ Works only in C:/Temp/fmtest/mcp and a temporary index file (WINHANCE_FS_INDEX);
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,17 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'src', 'Winhance.Mcp', 'bin', 'Debug', 'net9.0-windows', 'Winhance-FS-MCP.exe')
 SB = r'C:\Temp\fmtest\mcp'
 results = []
+
+
+def _version_from(path, pattern):
+    with open(os.path.join(REPO, path), encoding='utf-8') as fh:
+        return re.search(pattern, fh.read(), re.M).group(1)
+
+
+# Expected versions come from the sources (or the release tag), never from a hard-coded number.
+APP_VERSION = os.environ.get('WINHANCE_EXPECTED_VERSION') or _version_from(
+    os.path.join('src', 'Winhance.Mcp', 'Winhance.Mcp.csproj'), r'<Version>([^<]+)</Version>')
+ENGINE_VERSION = _version_from(os.path.join('src', 'Cargo.toml'), r'^version\s*=\s*"([^"]+)"')
 
 
 def check(name, ok, detail=''):
@@ -80,22 +92,24 @@ def main():
     tmp = tempfile.mkdtemp(prefix='wfs-mcp-')
     env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'))
 
+    if os.environ.get('WINHANCE_EXPECTED_VERSION'):
+        check(f'src/Cargo.toml version {ENGINE_VERSION} matches the release {APP_VERSION}', ENGINE_VERSION == APP_VERSION)
     out = subprocess.run([EXE, '--version'], capture_output=True, text=True, timeout=30).stdout
-    check('--version prints the version', 'Winhance-FS MCP Server 1.5.0' in out, out)
+    check(f'--version prints the version {APP_VERSION}', f'Winhance-FS MCP Server {APP_VERSION}' in out, out)
     out = subprocess.run([EXE, '--help'], capture_output=True, text=True, timeout=30).stdout
     check('--help shows a ready-to-paste client config', '"mcpServers"' in out and 'winhance-fs' in out and 'claude mcp add' in out, out[:200])
 
     c = Client(env)
     init = c.request('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'smoke', 'version': '1'}})
     info = init.get('result', {}).get('serverInfo', {})
-    check('initialize: server identifies as winhance-fs 1.5.0', info.get('name') == 'winhance-fs' and info.get('version') == '1.5.0', init)
+    check(f'initialize: server identifies as winhance-fs {APP_VERSION}', info.get('name') == 'winhance-fs' and info.get('version') == APP_VERSION, init)
     check('initialize: server sends usage instructions', 'read-only' in init['result'].get('instructions', ''))
     c.send({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
 
     tools = {t['name']: t for t in c.request('tools/list')['result']['tools']}
     expected = {'search_files', 'largest_files', 'search_index_status', 'build_search_index', 'find_duplicates',
-                'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin'}
-    check('tools/list has all 9 tools', set(tools) == expected, sorted(tools))
+                'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin', 'folder_sizes'}
+    check(f'tools/list has all {len(expected)} tools', set(tools) == expected, sorted(tools))
     ro = [n for n, t in tools.items() if n != 'build_search_index' and not t.get('annotations', {}).get('readOnlyHint')]
     check('every tool except build_search_index is marked read-only', not ro, ro)
     check('no tool is marked destructive', not any(t.get('annotations', {}).get('destructiveHint') for t in tools.values()))
@@ -130,8 +144,25 @@ def main():
     r = c.tool('largest_files', folder=r'C:\Windows')
     check('largest_files outside the index says so', 'not in the search index' in r.get('error', ''), r)
 
+    # 1.6.0: size/date/regex filters and folder sizes from the index.
+    r = c.tool('search_files', query='size:>4mb')
+    check('search_files size:>4mb finds the video and its folder (by total size)',
+          [os.path.basename(x['path']) for x in r.get('results', [])] == ['Videos', 'holiday.mp4'] and r['results'][0].get('bytes') == 5_000_000, r)
+    r = c.tool('search_files', query=r'regex:^beach.*\.jpg$ dm:today')
+    check('search_files regex: and dm:today', r.get('totalMatches') == 2, r)
+    r = c.tool('search_files', query='regex:([')
+    check('a bad regex gives a clear error', 'Regular expression' in r.get('error', ''), r)
+    r = c.tool('folder_sizes', folder=SB)
+    items = [os.path.basename(x['path']) for x in r.get('items', [])]
+    check('folder_sizes lists what is inside, largest first', items[:1] == ['Videos'] and len(items) == 4 and r.get('files') == 6, r)
+    check('folder_sizes totals add up', r.get('totalBytes') == 3_000_000 * 2 + 5_000_000 + 5009 + 200_000 + 1100, r)
+    r = c.tool('folder_sizes', folder=SB, largest=True, count=10)
+    check('folder_sizes largest=true includes nested folders', 'Pictures' in [os.path.basename(x['path']) for x in r.get('items', [])] and len(r.get('items', [])) == 5, r)
+    r = c.tool('folder_sizes', folder=r'C:\Windows')
+    check('folder_sizes outside the index says so', 'not a folder in the search index' in r.get('error', ''), r)
+
     r = c.tool('search_index_status')
-    check('search_index_status reports the root and counts', r.get('files') == 6 and r['roots'][0]['path'] == SB and r.get('engine') == '1.5.0', r)
+    check('search_index_status reports the root and counts', r.get('files') == 6 and r['roots'][0]['path'] == SB and r.get('engine') == ENGINE_VERSION, r)
 
     r = c.tool('find_duplicates', folders=[SB])
     check('find_duplicates finds the copied picture', r.get('duplicateSets') == 1 and r.get('wastedSpace') == '2.86 MB', r)
@@ -150,6 +181,15 @@ def main():
     check('recycle_bin answers with totals', 'total' in r and 'items' in r, r)
     r = c.tool('hidden_streams', path=r'C:\no\such\folder')
     check('bad paths give a clear error', r.get('error', '').startswith('Not found'), r)
+
+    # 1.6.0: build_search_index must not silently narrow the shared index.
+    narrower = os.path.join(SB, 'Documents')
+    r = c.tool('build_search_index', roots=[narrower])
+    check('narrowing the index is refused without replace=true', 'would remove' in r.get('error', '') and 'replace=true' in r.get('hint', ''), r)
+    r = c.tool('search_index_status')
+    check('refused build leaves the index unchanged', r.get('files') == 6, r)
+    r = c.tool('build_search_index', roots=[narrower], replace=True)
+    check('replace=true narrows the index on purpose', r.get('files') == 3, r)
 
     c.p.stdin.close()
     c.p.wait(timeout=20)

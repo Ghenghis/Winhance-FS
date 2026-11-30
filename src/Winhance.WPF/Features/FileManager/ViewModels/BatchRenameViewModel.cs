@@ -97,6 +97,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             else
             {
                 var updated = SelectedFiles
+                    // The map holds only completed renames (failed ones are removed by the caller).
                     .Select(p => pathMap != null && pathMap.TryGetValue(p, out var mapped) ? mapped : p)
                     .Where(System.IO.File.Exists)
                     .ToList();
@@ -668,6 +669,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
                 var result = await _batchRenameService.ExecuteRenameAsync(SelectedFiles, rules);
 
+                // Follow only the renames the service completed: a file it skipped or failed keeps its name,
+                // even if something else now exists at its planned new path.
+                foreach (var failed in (result.Errors ?? Enumerable.Empty<RenameError>()).Select(e => e.FilePath).Where(p => !string.IsNullOrEmpty(p)).ToList())
+                {
+                    _lastRenameMap.Remove(failed);
+                }
+
                 if (result.Success)
                 {
                     LastTransactionId = result.TransactionId;
@@ -678,6 +686,22 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 else
                 {
                     StatusMessage = $"Renamed {result.FilesRenamed}, failed {result.FilesFailed}";
+
+                    // Some files were renamed: keep Undo available for them.
+                    if (result.FilesRenamed > 0 && !string.IsNullOrEmpty(result.TransactionId))
+                    {
+                        LastTransactionId = result.TransactionId;
+                        CanUndo = true;
+                        StatusMessage += " (Undo restores the renamed files)";
+                        ReloadFileList(_lastRenameMap);
+                    }
+
+                    // Show what went wrong, e.g. that the undo record could not be saved.
+                    var errors = (result.Errors ?? Enumerable.Empty<RenameError>()).Select(e => e.ErrorMessage).Where(m => !string.IsNullOrWhiteSpace(m)).ToList();
+                    if (errors.Count > 0)
+                    {
+                        StatusMessage += ". " + errors[^1] + (errors.Count > 1 ? $" (+{errors.Count - 1} more)" : string.Empty);
+                    }
                 }
             }
             catch (Exception ex)

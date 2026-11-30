@@ -24,6 +24,12 @@ namespace Winhance.Core.Features.FileManager.Models
         public bool IsDirectory { get; set; }
 
         /// <summary>
+        /// Gets or sets whether this is the synthetic ".." entry that points at the parent folder.
+        /// File operations (delete, rename, move, cut) must never act on it.
+        /// </summary>
+        public bool IsParentDirectory { get; set; }
+
+        /// <summary>
         /// Gets or sets the size in bytes.
         /// </summary>
         public long Size { get; set; }

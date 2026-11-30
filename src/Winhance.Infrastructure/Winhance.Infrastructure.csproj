@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Test hooks (e.g. SafeDirectoryCopy race tests) are internal. -->
+    <InternalsVisibleTo Include="Winhance.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="Tests\**" />
     <None Include="Tests\**" />
   </ItemGroup>

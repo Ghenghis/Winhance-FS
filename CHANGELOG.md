@@ -7,6 +7,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.6.0] - 2026-11-29
+
+Safety and release-pipeline work from the end-to-end review in `docs/REVIEW-2026-11-29-v1.6.0.md`, plus search
+filters and folder sizes. Roadmap for the next releases: `docs/ROADMAP.md`.
+
+### Added
+- **Search filters:** `size:>1gb`, `size:10mb..2gb`, `size:empty`; `dm:today`, `dm:thisweek`, `dm:7d` (last 7
+  days), `dm:>30d` (older than 30 days), `dm:2024-03`, `dm:2024-01..2024-06`; `regex:` / `!regex:` on the name.
+  A query that cannot be understood (for example a bad regular expression) is reported instead of ignored.
+- **Folder sizes from the index** (no disk scan): folder results show the total size of everything inside, and
+  `folder:` with **Largest first** lists the biggest folders. New MCP tool `folder_sizes` (what takes the space
+  in a folder or drive, or the largest folders below it); engine call `nexus_index_folders`.
+
+### Fixed
+- **File Browser: Delete, Rename, F6 and Cut on the ".." row acted on the parent folder.** The parent row from
+  the service was never marked as the parent entry, so Del sent the parent folder to the Recycle Bin. It is now
+  flagged where it is created and always sorted first; every file operation ignores it.
+- **ZIP extraction could write outside the destination folder** ("zip-slip": `..\` or rooted entry names).
+  Such entries are now blocked and reported.
+- **Updates are verified before they are opened.** The download must match the SHA-256 published with the release
+  (GitHub's asset digest and/or the `.sha256` file); otherwise it is deleted and not launched. The file is kept
+  locked against writes from verification until the installer has opened it.
+- **Undo survives errors.** Smart Organizer and Batch Rename save the undo record as they go (and always at the end,
+  including after an error or cancel); after a partial failure Undo stays available for what was changed. A batch
+  that aborted on an unexpected error is no longer reported as a success.
+- **AI model relocation** refuses network, removable and non-NTFS/ReFS destinations before moving anything (a
+  folder link could not be created there), and creates the link without `cmd`, so names containing `%`, `&` or `'`
+  work.
+- **F6 on a folder to another drive** always failed; it now copies, verifies and only then removes the source.
+- **Folder copy and paste never follow junctions or links** (profile folders contain looping junctions); a
+  cross-drive move refuses trees that contain links or cloud placeholders instead of losing them.
+- File names with a `'` can no longer inject PowerShell commands when mounting or unmounting ISOs in the
+  Windows image tools.
+- MCP server: `build_search_index` will not narrow the shared index unless `replace=true`; the server
+  instructions now say which tool writes and what results may contain. The app and the server no longer share one
+  temporary file name when saving the index at the same time.
+- PowerShell commands built from file names (ISO tools, terminal launcher, folder links) also escape the
+  typographic quotes ‘ ’ ‚ ‛, which PowerShell treats as quote characters too.
+- Cross-drive folder moves refuse an existing destination (and never delete it), refuse a linked source, skip
+  linked files, fail instead of silently skipping unreadable folders, and remove the source file by file, so
+  anything added to it during the move is kept.
+- Organizer and Batch Rename report a failed undo save in the result instead of throwing; a cancelled run
+  carries its undo record in the exception (`Data["TransactionId"]`).
+- A failed or partial update download no longer leaves files in `%TEMP%`.
+- MCP `build_search_index` checks coverage and builds with the same normalized roots (`..`, `C:`).
+- Batch Rename follows only completed renames when refreshing the file list; Home in the File Browser selects
+  the first item instead of doing nothing; `OperationQueueService.Dispose` no longer throws on shutdown.
+- Cancelling an index build right after starting it could be lost (the engine had not registered the build
+  yet); the app now repeats the cancel until the build stops.
+- Search tab: a late progress update could overwrite the final "Indexed ..." message.
+- Indexes read with the Windows enumeration fallback (no sizes in the table) now filter and sort by size and date
+  correctly; the values are read from disk when needed.
+- Rust dependencies with RustSec advisories updated in the lockfile: `zstd` 0.13.6 / `zstd-safe` 7.4.2 /
+  `zstd-sys` 2.2.0, `lz4_flex` 0.11.7 (optional full-text engine only), `time` 0.3.55, `crossbeam-epoch` 0.9.21.
+- Updated `Microsoft.Windows.Compatibility` and related System packages to 9.0.23, removing transitive
+  `System.Security.Cryptography.Pkcs` / `.Xml` 9.0.0, which have High-severity advisories.
+
+### Removed
+- `scripts/relocation/*.ps1`: unused by the app (relocation is built in), and running `relocate_all.ps1` a second
+  time could delete the only copy of a relocated folder. They remain in git history.
+
+### Build and CI
+- CI now builds `nexus_core.dll` and runs the C# test suite on every push.
+- The broken "Audit31" workflow (its scripts no longer existed) is replaced by a security audit of NuGet and Cargo
+  dependencies.
+- Versions are no longer hard-coded in tests; the release smoke test checks that `src/Cargo.toml` matches the tag.
+- `tests/e2e/e2e.py` exits non-zero when a check fails; fixed the benchmark test fixture in `tests/conftest.py`.
+- `scripts/release.ps1` builds and requires the search engine, uses the version from the project file and the same
+  archive names as the CI release.
+
+---
+
 ## [1.5.0] - 2026-11-23
 
 ### Added

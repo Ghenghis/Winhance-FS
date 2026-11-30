@@ -111,6 +111,12 @@ public sealed class NexusIndexerService : INexusIndexerService
                 {
                     await Task.WhenAny(build, Task.Delay(200, CancellationToken.None)).ConfigureAwait(false);
                     progress?.Report((long)Native.nexus_index_progress());
+
+                    // A cancel that arrives before the engine has registered the build is lost; repeat it.
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        Native.nexus_index_cancel();
+                    }
                 }
             }
 
@@ -126,12 +132,14 @@ public sealed class NexusIndexerService : INexusIndexerService
                 throw new InvalidOperationException(error);
             }
 
-            if (root.TryGetProperty("saveError", out var saveError))
+            string? saveError = null;
+            if (root.TryGetProperty("saveError", out var saveErrorElement))
             {
-                _log?.Log(LogLevel.Warning, $"Search index built but not saved: {saveError.GetString()}");
+                saveError = saveErrorElement.GetString() ?? "unknown error";
+                _log?.Log(LogLevel.Warning, $"Search index built but not saved: {saveError}");
             }
 
-            var info = ParseInfo(root);
+            var info = ParseInfo(root) with { SaveError = saveError };
             SetCurrent(info);
             _log?.Log(LogLevel.Info, $"Search index: {info.Entries:N0} items in {info.BuildMilliseconds} ms ({string.Join(", ", info.Roots.Select(r => $"{r.Path} {r.Method}"))})");
             return info;
@@ -171,6 +179,38 @@ public sealed class NexusIndexerService : INexusIndexerService
             Missing = r.GetProperty("missing").GetBoolean(),
         }).ToList();
         return new NexusSearchResult(root.GetProperty("total").GetInt64(), root.GetProperty("ms").GetInt64(), results);
+    }
+
+    public async Task<NexusFolderReport> GetFolderSizesAsync(string? folder, bool largest = false, int limit = 100, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        var request = JsonSerializer.Serialize(new { path = folder, mode = largest ? "largest" : "children", limit });
+        var reply = await Task.Run(() => Call(Native.nexus_index_folders(request)), cancellationToken).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var root = doc.RootElement;
+        var results = root.GetProperty("results").EnumerateArray().Select(r => new NexusFolderSize(
+            r.GetProperty("path").GetString() ?? string.Empty,
+            r.GetProperty("name").GetString() ?? string.Empty,
+            r.GetProperty("isDir").GetBoolean(),
+            r.GetProperty("size").GetInt64(),
+            r.GetProperty("files").GetInt64())).ToList();
+        return new NexusFolderReport(
+            root.TryGetProperty("folder", out var f) ? f.GetString() : null,
+            root.GetProperty("size").GetInt64(),
+            root.GetProperty("files").GetInt64(),
+            root.GetProperty("complete").GetBoolean(),
+            root.GetProperty("ms").GetInt64(),
+            results);
     }
 
     private void EnsureAvailable()
@@ -255,6 +295,9 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_search([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_folders([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);
