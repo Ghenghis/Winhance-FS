@@ -35,6 +35,11 @@ namespace Winhance.WPF.Features.FileManager.Views
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             var mods = Keyboard.Modifiers;
+            if (e.Key is Key.Enter or Key.Space && Keyboard.FocusedElement is System.Windows.Controls.Primitives.ButtonBase)
+            {
+                return; // the focused button (the pin) handles it
+            }
+
             switch (e.Key)
             {
                 case Key.Escape:
@@ -49,6 +54,9 @@ namespace Winhance.WPF.Features.FileManager.Views
                     break;
                 case Key.Enter:
                     Finish(QuickSearchViewModel.Open(ViewModel.Selected));
+                    break;
+                case Key.S when mods == ModifierKeys.Control:
+                    ViewModel.ToggleSavedCommand.Execute(null);
                     break;
                 case Key.C when mods == (ModifierKeys.Control | ModifierKeys.Shift) && ViewModel.Selected is { } hit:
                     Clipboard.SetText(hit.Path);

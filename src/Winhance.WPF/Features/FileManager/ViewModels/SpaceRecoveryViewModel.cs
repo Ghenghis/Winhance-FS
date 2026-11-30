@@ -48,6 +48,57 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private ObservableCollection<TreeMapItem> _treeMapItems = new();
 
+        /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup" or "Map".</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap))]
+        private string _mode = "Analyze";
+
+        // The section buttons are RadioButtons bound TwoWay to these, so keyboard, screen readers and UI Automation
+        // (which check a radio button without clicking it) switch the section too.
+        public bool ShowAnalyze
+        {
+            get => Mode == "Analyze";
+            set => SetModeIf(value, "Analyze");
+        }
+
+        public bool ShowCleanup
+        {
+            get => Mode == "Cleanup";
+            set => SetModeIf(value, "Cleanup");
+        }
+
+        public bool ShowSpaceMap
+        {
+            get => Mode == "Map";
+            set => SetModeIf(value, "Map");
+        }
+
+        private void SetModeIf(bool selected, string mode)
+        {
+            if (selected)
+            {
+                Mode = mode;
+            }
+        }
+
+        /// <summary>Gets or sets the cleanup suggestions (1.9.0).</summary>
+        public CleanupViewModel? Cleanup { get; set; }
+
+        /// <summary>Gets or sets the space map (1.9.0).</summary>
+        public SpaceMapViewModel? SpaceMap { get; set; }
+
+        [RelayCommand]
+        private void SetMode(string? mode) => Mode = mode is "Cleanup" or "Map" ? mode : "Analyze";
+
+        partial void OnModeChanged(string value)
+        {
+            // The map loads the indexed drives the first time it is shown.
+            if (value == "Map" && SpaceMap is { Items.Count: 0, IsBusy: false })
+            {
+                _ = SpaceMap.ShowTopCommand.ExecuteAsync(null);
+            }
+        }
+
         public SpaceRecoveryViewModel()
         {
             // Design-time constructor

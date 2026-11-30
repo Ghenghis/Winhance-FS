@@ -21,10 +21,152 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         private readonly ILogService _logService;
         private readonly INexusIndexerService? _nexusIndexer;
 
-        public DuplicateFinderService(ILogService logService)
+        /// <summary>Most same-size groups read from the index in one scan.</summary>
+        public const int MaxIndexGroups = 5000;
+
+        /// <summary>Most files of one size taken from the index (more than this are rarely all duplicates).</summary>
+        public const int MaxIndexPathsPerGroup = 500;
+
+        public DuplicateFinderService(ILogService logService, INexusIndexerService? nexusIndexer = null)
         {
             _logService = logService ?? throw new ArgumentNullException(nameof(logService));
-            _nexusIndexer = null;
+            _nexusIndexer = nexusIndexer;
+        }
+
+        /// <inheritdoc />
+        public async Task<DuplicateScanResult> ScanIndexAsync(
+            IReadOnlyList<string>? folders,
+            DuplicateScanOptions options,
+            IProgress<DuplicateScanProgress>? progress = null,
+            CancellationToken ct = default)
+        {
+            ValidateOptions(options);
+            if (_nexusIndexer is not { IsAvailable: true })
+            {
+                throw new InvalidOperationException(_nexusIndexer?.UnavailableReason ?? "The search engine is not available.");
+            }
+
+            if (!_nexusIndexer.HasIndex)
+            {
+                await _nexusIndexer.LoadSavedIndexAsync(ct);
+            }
+
+            if (!_nexusIndexer.HasIndex)
+            {
+                throw new InvalidOperationException("There is no search index yet: build it first (File Manager → Search → Build Index).");
+            }
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var roots = (folders ?? Array.Empty<string>())
+                .Where(f => !string.IsNullOrWhiteSpace(f))
+                .Select(f => Path.GetFullPath(f).TrimEnd('\\'))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            // Without subfolders only files directly in a listed folder count.
+            bool InRoots(string path) => roots.Count == 0 ||
+                (options.ScanSubfolders
+                    ? roots.Any(r => path.StartsWith(r + "\\", StringComparison.OrdinalIgnoreCase))
+                    : roots.Any(r => string.Equals(Path.GetDirectoryName(path)?.TrimEnd('\\'), r, StringComparison.OrdinalIgnoreCase)));
+
+            // The index looks only in the listed folders (all of them together, so pairs across them count).
+            progress?.Report(new DuplicateScanProgress { Phase = "Reading file sizes from the search index" });
+            var report = await _nexusIndexer.GetSizeGroupsAsync(roots, options.MinFileSize, MaxIndexGroups, MaxIndexPathsPerGroup, ct);
+            var folder = roots.Count == 0 ? null : string.Join(", ", roots);
+
+            // The index can be older than the disk: keep only files that still exist with that size, are not links,
+            // and pass the options' filters.
+            var sizeGroups = new List<List<FileInfo>>();
+            long files = 0;
+            foreach (var group in report.Groups)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (group.Size > options.MaxFileSize)
+                {
+                    continue;
+                }
+
+                var current = new List<FileInfo>();
+                foreach (var path in group.Paths)
+                {
+                    try
+                    {
+                        var file = new FileInfo(path);
+                        if (InRoots(file.FullName) && file.Exists && file.Length == group.Size && Accepts(file, options))
+                        {
+                            current.Add(file);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                    {
+                        // Unreadable: not a candidate.
+                    }
+                }
+
+                files += current.Count;
+                if (current.Count > 1)
+                {
+                    sizeGroups.Add(current);
+                }
+            }
+
+            var result = new DuplicateScanResult
+            {
+                TotalFilesScanned = files,
+                TotalBytesScanned = sizeGroups.Sum(g => g.Sum(f => f.Length)),
+            };
+
+            // Say what the scan did not cover, instead of presenting a partial result as complete.
+            if (report.Missing.Count > 0)
+            {
+                result.Notes.Add($"Not in the search index, so not searched: {string.Join(", ", report.Missing)}. Rebuild the index with these folders, or untick \"Use the search index\".");
+            }
+
+            if (report.TotalGroups > report.Groups.Count)
+            {
+                result.Notes.Add($"Only the {report.Groups.Count:N0} of {report.TotalGroups:N0} sizes that could waste the most space were checked; raise the minimum size or list fewer folders to check the rest.");
+            }
+
+            var capped = report.Groups.Count(g => g.Count > g.Paths.Count);
+            if (capped > 0)
+            {
+                result.Notes.Add($"{capped:N0} size(s) are shared by more than {MaxIndexPathsPerGroup:N0} files; only the first {MaxIndexPathsPerGroup:N0} of each were compared.");
+            }
+
+            if (!report.Complete)
+            {
+                result.Notes.Add("Some file sizes are not in the search index (it was built without administrator rights), so those files were not compared.");
+            }
+
+            await HashSizeGroupsAsync(sizeGroups, options, progress, result, ct);
+            sw.Stop();
+            result.ScanDuration = sw.Elapsed;
+            _logService.Log(
+                LogLevel.Info,
+                $"Index duplicate scan of {folder ?? "all indexed drives"}: {report.TotalGroups} same-size groups in the index, {result.Groups.Count} duplicate groups, {result.FormattedWastedSpace} wasted");
+            return result;
+        }
+
+        /// <summary>The same filters a folder scan applies (hidden, system, links, extensions, excluded paths).</summary>
+        private static bool Accepts(FileInfo file, DuplicateScanOptions options)
+        {
+            var attributes = file.Attributes;
+            if (attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                (!options.IncludeHiddenFiles && attributes.HasFlag(FileAttributes.Hidden)) ||
+                (!options.IncludeSystemFiles && attributes.HasFlag(FileAttributes.System)))
+            {
+                return false;
+            }
+
+            var extension = file.Extension.TrimStart('.').ToLowerInvariant(); // as a folder scan compares them
+            if ((options.IncludeExtensions != null && !options.IncludeExtensions.Contains(extension)) ||
+                (options.ExcludeExtensions != null && options.ExcludeExtensions.Contains(extension)))
+            {
+                return false;
+            }
+
+            return options.ExcludePaths == null ||
+                   !options.ExcludePaths.Any(p => file.FullName.StartsWith(p.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ||
+                                                  string.Equals(file.FullName, p, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -126,9 +268,25 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 .GroupBy(f => f.Length)
                 .Where(g => g.Count() > 1)
                 .ToList();
-            var filesToHash = sizeGroups.Sum(g => g.Count());
 
-            // Phase 3: Hash files in size groups
+            await HashSizeGroupsAsync(sizeGroups.Select(g => g.ToList()).ToList(), options, progress, result, ct);
+
+            sw.Stop();
+            result.ScanDuration = sw.Elapsed;
+
+            _logService.Log(
+                LogLevel.Info,
+                $"Duplicate scan complete: {result.Groups.Count} groups, {result.DuplicateCount} duplicates, {result.FormattedWastedSpace} wasted");
+
+            return result;
+        }
+
+        /// <summary>Hashes each same-size group (sample first, then full) and fills the result's groups and totals.</summary>
+        private async Task HashSizeGroupsAsync(List<List<FileInfo>> sizeGroups, DuplicateScanOptions options, IProgress<DuplicateScanProgress>? progress, DuplicateScanResult result, CancellationToken ct)
+        {
+            var filesToHash = sizeGroups.Sum(g => g.Count);
+
+            // Sample hash per size group, then a full (streamed) hash for matching samples.
             var duplicateGroups = new ConcurrentBag<DuplicateFileGroup>();
             long filesProcessed = 0;
 
@@ -201,14 +359,6 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             result.DuplicateCount = result.Groups.Sum(g => g.Count - 1);
             result.WastedBytes = result.Groups.Sum(g => g.WastedBytes);
 
-            sw.Stop();
-            result.ScanDuration = sw.Elapsed;
-
-            _logService.Log(
-                LogLevel.Info,
-                $"Duplicate scan complete: {result.Groups.Count} groups, {result.DuplicateCount} duplicates, {result.FormattedWastedSpace} wasted");
-
-            return result;
         }
 
         private void CollectFiles(string path, List<FileInfo> files, DuplicateScanOptions options, HashSet<string> seenPaths)
@@ -333,7 +483,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             pos += 8;
 
             // Read first chunk
-            var firstRead = await stream.ReadAsync(buffer.AsMemory(pos, Math.Min(sampleSize, (int)fileInfo.Length)), ct);
+            var firstRead = await stream.ReadAsync(buffer.AsMemory(pos, (int)Math.Min(sampleSize, fileInfo.Length)), ct);
             pos += firstRead;
 
             // Read last chunk if file is large enough

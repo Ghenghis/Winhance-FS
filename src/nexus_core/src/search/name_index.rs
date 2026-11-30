@@ -5,7 +5,13 @@
 //! million entries. Whole NTFS drives are read from the Master File Table (the technique "Everything" uses),
 //! which lists a drive in seconds; folders and non-NTFS drives are walked. The table is saved to a small
 //! binary file so the index is available immediately the next time.
+//!
+//! Drives read from the Master File Table can be kept up to date from the NTFS change journal (see
+//! [`NameIndex::apply_changes`]): creates are appended, deletes become tombstones (skipped everywhere and dropped
+//! when the index is saved or compacted), renames rewrite the name, and a move into a folder created later
+//! re-appends the moved subtree, so a parent always comes before its children in the table.
 
+use super::usn::{self, Journal, UsnChange};
 use crate::{NexusError, Result};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -23,8 +29,12 @@ const FLAG_HIDDEN: u8 = 2;
 const FLAG_SYSTEM: u8 = 4;
 const FLAG_ROOT: u8 = 8;
 const FLAG_NO_STAT: u8 = 16; // size/modified unknown (read from the MFT); filled in when shown
+const FLAG_DELETED: u8 = 32; // removed by a live update; skipped everywhere, dropped on save
 const UNKNOWN_TIME: i64 = i64::MIN;
-const MAGIC: &[u8; 8] = b"WFSIDX01";
+/// Format 1: names, parents, flags, sizes, times.
+const MAGIC_V1: &[u8; 8] = b"WFSIDX01";
+/// Format 2 (1.9.0): also each entry's file reference number and each root's change-journal position.
+const MAGIC: &[u8; 8] = b"WFSIDX02";
 
 const ATTR_HIDDEN: u32 = 0x2;
 const ATTR_SYSTEM: u32 = 0x4;
@@ -48,6 +58,12 @@ pub struct RootInfo {
     pub entries: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// For drives read from the drive table: the change journal and the next change the index has not seen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal: Option<Journal>,
+    /// Why the change journal could not be used when the drive was read (not saved).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal_error: Option<String>,
 }
 
 /// One search hit.
@@ -503,15 +519,24 @@ fn glob<T: PartialEq + Copy + From<u8>>(p: &[T], n: &[T], fold: impl Fn(T) -> T)
 }
 
 /// The in-memory name table.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct NameIndex {
     pub roots: Vec<RootInfo>,
     /// Unix seconds when the index was built.
     pub built: i64,
     pub build_ms: u64,
-    /// All names, back to back; `offsets[i]` is where name i starts.
+    /// Identifies one build (kept by live updates and their saves): tells "my own checkpoint" from "a newer
+    /// index someone else built", even when both were built in the same second.
+    pub build_id: u64,
+    /// Bytes of `text` that belong to replaced names (reclaimed by compaction).
+    dead_text: usize,
+    /// All names; name i is `text[offsets[i]..offsets[i] + name_len[i]]` (a renamed entry's new name is
+    /// appended, the old text stays until the index is compacted).
     text: String,
     offsets: Vec<u32>,
+    name_len: Vec<u32>,
+    /// File reference number (drive table) or walk key of each entry, for live updates.
+    keys: Vec<u64>,
     parent: Vec<u32>,
     flags: Vec<u8>,
     size: Vec<u64>,
@@ -521,6 +546,7 @@ pub struct NameIndex {
 }
 
 /// Total size and file count of everything inside each folder (files: their own size, count 1).
+#[derive(Clone)]
 struct Totals {
     size: Vec<u64>,
     files: Vec<u64>,
@@ -554,6 +580,36 @@ pub struct FolderReport {
     pub complete: bool,
     pub ms: u64,
     pub results: Vec<FolderSize>,
+}
+
+/// Files that all have the same size: candidates for being duplicates (the caller compares their contents).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SizeGroup {
+    pub size: u64,
+    /// Full paths, at most the requested number per group.
+    pub paths: Vec<String>,
+    /// How many files have this size (can be more than `paths`).
+    pub count: u64,
+}
+
+/// Same-size groups from the index, the ones that could waste the most space first.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SizeGroupReport {
+    /// The folder the report is for; absent for the whole index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    pub groups: Vec<SizeGroup>,
+    /// Groups found before the limit was applied.
+    pub total_groups: u64,
+    /// Files in those groups.
+    pub total_files: u64,
+    /// False when some sizes in this scope were not in the index (those files are not considered).
+    pub complete: bool,
+    /// Requested folders that are not in the index (not searched).
+    pub missing: Vec<String>,
+    pub ms: u64,
 }
 
 /// Raw record before parents are resolved.
@@ -613,22 +669,30 @@ impl NameIndex {
 
     fn name(&self, i: u32) -> &str {
         let start = self.offsets[i as usize] as usize;
-        let end = self
-            .offsets
-            .get(i as usize + 1)
-            .map_or(self.text.len(), |&e| e as usize);
-        &self.text[start..end]
+        &self.text[start..start + self.name_len[i as usize] as usize]
+    }
+
+    fn deleted(&self, i: u32) -> bool {
+        self.flags[i as usize] & FLAG_DELETED != 0
+    }
+
+    /// Entries that are not deleted.
+    pub fn live_len(&self) -> usize {
+        self.flags.iter().filter(|f| *f & FLAG_DELETED == 0).count()
     }
 
     pub fn folder_count(&self) -> u64 {
         self.flags
             .iter()
-            .filter(|f| *f & FLAG_DIR != 0 && *f & FLAG_ROOT == 0)
+            .filter(|f| *f & FLAG_DIR != 0 && *f & (FLAG_ROOT | FLAG_DELETED) == 0)
             .count() as u64
     }
 
     pub fn file_count(&self) -> u64 {
-        self.flags.iter().filter(|f| *f & FLAG_DIR == 0).count() as u64
+        self.flags
+            .iter()
+            .filter(|f| *f & (FLAG_DIR | FLAG_DELETED) == 0)
+            .count() as u64
     }
 
     /// Builds an index of the given roots (drives such as `C:\` or folders). Nested roots are merged into
@@ -648,9 +712,14 @@ impl NameIndex {
                 method: "scan".into(),
                 entries: 0,
                 error: None,
+                journal: None,
+                journal_error: None,
             };
             let mut done = false;
             if is_drive_root(root) && is_ntfs(root) {
+                // Where the change journal is now, before the table is read: changes made while it is read are
+                // replayed by live updates (applying one that is already in the table changes nothing).
+                let journal = usn::Reader::open(root).and_then(|r| r.query());
                 // Raw MFT first (fastest, with sizes, dates and hard links), then the Windows enumeration API.
                 let records = super::mft_raw::read_volume(root, ctrl).or_else(|raw_err| {
                     if ctrl.cancel.load(Ordering::Relaxed) {
@@ -662,6 +731,10 @@ impl NameIndex {
                     Ok(records) => {
                         index.add_tree(root, records, 5);
                         info.method = "mft".into();
+                        match journal {
+                            Ok(j) => info.journal = Some(j),
+                            Err(e) => info.journal_error = Some(e.to_string()),
+                        }
                         done = true;
                     }
                     Err(e) => info.error = Some(format!("{e} — scanned folders instead")),
@@ -681,6 +754,7 @@ impl NameIndex {
             return Err(NexusError::Index("Cancelled".into()));
         }
         index.built = unix_now();
+        index.build_id = new_build_id();
         index.build_ms = start.elapsed().as_millis() as u64;
         Ok(index)
     }
@@ -688,7 +762,7 @@ impl NameIndex {
     /// Appends one root and its records. `root_key` is the key the records use for the root itself.
     fn add_tree(&mut self, root: &str, mut records: Vec<Raw>, root_key: u64) {
         records.retain(|r| r.key != root_key);
-        let root_idx = self.push(root, NONE, FLAG_DIR | FLAG_ROOT, 0, UNKNOWN_TIME);
+        let root_idx = self.push(root, NONE, FLAG_DIR | FLAG_ROOT, 0, UNKNOWN_TIME, root_key);
         let base = self.len() as u32;
         let slot = Slots::new(&records);
         // Resolve each record to a position; drop records whose parent chain does not reach the root
@@ -761,25 +835,29 @@ impl NameIndex {
             if !r.stat {
                 flags |= FLAG_NO_STAT;
             }
-            self.push(&r.name, parent, flags, r.size, r.mtime);
+            self.push(&r.name, parent, flags, r.size, r.mtime, r.key);
         }
     }
 
     fn reserve(&mut self, n: usize, bytes: usize) {
         self.text.reserve(bytes);
         self.offsets.reserve(n);
+        self.name_len.reserve(n);
+        self.keys.reserve(n);
         self.parent.reserve(n);
         self.flags.reserve(n);
         self.size.reserve(n);
         self.mtime.reserve(n);
     }
 
-    fn push(&mut self, name: &str, parent: u32, flags: u8, size: u64, mtime: i64) -> u32 {
+    fn push(&mut self, name: &str, parent: u32, flags: u8, size: u64, mtime: i64, key: u64) -> u32 {
         let idx = self.offsets.len() as u32;
         // Names are stored back to back; offsets are u32, so the table holds up to 4 GB of names.
         self.offsets
             .push(self.text.len().min(u32::MAX as usize) as u32);
+        self.name_len.push(name.len() as u32);
         self.text.push_str(name);
+        self.keys.push(key);
         self.parent.push(parent);
         self.flags.push(flags);
         self.size.push(size);
@@ -818,6 +896,9 @@ impl NameIndex {
             let mut incomplete = false;
             for i in (0..n).rev() {
                 let flags = self.flags[i];
+                if flags & FLAG_DELETED != 0 {
+                    continue;
+                }
                 if flags & FLAG_DIR == 0 {
                     size[i] = self.size[i];
                     files[i] = 1;
@@ -879,7 +960,7 @@ impl NameIndex {
         let last = target.rsplit('\\').next().unwrap_or("").to_string();
         (0..self.len() as u32).into_par_iter().find_any(|&i| {
             let flags = self.flags[i as usize];
-            if flags & FLAG_DIR == 0 {
+            if flags & FLAG_DIR == 0 || flags & FLAG_DELETED != 0 {
                 return false;
             }
             if flags & FLAG_ROOT != 0 {
@@ -939,6 +1020,9 @@ impl NameIndex {
             .filter(|&i| {
                 let flags = self.flags[i as usize];
                 let p = self.parent[i as usize];
+                if flags & FLAG_DELETED != 0 {
+                    return false;
+                }
                 if largest {
                     flags & FLAG_DIR != 0 && flags & FLAG_ROOT == 0 && Some(i) != target && under(i)
                 } else {
@@ -962,7 +1046,7 @@ impl NameIndex {
                 .flags
                 .iter()
                 .enumerate()
-                .filter(|(_, f)| **f & FLAG_ROOT != 0)
+                .filter(|(_, f)| **f & FLAG_ROOT != 0 && **f & FLAG_DELETED == 0)
                 .fold((0u64, 0u64), |(s, n), (i, _)| {
                     (s.saturating_add(t.size[i]), n + t.files[i])
                 }),
@@ -974,6 +1058,92 @@ impl NameIndex {
             complete: !t.incomplete,
             ms: start.elapsed().as_millis() as u64,
             results: rows.iter().map(|&(_, i)| self.folder_row(i)).collect(),
+        })
+    }
+
+    /// Groups the files under `folders` (or the whole index when empty) by size, keeping sizes shared by two or
+    /// more files of at least `min_size` bytes: the only files that can be duplicates of each other. Groups are
+    /// ordered by the space they could waste (size times (count - 1)), at most `limit` groups and `max_paths`
+    /// paths per group. Folders that are not in the index are listed in `missing`. Nothing is read from the disk.
+    pub fn size_groups(
+        &self,
+        folders: &[String],
+        min_size: u64,
+        limit: usize,
+        max_paths: usize,
+    ) -> Result<SizeGroupReport> {
+        let start = Instant::now();
+        let mut targets = Vec::new();
+        let mut missing = Vec::new();
+        for f in folders.iter().filter(|f| !f.trim().is_empty()) {
+            match self.find_folder(f) {
+                Some(i) => targets.push(i),
+                None => missing.push(f.clone()),
+            }
+        }
+        if !folders.is_empty() && targets.is_empty() {
+            return Err(NexusError::InvalidPath(format!(
+                "{} is not a folder in the search index",
+                missing.join(", ")
+            )));
+        }
+        let under = |mut i: u32| -> bool {
+            if targets.is_empty() {
+                return true;
+            }
+            let mut depth = 0;
+            while i != NONE && depth < 4096 {
+                if targets.contains(&i) {
+                    return true;
+                }
+                i = self.parent[i as usize];
+                depth += 1;
+            }
+            false
+        };
+        // Files in scope; sizes that are not in the index make the report incomplete (only for this scope).
+        let scoped: Vec<(u64, u32, bool)> = (0..self.len() as u32)
+            .into_par_iter()
+            .filter(|&i| self.flags[i as usize] & (FLAG_DIR | FLAG_DELETED) == 0 && under(i))
+            .map(|i| {
+                let unknown = self.flags[i as usize] & FLAG_NO_STAT != 0;
+                (self.size[i as usize], i, unknown)
+            })
+            .collect();
+        let incomplete = scoped.iter().any(|&(_, _, unknown)| unknown);
+        let mut by_size: HashMap<u64, Vec<u32>> = HashMap::new();
+        for (size, i, unknown) in scoped {
+            if !unknown && size >= min_size {
+                by_size.entry(size).or_default().push(i);
+            }
+        }
+        let mut groups: Vec<(u64, Vec<u32>)> =
+            by_size.into_iter().filter(|(_, v)| v.len() > 1).collect();
+        let total_groups = groups.len() as u64;
+        let total_files = groups.iter().map(|(_, v)| v.len() as u64).sum();
+        let waste = |g: &(u64, Vec<u32>)| g.0.saturating_mul(g.1.len() as u64 - 1);
+        groups.sort_unstable_by(|a, b| waste(b).cmp(&waste(a)).then(b.0.cmp(&a.0)));
+        groups.truncate(limit.clamp(1, 100_000));
+        let max_paths = max_paths.clamp(2, 10_000);
+        Ok(SizeGroupReport {
+            folder: (targets.len() == 1).then(|| self.full_path(targets[0])),
+            groups: groups
+                .into_iter()
+                .map(|(size, members)| SizeGroup {
+                    size,
+                    count: members.len() as u64,
+                    paths: members
+                        .iter()
+                        .take(max_paths)
+                        .map(|&i| self.full_path(i))
+                        .collect(),
+                })
+                .collect(),
+            total_groups,
+            total_files,
+            complete: !incomplete,
+            missing,
+            ms: start.elapsed().as_millis() as u64,
         })
     }
 
@@ -1010,7 +1180,7 @@ impl NameIndex {
             .into_par_iter()
             .filter_map(|i| {
                 let flags = self.flags[i as usize];
-                if flags & FLAG_ROOT != 0 {
+                if flags & (FLAG_ROOT | FLAG_DELETED) != 0 {
                     return None;
                 }
                 let is_dir = flags & FLAG_DIR != 0;
@@ -1159,31 +1329,54 @@ impl NameIndex {
 
     /// Saves the index to a file (written to a temporary file first, then moved into place).
     pub fn save(&self, file: &Path) -> Result<()> {
+        self.save_checked(file, false).map(|_| ())
+    }
+
+    /// Saves under a lock shared by every process that saves this file. With `only_own_build`, the save is a
+    /// checkpoint of this build: it is skipped (returns `Ok(false)`) when the file now holds another build, so a
+    /// newer index saved by another program is never overwritten by an older one.
+    pub fn save_checked(&self, file: &Path, only_own_build: bool) -> Result<bool> {
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir)?;
         }
+        let _lock = SaveLock::acquire(file)?;
+        if only_own_build && file.exists() && saved_build_id(file) != Some(self.build_id) {
+            return Ok(false);
+        }
+        self.write_file(file)?;
+        Ok(true)
+    }
+
+    fn write_file(&self, file: &Path) -> Result<()> {
+        // Tombstones and replaced names are dropped on the way out.
+        let compact = self.compacted();
         // Per-process temp name: the app and the MCP server can save at the same time without
         // writing into each other's half-finished file.
         let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
         {
             let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?);
             w.write_all(MAGIC)?;
-            w.write_all(&self.built.to_le_bytes())?;
-            w.write_all(&self.build_ms.to_le_bytes())?;
-            w.write_all(&(self.roots.len() as u32).to_le_bytes())?;
-            for r in &self.roots {
+            w.write_all(&compact.built.to_le_bytes())?;
+            w.write_all(&compact.build_ms.to_le_bytes())?;
+            w.write_all(&compact.build_id.to_le_bytes())?;
+            w.write_all(&(compact.roots.len() as u32).to_le_bytes())?;
+            for r in &compact.roots {
                 write_str(&mut w, &r.path)?;
                 write_str(&mut w, &r.method)?;
                 w.write_all(&r.entries.to_le_bytes())?;
                 write_str(&mut w, r.error.as_deref().unwrap_or(""))?;
+                let (id, next) = r.journal.map_or((0u64, -1i64), |j| (j.id, j.next_usn));
+                w.write_all(&id.to_le_bytes())?;
+                w.write_all(&next.to_le_bytes())?;
             }
-            w.write_all(&(self.len() as u32).to_le_bytes())?;
-            for i in 0..self.len() {
-                w.write_all(&self.parent[i].to_le_bytes())?;
-                w.write_all(&[self.flags[i]])?;
-                w.write_all(&self.size[i].to_le_bytes())?;
-                w.write_all(&self.mtime[i].to_le_bytes())?;
-                write_str(&mut w, self.name(i as u32))?;
+            w.write_all(&(compact.len() as u32).to_le_bytes())?;
+            for i in 0..compact.len() {
+                w.write_all(&compact.parent[i].to_le_bytes())?;
+                w.write_all(&[compact.flags[i]])?;
+                w.write_all(&compact.size[i].to_le_bytes())?;
+                w.write_all(&compact.mtime[i].to_le_bytes())?;
+                w.write_all(&compact.keys[i].to_le_bytes())?;
+                write_str(&mut w, compact.name(i as u32))?;
             }
             w.flush()?;
         }
@@ -1191,12 +1384,82 @@ impl NameIndex {
         Ok(())
     }
 
+    /// Compacts this index in place for live updates: rebuilds the key maps and carries the renames still waiting
+    /// for their new name over to the new positions.
+    pub fn compact_live(&mut self, maps: &mut Vec<KeyMap>) {
+        let (compact, moved) = self.compacted_with_positions();
+        let mut fresh = compact.key_maps();
+        for (old, new) in maps.iter().zip(fresh.iter_mut()) {
+            for (&key, &i) in &old.pending {
+                if let Some(&j) = moved.get(i as usize).filter(|&&j| j != NONE) {
+                    new.pending.insert(key, j);
+                }
+            }
+        }
+        *self = compact;
+        *maps = fresh;
+    }
+
+    /// A copy without deleted entries and without the text of replaced names (positions change).
+    pub fn compacted(&self) -> NameIndex {
+        self.compacted_with_positions().0
+    }
+
+    /// [`NameIndex::compacted`], and each old position's new one (`NONE` for dropped entries).
+    fn compacted_with_positions(&self) -> (NameIndex, Vec<u32>) {
+        let live = self.live_len();
+        let mut out = NameIndex {
+            roots: self.roots.clone(),
+            built: self.built,
+            build_ms: self.build_ms,
+            build_id: self.build_id,
+            ..Default::default()
+        };
+        out.reserve(live, self.text.len().saturating_sub(self.dead_text));
+        let mut moved = vec![NONE; self.len()];
+        for i in 0..self.len() as u32 {
+            if self.deleted(i) {
+                continue;
+            }
+            let p = self.parent[i as usize];
+            let parent = if p == NONE { NONE } else { moved[p as usize] };
+            if p != NONE && parent == NONE {
+                continue; // under a deleted folder
+            }
+            moved[i as usize] = out.push(
+                self.name(i),
+                parent,
+                self.flags[i as usize],
+                self.size[i as usize],
+                self.mtime[i as usize],
+                self.keys[i as usize],
+            );
+        }
+        (out, moved)
+    }
+
+    /// Share of the table taken by deleted entries or by the text of replaced names, whichever is larger (live
+    /// updates compact the index when it grows).
+    pub fn garbage(&self) -> f64 {
+        if self.is_empty() {
+            return 0.0;
+        }
+        let rows = 1.0 - self.live_len() as f64 / self.len() as f64;
+        let text = if self.text.is_empty() {
+            0.0
+        } else {
+            self.dead_text as f64 / self.text.len() as f64
+        };
+        rows.max(text)
+    }
+
     /// Loads an index saved by [`NameIndex::save`].
     pub fn load(file: &Path) -> Result<NameIndex> {
         let mut r = BufReader::with_capacity(1 << 20, fs::File::open(file)?);
         let mut magic = [0u8; 8];
         r.read_exact(&mut magic)?;
-        if &magic != MAGIC {
+        let v2 = &magic == MAGIC;
+        if !v2 && &magic != MAGIC_V1 {
             return Err(NexusError::Index(
                 "Not a Winhance-FS search index (or an older format)".into(),
             ));
@@ -1206,17 +1469,31 @@ impl NameIndex {
             build_ms: read_u64(&mut r)?,
             ..Default::default()
         };
+        index.build_id = if v2 {
+            read_u64(&mut r)?
+        } else {
+            index.built as u64 // format 1: the build time is all there is
+        };
         let roots = read_u32(&mut r)?;
         for _ in 0..roots {
             let path = read_str(&mut r)?;
             let method = read_str(&mut r)?;
             let entries = read_u64(&mut r)?;
             let error = read_str(&mut r)?;
+            let journal = if v2 {
+                let id = read_u64(&mut r)?;
+                let next = read_i64(&mut r)?;
+                (next >= 0).then_some(Journal { id, next_usn: next })
+            } else {
+                None // format 1 has no file numbers: rebuild for live updates
+            };
             index.roots.push(RootInfo {
                 path,
                 method,
                 entries,
                 error: (!error.is_empty()).then_some(error),
+                journal,
+                journal_error: None,
             });
         }
         let count = read_u32(&mut r)? as usize;
@@ -1229,13 +1506,433 @@ impl NameIndex {
             r.read_exact(&mut flags)?;
             let size = read_u64(&mut r)?;
             let mtime = read_i64(&mut r)?;
+            let key = if v2 { read_u64(&mut r)? } else { 0 };
             let name = read_str(&mut r)?;
             if parent != NONE && parent as usize >= i {
                 return Err(NexusError::Index("Index file is damaged".into()));
             }
-            index.push(&name, parent, flags[0], size, mtime);
+            index.push(&name, parent, flags[0], size, mtime, key);
         }
         Ok(index)
+    }
+}
+
+/// Entries of one root by file reference number (a file with several hard links has several entries).
+#[derive(Default)]
+pub struct KeyMap {
+    by_key: HashMap<u64, Vec<u32>>,
+    /// Renames whose old-name record has been seen but not the new one yet (a read can end between them).
+    pending: HashMap<u64, u32>,
+}
+
+impl KeyMap {
+    fn add(&mut self, key: u64, i: u32) {
+        self.by_key.entry(key).or_default().push(i);
+    }
+
+    fn remove(&mut self, key: u64, i: u32) {
+        if self.pending.get(&key) == Some(&i) {
+            self.pending.remove(&key);
+        }
+        if let Some(v) = self.by_key.get_mut(&key) {
+            v.retain(|&x| x != i);
+            if v.is_empty() {
+                self.by_key.remove(&key);
+            }
+        }
+    }
+
+    fn replace(&mut self, key: u64, old: u32, new: u32) {
+        if self.pending.get(&key) == Some(&old) {
+            self.pending.insert(key, new);
+        }
+        if let Some(v) = self.by_key.get_mut(&key) {
+            for x in v.iter_mut() {
+                if *x == old {
+                    *x = new;
+                }
+            }
+        }
+    }
+
+    fn get(&self, key: u64) -> &[u32] {
+        self.by_key.get(&key).map_or(&[], |v| v.as_slice())
+    }
+}
+
+impl NameIndex {
+    /// One [`KeyMap`] per root (in `roots` order), for applying change-journal records.
+    pub fn key_maps(&self) -> Vec<KeyMap> {
+        let mut maps: Vec<KeyMap> = (0..self.roots.len()).map(|_| KeyMap::default()).collect();
+        let mut root_of = vec![usize::MAX; self.len()];
+        let mut next_root = 0usize;
+        for i in 0..self.len() {
+            let flags = self.flags[i];
+            let r = if flags & FLAG_ROOT != 0 {
+                let r = next_root;
+                next_root += 1;
+                r
+            } else {
+                let p = self.parent[i];
+                if p == NONE {
+                    continue;
+                }
+                root_of[p as usize]
+            };
+            root_of[i] = r;
+            if r < maps.len() && flags & FLAG_DELETED == 0 {
+                maps[r].add(self.keys[i], i as u32);
+            }
+        }
+        maps
+    }
+
+    /// The table position of root number `root_pos`.
+    fn root_index(&self, root_pos: usize) -> Option<u32> {
+        (0..self.len() as u32)
+            .filter(|&i| self.flags[i as usize] & FLAG_ROOT != 0)
+            .nth(root_pos)
+    }
+
+    /// The first live entry of `key` with that parent and name (either can be left open).
+    fn find_entry(
+        &self,
+        map: &KeyMap,
+        key: u64,
+        parent: Option<u32>,
+        name: Option<&str>,
+    ) -> Option<u32> {
+        let candidates = map.get(key);
+        candidates.iter().copied().find(|&i| {
+            !self.deleted(i)
+                && parent.is_none_or(|p| self.parent[i as usize] == p)
+                && name.is_none_or(|n| self.name(i).eq_ignore_ascii_case(n))
+        })
+    }
+
+    /// Marks an entry and everything below it as deleted.
+    fn delete_entry(&mut self, map: &mut KeyMap, i: u32) {
+        let was_dir = self.flags[i as usize] & FLAG_DIR != 0;
+        self.flags[i as usize] |= FLAG_DELETED;
+        map.remove(self.keys[i as usize], i);
+        if was_dir {
+            // Parents come before children, so one forward pass finds the whole subtree.
+            for j in (i + 1)..self.len() as u32 {
+                let p = self.parent[j as usize];
+                if p != NONE && self.deleted(p) && !self.deleted(j) {
+                    self.flags[j as usize] |= FLAG_DELETED;
+                    map.remove(self.keys[j as usize], j);
+                }
+            }
+        }
+    }
+
+    fn rename_entry(&mut self, i: u32, name: &str) {
+        if self.name(i) == name {
+            return;
+        }
+        self.dead_text += self.name_len[i as usize] as usize;
+        self.offsets[i as usize] = self.text.len().min(u32::MAX as usize) as u32;
+        self.name_len[i as usize] = name.len() as u32;
+        self.text.push_str(name);
+    }
+
+    /// Moves entry `i` under `parent`. When the new parent comes later in the table, the entry and its subtree
+    /// are appended again (and the old positions deleted), so parents stay before children.
+    fn move_entry(&mut self, map: &mut KeyMap, i: u32, parent: u32, touched: &mut [u32]) -> u32 {
+        if self.parent[i as usize] == parent {
+            return i;
+        }
+        // A folder cannot be inside itself: a record that says so (out of order, or the index is behind) is
+        // not applied, so every live entry keeps a live parent.
+        // Parents come before children, so each step up goes to a smaller position and the walk always ends,
+        // however deep the tree; a broken order is treated like a cycle and the move is not applied.
+        let mut up = parent;
+        while up != NONE {
+            if up == i {
+                return i;
+            }
+            let next = self.parent[up as usize];
+            if next != NONE && next >= up {
+                return i;
+            }
+            up = next;
+        }
+        if parent < i {
+            self.parent[i as usize] = parent;
+            return i;
+        }
+        let mut subtree = vec![i];
+        let mut inside = vec![false; self.len()];
+        inside[i as usize] = true;
+        for j in (i + 1)..self.len() as u32 {
+            let p = self.parent[j as usize];
+            if p != NONE && inside[p as usize] && !self.deleted(j) {
+                inside[j as usize] = true;
+                subtree.push(j);
+            }
+        }
+        let mut moved: HashMap<u32, u32> = HashMap::with_capacity(subtree.len());
+        for &old in &subtree {
+            let new_parent = if old == i {
+                parent
+            } else {
+                moved[&self.parent[old as usize]]
+            };
+            let name = self.name(old).to_owned();
+            let (flags, size, mtime, key) = (
+                self.flags[old as usize],
+                self.size[old as usize],
+                self.mtime[old as usize],
+                self.keys[old as usize],
+            );
+            let new = self.push(&name, new_parent, flags, size, mtime, key);
+            moved.insert(old, new);
+            map.replace(key, old, new);
+            self.flags[old as usize] |= FLAG_DELETED;
+        }
+        // Sizes waiting to be read again follow their entries to the new positions.
+        for t in touched.iter_mut() {
+            if let Some(&new) = moved.get(t) {
+                *t = new;
+            }
+        }
+        moved[&i]
+    }
+
+    /// Applies change-journal records to root number `root_pos` (drive roots read from the drive table).
+    /// Returns how many records changed the index. Sizes and times of created or written files are read
+    /// from the disk afterwards.
+    pub fn apply_changes(
+        &mut self,
+        root_pos: usize,
+        map: &mut KeyMap,
+        changes: &[UsnChange],
+    ) -> usize {
+        let Some(root_idx) = self.root_index(root_pos) else {
+            return 0;
+        };
+        let root_key = self.keys[root_idx as usize];
+        let mut applied = 0usize;
+        let mut touched: Vec<u32> = Vec::new();
+        for c in changes {
+            let parent = if c.parent == root_key {
+                Some(root_idx)
+            } else {
+                self.find_entry(map, c.parent, None, None)
+                    .filter(|&p| self.flags[p as usize] & FLAG_DIR != 0)
+            };
+            if c.reason & usn::REASON_FILE_DELETE != 0 {
+                if let Some(i) = self
+                    .find_entry(map, c.frn, parent, Some(&c.name))
+                    .or_else(|| self.find_entry(map, c.frn, None, None))
+                {
+                    self.delete_entry(map, i);
+                    applied += 1;
+                }
+                continue;
+            }
+            if c.reason & usn::REASON_RENAME_OLD_NAME != 0 {
+                if let Some(i) = self.find_entry(map, c.frn, parent, Some(&c.name)) {
+                    map.pending.insert(c.frn, i); // kept across reads until the new name arrives
+                }
+                continue;
+            }
+            let structural = usn::REASON_FILE_CREATE | usn::REASON_RENAME_NEW_NAME;
+            if c.reason & usn::REASON_HARD_LINK_CHANGE != 0 && c.reason & structural == 0 {
+                // The same reason is used for a link added and a link removed: the disk says which.
+                if c.reason & usn::REASON_CLOSE == 0 {
+                    if let Some(parent) = parent {
+                        applied += self.reconcile_link(map, c, parent, &mut touched);
+                    }
+                }
+                continue;
+            }
+            if c.reason & structural != 0 {
+                let Some(parent) = parent else {
+                    // Moved somewhere the index does not cover (or under a folder it skipped).
+                    if let Some(i) = map.pending.remove(&c.frn) {
+                        self.delete_entry(map, i);
+                        applied += 1;
+                    }
+                    continue;
+                };
+                if let Some(same) = self.find_entry(map, c.frn, Some(parent), Some(&c.name)) {
+                    // Already there (a repeat at close, or a change the drive table already showed).
+                    touched.push(same);
+                    map.pending.remove(&c.frn);
+                    continue;
+                }
+                let existing = map
+                    .pending
+                    .remove(&c.frn)
+                    .filter(|&i| !self.deleted(i))
+                    .or_else(|| {
+                        // Without the old name only a file with one name can be identified safely.
+                        let links = map.get(c.frn);
+                        (c.reason & usn::REASON_FILE_CREATE == 0 && links.len() == 1)
+                            .then(|| links[0])
+                            .filter(|&i| !self.deleted(i))
+                    });
+                let i = match existing {
+                    Some(i) => {
+                        self.rename_entry(i, &c.name);
+                        self.move_entry(map, i, parent, &mut touched)
+                    }
+                    None => {
+                        let mut flags = FLAG_NO_STAT;
+                        if c.attrs & ATTR_DIRECTORY != 0 {
+                            flags |= FLAG_DIR;
+                        }
+                        let i = self.push(&c.name, parent, flags, 0, UNKNOWN_TIME, c.frn);
+                        map.add(c.frn, i);
+                        i
+                    }
+                };
+                self.set_attributes(i, c.attrs);
+                touched.push(i);
+                applied += 1;
+                continue;
+            }
+            if c.reason & (usn::REASON_DATA | usn::REASON_BASIC_INFO_CHANGE) != 0 {
+                for &i in map.get(c.frn) {
+                    if !self.deleted(i) {
+                        touched.push(i);
+                    }
+                }
+                if let Some(&i) = map.get(c.frn).first() {
+                    self.set_attributes(i, c.attrs);
+                }
+            }
+        }
+        touched.sort_unstable();
+        touched.dedup();
+        for i in touched {
+            self.refresh_stat(i);
+        }
+        if applied > 0 || !changes.is_empty() {
+            self.totals = OnceLock::new();
+        }
+        applied
+    }
+
+    /// A hard link was added or removed: the name is indexed for this file only while it names this file on the
+    /// disk (same file reference number). When the disk cannot be asked, nothing changes.
+    fn reconcile_link(
+        &mut self,
+        map: &mut KeyMap,
+        c: &UsnChange,
+        parent: u32,
+        touched: &mut Vec<u32>,
+    ) -> usize {
+        let path = format!(
+            "{}\\{}",
+            self.full_path(parent).trim_end_matches('\\'),
+            c.name
+        );
+        let ours = match usn::file_reference(&path) {
+            Ok(Some(frn)) => frn == c.frn,
+            Ok(None) => false,  // no such name
+            Err(_) => return 0, // unknown: leave the index as it is
+        };
+        match (
+            self.find_entry(map, c.frn, Some(parent), Some(&c.name)),
+            ours,
+        ) {
+            (Some(i), false) => {
+                self.delete_entry(map, i); // removed, or the name now belongs to another file
+                1
+            }
+            (None, true) => {
+                let i = self.push(&c.name, parent, FLAG_NO_STAT, 0, UNKNOWN_TIME, c.frn);
+                map.add(c.frn, i);
+                self.set_attributes(i, c.attrs);
+                touched.push(i);
+                1
+            }
+            _ => 0, // already as on the disk (replayed, or seen when the drive table was read)
+        }
+    }
+
+    fn set_attributes(&mut self, i: u32, attrs: u32) {
+        let f = &mut self.flags[i as usize];
+        *f &= !(FLAG_HIDDEN | FLAG_SYSTEM);
+        if attrs & ATTR_HIDDEN != 0 {
+            *f |= FLAG_HIDDEN;
+        }
+        if attrs & ATTR_SYSTEM != 0 {
+            *f |= FLAG_SYSTEM;
+        }
+    }
+
+    /// Reads a file's size and modified time from the disk (after it was created or written).
+    fn refresh_stat(&mut self, i: u32) {
+        if self.deleted(i) {
+            return;
+        }
+        match fs::symlink_metadata(long_path(&self.full_path(i))) {
+            Ok(meta) => {
+                let is_dir = self.flags[i as usize] & FLAG_DIR != 0;
+                self.size[i as usize] = if is_dir { 0 } else { meta.len() };
+                self.mtime[i as usize] = meta.modified().map(to_unix).unwrap_or(UNKNOWN_TIME);
+                self.flags[i as usize] &= !FLAG_NO_STAT;
+            }
+            Err(_) => self.flags[i as usize] |= FLAG_NO_STAT,
+        }
+    }
+}
+
+/// A new, practically unique build identity.
+fn new_build_id() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    h.write_u32(std::process::id());
+    h.finish().max(1)
+}
+
+/// The build identity in a saved index file's header (format 2), or None.
+pub fn saved_build_id(file: &Path) -> Option<u64> {
+    let mut f = fs::File::open(file).ok()?;
+    let mut header = [0u8; 32];
+    f.read_exact(&mut header).ok()?;
+    (&header[0..8] == MAGIC).then(|| u64::from_le_bytes(header[24..32].try_into().unwrap()))
+}
+
+/// An exclusive lock (a `.lock` file next to the index, opened without sharing) held while an index file is
+/// checked and replaced, by every process that saves it.
+struct SaveLock(#[allow(dead_code)] fs::File);
+
+impl SaveLock {
+    fn acquire(file: &Path) -> Result<SaveLock> {
+        let path = file.with_extension("lock");
+        let mut tries = 0;
+        loop {
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create(true).truncate(false);
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.share_mode(0);
+            }
+            match options.open(&path) {
+                Ok(f) => return Ok(SaveLock(f)),
+                Err(e) if tries < 100 => {
+                    let _ = e;
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => {
+                    return Err(NexusError::Index(format!(
+                        "the index file is being saved by another program ({e})"
+                    )))
+                }
+            }
+        }
     }
 }
 
@@ -1626,6 +2323,545 @@ mod tests {
         dir
     }
 
+    /// A drive-table index of a pretend drive `Q:\` (nothing on it exists, so sizes stay unknown).
+    fn drive(records: &[(u64, u64, &str, bool)]) -> NameIndex {
+        let mut index = NameIndex::default();
+        let raw = records
+            .iter()
+            .map(|&(key, parent, name, dir)| Raw {
+                key,
+                parent,
+                name: name.into(),
+                attrs: if dir { ATTR_DIRECTORY } else { 0 },
+                size: if dir { 0 } else { 7 },
+                mtime: 0,
+                stat: true,
+            })
+            .collect();
+        index.add_tree(r"Q:\", raw, 5);
+        index.roots.push(RootInfo {
+            path: r"Q:\".into(),
+            method: "mft".into(),
+            entries: records.len() as u64,
+            error: None,
+            journal_error: None,
+            journal: Some(Journal {
+                id: 9,
+                next_usn: 100,
+            }),
+        });
+        index
+    }
+
+    fn change(frn: u64, parent: u64, reason: u32, name: &str, dir: bool) -> UsnChange {
+        UsnChange {
+            frn,
+            parent,
+            reason,
+            attrs: if dir { ATTR_DIRECTORY } else { 0 },
+            name: name.into(),
+        }
+    }
+
+    fn paths(index: &NameIndex) -> Vec<String> {
+        let mut all: Vec<String> = (0..index.len() as u32)
+            .filter(|&i| !index.deleted(i) && index.flags[i as usize] & FLAG_ROOT == 0)
+            .map(|i| index.full_path(i))
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn live_changes_create_rename_move_delete_and_survive_save_and_load() {
+        use usn::*;
+        let mut index = drive(&[
+            (100, 5, "Users", true),
+            (101, 100, "alice", true),
+            (102, 101, "notes.txt", false),
+            (103, 5, "old.log", false),
+        ]);
+        let mut maps = index.key_maps();
+        let applied = index.apply_changes(
+            0,
+            &mut maps[0],
+            &[
+                change(200, 5, REASON_FILE_CREATE, "Projects", true),
+                change(201, 200, REASON_FILE_CREATE, "plan.md", false),
+                change(102, 101, REASON_RENAME_OLD_NAME, "notes.txt", false),
+                change(102, 101, REASON_RENAME_NEW_NAME, "todo.txt", false),
+                // alice moves into a folder created after her: her subtree is appended again
+                change(101, 100, REASON_RENAME_OLD_NAME, "alice", true),
+                change(101, 200, REASON_RENAME_NEW_NAME, "alice", true),
+                change(103, 5, REASON_FILE_DELETE | REASON_CLOSE, "old.log", false),
+                // repeats written when the last handle closes change nothing
+                change(
+                    201,
+                    200,
+                    REASON_FILE_CREATE | REASON_DATA | REASON_CLOSE,
+                    "plan.md",
+                    false,
+                ),
+                change(
+                    102,
+                    101,
+                    REASON_RENAME_NEW_NAME | REASON_CLOSE,
+                    "todo.txt",
+                    false,
+                ),
+                // outside what the index covers (a folder it skipped): ignored
+                change(300, 999, REASON_FILE_CREATE, "ghost.txt", false),
+            ],
+        );
+        assert_eq!(applied, 5, "two creates, a rename, a move and a delete");
+        assert_eq!(
+            paths(&index),
+            vec![
+                r"Q:\Projects",
+                r"Q:\Projects\alice",
+                r"Q:\Projects\alice\todo.txt",
+                r"Q:\Projects\plan.md",
+                r"Q:\Users",
+            ]
+        );
+        assert_eq!(index.file_count(), 2);
+        assert_eq!(index.folder_count(), 3);
+        for (i, &p) in index.parent.iter().enumerate() {
+            assert!(
+                p == NONE || (p as usize) < i,
+                "parents stay before children"
+            );
+        }
+        let found = index.search(&Query::parse("todo"), 10);
+        assert_eq!(found.total, 1);
+        assert_eq!(found.results[0].path, r"Q:\Projects\alice\todo.txt");
+        assert!(index
+            .search(&Query::parse("old.log"), 10)
+            .results
+            .is_empty());
+        assert!(index.search(&Query::parse("notes"), 10).results.is_empty());
+        assert!(index.garbage() > 0.0);
+
+        // Hard-link records are checked against the disk (Windows only: elsewhere the lookup fails and changes
+        // nothing, which the real-file test covers on Windows).
+        if cfg!(windows) {
+            // Hard-link records say "added or removed" with one reason: the disk decides. Nothing of this pretend drive
+            // exists, so a link reported as added is not indexed, and an indexed name reported as changed goes.
+            index.apply_changes(
+                0,
+                &mut maps[0],
+                &[change(
+                    201,
+                    100,
+                    REASON_HARD_LINK_CHANGE,
+                    "plan link.md",
+                    false,
+                )],
+            );
+            assert!(!paths(&index).contains(&r"Q:\Users\plan link.md".to_string()));
+            index.apply_changes(
+                0,
+                &mut maps[0],
+                &[change(201, 200, REASON_HARD_LINK_CHANGE, "plan.md", false)],
+            );
+            assert!(!paths(&index).contains(&r"Q:\Projects\plan.md".to_string()));
+            index.apply_changes(
+                0,
+                &mut maps[0],
+                &[change(201, 200, REASON_FILE_CREATE, "plan.md", false)],
+            );
+        }
+
+        // Deleting a folder deletes what is below it.
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(
+                101,
+                200,
+                REASON_FILE_DELETE | REASON_CLOSE,
+                "alice",
+                true,
+            )],
+        );
+        assert_eq!(
+            paths(&index),
+            vec![r"Q:\Projects", r"Q:\Projects\plan.md", r"Q:\Users"]
+        );
+
+        // Saved compacted (format 2, with file numbers and the journal position) and loaded again.
+        index.roots[0].journal = Some(Journal {
+            id: 9,
+            next_usn: 555,
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("index.bin");
+        index.save(&file).unwrap();
+        let mut loaded = NameIndex::load(&file).unwrap();
+        assert_eq!(paths(&loaded), paths(&index));
+        assert_eq!(
+            loaded.len(),
+            loaded.live_len(),
+            "deleted entries are not saved"
+        );
+        assert_eq!(
+            loaded.roots[0].journal,
+            Some(Journal {
+                id: 9,
+                next_usn: 555
+            })
+        );
+        let mut maps = loaded.key_maps();
+        loaded.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(
+                201,
+                200,
+                REASON_FILE_DELETE | REASON_CLOSE,
+                "plan.md",
+                false,
+            )],
+        );
+        assert_eq!(paths(&loaded), vec![r"Q:\Projects", r"Q:\Users"]);
+        let compact = loaded.compacted();
+        assert_eq!(paths(&compact), paths(&loaded));
+        assert_eq!(compact.garbage(), 0.0);
+    }
+
+    #[test]
+    fn live_renames_split_across_reads_and_impossible_moves_keep_the_tree_whole() {
+        use usn::*;
+        let mut index = drive(&[
+            (100, 5, "Docs", true),
+            (101, 100, "Sub", true),
+            (102, 101, "a.txt", false),
+            (103, 5, "x.txt", false),
+            (103, 100, "x link.txt", false), // a second name (hard link) of the same file
+        ]);
+        let mut maps = index.key_maps();
+        // The old name arrives at the end of one read, the new name at the start of the next.
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(
+                103,
+                100,
+                REASON_RENAME_OLD_NAME,
+                "x link.txt",
+                false,
+            )],
+        );
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(
+                103,
+                100,
+                REASON_RENAME_NEW_NAME,
+                "renamed link.txt",
+                false,
+            )],
+        );
+        let all = paths(&index);
+        assert!(
+            all.contains(&r"Q:\x.txt".to_string()),
+            "the other link keeps its name: {all:?}"
+        );
+        assert!(
+            all.contains(&r"Q:\Docs\renamed link.txt".to_string()),
+            "{all:?}"
+        );
+
+        // A folder "moved into its own subfolder" (out-of-order records) is not applied.
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(100, 101, REASON_RENAME_NEW_NAME, "Docs", true)],
+        );
+        for (i, &p) in index.parent.iter().enumerate() {
+            if index.flags[i] & FLAG_DELETED == 0 && p != NONE {
+                assert!(
+                    index.flags[p as usize] & FLAG_DELETED == 0,
+                    "live entries keep live parents"
+                );
+            }
+        }
+        assert!(paths(&index).contains(&r"Q:\Docs\Sub\a.txt".to_string()));
+
+        // Renames alone (no deleted rows) still count as garbage, so the text gets compacted.
+        for n in 0..50 {
+            index.apply_changes(
+                0,
+                &mut maps[0],
+                &[change(
+                    102,
+                    101,
+                    REASON_RENAME_NEW_NAME,
+                    &format!("name-{n}.txt"),
+                    false,
+                )],
+            );
+        }
+        assert!(index.garbage() > 0.2, "{}", index.garbage());
+        let compact = index.compacted();
+        assert_eq!(paths(&compact), paths(&index));
+        assert_eq!(compact.garbage(), 0.0);
+        assert_eq!(compact.build_id, index.build_id);
+    }
+
+    #[test]
+    fn size_groups_over_several_folders_report_missing_ones_and_scoped_completeness() {
+        let dir = tempfile::tempdir().unwrap();
+        for d in ["a", "b", "c"] {
+            fs::create_dir(dir.path().join(d)).unwrap();
+        }
+        fs::write(dir.path().join("a").join("one.bin"), vec![1u8; 300]).unwrap();
+        fs::write(dir.path().join("b").join("two.bin"), vec![2u8; 300]).unwrap();
+        fs::write(dir.path().join("c").join("three.bin"), vec![3u8; 300]).unwrap();
+        fs::write(dir.path().join("a").join("empty1"), b"").unwrap();
+        fs::write(dir.path().join("b").join("empty2"), b"").unwrap();
+        let index = build(dir.path());
+        let a = dir.path().join("a").to_string_lossy().into_owned();
+        let b = dir.path().join("b").to_string_lossy().into_owned();
+
+        let two = index
+            .size_groups(&[a.clone(), b.clone(), r"Z:\nope".into()], 1, 10, 10)
+            .unwrap();
+        assert_eq!(
+            two.total_groups, 1,
+            "the pair across a and b; c is not asked for"
+        );
+        assert_eq!(two.groups[0].count, 2);
+        assert_eq!(two.missing, vec![r"Z:\nope".to_string()]);
+        assert!(two.complete);
+        let with_empty = index.size_groups(&[a, b], 0, 10, 10).unwrap();
+        assert_eq!(
+            with_empty.total_groups, 2,
+            "a minimum of 0 includes empty files"
+        );
+    }
+
+    #[test]
+    fn a_checkpoint_never_overwrites_another_build() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("f.txt"), "x").unwrap();
+        let file = dir.path().join("idx").join("index.bin");
+        let mine = build(dir.path());
+        mine.save(&file).unwrap();
+        assert_eq!(saved_build_id(&file), Some(mine.build_id));
+        assert!(
+            mine.save_checked(&file, true).unwrap(),
+            "my own build: saved"
+        );
+
+        let theirs = build(dir.path());
+        assert_ne!(
+            theirs.build_id, mine.build_id,
+            "two builds, even in the same second"
+        );
+        theirs.save(&file).unwrap();
+        assert!(
+            !mine.save_checked(&file, true).unwrap(),
+            "someone else's build: left alone"
+        );
+        assert_eq!(saved_build_id(&file), Some(theirs.build_id));
+        assert_eq!(NameIndex::load(&file).unwrap().build_id, theirs.build_id);
+    }
+
+    #[test]
+    #[cfg(windows)] // file reference numbers are an NTFS feature
+    fn hard_link_records_follow_the_file_on_disk_not_just_the_name() {
+        use usn::*;
+        let dir = tempfile::tempdir().unwrap();
+        let root = format!("{}\\", dir.path().to_string_lossy().trim_end_matches('\\'));
+        let c = dir.path().join("c.txt");
+        let a = dir.path().join("a.txt");
+        fs::write(&c, "c").unwrap();
+        fs::write(&a, "a").unwrap();
+        let frn = |p: &Path| file_reference(p.to_str().unwrap()).unwrap().unwrap();
+        let (fc, fa) = (frn(&c), frn(&a));
+        let raw = |key: u64, name: &str| Raw {
+            key,
+            parent: 5,
+            name: name.into(),
+            attrs: 0,
+            size: 1,
+            mtime: 0,
+            stat: true,
+        };
+        let mut index = NameIndex::default();
+        index.add_tree(
+            &root,
+            vec![raw(fc, "c.txt"), raw(fa, "a.txt"), raw(fc, "bad<name>.txt")],
+            5,
+        );
+        index.roots.push(RootInfo {
+            path: root.clone(),
+            method: "mft".into(),
+            entries: 3,
+            error: None,
+            journal: None,
+            journal_error: None,
+        });
+        let mut maps = index.key_maps();
+        let names = |index: &NameIndex| -> Vec<String> {
+            let mut v: Vec<String> = (0..index.len() as u32)
+                .filter(|&i| !index.deleted(i) && index.flags[i as usize] & FLAG_ROOT == 0)
+                .map(|i| index.name(i).to_string())
+                .collect();
+            v.sort();
+            v
+        };
+
+        // a.txt now names another file: the old file's link is gone.
+        fs::rename(&a, dir.path().join("a-old.txt")).unwrap(); // the old file lives on elsewhere
+        fs::write(&a, "another file").unwrap();
+        assert_ne!(frn(&a), fa);
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(fa, 5, REASON_HARD_LINK_CHANGE, "a.txt", false)],
+        );
+        assert!(!names(&index).contains(&"a.txt".to_string()));
+
+        // A real new link of c.txt is added.
+        fs::hard_link(&c, dir.path().join("b.txt")).unwrap();
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(fc, 5, REASON_HARD_LINK_CHANGE, "b.txt", false)],
+        );
+        assert!(names(&index).contains(&"b.txt".to_string()));
+
+        // A name the disk cannot be asked about stays as it was.
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(
+                fc,
+                5,
+                REASON_HARD_LINK_CHANGE,
+                "bad<name>.txt",
+                false,
+            )],
+        );
+        assert!(names(&index).contains(&"bad<name>.txt".to_string()));
+    }
+
+    #[test]
+    fn a_rename_waiting_for_its_new_name_survives_compaction() {
+        use usn::*;
+        let mut index = drive(&[
+            (100, 5, "Docs", true),
+            (103, 5, "x.txt", false),
+            (103, 100, "x link.txt", false),
+            (104, 5, "gone.txt", false),
+        ]);
+        let mut maps = index.key_maps();
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[
+                change(104, 5, REASON_FILE_DELETE | REASON_CLOSE, "gone.txt", false),
+                change(103, 100, REASON_RENAME_OLD_NAME, "x link.txt", false),
+            ],
+        );
+        index.compact_live(&mut maps); // between the two records
+        assert_eq!(index.garbage(), 0.0);
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(
+                103,
+                100,
+                REASON_RENAME_NEW_NAME,
+                "renamed link.txt",
+                false,
+            )],
+        );
+        let all = paths(&index);
+        assert!(all.contains(&r"Q:\x.txt".to_string()), "{all:?}");
+        assert!(
+            all.contains(&r"Q:\Docs\renamed link.txt".to_string()),
+            "{all:?}"
+        );
+        assert!(!all.contains(&r"Q:\Docs\x link.txt".to_string()), "{all:?}");
+    }
+
+    #[test]
+    fn a_move_into_its_own_subtree_is_refused_at_any_depth() {
+        use usn::*;
+        // A folder chain 5,000 levels deep under "top".
+        let mut records = vec![(100u64, 5u64, "top".to_string(), true)];
+        for level in 1..=5000u64 {
+            records.push((100 + level, 100 + level - 1, format!("d{level}"), true));
+        }
+        let refs: Vec<(u64, u64, &str, bool)> = records
+            .iter()
+            .map(|(k, p, n, d)| (*k, *p, n.as_str(), *d))
+            .collect();
+        let mut index = drive(&refs);
+        let mut maps = index.key_maps();
+        let before = index.live_len();
+        index.apply_changes(
+            0,
+            &mut maps[0],
+            &[change(100, 5100, REASON_RENAME_NEW_NAME, "top", true)],
+        );
+        assert_eq!(index.live_len(), before, "nothing was moved or deleted");
+        let deepest = (0..index.len() as u32)
+            .find(|&i| index.name(i) == "d5000")
+            .unwrap();
+        // Every level still reaches the root through live parents.
+        let (mut up, mut levels) = (deepest, 0);
+        while index.flags[up as usize] & FLAG_ROOT == 0 {
+            assert!(!index.deleted(up));
+            up = index.parent[up as usize];
+            levels += 1;
+        }
+        assert_eq!(levels, 5001);
+        assert_eq!(
+            index.compacted().live_len(),
+            before,
+            "compaction keeps the whole chain"
+        );
+    }
+
+    #[test]
+    fn format_1_index_files_still_load_without_live_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("v1.bin");
+        let mut b: Vec<u8> = Vec::new();
+        let s = |b: &mut Vec<u8>, t: &str| {
+            b.extend((t.len() as u32).to_le_bytes());
+            b.extend(t.as_bytes());
+        };
+        b.extend(MAGIC_V1);
+        b.extend(1_700_000_000i64.to_le_bytes());
+        b.extend(12u64.to_le_bytes());
+        b.extend(1u32.to_le_bytes());
+        s(&mut b, r"Q:\");
+        s(&mut b, "mft");
+        b.extend(1u64.to_le_bytes());
+        s(&mut b, "");
+        b.extend(2u32.to_le_bytes());
+        for (parent, flags, name) in [(NONE, FLAG_DIR | FLAG_ROOT, r"Q:\"), (0, 0, "a.txt")] {
+            b.extend(parent.to_le_bytes());
+            b.push(flags);
+            b.extend(5u64.to_le_bytes());
+            b.extend(0i64.to_le_bytes());
+            s(&mut b, name);
+        }
+        fs::write(&file, b).unwrap();
+        let index = NameIndex::load(&file).unwrap();
+        assert_eq!(paths(&index), vec![r"Q:\a.txt"]);
+        assert_eq!(
+            index.roots[0].journal, None,
+            "no file numbers: rebuild for live updates"
+        );
+    }
+
     fn build(dir: &Path) -> NameIndex {
         NameIndex::build(
             &[dir.to_string_lossy().into_owned()],
@@ -1824,6 +3060,50 @@ mod tests {
         assert_eq!(parse_date_filter(">7d", now).unwrap().0, i64::MIN);
         assert_eq!(parse_date_filter("7d", now).unwrap().1, i64::MAX);
         assert!(parse_date_filter("2024-13", now).is_none());
+    }
+
+    #[test]
+    fn size_groups_find_same_size_files_most_waste_first() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("a.bin"), vec![1u8; 3000]).unwrap();
+        std::fs::write(dir.path().join("sub").join("b.bin"), vec![2u8; 3000]).unwrap();
+        std::fs::write(dir.path().join("c.bin"), vec![3u8; 10]).unwrap();
+        std::fs::write(dir.path().join("d.bin"), vec![4u8; 10]).unwrap();
+        std::fs::write(dir.path().join("e.bin"), vec![5u8; 10]).unwrap();
+        std::fs::write(dir.path().join("lonely.bin"), vec![6u8; 7000]).unwrap();
+        let index = build(dir.path());
+
+        let all = index.size_groups(&[], 1, 10, 10).unwrap();
+        assert_eq!(all.total_groups, 2);
+        assert_eq!(all.total_files, 5);
+        assert_eq!(all.groups[0].size, 3000, "3000 wasted beats 2 x 10");
+        assert_eq!(all.groups[0].count, 2);
+        assert_eq!(all.groups[1].count, 3);
+        assert!(all.groups[0].paths.iter().any(|p| p.ends_with("b.bin")));
+
+        assert_eq!(index.size_groups(&[], 100, 10, 10).unwrap().total_groups, 1);
+        let capped = index.size_groups(&[], 1, 1, 2).unwrap();
+        assert_eq!(capped.groups.len(), 1);
+        let small = index.size_groups(&[], 1, 10, 2).unwrap();
+        assert_eq!(
+            small.groups[1].paths.len(),
+            2,
+            "paths are capped, count is not"
+        );
+        assert_eq!(small.groups[1].count, 3);
+
+        let sub = dir.path().join("sub").to_string_lossy().into_owned();
+        assert_eq!(
+            index
+                .size_groups(std::slice::from_ref(&sub), 1, 10, 10)
+                .unwrap()
+                .total_groups,
+            0
+        );
+        assert!(index
+            .size_groups(&[r"Z:\no\such".to_string()], 1, 10, 10)
+            .is_err());
     }
 
     #[test]

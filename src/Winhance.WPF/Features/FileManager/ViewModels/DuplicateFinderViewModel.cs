@@ -69,6 +69,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private SizeOption _selectedSize = SizeOptions[1];
 
+        /// <summary>
+        /// 1.9.0: use the search index instead of walking folders: whole indexed drives when no folder is listed,
+        /// otherwise only the listed folders; only files sharing a size are read.
+        /// </summary>
+        [ObservableProperty]
+        private bool _useIndex;
+
         [ObservableProperty]
         private KeepRule _selectedRule = KeepRules[0];
 
@@ -180,11 +187,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (!string.IsNullOrWhiteSpace(NewFolder))
             {
                 AddFolder();
+                if (!string.IsNullOrWhiteSpace(NewFolder))
+                {
+                    return; // the typed folder could not be added (the message says why); do not search elsewhere
+                }
             }
 
-            if (Folders.Count == 0)
+            if (Folders.Count == 0 && !UseIndex)
             {
-                StatusMessage = "Add a folder to search first";
+                StatusMessage = "Add a folder to search first, or tick 'Use the search index' to search whole drives";
                 return;
             }
 
@@ -217,7 +228,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             try
             {
                 var folders = Folders.ToList();
-                var result = await Task.Run(() => _finder.ScanForDuplicatesAsync(folders, options, progress, ct), ct);
+                var result = UseIndex
+                    ? await Task.Run(() => _finder.ScanIndexAsync(folders, options, progress, ct), ct)
+                    : await Task.Run(() => _finder.ScanForDuplicatesAsync(folders, options, progress, ct), ct);
                 var index = 0;
                 foreach (var group in result.Groups)
                 {
@@ -238,6 +251,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     : result.Groups.Count == 0
                         ? $"Checked {result.TotalFilesScanned:N0} files: no duplicates found."
                         : $"Checked {result.TotalFilesScanned:N0} files in {result.ScanDuration.TotalSeconds:0.0}s. Choose a keep rule and click Mark, or tick copies yourself.";
+                if (result.Notes.Count > 0)
+                {
+                    StatusMessage += " " + string.Join(" ", result.Notes);
+                }
+
                 FilesView.Refresh();
             }
             catch (OperationCanceledException)

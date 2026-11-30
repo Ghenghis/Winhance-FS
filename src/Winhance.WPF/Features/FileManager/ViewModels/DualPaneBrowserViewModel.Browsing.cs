@@ -22,15 +22,22 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// A class, not a record: WPF keys the accessibility peers of list items by item equality, so a rebuilt list of
     /// equal records would keep peers that point at discarded buttons (invisible to screen readers and UI tests).
     /// </remarks>
-    public sealed class QuickAccessItem(string name, string path, string icon, bool isFavorite)
+    public sealed class QuickAccessItem(string name, string path, string icon, bool isFavorite, string? query = null)
     {
         public string Name { get; } = name;
 
+        /// <summary>Gets the folder, or for a saved search its query (shown as the tooltip).</summary>
         public string Path { get; } = path;
 
         public string Icon { get; } = icon;
 
         public bool IsFavorite { get; } = isFavorite;
+
+        /// <summary>Gets the query of a saved search; null for folders and drives.</summary>
+        public string? Query { get; } = query;
+
+        /// <summary>Gets a value indicating whether the user can remove the item (pinned folders, saved searches).</summary>
+        public bool CanRemove => IsFavorite || Query != null;
 
         public override string ToString() => Name;
     }
@@ -99,6 +106,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public string DateHeader => Header("Date", "Modified");
 
         private INexusIndexerService? Indexer => _indexer ??= _serviceProvider?.GetService<INexusIndexerService>();
+
+        private ISavedSearchStore? _savedSearches;
+        private bool _watchingSavedSearches;
 
         private string Header(string column, string label) =>
             SortColumn == column ? $"{label} {(SortAscending ? "▲" : "▼")}" : label;
@@ -240,12 +250,26 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private void TogglePreview() => IsPreviewVisible = !IsPreviewVisible;
 
-        /// <summary>Opens a Quick Access location in the active pane.</summary>
+        /// <summary>Opens quick search with a query (replaced in tests).</summary>
+        internal Action<string> OpenQuickSearch { get; set; } = Services.QuickSearchLauncher.Show;
+
+        /// <summary>Uses a saved-search store (tests pass one directly; the app gets it from the service provider).</summary>
+        public void UseSavedSearches(ISavedSearchStore? store) => _savedSearches = store;
+
+        private ISavedSearchStore? SavedSearches => _savedSearches ??= _serviceProvider?.GetService<ISavedSearchStore>();
+
+        /// <summary>Opens a Quick Access location in the active pane; a saved search opens in quick search.</summary>
         [RelayCommand]
         private async Task OpenQuickAccessAsync(QuickAccessItem? item)
         {
             if (item == null)
             {
+                return;
+            }
+
+            if (item.Query != null)
+            {
+                OpenQuickSearch(item.Query);
                 return;
             }
 
@@ -292,14 +316,39 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             BuildQuickAccess();
         }
 
+        /// <summary>Removes a pinned folder or a saved search from Quick Access.</summary>
+        [RelayCommand]
+        private void RemoveQuickAccess(QuickAccessItem? item)
+        {
+            if (item?.Query != null)
+            {
+                SavedSearches?.Remove(item.Query);
+                StatusMessage = $"Removed the search \"{item.Name}\" from Quick Access";
+            }
+            else if (item is { IsFavorite: true } && _favoritesService?.GetFavoriteByPath(item.Path) is { } favorite)
+            {
+                _favoritesService.RemoveFavorite(favorite);
+                _ = _favoritesService.SaveAsync();
+                StatusMessage = $"Removed {item.Path} from Quick Access";
+            }
+
+            BuildQuickAccess();
+        }
+
         /// <summary>Rebuilds <see cref="QuickAccessItems"/>.</summary>
         public void BuildQuickAccess()
         {
+            if (!_watchingSavedSearches && SavedSearches is { } store)
+            {
+                _watchingSavedSearches = true;
+                store.Changed += (_, _) => OnUi(BuildQuickAccess); // pinned from quick search
+            }
+
             QuickAccessItems.Clear();
             void Add(string name, string? path, string icon, bool favorite = false)
             {
                 if (!string.IsNullOrEmpty(path) && Directory.Exists(path) &&
-                    !QuickAccessItems.Any(q => string.Equals(q.Path, path, StringComparison.OrdinalIgnoreCase)))
+                    !QuickAccessItems.Any(q => q.Query == null && string.Equals(q.Path, path, StringComparison.OrdinalIgnoreCase)))
                 {
                     QuickAccessItems.Add(new QuickAccessItem(name, path, icon, favorite));
                 }
@@ -320,6 +369,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 {
                     Add(string.IsNullOrEmpty(fav.Name) ? Path.GetFileName(fav.Path) : fav.Name, fav.Path, "Star", favorite: true);
                 }
+            }
+
+            foreach (var search in SavedSearches?.All ?? Array.Empty<SavedSearch>())
+            {
+                QuickAccessItems.Add(new QuickAccessItem(search.Name, search.Query, "Magnify", isFavorite: false, query: search.Query));
             }
 
             foreach (var drive in Drives)

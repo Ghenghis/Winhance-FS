@@ -61,6 +61,7 @@
           <TextBlock Text="Only types:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
           <TextBox Text="{Binding Extensions, UpdateSourceTrigger=PropertyChanged}" Width="150" Height="28" VerticalContentAlignment="Center" Margin="0,0,14,0" AutomationProperties.Name="Only these file types" ToolTip="Optional, e.g. jpg, png, mp4. Empty = all files" />
           <CheckBox Content="Include hidden files" IsChecked="{Binding IncludeHidden}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="System files are always skipped" />
+          <CheckBox Content="Use the search index" IsChecked="{Binding UseIndex}" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Use the search index" ToolTip="Much faster on whole drives: file sizes come from the search index, only files that share a size are read. With no folder listed, every indexed drive is searched." />
         </WrapPanel>
 
         <StackPanel Grid.Row="0" Grid.RowSpan="3" Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Top" MinWidth="230">

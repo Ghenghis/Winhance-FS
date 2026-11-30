@@ -34,13 +34,10 @@ namespace Winhance.WPF.Features.FileManager.Services
 
         private static string _hint = string.Empty;
         private readonly HwndSource _source;
-        private readonly Func<QuickSearchWindow> _createWindow;
-        private QuickSearchWindow? _window;
 
-        private QuickSearchHotkey(HwndSource source, Func<QuickSearchWindow> createWindow, string gesture)
+        private QuickSearchHotkey(HwndSource source, string gesture)
         {
             _source = source;
-            _createWindow = createWindow;
             Gesture = gesture;
             _source.AddHook(WndProc);
         }
@@ -65,6 +62,7 @@ namespace Winhance.WPF.Features.FileManager.Services
         /// <summary>Registers the first free combination for <paramref name="owner"/>'s window; null if none is free.</summary>
         public static QuickSearchHotkey? Register(Window owner, Func<QuickSearchWindow> createWindow, ILogService? log)
         {
+            QuickSearchLauncher.Configure(createWindow); // also for saved searches when no hotkey is free
             var handle = new WindowInteropHelper(owner).Handle;
             var source = handle == IntPtr.Zero ? null : HwndSource.FromHwnd(handle);
             if (source == null)
@@ -79,7 +77,7 @@ namespace Winhance.WPF.Features.FileManager.Services
                     log?.Log(LogLevel.Info, $"Quick search hotkey: {name}");
                     owner.Closed += (_, _) => UnregisterHotKey(handle, HotkeyId);
                     Hint = $"Quick search: {name}";
-                    return new QuickSearchHotkey(source, createWindow, name);
+                    return new QuickSearchHotkey(source, name);
                 }
 
                 var error = Marshal.GetLastWin32Error();
@@ -94,7 +92,7 @@ namespace Winhance.WPF.Features.FileManager.Services
         {
             _source.RemoveHook(WndProc);
             UnregisterHotKey(_source.Handle, HotkeyId);
-            _window?.Close();
+            QuickSearchLauncher.Close();
             Hint = string.Empty;
         }
 
@@ -110,29 +108,7 @@ namespace Winhance.WPF.Features.FileManager.Services
         {
             if (msg == WmHotkey && wParam.ToInt32() == HotkeyId)
             {
-                if (_window == null)
-                {
-                    // Esc only hides the window (it is reused); Alt+F4 closes it, and a closed window cannot be shown again.
-                    var window = _createWindow();
-                    window.Closed += (_, _) =>
-                    {
-                        if (ReferenceEquals(_window, window))
-                        {
-                            _window = null;
-                        }
-                    };
-                    _window = window;
-                }
-
-                if (_window.IsVisible)
-                {
-                    _window.Hide();
-                }
-                else
-                {
-                    _window.ShowAndFocus();
-                }
-
+                QuickSearchLauncher.Toggle();
                 handled = true;
             }
 

@@ -193,6 +193,8 @@ A dual-pane browser in the **File Manager** section of Winhance.
 | Path bar | Click a folder to open it, its **›** to pick a subfolder; **Ctrl+L** / **Alt+D** / **F4** to type a path |
 | Back / Forward / Up | **Alt+Left** / **Alt+Right** / **Alt+Up** |
 | Filter the pane, hidden items, preview | **Ctrl+F**, **Ctrl+H**, **Alt+P** |
+| Copy the selected paths (or the folder's) | **Ctrl+Shift+C**; "Copy as quoted path" in the menu |
+| Open a terminal or VS Code here | Right-click → **Open terminal here** (Windows Terminal or PowerShell) / **Open in VS Code** |
 | Everything above | Right-click menu |
 
 Multi-select with **Ctrl**/**Shift**. Copies and moves run in the **Transfers** panel with progress, pause and
@@ -202,7 +204,8 @@ moving a folder to another drive copies first and removes the source only after 
 
 **Quick search from any app:** press **Ctrl+Alt+Space** (if another program owns it, Win+Alt+Space or
 Ctrl+Alt+Shift+F; the File Browser shows which) and type part of a name. Enter opens, Ctrl+Enter shows it in
-Explorer. It uses the saved search index (Search tab, Build Index).
+Explorer. It uses the saved search index (Search tab, Build Index). **Ctrl+S** (or the pin button) saves the search
+in the File Browser's **Quick Access**, where one click runs it again.
 
 ---
 
@@ -232,7 +235,14 @@ The **Search** tab finds any file or folder by name on whole drives, with result
 
 Sort by **Largest first** or **Newest first** with an empty box to list the biggest or latest files on every
 indexed drive (`folder:` with **Largest first** lists the biggest folders). Folder results show the total size of
-everything inside. Rebuild the index to pick up changes (live updates are planned).
+everything inside.
+
+**Live updates:** whole NTFS drives indexed from their drive table (run Winhance-FS as Administrator) stay up to
+date by themselves from the NTFS change journal: new, renamed, moved and deleted files show up within seconds,
+and changes made while the app was closed are picked up at the next start. The Search tab says which drives are
+live, and why others are not. Live updates need the drive's NTFS change journal (Windows keeps one on system drives;
+if it was not available when the drive was indexed, rebuilding helps only once it is). Folders and other drives are
+updated by building the index again.
 
 ---
 
@@ -279,6 +289,14 @@ Finds space you can get back on a drive:
 
 Results show size and file count for each location, plus a treemap.
 
+**Cleanup suggestions** list installers in Downloads untouched for 30 days, temporary items nothing wrote to for
+a week, caches programs rebuild, crash dumps, and files of 1 GB or more not modified for a year (from the search
+index). Nothing is removed until you tick items and choose **Send to Recycle Bin**; only old temporary items and
+crash dumps are ticked for you, and Undo in the File Browser brings everything back.
+
+**Space map** shows a drive or folder as a treemap from the search index (no disk scan): double-click to go into
+a folder, and send what you don't need to the Recycle Bin.
+
 ---
 
 ## Environment Doctor ✅ Available
@@ -313,7 +331,7 @@ The **Duplicates** tab finds files with identical content in one or more folders
 
 | Step | What happens |
 |------|--------------|
-| **Find Duplicates** | Files are grouped by size, then a quick hash (start and end of the file), then confirmed with SHA-256. Junctions and symbolic links are never followed, overlapping folders list a file once, and hard links (one file with two names) are not reported — so a file is never shown as its own duplicate. Filters: minimum size, file types, hidden files. |
+| **Find Duplicates** | Files are grouped by size, then a quick hash (start and end of the file), then confirmed with SHA-256. Junctions and symbolic links are never followed, overlapping folders list a file once, and hard links (one file with two names) are not reported — so a file is never shown as its own duplicate. Filters: minimum size, file types, hidden files. With **Use the search index**, sizes come from the index, so whole drives are searched without listing them first (no folder listed: every indexed drive). |
 | **Mark the Others** | A keep rule picks one copy per set — newest, oldest, shortest path, or the copy in the first folder you listed — and marks the rest. Tick or untick copies by hand. |
 | **Delete Marked** | Asks first. Right before each delete the file is re-checked: it must still exist, not be a hard link to the kept copy, and match the kept copy byte for byte (SHA-256). A set always keeps at least one copy. Files go to the Recycle Bin. |
 

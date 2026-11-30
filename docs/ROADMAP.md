@@ -14,12 +14,13 @@ matched what ships.
 | File Browser | ~~No Quick Access, no Forward button, columns not sortable, no quick filter, no hidden-files toggle, no preview~~ | done in 1.7 |
 | File Browser | ~~No tabs, no breadcrumbs; long copies have no progress, cancel or conflict choice; no undo for copy / move / delete; delete runs on the UI thread~~ | done in 1.8 |
 | Search | ~~Only inside the app~~: global quick-search hotkey | done in 1.8 |
-| Search | Index is rebuilt by hand; changes after the build are not seen (USN journal not used) | 1.9 |
+| Search | ~~Index is rebuilt by hand; changes after the build are not seen~~: live updates for whole NTFS drives (folders are still rebuilt by hand) | done in 1.9 |
 | Search | No content search (names only) | 2.0 (optional) |
-| Space | Folder sizes show in the browser (1.7) but there is no treemap / space map from the index | 1.9 |
-| Space | Duplicates are found per folder; no whole-drive duplicate search from the index; the hasher reads whole files into memory | 1.9 |
-| Space | No cleanup suggestions (old installers, caches, large untouched files) | 1.9 |
-| Search | No saved searches | 1.9 |
+| Space | ~~No treemap / space map from the index~~ | done in 1.9 |
+| Space | ~~Duplicates are found per folder; no whole-drive duplicate search from the index~~ (the hasher already streamed) | done in 1.9 |
+| Space | ~~No cleanup suggestions (old installers, caches, large untouched files)~~ | done in 1.9 |
+| Search | ~~No saved searches~~ | done in 1.9 |
+| Search | Folders and non-NTFS drives are not live (no change journal there) | later: a folder watcher |
 | Forensics | Deleted files still in the MFT are not listed (raw reader discards not-in-use records) | 2.0 (list and recover to another drive) |
 | Tools | Folder compare and one-way sync have services but no UI; mirror deletes permanently; bidirectional sync is not real | 2.0 |
 | Tools | Watch folders: rename loop, permanent delete, runs scripts from imported JSON | 2.0 (fix before any UI) |
@@ -39,7 +40,7 @@ matched what ships.
 Forward history, click-to-sort columns, pane filter, hidden-items toggle, folder sizes from the index, Quick Access
 with pinned folders, preview pane, accessible names.
 
-## 1.8.0: the daily-use set (this release)
+## 1.8.0: the daily-use set (released)
 
 Ordered by how often people use them (decided 2026-11-29: daily-use features before the live index).
 
@@ -52,7 +53,10 @@ Ordered by how often people use them (decided 2026-11-29: daily-use features bef
 5. Undo for everything in the browser (Ctrl+Z): copy, move, paste, rename, new folder, delete (restored from the
    Recycle Bin). Undo never deletes permanently and keeps anything changed since.
 
-## 1.9.0: live index and space
+## 1.9.0: live index and space (this release)
+
+Built in the order of how often people use them (decided 2026-11-30): the context menu extras and saved searches
+first, then cleanup suggestions, whole-drive duplicates, the space map, and the live index last.
 
 1. USN journal live updates for whole NTFS drives: FRN column, tombstones, `RwLock`, index format v2 storing the
    last USN per volume; resume on start; the app reloads when the MCP server saves a newer index.

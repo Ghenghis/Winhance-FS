@@ -106,7 +106,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             BrowserViewModel = new DualPaneBrowserViewModel(_fileManagerService, _serviceProvider);
             BatchRenameViewModel = new BatchRenameViewModel(_batchRenameService);
             OrganizerViewModel = new OrganizerViewModel(_organizerService);
-            SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService);
+            SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService)
+            {
+                Cleanup = new CleanupViewModel(
+                    _serviceProvider?.GetService<ICleanupAdvisor>(),
+                    _serviceProvider?.GetService<IFileTransferService>(),
+                    _serviceProvider?.GetService<IFileUndoService>()),
+                SpaceMap = new SpaceMapViewModel(
+                    _nexusIndexer,
+                    _serviceProvider?.GetService<IFileTransferService>(),
+                    _serviceProvider?.GetService<IFileUndoService>()),
+            };
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
             DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>());
             ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>());
