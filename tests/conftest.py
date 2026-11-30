@@ -145,8 +145,9 @@ class DummyFileGenerator:
         elif pattern == "binary":
             # Structured binary pattern (for testing hash detection)
             header = b"NEXUS_TEST_FILE\x00\x00\x00\x00"
-            body_size = size - len(header)
-            return header + (bytes(range(256)) * (body_size // 256 + 1))[:body_size]
+            body_size = max(0, size - len(header))
+            body = (bytes(range(256)) * (body_size // 256 + 1))[:body_size]
+            return (header + body)[:size]  # files smaller than the header are truncated too
         else:  # random
             return random.randbytes(size)
 

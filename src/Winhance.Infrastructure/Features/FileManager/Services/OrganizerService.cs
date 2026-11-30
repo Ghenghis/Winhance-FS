@@ -22,6 +22,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
         /// <summary>The undo log is saved after every this many moves, and always at the end.</summary>
         private const int UndoCheckpointInterval = 100;
+
+        /// <summary>Key in <see cref="Exception.Data"/> of a cancellation: the undo transaction ID (or null).</summary>
+        public const string TransactionIdKey = "TransactionId";
+
+        /// <summary>Key in <see cref="Exception.Data"/> of a cancellation: the partial <see cref="OrganizationResult"/>.</summary>
+        public const string ResultKey = "Result";
         private readonly string _rulesPath;
         private readonly Dictionary<string, string[]> _fileTypeCategories;
 
@@ -123,6 +129,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             var errors = new List<string>();
             var transactionId = Guid.NewGuid().ToString();
             var transactionLog = new List<OrganizationTransaction>();
+            OperationCanceledException? cancelled = null;
 
             try
             {
@@ -158,9 +165,17 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                                 result.BytesProcessed += item.Size;
 
                                 // Checkpoint the undo log so a crash part-way through a big batch can still be undone.
+                                // A failed checkpoint is not a failed move; the final save below reports it.
                                 if (transactionLog.Count % UndoCheckpointInterval == 0)
                                 {
-                                    await SaveTransactionAsync(transactionId, transactionLog);
+                                    try
+                                    {
+                                        await SaveTransactionAsync(transactionId, transactionLog);
+                                    }
+                                    catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
+                                    {
+                                        _logService.Log(LogLevel.Warning, $"Undo checkpoint not saved: {saveEx.Message}");
+                                    }
                                 }
 
                                 _logService.Log(LogLevel.Debug, $"Moved: {item.FileName} -> {category.Name}");
@@ -179,10 +194,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     LogLevel.Info,
                     $"Organization complete: {result.FilesOrganized} files organized, {result.FilesFailed} failed");
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException ex)
             {
                 result.Success = false;
-                throw;
+                cancelled = ex;
             }
             catch (Exception ex)
             {
@@ -190,18 +205,41 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 errors.Add(ex.Message);
                 _logService.Log(LogLevel.Error, $"Organization failed: {ex.Message}");
             }
-            finally
+
+            // Always keep an undo record for whatever was moved, including after a cancel or an error. A failed
+            // save is reported in the result (never thrown past it), and no transaction ID is given for it: an
+            // earlier checkpoint would not cover every move.
+            if (transactionLog.Count > 0)
             {
-                // Always keep an undo record for whatever was moved, including after a cancel or an error.
-                if (transactionLog.Count > 0)
+                try
                 {
                     await SaveTransactionAsync(transactionId, transactionLog);
                     result.TransactionId = transactionId;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    result.Success = false;
+                    errors.Add($"The undo record could not be saved ({ex.Message}); the {transactionLog.Count} moved files cannot be undone automatically.");
+                    _logService.Log(LogLevel.Error, $"Undo record not saved: {ex.Message}");
                 }
             }
 
             result.Errors = errors;
             result.Success = result.Success && result.FilesFailed == 0;   // an aborted batch is never a success
+
+            if (cancelled != null)
+            {
+                // Cancellation still surfaces as an exception, carrying the undo record for what was moved.
+                var canceled = new OperationCanceledException(
+                    result.TransactionId != null
+                        ? $"Cancelled after moving {result.FilesOrganized} file(s). Undo record: {result.TransactionId}"
+                        : $"Cancelled after moving {result.FilesOrganized} file(s).",
+                    cancelled,
+                    cancellationToken);
+                canceled.Data[TransactionIdKey] = result.TransactionId;
+                canceled.Data[ResultKey] = result;
+                throw canceled;
+            }
 
             return result;
         }
@@ -1020,7 +1058,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             return null;
         }
 
-        private static string PsQuote(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
+        private static string PsQuote(string value) => Winhance.Infrastructure.Common.PowerShellQuoting.Literal(value);
 
         /// <summary>Creates a directory junction (no admin needed). Returns null on success, else the error.</summary>
         private static async Task<string?> CreateSymbolicLinkAsync(string linkPath, string targetPath)

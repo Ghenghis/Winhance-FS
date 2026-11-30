@@ -100,24 +100,36 @@ public sealed class SearchIndexHolder(INexusIndexerService engine)
     /// </summary>
     public static List<string> RootsNotCovered(IEnumerable<string> existing, IEnumerable<string> requested)
     {
-        static string Norm(string p)
-        {
-            try
-            {
-                p = Path.GetFullPath(p);
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-            }
-
-            return p.TrimEnd('\\', '/') + "\\";
-        }
+        static string Norm(string p) => NormalizeRoot(p).TrimEnd('\\') + "\\";
 
         var wanted = requested.Where(r => !string.IsNullOrWhiteSpace(r)).Select(Norm).ToList();
         return existing
             .Where(e => !string.IsNullOrWhiteSpace(e))
             .Where(e => !wanted.Any(w => Norm(e).StartsWith(w, StringComparison.OrdinalIgnoreCase)))
             .ToList();
+    }
+
+    /// <summary>
+    /// The one form of a root used for both the coverage check and the build: environment variables expanded,
+    /// <c>..</c> resolved, <c>C:</c> as <c>C:\</c>, folders without a trailing backslash.
+    /// </summary>
+    public static string NormalizeRoot(string root)
+    {
+        var p = Environment.ExpandEnvironmentVariables(root.Trim().Trim('"'));
+        if (p.Length == 2 && p[1] == ':')
+        {
+            p += "\\"; // "C:" means the drive, not the current folder on it
+        }
+
+        try
+        {
+            p = Path.GetFullPath(p);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+        }
+
+        return p.Length > 3 ? p.TrimEnd('\\', '/') : p;
     }
 
     public void MarkBuilt() => _loadedFileTime = File.Exists(engine.IndexFilePath) ? File.GetLastWriteTimeUtc(engine.IndexFilePath) : DateTime.UtcNow;
@@ -332,14 +344,20 @@ public sealed class SearchTools(SearchIndexHolder index)
             return index.NoIndex();
         }
 
-        if (roots == null || roots.Length == 0)
+        // Normalize once: the coverage check and the engine must see exactly the same roots.
+        var normalized = (roots ?? Array.Empty<string>())
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Select(SearchIndexHolder.NormalizeRoot)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (normalized.Length == 0)
         {
             return Out.Error("Give at least one drive or folder.");
         }
 
         if (!replace && await index.EnsureAsync(cancellationToken) && index.Engine.Current is { } current)
         {
-            var dropped = SearchIndexHolder.RootsNotCovered(current.Roots.Select(r => r.Path), roots);
+            var dropped = SearchIndexHolder.RootsNotCovered(current.Roots.Select(r => r.Path), normalized);
             if (dropped.Count > 0)
             {
                 return Out.Error(
@@ -350,7 +368,7 @@ public sealed class SearchTools(SearchIndexHolder index)
 
         try
         {
-            var info = await index.Engine.BuildIndexAsync(roots, null, cancellationToken);
+            var info = await index.Engine.BuildIndexAsync(normalized, null, cancellationToken);
             index.MarkBuilt();
             return Out.Json(new
             {

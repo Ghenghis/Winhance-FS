@@ -97,8 +97,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             else
             {
                 var updated = SelectedFiles
-                    // After a partial failure some files kept their old name: only follow the map when the new name exists.
-                    .Select(p => pathMap != null && pathMap.TryGetValue(p, out var mapped) && System.IO.File.Exists(mapped) ? mapped : p)
+                    // The map holds only completed renames (failed ones are removed by the caller).
+                    .Select(p => pathMap != null && pathMap.TryGetValue(p, out var mapped) ? mapped : p)
                     .Where(System.IO.File.Exists)
                     .ToList();
                 SelectedFiles.Clear();
@@ -668,6 +668,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 var rules = Rules.Where(r => r.Enabled).OrderBy(r => r.Order).Select(r => r.ToRule()).ToList();
 
                 var result = await _batchRenameService.ExecuteRenameAsync(SelectedFiles, rules);
+
+                // Follow only the renames the service completed: a file it skipped or failed keeps its name,
+                // even if something else now exists at its planned new path.
+                foreach (var failed in (result.Errors ?? Enumerable.Empty<RenameError>()).Select(e => e.FilePath).Where(p => !string.IsNullOrEmpty(p)).ToList())
+                {
+                    _lastRenameMap.Remove(failed);
+                }
 
                 if (result.Success)
                 {

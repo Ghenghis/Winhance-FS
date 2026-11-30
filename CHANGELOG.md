@@ -43,6 +43,17 @@ filters and folder sizes. Roadmap for the next releases: `docs/ROADMAP.md`.
 - MCP server: `build_search_index` will not narrow the shared index unless `replace=true`; the server
   instructions now say which tool writes and what results may contain. The app and the server no longer share one
   temporary file name when saving the index at the same time.
+- PowerShell commands built from file names (ISO tools, terminal launcher, folder links) also escape the
+  typographic quotes ‘ ’ ‚ ‛, which PowerShell treats as quote characters too.
+- Cross-drive folder moves refuse an existing destination (and never delete it), refuse a linked source, skip
+  linked files, fail instead of silently skipping unreadable folders, and remove the source file by file, so
+  anything added to it during the move is kept.
+- Organizer and Batch Rename report a failed undo save in the result instead of throwing; a cancelled run
+  carries its undo record in the exception (`Data["TransactionId"]`).
+- A failed or partial update download no longer leaves files in `%TEMP%`.
+- MCP `build_search_index` checks coverage and builds with the same normalized roots (`..`, `C:`).
+- Batch Rename follows only completed renames when refreshing the file list; Home in the File Browser selects
+  the first item instead of doing nothing; `OperationQueueService.Dispose` no longer throws on shutdown.
 - Cancelling an index build right after starting it could be lost (the engine had not registered the build
   yet); the app now repeats the cancel until the build stops.
 - Search tab: a late progress update could overwrite the final "Indexed ..." message.

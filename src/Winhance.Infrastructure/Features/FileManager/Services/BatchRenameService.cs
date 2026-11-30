@@ -150,6 +150,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             var errors = new List<RenameError>();
             var transactionId = Guid.NewGuid().ToString();
             var transactionLog = new List<RenameTransaction>();
+            OperationCanceledException? cancelled = null;
 
             try
             {
@@ -188,9 +189,17 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                         result.FilesRenamed++;
 
                         // Checkpoint the undo log so a crash part-way through a big batch can still be undone.
+                        // A failed checkpoint is not a failed rename; the final save below reports it.
                         if (transactionLog.Count % UndoCheckpointInterval == 0)
                         {
-                            await SaveTransactionAsync(transactionId, transactionLog);
+                            try
+                            {
+                                await SaveTransactionAsync(transactionId, transactionLog);
+                            }
+                            catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
+                            {
+                                _logService.Log(LogLevel.Warning, $"Undo checkpoint not saved: {saveEx.Message}");
+                            }
                         }
 
                         _logService.Log(LogLevel.Info, $"Renamed: {preview.OriginalName} -> {preview.NewName}");
@@ -208,10 +217,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 }
 
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException ex)
             {
                 result.Success = false;
-                throw;
+                cancelled = ex;
             }
             catch (Exception ex)
             {
@@ -219,18 +228,45 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 errors.Add(new RenameError { FilePath = string.Empty, ErrorMessage = ex.Message });
                 _logService.Log(LogLevel.Error, $"Rename operation failed: {ex.Message}");
             }
-            finally
+
+            // Always keep an undo record for whatever was renamed, including after a cancel or an error. A failed
+            // save is reported in the result (never thrown past it), and no transaction ID is given for it: an
+            // earlier checkpoint would not cover every rename.
+            if (transactionLog.Count > 0)
             {
-                // Always keep an undo record for whatever was renamed, including after a cancel or an error.
-                if (transactionLog.Count > 0)
+                try
                 {
                     await SaveTransactionAsync(transactionId, transactionLog);
                     result.TransactionId = transactionId;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    result.Success = false;
+                    errors.Add(new RenameError
+                    {
+                        FilePath = string.Empty,
+                        ErrorMessage = $"The undo record could not be saved ({ex.Message}); the {transactionLog.Count} renamed files cannot be undone automatically.",
+                    });
+                    _logService.Log(LogLevel.Error, $"Undo record not saved: {ex.Message}");
                 }
             }
 
             result.Errors = errors;
             result.Success = result.Success && result.FilesFailed == 0 && result.FilesSkipped == 0;   // an aborted batch is never a success
+
+            if (cancelled != null)
+            {
+                // Cancellation still surfaces as an exception, carrying the undo record for what was renamed.
+                var canceled = new OperationCanceledException(
+                    result.TransactionId != null
+                        ? $"Cancelled after renaming {result.FilesRenamed} file(s). Undo record: {result.TransactionId}"
+                        : $"Cancelled after renaming {result.FilesRenamed} file(s).",
+                    cancelled,
+                    cancellationToken);
+                canceled.Data[OrganizerService.TransactionIdKey] = result.TransactionId;
+                canceled.Data[OrganizerService.ResultKey] = result;
+                throw canceled;
+            }
 
             return result;
         }

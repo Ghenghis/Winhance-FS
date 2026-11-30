@@ -10,6 +10,14 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$solution = Join-Path $repoRoot 'Winhance.sln'
+$project = Join-Path $repoRoot 'src\Winhance.WPF\Winhance.WPF.csproj'
+
+# Resolve the default version first, so the legacy script never receives an empty -Version.
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+    if (-not $Version) { Write-Error "No -Version given and none found in $project"; exit 1 }
+}
 
 if ($UseLegacyReleaseScript) {
     $legacyScript = Join-Path $PSScriptRoot 'release-legacy.ps1'
@@ -20,13 +28,6 @@ if ($UseLegacyReleaseScript) {
 
     & $legacyScript -Version $Version -SkipTests:$SkipTests
     exit $LASTEXITCODE
-}
-
-$solution = Join-Path $repoRoot 'Winhance.sln'
-$project = Join-Path $repoRoot 'src\Winhance.WPF\Winhance.WPF.csproj'
-if ([string]::IsNullOrWhiteSpace($Version)) {
-    $Version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
-    if (-not $Version) { Write-Error "No -Version given and none found in $project"; exit 1 }
 }
 
 # Same names as the CI release (build-release.yml): Winhance-<arch>-FrameworkDependent-v<version>.zip

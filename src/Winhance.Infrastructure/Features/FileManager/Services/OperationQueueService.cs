@@ -859,13 +859,22 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 _cancellationTokenSource.Cancel();
                 _speedTimer?.Dispose();
-                _operationSemaphore?.Dispose();
-                
+
+                // Let the processor stop before disposing what it uses. It ends by cancellation, so a
+                // cancelled or faulted task is the normal outcome here, not an error.
                 if (_processorTask != null && !_processorTask.IsCompleted)
                 {
-                    _processorTask.Wait();
+                    try
+                    {
+                        _processorTask.Wait(TimeSpan.FromSeconds(5));
+                    }
+                    catch (AggregateException ex) when (ex.InnerExceptions.All(e => e is OperationCanceledException or ObjectDisposedException))
+                    {
+                    }
                 }
-                
+
+                _operationSemaphore?.Dispose();
+
                 _disposed = true;
             }
         }

@@ -85,6 +85,75 @@ public class SafeDirectoryCopyTests : IDisposable
         File.ReadAllText(Path.Combine(_root, "dst", "sub", "b.txt")).Should().Be("bb");
     }
 
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void Copy_RefusesASourceThatIsItselfAJunction()
+    {
+        // Review fix: the root was never checked, so copying a junction copied its target.
+        var link = Path.Combine(_root, "linked-src");
+        MakeJunction(link, Path.Combine(_root, "src"));
+
+        var act = () => SafeDirectoryCopy.Copy(link, Path.Combine(_root, "dst"));
+
+        act.Should().Throw<IOException>().WithMessage("*is a link*");
+        Directory.Exists(Path.Combine(_root, "dst")).Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_RefusesAnExistingDestination_AndNeverDeletesIt()
+    {
+        // Review fix: a failed move used to delete the whole destination, even one it had not created.
+        var dst = Path.Combine(_root, "dst");
+        Directory.CreateDirectory(dst);
+        File.WriteAllText(Path.Combine(dst, "someone-elses.txt"), "keep me");
+
+        var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), dst);
+
+        act.Should().Throw<IOException>().WithMessage("*already exists*");
+        File.ReadAllText(Path.Combine(dst, "someone-elses.txt")).Should().Be("keep me");
+        File.Exists(Path.Combine(_root, "src", "a.txt")).Should().BeTrue("the source stays when nothing was moved");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void Copy_SkipsFileSymbolicLinks()
+    {
+        // Review fix: file links were copied as the file they point to. Creating one needs Administrator
+        // rights or Developer Mode; without them the test has nothing to check.
+        var outside = Path.Combine(_root, "outside-secret.txt");
+        File.WriteAllText(outside, "secret");
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(_root, "src", "link.txt"), outside);
+        }
+        catch (IOException)
+        {
+            return;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        var stats = SafeDirectoryCopy.Copy(Path.Combine(_root, "src"), Path.Combine(_root, "dst"));
+
+        stats.SkippedLinks.Should().Be(1);
+        stats.Files.Should().Be(2);
+        File.Exists(Path.Combine(_root, "dst", "link.txt")).Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void PowerShellLiteral_EscapesEveryKindOfSingleQuote()
+    {
+        // Review fix: PowerShell also ends a '...' literal at ‘ ’ ‚ ‛, so a name like x’; calc; # could run a command.
+        Winhance.Infrastructure.Common.PowerShellQuoting.Literal(@"C:\it's").Should().Be(@"'C:\it''s'");
+        Winhance.Infrastructure.Common.PowerShellQuoting.Literal("x\u2019; Start-Process calc; #").Should().Be("'x\u2019\u2019; Start-Process calc; #'");
+        Winhance.Infrastructure.Common.PowerShellQuoting.Literal("\u2018\u201A\u201B").Should().Be("'\u2018\u2018\u201A\u201A\u201B\u201B'");
+        Winhance.Infrastructure.Common.PowerShellQuoting.Literal(null).Should().Be("''");
+    }
+
     private static void MakeJunction(string link, string target)
     {
         Directory.CreateDirectory(target);

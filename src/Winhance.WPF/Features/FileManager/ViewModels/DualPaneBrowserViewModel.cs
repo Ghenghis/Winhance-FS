@@ -1688,16 +1688,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private void NavigateHome()
         {
+            // Home selects the first real item; the ".." row (always first) is skipped.
             var items = IsLeftPaneActive ? LeftPaneItems : RightPaneItems;
-            if (items.Count > 0 && !items[0].IsParentDirectory)
+            var first = items.FirstOrDefault(i => !i.IsParentDirectory);
+            if (first != null)
             {
                 if (IsLeftPaneActive)
                 {
-                    SelectedLeftItem = items[0];
+                    SelectedLeftItem = first;
                 }
                 else
                 {
-                    SelectedRightItem = items[0];
+                    SelectedRightItem = first;
                 }
             }
         }

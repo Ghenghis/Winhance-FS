@@ -33,7 +33,7 @@ namespace Winhance.Infrastructure.Features.AdvancedTools.Services
         /// Returns <paramref name="value"/> as a PowerShell single-quoted literal. Inside single quotes nothing is
         /// expanded, and doubling embedded quotes stops a file name such as <c>x';evil;'.iso</c> from ending the literal.
         /// </summary>
-        internal static string PsQuote(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
+        internal static string PsQuote(string value) => Winhance.Infrastructure.Common.PowerShellQuoting.Literal(value);
 
         private static string ValidateAndEscapePath(string path, string parameterName)
         {

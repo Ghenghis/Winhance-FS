@@ -239,17 +239,20 @@ namespace Winhance.Infrastructure.Features.Common.Services
             Directory.CreateDirectory(folder);
             string path = Path.Combine(folder, fileName);
 
-            using (HttpResponseMessage download = await _httpClient.GetAsync(asset.Url, HttpCompletionOption.ResponseHeadersRead))
-            {
-                download.EnsureSuccessStatusCode();
-                await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                await download.Content.CopyToAsync(target);
-            }
-
-            // Re-open read-only and deny writers: the bytes hashed are the bytes that get launched.
-            var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            FileStream? locked = null;
             try
             {
+                // Download, then re-open read-only and deny writers: the bytes hashed are the bytes that get
+                // launched. Everything from here on is inside the cleanup scope, so a failed or partial download
+                // never leaves a file (or its folder) behind.
+                using (HttpResponseMessage download = await _httpClient.GetAsync(asset.Url, HttpCompletionOption.ResponseHeadersRead))
+                {
+                    download.EnsureSuccessStatusCode();
+                    await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    await download.Content.CopyToAsync(target);
+                }
+
+                locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                 string actual = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(locked));
                 if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
                 {
@@ -262,7 +265,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
 
                 // Keep the write lock while the installer (or Explorer, for a ZIP) opens the file.
                 FileStream held = locked;
-                locked = null!;
+                locked = null;
                 _ = Task.Run(async () =>
                 {
                     try
@@ -288,8 +291,17 @@ namespace Winhance.Infrastructure.Features.Common.Services
             }
             catch
             {
-                locked?.Dispose();
+                locked?.Dispose(); // close before deleting
                 TryDelete(path);
+                try
+                {
+                    Directory.Delete(folder);
+                }
+                catch (Exception)
+                {
+                    // Not empty or already gone: nothing else to clean up.
+                }
+
                 throw;
             }
         }
