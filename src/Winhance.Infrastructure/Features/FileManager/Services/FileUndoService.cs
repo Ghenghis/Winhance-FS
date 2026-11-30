@@ -62,6 +62,9 @@ public sealed class FileUndoService : IFileUndoService
         }
     }
 
+    /// <summary>Test hook: runs after a copied file was found unchanged, right before it is recycled.</summary>
+    internal static Action<string>? BeforeFileRecycleForTests { get; set; }
+
     /// <summary>Test hook: runs after a copied folder was found unchanged, right before it is recycled.</summary>
     internal static Action<string>? BeforeFolderRecycleForTests { get; set; }
 
@@ -207,30 +210,33 @@ public sealed class FileUndoService : IFileUndoService
             return RemoveCopiedFolder(step);
         }
 
-        // Folder steps (new folders, folders a move created) are OnlyIfEmpty; every other step is for a file. An item
-        // of the other kind under the same name is not what was created, so it is kept.
+        // Folder steps (new folders, folders a move created) are OnlyIfEmpty; every other step is for a file. The path
+        // taken comes from the recorded kind, never from what is on disk now, and the recycle itself checks again
+        // (through its handle) that the item is still of that kind and state; an item of the other kind is kept.
         var isFolderStep = step.OnlyIfEmpty;
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            return null; // already gone
+        }
+
         if (isFolderStep ? File.Exists(path) : Directory.Exists(path))
         {
             return $"\"{name}\" is now a {(isFolderStep ? "file" : "folder")}, not the {(isFolderStep ? "folder" : "file")} that was created, so it was kept.";
         }
 
-        RecycleCheck? check = null;
-        if (Directory.Exists(path))
+        RecycleCheck check;
+        if (isFolderStep)
         {
-            if (step.OnlyIfEmpty && Directory.EnumerateFileSystemEntries(path).Any())
+            if (Directory.EnumerateFileSystemEntries(path).Any())
             {
                 return $"\"{name}\" is no longer empty, so it was kept.";
             }
 
-            // Checked again after the move into the Recycle Bin: a file added meanwhile sends the folder back.
-            if (step.OnlyIfEmpty)
-            {
-                BeforeFolderRecycleForTests?.Invoke(path);
-                check = new RecycleCheck(null, null) { Contents = moved => !Directory.EnumerateFileSystemEntries(moved).Any() };
-            }
+            // Checked again after the move into the Recycle Bin: still a folder, and still empty.
+            BeforeFolderRecycleForTests?.Invoke(path);
+            check = new RecycleCheck(null, null) { Contents = moved => Directory.Exists(moved) && !Directory.EnumerateFileSystemEntries(moved).Any() };
         }
-        else if (File.Exists(path))
+        else
         {
             if (step.Fingerprint == null)
             {
@@ -242,12 +248,10 @@ public sealed class FileUndoService : IFileUndoService
                 return $"\"{name}\" was changed after it was copied, so it was kept.";
             }
 
-            // Checked again through the handle that moves it into the Recycle Bin.
-            check = new RecycleCheck(null, step.Fingerprint);
-        }
-        else
-        {
-            return null; // already gone
+            // Checked again through the handle that moves it into the Recycle Bin: the fingerprint names this file
+            // (volume and file ID included), so a folder or another file put there meanwhile never matches.
+            BeforeFileRecycleForTests?.Invoke(path);
+            check = new RecycleCheck(null, step.Fingerprint) { Contents = moved => File.Exists(moved) };
         }
 
         var error = RecycleBin.Send(path, check, Recycle).Error;

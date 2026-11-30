@@ -1351,6 +1351,40 @@ public sealed class TransferAndUndoTests : IDisposable
         File.Exists(a).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_Folder_Swapped_In_After_A_Copied_File_Was_Checked_Is_Kept(bool realRecycleBin)
+    {
+        var a = Write("src/a.txt", "alpha");
+        var bin = Path.Combine(_root, "realbin");
+        Directory.CreateDirectory(bin);
+        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { a }, _dst), Never);
+        var copy = Path.Combine(_dst, "a.txt");
+        RecycleBin.FolderForTests = realRecycleBin ? bin : null;
+        FileUndoService.BeforeFileRecycleForTests = path =>
+        {
+            File.Delete(path);
+            Directory.CreateDirectory(path); // between the checks and the recycle
+        };
+        try
+        {
+            var undo = realRecycleBin ? new FileUndoService(new ForensicsService(null, null, () => new[] { bin })) : Undo();
+            undo.Record(result.Undo!);
+            var undone = await undo.UndoAsync();
+
+            Directory.Exists(copy).Should().BeTrue();
+            undone!.Problems.Should().ContainSingle();
+            _bin.Items.Should().BeEmpty();
+            Directory.EnumerateFileSystemEntries(bin).Should().BeEmpty();
+        }
+        finally
+        {
+            FileUndoService.BeforeFileRecycleForTests = null;
+            RecycleBin.FolderForTests = null;
+        }
+    }
+
     private static void MakeJunction(string link, string target)
     {
         Directory.CreateDirectory(target);
