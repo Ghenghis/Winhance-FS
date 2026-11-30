@@ -30,6 +30,9 @@
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DuplicateFinderService.cs" Link="Linked\DuplicateFinderService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\FileIdentity.cs" Link="Linked\FileIdentity.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DeletedFileService.cs" Link="Linked\DeletedFileService.cs" />
+    <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryCleanerService.cs" Link="Linked\IMemoryCleanerService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryNative.cs" Link="Linked\MemoryNative.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryCleanerService.cs" Link="Linked\MemoryCleanerService.cs" />
   </ItemGroup>
 
   <ItemGroup>

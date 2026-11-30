@@ -169,6 +169,7 @@ Winhance is useful to you, please support its developer:
 | [Forensics](#forensics--available): hidden streams, content/entropy check, previous versions, Recycle Bin restore, deleted files from the drive table | ✅ Available |
 | [AI model relocation](#space-recovery--available) | ✅ Available (Space Recovery → Relocate Selected) |
 | [MCP server for AI assistants](#mcp-server-for-ai-assistants--available) | ✅ Available (`Winhance-FS-MCP.exe`) |
+| [Memory Cleaner](#memory-cleaner--available): free RAM, end hung programs, stop stuck services | ✅ Available (Advanced Tools) |
 
 ---
 
@@ -379,13 +380,47 @@ can also be found in **Previous Versions**.
 
 ---
 
+## Memory Cleaner ✅ Available
+
+**Advanced Tools → Memory Cleaner.** The memory map Sysinternals RAMMap shows, live: in use, modified, standby
+cache by priority, free, compressed, committed, file cache and kernel pools.
+
+**Clean memory.** **Quick Clean** (trim every program's working set, purge the low-priority standby cache: safe any
+time) or **Deep Clean**, which also flushes the system file cache and the modified list, purges the whole standby
+cache, combines identical pages and flushes the registry cache. Or tick operations and **Clean Selected**. The
+result says how much memory became available and how much was emptied (Windows counts the standby cache as
+available, so purging it shows up as "emptied"), with every step's time. **Clean automatically** runs a quick
+clean when available memory falls below a threshold (5 to 40%, at most every 5 minutes, while the app is open).
+
+**What to clean.** **Find What to Clean** lists, biggest first: programs whose window is not responding,
+suspended background apps still holding memory, background programs with no window that used no CPU while
+measured (trim them), many copies of one program (browser helpers, WebView2), services stuck starting or
+stopping, and a large modified list or standby cache when little memory is empty. **Apply** one or **Apply All**.
+
+**Processes.** Every process from one kernel snapshot: memory, memory in RAM, CPU, not responding (the windows
+Alt+Tab shows, as Task Manager decides it), suspended, Efficiency mode, the services it hosts. Filter (most
+memory, not responding, suspended, background, apps) and search by name, window title, PID or service. Select any
+number and **Trim Memory**, **End Process**, **End Process Tree** or **Efficiency Mode**; or **End All Not
+Responding**, **Trim All Background**, **Restart Explorer**.
+
+**Services.** Every service with its state, start type, process and memory. **Stop**, **Restart**, and **Force
+Stop**, which ends the process of a service that does not stop in time or is stuck starting (found even before
+Windows knows its process ID), only when that process hosts no other service.
+
+Ending or stopping always asks first and lists what it will end. Processes Windows cannot run without (csrss,
+wininit, lsass, services, smss, winlogon, the window manager and a few more) are never ended: ending one stops
+Windows with a blue screen, and they are refused before anything is asked. Purging needs Administrator rights,
+which Winhance has.
+
+---
+
 ## MCP server for AI assistants ✅ Available
 
 `Winhance-FS-MCP.exe` (one self-contained file from the release zip) is a read-only
 [Model Context Protocol](https://modelcontextprotocol.io) server. It gives Claude Desktop, Claude Code, VS Code,
 Windsurf, Cursor and other assistants these tools: `search_files`, `largest_files`, `search_index_status`,
 `build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions`,
-`recycle_bin`, `deleted_files` and `recent_changes`. It shares the app's search index and never changes, moves or deletes files; the only thing it
+`recycle_bin`, `deleted_files`, `recent_changes` and `memory_status`. It shares the app's search index and never changes, moves or deletes files; the only thing it
 writes is that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`).
 Results can include file names, paths, hashes, original paths of deleted items and the download source URLs
 that Windows records on downloaded files.

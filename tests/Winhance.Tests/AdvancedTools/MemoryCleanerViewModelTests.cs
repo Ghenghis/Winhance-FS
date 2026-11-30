@@ -1,0 +1,256 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Moq;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
+using Winhance.WPF.Features.AdvancedTools.ViewModels;
+using Xunit;
+
+namespace Winhance.Tests.AdvancedTools;
+
+/// <summary>2.0.0 Memory Cleaner page logic, with the engine mocked.</summary>
+public sealed class MemoryCleanerViewModelTests
+{
+    private const ulong MB = 1024 * 1024;
+
+    private static MemorySnapshot Snap(ulong availableMb, ulong freeMb = 100) =>
+        new(DateTime.Now, 16384 * MB, availableMb * MB, 8000 * MB, 20000 * MB, 1000 * MB, 300 * MB, 200 * MB, 500 * MB, 300, 4000, 150000,
+            new MemoryLists(0, freeMb * MB, 200 * MB, 0, new ulong[] { 0, 100 * MB, 200 * MB, 300 * MB, 400 * MB, 500 * MB, 600 * MB, 700 * MB }));
+
+    private static ProcessEntry P(int id, string name, ulong mb, bool hung = false, bool critical = false, string? window = null, int session = 1) =>
+        new(id, 1, name, $@"C:\Apps\{name}", null, session, mb * MB, mb * MB, 0, TimeSpan.Zero, null, 3, 50, window ?? (hung ? "Frozen" : null), hung, false, critical, false, Array.Empty<string>());
+
+    private static (MemoryCleanerViewModel Vm, Mock<IMemoryCleanerService> Service, List<string> Asked) Create(bool answer = true, string? settings = null)
+    {
+        var service = new Mock<IMemoryCleanerService>();
+        service.SetupGet(s => s.IsElevated).Returns(true);
+        service.Setup(s => s.GetSnapshot()).Returns(Snap(8000));
+        var asked = new List<string>();
+        var vm = new MemoryCleanerViewModel(service.Object, settings)
+        {
+            Confirm = (title, message) =>
+            {
+                asked.Add(message);
+                return answer;
+            },
+        };
+        return (vm, service, asked);
+    }
+
+    [Fact]
+    public async Task Cleaning_Shows_What_Was_Freed_And_Every_Step()
+    {
+        var (vm, service, _) = Create();
+        var before = Snap(4000, 100);
+        var after = Snap(5024, 3000);
+        service.Setup(s => s.CleanAsync(It.IsAny<IReadOnlyCollection<MemoryOperation>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MemoryCleanResult(before, after, new[]
+            {
+                new MemoryOperationResult(MemoryOperation.TrimWorkingSets, true, null, TimeSpan.FromMilliseconds(400)),
+                new MemoryOperationResult(MemoryOperation.CombinePages, true, null, TimeSpan.FromMilliseconds(20), 1975),
+                new MemoryOperationResult(MemoryOperation.FlushRegistryCache, false, "access denied", TimeSpan.Zero),
+            }));
+        vm.Now = () => new DateTime(2026, 11, 30, 9, 25, 0);
+
+        await vm.DeepCleanCommand.ExecuteAsync(null);
+
+        service.Verify(s => s.CleanAsync(It.Is<IReadOnlyCollection<MemoryOperation>>(o => o.Count == 7), It.IsAny<CancellationToken>()));
+        vm.LastResult.Should().Be("Deep clean at 09:25: 1.0 GB more available, 2.8 GB emptied; now 4.9 GB available. 1 operation(s) failed (see below).");
+        vm.LastSteps.Should().Equal("✓ Trim all working sets (400 ms)", "✓ Combine identical pages (20 ms, 1,975 pages combined)", "✗ Flush the registry cache: access denied");
+        vm.Snapshot.Should().BeSameAs(after);
+
+        await vm.QuickCleanCommand.ExecuteAsync(null);
+        service.Verify(s => s.CleanAsync(It.Is<IReadOnlyCollection<MemoryOperation>>(o => o.SequenceEqual(MemoryCleanerViewModel.QuickOperations)), It.IsAny<CancellationToken>()));
+
+        foreach (var op in vm.Operations)
+        {
+            op.IsChecked = false;
+        }
+
+        await vm.CleanSelectedCommand.ExecuteAsync(null);
+        vm.StatusMessage.Should().Be("Tick at least one operation.");
+    }
+
+    [Fact]
+    public void The_Memory_Bar_Adds_Up_And_Compression_Off_Says_So()
+    {
+        var (vm, _, _) = Create();
+        vm.Snapshot = Snap(3800, 1000) with { Compressed = 0 }; // available = 2800 MB standby + 1000 MB free
+        vm.BarShares.Sum().Should().BeApproximately(1.0, 1e-9);
+        vm.BarShares.Should().Equal(12384.0 / 16384, 200.0 / 16384, 2800.0 / 16384, 1000.0 / 16384); // in use without modified, modified, standby, free
+        vm.CompressedText.Should().Be("off");
+        vm.TotalText.Should().Be("16.0 GB");
+        vm.InUseText.Should().Be("12.3 GB (77%)");
+    }
+
+    [Fact]
+    public async Task Auto_Clean_Runs_Below_The_Threshold_At_Most_Every_Five_Minutes_And_Is_Remembered()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "wfs-memory-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var (vm, service, _) = Create(settings: file);
+            service.Setup(s => s.CleanAsync(It.IsAny<IReadOnlyCollection<MemoryOperation>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new MemoryCleanResult(Snap(1000), Snap(3000), Array.Empty<MemoryOperationResult>()));
+            var now = new DateTime(2026, 11, 30, 10, 0, 0);
+            vm.Now = () => now;
+            vm.Snapshot = Snap(1000); // 6% available
+
+            (await vm.AutoCleanIfNeededAsync()).Should().BeFalse("auto-clean is off");
+            vm.IsAutoClean = true;
+            vm.AutoThreshold = 10;
+            (await vm.AutoCleanIfNeededAsync()).Should().BeTrue();
+            vm.AutoStatus.Should().StartWith("Last auto-clean at 10:00");
+
+            vm.Snapshot = Snap(1000);
+            now = now.AddMinutes(2);
+            (await vm.AutoCleanIfNeededAsync()).Should().BeFalse("the last one was 2 minutes ago");
+            now = now.AddMinutes(4);
+            (await vm.AutoCleanIfNeededAsync()).Should().BeTrue();
+            vm.Snapshot = Snap(4000); // 24%
+            now = now.AddMinutes(10);
+            (await vm.AutoCleanIfNeededAsync()).Should().BeFalse("enough memory is available");
+            service.Verify(s => s.CleanAsync(It.IsAny<IReadOnlyCollection<MemoryOperation>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+            var reloaded = new MemoryCleanerViewModel(service.Object, file);
+            reloaded.IsAutoClean.Should().BeTrue();
+            reloaded.AutoThreshold.Should().Be(10);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task Ending_Processes_Asks_First_Skips_Critical_Ones_And_Reports()
+    {
+        var (vm, service, asked) = Create();
+        var list = new[] { P(10, "frozen.exe", 400, hung: true), P(11, "csrss.exe", 5, critical: true), P(12, "big.exe", 900) };
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(list);
+        service.Setup(s => s.EndProcessAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, bool _, CancellationToken _) => new ProcessActionResult(true, "ended", 400 * MB));
+
+        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        vm.Processes.Select(p => p.Name).Should().Equal("big.exe", "frozen.exe", "csrss.exe"); // most memory first
+        vm.ProcessSummary.Should().Contain("1 not responding");
+
+        vm.SelectedProcesses.AddRange(vm.Processes);
+        await vm.EndSelectedTreeCommand.ExecuteAsync(null);
+        asked.Should().ContainSingle().Which.Should().Contain("End 2 process(es) and their child processes").And.Contain("frozen.exe (10)").And.NotContain("csrss");
+        service.Verify(s => s.EndProcessAsync(10, true, It.IsAny<CancellationToken>()));
+        service.Verify(s => s.EndProcessAsync(12, true, It.IsAny<CancellationToken>()));
+        service.Verify(s => s.EndProcessAsync(11, It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        vm.StatusMessage.Should().StartWith("Ended 2 of 2 process(es), 800 MB released. 1 skipped (Windows needs them)");
+
+        vm.SelectedProcesses.Clear();
+        vm.SelectedProcesses.Add(vm.Processes.Single(p => p.Name == "csrss.exe"));
+        await vm.EndSelectedCommand.ExecuteAsync(null);
+        vm.StatusMessage.Should().Contain("cannot be ended");
+        asked.Should().HaveCount(1, "nothing to ask: it is refused");
+    }
+
+    [Fact]
+    public async Task Declining_Ends_Nothing()
+    {
+        var (vm, service, asked) = Create(answer: false);
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "frozen.exe", 400, hung: true) });
+        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        await vm.EndAllNotRespondingCommand.ExecuteAsync(null);
+        asked.Should().ContainSingle();
+        service.Verify(s => s.EndProcessAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Filters_Find_Hung_Background_And_Windowed_Processes()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[]
+        {
+            P(10, "frozen.exe", 400, hung: true), P(12, "helper.exe", 50), P(13, "editor.exe", 90, window: "notes.txt"), P(14, "svchost.exe", 30, session: 0),
+        });
+        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        vm.ProcessFilter = "Not responding";
+        vm.Processes.Select(p => p.Id).Should().Equal(10);
+        vm.ProcessFilter = "Background (no window)";
+        vm.Processes.Select(p => p.Id).Should().Equal(12);
+        vm.ProcessFilter = "Apps with a window";
+        vm.Processes.Select(p => p.Id).Should().Equal(10, 13);
+        vm.ProcessFilter = "All processes";
+        vm.ProcessSearch = "notes";
+        vm.Processes.Select(p => p.Id).Should().Equal(13);
+        vm.ProcessSearch = "14";
+        vm.Processes.Select(p => p.Id).Should().Equal(14);
+    }
+
+    [Fact]
+    public async Task Trimming_Many_Processes_Adds_Up_What_Moved_Out()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { P(12, "a.exe", 300), P(13, "b.exe", 200), P(14, "c.exe", 100, window: "C") });
+        service.Setup(s => s.TrimProcess(It.IsAny<int>())).Returns((int id) => new ProcessActionResult(true, "ok", (ulong)(id * 10) * MB));
+        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        await vm.TrimAllBackgroundCommand.ExecuteAsync(null);
+        service.Verify(s => s.TrimProcess(12));
+        service.Verify(s => s.TrimProcess(13));
+        service.Verify(s => s.TrimProcess(14), Times.Never, "it has a window");
+        vm.StatusMessage.Should().Be("Trimmed 2 of 2 process(es): 250 MB moved out of RAM.");
+    }
+
+    [Fact]
+    public async Task Services_Can_Be_Filtered_And_Force_Stopped_After_Asking()
+    {
+        var (vm, service, asked) = Create();
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new[]
+        {
+            new ServiceEntry("Stuck", "Stuck Service", ServiceState.StartPending, "Manual", 0, false, 0, false, null),
+            new ServiceEntry("Run", "Running Service", ServiceState.Running, "Automatic", 50, true, 20 * MB, true, "Does things"),
+            new ServiceEntry("Off", "Stopped Service", ServiceState.Stopped, "Disabled", 0, false, 0, false, null),
+        });
+        service.Setup(s => s.StopServiceAsync("Stuck", true, It.IsAny<CancellationToken>())).ReturnsAsync(new ProcessActionResult(true, "Force-stopped Stuck"));
+
+        await vm.RefreshServicesCommand.ExecuteAsync(null);
+        vm.Services.Select(s => s.Name).Should().Equal("Run");
+        vm.ServiceSummary.Should().Be("1 of 3 services; 1 running; 1 stuck");
+        vm.Services[0].ProcessText.Should().Be("50 (shared)");
+        vm.ServiceFilter = "Stuck starting or stopping";
+        vm.Services.Single().StateText.Should().Be("Starting (stuck?)");
+
+        vm.SelectedServices.Add(vm.Services.Single());
+        await vm.ForceStopSelectedServicesCommand.ExecuteAsync(null);
+        asked.Single().Should().Contain("Force stop 1 service(s)").And.Contain("ends the process");
+        service.Verify(s => s.StopServiceAsync("Stuck", true, It.IsAny<CancellationToken>()));
+        vm.StatusMessage.Should().Be("Force stop: 1 of 1 done.");
+    }
+
+    [Fact]
+    public async Task Suggestions_Are_Found_And_Applied()
+    {
+        var (vm, service, asked) = Create();
+        var processes = new[] { P(10, "frozen.exe", 400, hung: true), P(20, "w.exe", 80), P(21, "w.exe", 80) };
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(processes);
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
+        service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>())).Returns(new[]
+        {
+            new MemorySuggestion(SuggestionKind.EndNotResponding, "End frozen.exe (not responding)", "x", 400 * MB, new[] { 10 }),
+            new MemorySuggestion(SuggestionKind.TrimGroup, "Trim all 2 copies of w.exe", "y", 160 * MB, new[] { 20, 21 }),
+        });
+        service.Setup(s => s.EndProcessAsync(10, false, It.IsAny<CancellationToken>())).ReturnsAsync(new ProcessActionResult(true, "Ended frozen.exe; 400 MB released", 400 * MB));
+        service.Setup(s => s.TrimProcess(It.IsAny<int>())).Returns(new ProcessActionResult(true, "ok", 70 * MB));
+
+        await vm.FindWhatToCleanCommand.ExecuteAsync(null);
+        vm.SuggestionSummary.Should().Be("2 suggestion(s), about 560 MB in all.");
+        vm.Suggestions.Select(s => s.ActionText).Should().Equal("End", "Trim");
+
+        await vm.ApplyAllSuggestionsCommand.ExecuteAsync(null);
+        asked.Single().Should().Contain("End frozen.exe (not responding)").And.NotContain("Trim all");
+        vm.Suggestions.Should().OnlyContain(s => s.Done);
+        vm.Suggestions[0].Result.Should().Be("Ended frozen.exe; 400 MB released");
+        vm.Suggestions[1].Result.Should().Be("Trimmed 2 process(es): 140 MB moved out of RAM");
+    }
+}

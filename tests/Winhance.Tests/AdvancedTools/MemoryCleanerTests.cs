@@ -1,0 +1,394 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Threading;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
+using Winhance.Infrastructure.Features.AdvancedTools.Services;
+using Xunit;
+
+namespace Winhance.Tests.AdvancedTools;
+
+/// <summary>
+/// 2.0.0 Memory Cleaner. The engine is tested against this PC: it reads the real memory map and process list, and
+/// trims, suspends-detects and ends processes the test starts itself. Purging page lists, hung windows and a stuck
+/// service run when WINHANCE_REAL_SYSTEM_TESTS=1 and the tests run as Administrator.
+/// </summary>
+[Collection("MemoryCleaner")]
+public sealed class MemoryCleanerTests
+{
+    private const ulong MB = 1024 * 1024;
+    private readonly MemoryCleanerService _service = new();
+
+    private static bool RealSystemTests =>
+        Environment.GetEnvironmentVariable("WINHANCE_REAL_SYSTEM_TESTS") == "1"
+        && new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+
+    private static Process Start(string file, string arguments, bool window = false)
+    {
+        var info = new ProcessStartInfo(file, arguments) { UseShellExecute = false, CreateNoWindow = !window };
+        return Process.Start(info)!;
+    }
+
+    private static Process PowerShell(string command, bool window = false) =>
+        Start(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"),
+            $"-NoProfile -ExecutionPolicy Bypass -Command \"{command}\"", window);
+
+    private static void Kill(Process? p)
+    {
+        try
+        {
+            if (p != null && !p.HasExited)
+            {
+                p.Kill(entireProcessTree: true);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private async Task<ProcessEntry?> Find(int pid) =>
+        (await _service.GetProcessesAsync(TimeSpan.Zero)).FirstOrDefault(p => p.Id == pid);
+
+    private static async Task<bool> Until(Func<Task<bool>> condition, int seconds)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TimeSpan.FromSeconds(seconds))
+        {
+            if (await condition())
+            {
+                return true;
+            }
+
+            await Task.Delay(250);
+        }
+
+        return await condition();
+    }
+
+    [Fact]
+    public void The_Memory_Map_Of_This_PC_Adds_Up()
+    {
+        var s = _service.GetSnapshot();
+        s.TotalPhysical.Should().BeGreaterThan(512 * MB);
+        s.AvailablePhysical.Should().BeLessThanOrEqualTo(s.TotalPhysical);
+        s.CommitTotal.Should().BeGreaterThan(0);
+        s.CommitLimit.Should().BeGreaterThanOrEqualTo(s.CommitTotal);
+        s.ProcessCount.Should().BeGreaterThan(10);
+        s.LoadPercent.Should().BeInRange(0, 100);
+        if (_service.IsElevated)
+        {
+            var lists = s.Lists!;
+            lists.StandbyByPriority.Should().HaveCount(8);
+            // Available memory is the standby cache plus free and zeroed pages (within what changed between the calls).
+            var available = (double)(lists.Standby + lists.Free + lists.Zero);
+            available.Should().BeApproximately(s.AvailablePhysical, s.TotalPhysical * 0.05);
+            lists.StandbyLowPriority.Should().BeLessThanOrEqualTo(lists.Standby);
+        }
+    }
+
+    [Fact]
+    public async Task The_Process_List_Matches_Windows()
+    {
+        var list = await _service.GetProcessesAsync(TimeSpan.FromMilliseconds(300));
+        list.Count.Should().BeGreaterThan(10);
+        list.Select(p => p.Id).Should().OnlyHaveUniqueItems();
+
+        using var self = Process.GetCurrentProcess();
+        var me = list.Single(p => p.Id == self.Id);
+        me.Name.Should().BeEquivalentTo(self.ProcessName + ".exe");
+        me.Path.Should().Be(self.MainModule!.FileName);
+        me.PrivateBytes.Should().BeGreaterThan(10 * MB);
+        me.Threads.Should().BeGreaterThan(1);
+        me.Started.Should().BeCloseTo(self.StartTime, TimeSpan.FromSeconds(2));
+        me.CanEnd.Should().BeFalse(); // never this app
+
+        var system = list.Single(p => p.Id == 4);
+        system.Critical.Should().BeTrue();
+        system.CanEnd.Should().BeFalse();
+        list.Where(p => p.Name is "dwm.exe" or "csrss.exe").Should().OnlyContain(p => !p.NotResponding, "internal windows of Windows never count as hung");
+        foreach (var core in list.Where(p => p.Name is "csrss.exe" or "wininit.exe" or "services.exe" or "lsass.exe" or "smss.exe" or "dwm.exe"))
+        {
+            core.Critical.Should().BeTrue(core.Name);
+            core.CanEnd.Should().BeFalse(core.Name);
+        }
+
+        list.Where(p => p.Services.Count > 0).Should().NotBeEmpty("service hosts list their services");
+    }
+
+    [Fact]
+    public async Task A_Process_Holding_Memory_Is_Trimmed_And_Ended()
+    {
+        var hog = PowerShell("$a = New-Object byte[] (300MB); for ($i = 0; $i -lt $a.Length; $i += 4096) { $a[$i] = 1 }; Start-Sleep -Seconds 120");
+        try
+        {
+            (await Until(async () => (await Find(hog.Id))?.WorkingSet >= 250 * MB, 30)).Should().BeTrue("the test process fills 300 MB");
+            var entry = (await Find(hog.Id))!;
+            entry.PrivateBytes.Should().BeGreaterThan(250 * MB);
+            entry.CanEnd.Should().BeTrue();
+
+            var trim = _service.TrimProcess(hog.Id);
+            trim.Succeeded.Should().BeTrue(trim.Message);
+            trim.FreedBytes.Should().BeGreaterThan(200 * MB, trim.Message);
+            (await Find(hog.Id))!.WorkingSet.Should().BeLessThan(100 * MB);
+
+            var on = _service.SetEfficiencyMode(hog.Id, true);
+            on.Succeeded.Should().BeTrue(on.Message);
+            (await Find(hog.Id))!.EfficiencyMode.Should().BeTrue();
+            _service.SetEfficiencyMode(hog.Id, false).Succeeded.Should().BeTrue();
+            (await Find(hog.Id))!.EfficiencyMode.Should().BeFalse();
+
+            var end = await _service.EndProcessAsync(hog.Id);
+            end.Succeeded.Should().BeTrue(end.Message);
+            end.FreedBytes.Should().BeGreaterThan(250 * MB);
+            hog.WaitForExit(5000).Should().BeTrue();
+            (await _service.EndProcessAsync(hog.Id)).Message.Should().Contain("already ended");
+        }
+        finally
+        {
+            Kill(hog);
+        }
+    }
+
+    [Fact]
+    public async Task Ending_A_Tree_Ends_The_Children_Too()
+    {
+        var parent = Start(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\cmd.exe"), "/c ping -n 120 127.0.0.1 >nul");
+        try
+        {
+            ProcessEntry? child = null;
+            (await Until(async () =>
+            {
+                child = (await _service.GetProcessesAsync(TimeSpan.Zero)).FirstOrDefault(p => p.ParentId == parent.Id && p.Name.Equals("PING.EXE", StringComparison.OrdinalIgnoreCase));
+                return child != null;
+            }, 15)).Should().BeTrue();
+
+            var result = await _service.EndProcessAsync(parent.Id, tree: true);
+            result.Succeeded.Should().BeTrue(result.Message);
+            result.Message.Should().StartWith("Ended").And.NotContain(":"); // every process of the tree, no failures
+            parent.WaitForExit(5000).Should().BeTrue();
+            (await Find(child!.Id)).Should().BeNull();
+        }
+        finally
+        {
+            Kill(parent);
+        }
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtSuspendProcess(IntPtr process);
+
+    [Fact]
+    public async Task A_Suspended_Process_Is_Recognized()
+    {
+        var p = Start(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE"), "-n 120 127.0.0.1");
+        try
+        {
+            await Task.Delay(300);
+            (await Find(p.Id))!.Suspended.Should().BeFalse();
+            NtSuspendProcess(p.Handle).Should().Be(0);
+            (await Find(p.Id))!.Suspended.Should().BeTrue();
+            (await _service.EndProcessAsync(p.Id)).Succeeded.Should().BeTrue();
+        }
+        finally
+        {
+            Kill(p);
+        }
+    }
+
+    [Fact]
+    public async Task Critical_Processes_Are_Never_Ended()
+    {
+        var list = await _service.GetProcessesAsync(TimeSpan.Zero);
+        var csrss = list.First(p => p.Name.Equals("csrss.exe", StringComparison.OrdinalIgnoreCase));
+        var result = await _service.EndProcessAsync(csrss.Id);
+        result.Succeeded.Should().BeFalse();
+        result.Message.Should().Contain("blue screen");
+        (await Find(csrss.Id)).Should().NotBeNull();
+
+        (await _service.EndProcessAsync(Environment.ProcessId)).Succeeded.Should().BeFalse();
+        (await _service.EndProcessAsync(4)).Succeeded.Should().BeFalse();
+        _service.SetEfficiencyMode(csrss.Id, true).Succeeded.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Services_Are_Listed_With_Their_Start_Type_And_Process()
+    {
+        var services = await _service.GetServicesAsync();
+        services.Count.Should().BeGreaterThan(50);
+        var eventLog = services.Single(s => s.Name.Equals("EventLog", StringComparison.OrdinalIgnoreCase));
+        eventLog.State.Should().Be(ServiceState.Running);
+        eventLog.StartType.Should().StartWith("Automatic");
+        eventLog.ProcessId.Should().BeGreaterThan(0);
+        eventLog.HostMemory.Should().BeGreaterThan(0);
+        services.Where(s => s.State == ServiceState.Stopped).Should().OnlyContain(s => s.ProcessId == 0 && !s.CanStop);
+        services.Should().Contain(s => s.StartType == "Manual");
+        services.Should().Contain(s => s.Description != null);
+    }
+
+    [Fact]
+    public void Suggestions_Cover_Hung_Suspended_Idle_Groups_Stuck_Services_And_Page_Lists()
+    {
+        static ProcessEntry P(int id, string name, ulong ws, string? window = null, bool hung = false, bool suspended = false, double cpu = 0, bool critical = false, int session = 1) =>
+            new(id, 1, name, $@"C:\Apps\{name}", null, session, ws, ws, cpu, TimeSpan.Zero, null, 4, 100, window, hung, suspended, critical, false, Array.Empty<string>());
+
+        var processes = new List<ProcessEntry>
+        {
+            P(100, "frozen.exe", 400 * MB, window: "Report - Frozen", hung: true),
+            P(101, "Photos.exe", 300 * MB, suspended: true),
+            P(102, "updater.exe", 600 * MB),
+            P(103, "busy.exe", 900 * MB, cpu: 12),
+            P(104, "small.exe", 20 * MB),
+            P(105, "lsass.exe", 900 * MB, critical: true),
+            P(106, "svc.exe", 700 * MB, session: 0),
+        };
+        processes.AddRange(Enumerable.Range(0, 10).Select(i => P(200 + i, "msedgewebview2.exe", 80 * MB, cpu: 1)));
+        var services = new[]
+        {
+            new ServiceEntry("Stuck", "Stuck Service", ServiceState.StopPending, "Manual", 300, false, 50 * MB, false, null),
+            new ServiceEntry("Fine", "Fine Service", ServiceState.Running, "Automatic", 301, false, 50 * MB, true, null),
+        };
+        var lists = new MemoryLists(0, 100 * MB, 800 * MB, 0, new ulong[] { 0, 500 * MB, 1024 * MB, 0, 0, 2048 * MB, 0, 0 });
+        var snapshot = new MemorySnapshot(DateTime.Now, 16384 * MB, 3700 * MB, 0, 0, 0, 0, 0, 0, 0, 0, 0, lists);
+
+        var s = MemoryAdvisor.Suggest(snapshot, processes, services);
+        s.Select(x => x.Kind).Should().Contain(new[]
+        {
+            SuggestionKind.EndNotResponding, SuggestionKind.EndSuspended, SuggestionKind.TrimIdle, SuggestionKind.TrimGroup,
+            SuggestionKind.ForceStopService, SuggestionKind.FlushModified, SuggestionKind.PurgeStandby,
+        });
+        s.Take(2).Select(x => x.Kind).Should().BeEquivalentTo(new[] { SuggestionKind.EndNotResponding, SuggestionKind.ForceStopService }); // urgent first
+        s.Single(x => x.Kind == SuggestionKind.TrimIdle).ProcessIds.Should().Equal(102); // not busy, critical, session 0 or small
+        s.Single(x => x.Kind == SuggestionKind.TrimGroup).ProcessIds.Should().HaveCount(10);
+        s.Single(x => x.Kind == SuggestionKind.ForceStopService).ServiceName.Should().Be("Stuck");
+        s.Single(x => x.Kind == SuggestionKind.PurgeStandby).Bytes.Should().Be(1524 * MB); // priorities 0-4
+        s.Should().NotContain(x => x.ProcessIds.Contains(105));
+    }
+
+    [Theory]
+    [InlineData("\"C:\\Program Files\\App\\svc.exe\" -run", @"C:\Program Files\App\svc.exe")]
+    [InlineData(@"C:\Windows\system32\svchost.exe -k netsvcs -p", @"C:\Windows\system32\svchost.exe")]
+    [InlineData(@"C:\Tools\agent.EXE", @"C:\Tools\agent.EXE")]
+    [InlineData(@"\SystemRoot\System32\drivers\x.exe", null)]
+    public void A_Service_Command_Line_Gives_Its_Program(string line, string? program) =>
+        MemoryCleanerService.ProgramOf(line).Should().Be(program ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"System32\drivers\x.exe"));
+
+    [Fact]
+    public void Freed_Memory_Is_Reported_As_Available_And_As_Empty()
+    {
+        var before = new MemorySnapshot(DateTime.Now, 16384 * MB, 4000 * MB, 0, 0, 0, 0, 0, 0, 0, 0, 0, new MemoryLists(100 * MB, 200 * MB, 0, 0, new ulong[8]));
+        var after = before with { AvailablePhysical = 4500 * MB, Lists = new MemoryLists(1000 * MB, 300 * MB, 0, 0, new ulong[8]) };
+        var result = new MemoryCleanResult(before, after, Array.Empty<MemoryOperationResult>());
+        result.AvailableGained.Should().Be((long)(500 * MB));
+        result.EmptyGained.Should().Be((long)(1000 * MB));
+        new MemoryCleanResult(before with { Lists = null }, after, Array.Empty<MemoryOperationResult>()).EmptyGained.Should().BeNull();
+        MemoryAdvisor.Format(1536 * MB).Should().Be("1.5 GB");
+        MemoryAdvisor.Format(300 * MB).Should().Be("300 MB");
+    }
+
+    // ---------- Opt-in: changes system-wide state (WINHANCE_REAL_SYSTEM_TESTS=1, Administrator) ----------
+
+    [Fact]
+    public async Task Real_Deep_Clean_Runs_Every_Operation()
+    {
+        if (!RealSystemTests)
+        {
+            return;
+        }
+
+        var all = Enum.GetValues<MemoryOperation>();
+        var result = await _service.CleanAsync(all);
+        result.Steps.Select(s => s.Operation).Should().Equal(all); // in order
+        result.Steps.Should().OnlyContain(s => s.Succeeded, string.Join("; ", result.Steps.Where(s => !s.Succeeded).Select(s => $"{s.Operation}: {s.Error}")));
+        result.EmptyGained.Should().NotBeNull();
+        result.EmptyGained!.Value.Should().BeGreaterThan(0, "purging the standby list empties pages");
+        result.After.Lists!.StandbyLowPriority.Should().BeLessThan(result.Before.Lists!.StandbyLowPriority + 256 * MB);
+    }
+
+    [Fact]
+    public async Task Real_A_Hung_Window_Is_Found_And_Ended()
+    {
+        if (!RealSystemTests)
+        {
+            return;
+        }
+
+        var title = "wfs-hung-" + Guid.NewGuid().ToString("N")[..8];
+        // A form that is shown but whose thread then blocks (Thread.Sleep handles no messages, unlike Start-Sleep):
+        // Windows reports it "Not responding" within seconds.
+        var hung = PowerShell($"Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; $f.Text = '{title}'; $f.Show(); [System.Windows.Forms.Application]::DoEvents(); [System.Threading.Thread]::Sleep(120000)", window: true);
+        try
+        {
+            (await Until(async () => (await Find(hung.Id))?.NotResponding == true, 30)).Should().BeTrue("Windows marks the window hung");
+            var processes = await _service.GetProcessesAsync(TimeSpan.FromMilliseconds(200));
+            var entry = processes.Single(p => p.Id == hung.Id);
+            entry.WindowTitle.Should().Be(title);
+            var suggestion = _service.Suggest(_service.GetSnapshot(), processes, Array.Empty<ServiceEntry>())
+                .Single(s => s.Kind == SuggestionKind.EndNotResponding && s.ProcessIds.Contains(hung.Id));
+            suggestion.Detail.Should().Contain(title);
+
+            (await _service.EndProcessAsync(hung.Id)).Succeeded.Should().BeTrue();
+            hung.WaitForExit(5000).Should().BeTrue();
+        }
+        finally
+        {
+            Kill(hung);
+        }
+    }
+
+    [Fact]
+    public async Task Real_A_Service_Stuck_Starting_Is_Force_Stopped()
+    {
+        if (!RealSystemTests)
+        {
+            return;
+        }
+
+        // A "service" that never talks to the service manager stays "starting" until the manager gives up (30 s).
+        var name = "WfsStuckTest" + Guid.NewGuid().ToString("N")[..6];
+        var sc = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\sc.exe");
+        var ping = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE");
+        Run(sc, $"create {name} binPath= \"{ping} -n 300 127.0.0.1\" start= demand").Should().Be(0);
+        Process? starter = null;
+        try
+        {
+            starter = Start(sc, $"start {name}");
+            ServiceEntry? stuck = null;
+            (await Until(async () =>
+            {
+                stuck = (await _service.GetServicesAsync()).FirstOrDefault(s => s.Name == name);
+                return stuck is { State: ServiceState.StartPending };
+            }, 15)).Should().BeTrue("the service is stuck starting");
+            stuck!.Pending.Should().BeTrue();
+            stuck.ProcessId.Should().Be(0, "the service manager learns the process ID only when the service checks in");
+
+            var plain = await _service.StopServiceAsync(name, force: false);
+            plain.Succeeded.Should().BeFalse("a service that is starting does not accept a stop");
+
+            var forced = await _service.StopServiceAsync(name, force: true);
+            forced.Succeeded.Should().BeTrue(forced.Message);
+            forced.Message.Should().Contain("ended its process");
+            var after = await _service.GetProcessesAsync(TimeSpan.Zero);
+            var manager = after.Single(p => p.Name == "services.exe").Id;
+            after.Should().NotContain(p => p.ParentId == manager && p.Name.Equals("PING.EXE", StringComparison.OrdinalIgnoreCase));
+            (await _service.GetServicesAsync()).Single(s => s.Name == name).State.Should().Be(ServiceState.Stopped);
+        }
+        finally
+        {
+            Kill(starter);
+            Run(sc, $"delete {name}");
+        }
+    }
+
+    private static int Run(string file, string arguments)
+    {
+        using var p = Start(file, arguments);
+        p.WaitForExit(30000);
+        return p.ExitCode;
+    }
+}

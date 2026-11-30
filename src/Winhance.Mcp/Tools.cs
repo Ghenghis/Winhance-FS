@@ -3,7 +3,9 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModelContextProtocol.Server;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.AdvancedTools.Services;
 
 namespace Winhance.Mcp;
 
@@ -709,6 +711,61 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
                 recovery = f.Verdict.ToString().ToLowerInvariant(),
                 why = f.Reason,
             }),
+        });
+    }
+}
+
+[McpServerToolType]
+public sealed class SystemTools(IMemoryCleanerService memory)
+{
+    [McpServerTool(Name = "memory_status", Title = "Memory use, hung programs and stuck services", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("How the PC's memory is used (in use, modified, standby cache, free, compressed, committed), the programs " +
+                 "using the most memory, programs that are not responding or suspended, services stuck starting or stopping, " +
+                 "and what the Winhance-FS Memory Cleaner suggests cleaning with the memory each would release. Read-only: " +
+                 "nothing is ended, trimmed or purged; the user does that in Advanced Tools > Memory Cleaner.")]
+    public async Task<string> MemoryStatus(
+        [Description("How many of the programs using the most memory to list (default 15).")] int top = 15,
+        CancellationToken cancellationToken = default)
+    {
+        var processesTask = memory.GetProcessesAsync(TimeSpan.FromSeconds(1), cancellationToken);
+        var servicesTask = memory.GetServicesAsync(cancellationToken);
+        var processes = await processesTask;
+        var services = await servicesTask;
+        var s = memory.GetSnapshot();
+        var suggestions = memory.Suggest(s, processes, services);
+        string Size(ulong b) => MemoryAdvisor.Format(b);
+        return Out.Json(new
+        {
+            memory = new
+            {
+                total = Size(s.TotalPhysical),
+                inUse = Size(s.InUse),
+                loadPercent = Math.Round(s.LoadPercent),
+                available = Size(s.AvailablePhysical),
+                modified = s.Lists == null ? null : Size(s.Lists.Modified),
+                standbyCache = s.Lists == null ? null : Size(s.Lists.Standby),
+                free = s.Lists == null ? null : Size(s.Lists.Free + s.Lists.Zero),
+                compressed = s.Compressed == 0 ? "off" : Size(s.Compressed),
+                committed = $"{Size(s.CommitTotal)} of {Size(s.CommitLimit)}",
+                fileCache = Size(s.SystemCache),
+                processes = s.ProcessCount,
+                pageListsReadable = s.Lists != null,
+            },
+            topByMemory = processes.OrderByDescending(p => p.PrivateBytes).Take(Math.Clamp(top, 1, 100)).Select(p => new
+            {
+                name = p.Name,
+                pid = p.Id,
+                description = p.Description,
+                memory = Size(p.PrivateBytes),
+                inRam = Size(p.WorkingSet),
+                cpuPercent = p.CpuPercent,
+                window = p.WindowTitle,
+                services = p.Services.Count == 0 ? null : p.Services,
+            }),
+            notResponding = processes.Where(p => p.NotResponding).Select(p => new { name = p.Name, pid = p.Id, window = p.WindowTitle, memory = Size(p.PrivateBytes) }),
+            suspended = processes.Where(p => p.Suspended && p.SessionId > 0).Select(p => new { name = p.Name, pid = p.Id, memory = Size(p.PrivateBytes) }),
+            stuckServices = services.Where(x => x.Pending).Select(x => new { x.Name, x.DisplayName, state = x.State.ToString() }),
+            suggestions = suggestions.Select(x => new { kind = x.Kind.ToString(), x.Title, x.Detail, releases = Size(x.Bytes) }),
         });
     }
 }

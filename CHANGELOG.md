@@ -35,6 +35,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   actions come first and are remembered in `%LOCALAPPDATA%\Winhance-FS\command-palette.json`. It replaces the old
   message box that only listed shortcuts.
 
+- **Memory Cleaner** (Advanced Tools): the live memory map (in use, modified, standby by priority, free,
+  compressed, commit, file cache, kernel pools); Quick Clean, Deep Clean and custom cleaning with seven operations
+  (trim working sets, flush file cache, flush modified list, purge low-priority or all standby, combine identical
+  pages, flush registry cache) reporting memory made available and emptied; automatic cleaning below a threshold;
+  "Find What to Clean" (hung and suspended apps, idle background memory, groups of helpers, stuck services, large
+  lists) with Apply and Apply All; every process (one kernel snapshot) with trim, end, end tree, Efficiency mode, end
+  all not responding, trim all background, restart Explorer; every service with stop, restart and force stop (ends
+  the process of a stuck service when it hosts no other, found even before Windows reports its PID). Processes
+  Windows needs are never ended. Engine: `IMemoryCleanerService`, `MemoryCleanerService`, `MemoryAdvisor`.
+- MCP tool `memory_status` (read-only): memory map, top programs, hung or suspended programs, stuck services and the
+  Memory Cleaner's suggestions.
+
 ### Changed
 - File Manager tabs are a little narrower so the ninth tab (Activity) fits.
 

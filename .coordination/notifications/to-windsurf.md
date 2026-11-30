@@ -156,6 +156,9 @@ WPF edits, please pull before editing these files:
   `FileManagerView.xaml(.cs)` gains the palette overlay and a window-level Ctrl+K / Ctrl+Shift+P handler (Loaded /
   Unloaded). `DualPaneBrowserViewModel.ShowCommandPalette` now raises `CommandPaletteRequested` instead of showing a
   message box. `ForensicsViewModel.ShowSection(name)` selects one section. Help text lists Ctrl+K.
+- Memory Cleaner (outside the File Manager): new `Features/AdvancedTools/ViewModels/MemoryCleanerViewModel.cs` and
+  `Views/MemoryCleanerView.xaml(.cs)`; Advanced Tools menu item and `NavigateToMemoryCleanerCommand`; route
+  "MemoryCleaner" and DI in `Features/Common/Extensions/DI`; `AdvancedTools_MenuItem_MemoryCleaner` in en.json.
 
 ### 2026-11-30 — Claude Code: 1.9.0 (user-authorized, branch `claude/v1.9.0`)
 
