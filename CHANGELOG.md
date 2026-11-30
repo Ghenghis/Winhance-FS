@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   closed are replayed with their real times; 30 days are kept next to the index. Engine: `activity.rs`,
   `apply_changes_logged`, journal timestamps, `nexus_activity`.
 - MCP tool `recent_changes` (read-only): reads the activity the app recorded.
+- **Command palette (Ctrl+K or Ctrl+Shift+P)** on every File Manager tab: type part of a name and press Enter. Over 50
+  File Browser actions with their shortcuts, every tab and Forensics section, Quick Access folders, typed paths
+  (environment variables work; a file opens its folder selected) and "Search all files for ..." for anything else.
+  Matches word starts, initials ("nf"), other words for an action ("trash") and letters in order; recently used
+  actions come first and are remembered in `%LOCALAPPDATA%\Winhance-FS\command-palette.json`. It replaces the old
+  message box that only listed shortcuts.
 
 ### Changed
 - File Manager tabs are a little narrower so the ninth tab (Activity) fits.

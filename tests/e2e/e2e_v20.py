@@ -69,4 +69,41 @@ def install(e2e):
         shot('activity')
         ui('setnamed', Name='Filter activity', Value='')
 
-    return [forensics_v20, activity_v20]
+    def palette(text):
+        """Open the palette with Ctrl+K and type into it."""
+        ui('keys', Value='^k'); time.sleep(0.8)
+        ui('setnamed', Name='Command palette', Value=text); time.sleep(0.6)
+
+    def palette_v20():
+        ui('tab', Value='File Browser'); time.sleep(1)
+        ui('keys', Value='^k'); time.sleep(0.8)
+        check('Ctrl+K opens the command palette', 'Command palette' in names('Command palette'))
+        ui('keys', Value='{ESC}'); time.sleep(0.6)
+        check('Esc closes it', 'Command palette' not in names('Command palette'))
+
+        palette('deleted files')
+        check('typing finds the action', 'Find Deleted Files' in names('Find Deleted'))
+        shot('command-palette')
+        ui('keys', Value='{ENTER}'); time.sleep(1.5)
+        check('Enter runs it: Forensics > Deleted Files is shown',
+              'Drive to scan for deleted files' in names('Drive to scan') and 'Command palette' not in names('Command palette'))
+
+        palette('acti')
+        ui('keys', Value='{ENTER}'); time.sleep(1.5)
+        check('a few letters are enough: "acti" opens the Activity tab', 'Time period' in names('Time period'))
+
+        palette(SB)
+        check('a typed folder path is offered first', f'Open {SB}' in names('Open '), names('Open ')[:5])
+        ui('keys', Value='{ENTER}'); time.sleep(2)
+        edits = ui('edits')
+        check('Enter opens it in the File Browser', any(line.endswith(' ' + SB) for line in edits.splitlines()), edits[:300])
+
+        palette('nf')
+        check('initials work: "nf" offers New Folder', 'New Folder' in names('New Folder'))
+        ui('keys', Value='{ESC}'); time.sleep(0.5)
+        palette('copy')
+        check('the palette shows the keyboard shortcut of an action', 'Copy Path' in names('Copy Path'))
+        shot('command-palette-shortcuts')
+        ui('keys', Value='{ESC}'); time.sleep(0.5)
+
+    return [forensics_v20, activity_v20, palette_v20]

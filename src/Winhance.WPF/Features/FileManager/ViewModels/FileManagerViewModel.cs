@@ -139,6 +139,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             // Wire up tab navigation to browser
             TabContainerViewModel.TabNavigationRequested += OnTabNavigationRequested;
+            BrowserViewModel.CommandPaletteRequested += (_, _) => CommandPalette.Open();
 
             CurrentView = BrowserViewModel;
         }
@@ -299,7 +300,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                           "Ctrl+F - Search\n" +
                           "Ctrl+T - New Tab\n" +
                           "Ctrl+W - Close Tab\n" +
-                          "Tab - Switch Panel";
+                          "Tab - Switch Panel\n" +
+                          "Ctrl+K - Command palette: type any action, folder or path";
 
             System.Windows.MessageBox.Show(
                 helpText,

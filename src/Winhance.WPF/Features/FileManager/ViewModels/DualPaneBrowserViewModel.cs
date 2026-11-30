@@ -1718,32 +1718,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
-        [RelayCommand]
-        private void ShowCommandPalette()
-        {
-            var commands = new System.Text.StringBuilder();
-            commands.AppendLine("Available Commands:");
-            commands.AppendLine("F2 - Rename");
-            commands.AppendLine("F3 - Quick View");
-            commands.AppendLine("F4 - Edit");
-            commands.AppendLine("F5 - Copy");
-            commands.AppendLine("F6 - Move");
-            commands.AppendLine("F7 - New Folder");
-            commands.AppendLine("Del - Delete");
-            commands.AppendLine("Ctrl+A - Select All");
-            commands.AppendLine("Ctrl+F - Search");
-            commands.AppendLine("Ctrl+T - New Tab");
-            commands.AppendLine("Ctrl+W - Close Tab");
-            commands.AppendLine("Tab - Switch Panel");
+        /// <summary>Asks the File Manager to open its command palette (Ctrl+K).</summary>
+        public event EventHandler? CommandPaletteRequested;
 
-            System.Windows.MessageBox.Show(
-                commands.ToString(),
-                "Command Palette",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            
-            StatusMessage = "Command palette shown";
-        }
+        [RelayCommand]
+        private void ShowCommandPalette() => CommandPaletteRequested?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>

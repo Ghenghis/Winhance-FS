@@ -152,6 +152,10 @@ WPF edits, please pull before editing these files:
   `ActivityViewModel`, `IsActivityTabSelected`, `SelectActivityTabCommand`; the tab's `IsActive` drives its refresh.
 - `Views/FileManagerView.xaml`: Activity tab after Search (header columns renumbered); `FileManagerTabStyle` margin
   2 and padding 10,8, tab labels 13 px and icons 18 px so nine tabs fit.
+- Command palette: new `ViewModels/CommandPaletteViewModel.cs` and `ViewModels/FileManagerViewModel.Palette.cs`;
+  `FileManagerView.xaml(.cs)` gains the palette overlay and a window-level Ctrl+K / Ctrl+Shift+P handler (Loaded /
+  Unloaded). `DualPaneBrowserViewModel.ShowCommandPalette` now raises `CommandPaletteRequested` instead of showing a
+  message box. `ForensicsViewModel.ShowSection(name)` selects one section. Help text lists Ctrl+K.
 
 ### 2026-11-30 — Claude Code: 1.9.0 (user-authorized, branch `claude/v1.9.0`)
 

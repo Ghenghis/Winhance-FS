@@ -73,7 +73,8 @@ first, then cleanup suggestions, whole-drive duplicates, the space map, and the 
    (recoverable / partly overwritten / overwritten) and recover to a different drive (never to the same volume).
 2. "What changed" activity feed from the live journal: files created, renamed or deleted today across all live
    drives, with one click to open or reveal them.
-3. Command palette (Ctrl+K): every browser action reachable by typing.
+3. Command palette (Ctrl+K): every browser action reachable by typing. Done: also tabs, Forensics sections,
+   Quick Access folders, typed paths and a search fallback.
 4. Content search: Tantivy full-text index behind the `fulltext` feature, opt-in per folder, plus on-device
    Windows OCR for screenshots, photos and scanned PDFs; an MCP tool for it.
 

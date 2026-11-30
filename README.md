@@ -194,7 +194,14 @@ A dual-pane browser in the **File Manager** section of Winhance.
 | Filter the pane, hidden items, preview | **Ctrl+F**, **Ctrl+H**, **Alt+P** |
 | Copy the selected paths (or the folder's) | **Ctrl+Shift+C**; "Copy as quoted path" in the menu |
 | Open a terminal or VS Code here | Right-click → **Open terminal here** (Windows Terminal or PowerShell) / **Open in VS Code** |
-| Everything above | Right-click menu |
+| Everything above | Right-click menu, or **Ctrl+K** and a few letters of its name |
+
+**Command palette (Ctrl+K)**, on any File Manager tab: type part of an action's name and press **Enter**. It finds
+the start of words ("new f"), initials ("nf" for New Folder), other words for it ("trash" for Delete) and letters in
+order. It reaches every File Browser action (with its shortcut shown, so you learn it), every tab and Forensics
+section ("deleted files"), your Quick Access folders, a typed path (`C:\Projects`, `%USERPROFILE%`; a file opens its
+folder with the file selected), and otherwise offers to search all files for the text. Actions you use come first;
+**Esc** closes it. **Ctrl+Shift+P** works too.
 
 Multi-select with **Ctrl**/**Shift**. Copies and moves run in the **Transfers** panel with progress, pause and
 cancel. When a name already exists you choose **Replace** (the old file goes to the Recycle Bin), **Keep both**

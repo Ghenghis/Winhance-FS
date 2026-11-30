@@ -52,6 +52,16 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public bool CanUseDeletedFiles => _deletedFiles != null;
 
+        /// <summary>Shows one section ("Streams", "Content", "Versions", "Recycle" or "Deleted"), as its tab does.</summary>
+        public void ShowSection(string section)
+        {
+            IsStreamsSection = section == "Streams";
+            IsContentSection = section == "Content";
+            IsVersionsSection = section == "Versions";
+            IsRecycleSection = section == "Recycle";
+            IsDeletedSection = section == "Deleted";
+        }
+
         partial void OnIsDeletedSectionChanged(bool value)
         {
             if (!value)
