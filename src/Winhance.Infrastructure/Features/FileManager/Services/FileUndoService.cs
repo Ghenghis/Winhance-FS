@@ -62,6 +62,9 @@ public sealed class FileUndoService : IFileUndoService
         }
     }
 
+    /// <summary>Test hook: runs after a copied folder was found unchanged, right before it is recycled.</summary>
+    internal static Action<string>? BeforeFolderRecycleForTests { get; set; }
+
     /// <summary>Replaces the Recycle Bin for tests; null uses the real one.</summary>
     internal Func<string, RecycleOutcome>? Recycle { get; set; }
 
@@ -247,8 +250,15 @@ public sealed class FileUndoService : IFileUndoService
         var contents = step.Contents!;
         if (contents.Any(c => c.IsDirectory && c.RelativePath.Length == 0) && HoldsExactly(root, contents))
         {
-            var error = RecycleBin.Send(root, null, Recycle).Error;
-            return error == null ? null : $"\"{name}\" could not be sent to the Recycle Bin: {error}";
+            // Checked again where the folder lands, after the move: anything added meanwhile sends it back, and the
+            // copy is then removed item by item below.
+            BeforeFolderRecycleForTests?.Invoke(root);
+            var check = new RecycleCheck(null, null) { Contents = moved => HoldsExactly(moved, contents) };
+            var error = RecycleBin.Send(root, check, Recycle).Error;
+            if (error != RecycleBin.ChangedMessage)
+            {
+                return error == null ? null : $"\"{name}\" could not be sent to the Recycle Bin: {error}";
+            }
         }
 
         var kept = 0;

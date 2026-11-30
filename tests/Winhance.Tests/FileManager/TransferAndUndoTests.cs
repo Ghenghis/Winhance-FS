@@ -886,6 +886,147 @@ public sealed class TransferAndUndoTests : IDisposable
         _bin.Items.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_Copy_Whose_Own_Identity_Could_Not_Be_Read_Is_Never_Removed_By_Undo()
+    {
+        var a = Write("src/a.txt", "alpha");
+        Write("src/folder/b.txt", "bravo");
+        SafeDirectoryCopy.NoCopyIdentityForTests = true;
+        TransferResult result;
+        try
+        {
+            result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { a, Path.Combine(_src, "folder") }, _dst), Never);
+        }
+        finally
+        {
+            SafeDirectoryCopy.NoCopyIdentityForTests = false;
+        }
+
+        result.Done.Should().Be(2);
+        if (result.Undo != null)
+        {
+            var undo = Undo();
+            undo.Record(result.Undo);
+            await undo.UndoAsync();
+        }
+
+        File.Exists(Path.Combine(_dst, "a.txt")).Should().BeTrue("it cannot be shown to be this copy's file");
+        File.Exists(Path.Combine(_dst, "folder", "b.txt")).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_File_Added_While_A_Copied_Folder_Is_Being_Recycled_Is_Kept(bool realRecycleBin)
+    {
+        Write("src/folder/a.txt", "alpha");
+        var bin = Path.Combine(_root, "realbin");
+        Directory.CreateDirectory(bin);
+        RecycleBin.FolderForTests = realRecycleBin ? bin : null;
+        var copy = Path.Combine(_dst, "folder");
+        FileUndoService.BeforeFolderRecycleForTests = folder => File.WriteAllText(Path.Combine(folder, "added.txt"), "mine");
+        try
+        {
+            var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { Path.Combine(_src, "folder") }, _dst), Never);
+            var undo = realRecycleBin ? new FileUndoService(new ForensicsService(null, null, () => new[] { bin })) : Undo();
+            undo.Record(result.Undo!);
+            var undone = await undo.UndoAsync();
+
+            File.ReadAllText(Path.Combine(copy, "added.txt")).Should().Be("mine");
+            File.Exists(Path.Combine(copy, "a.txt")).Should().BeFalse("the copied file itself is still removed");
+            undone!.Problems.Should().ContainSingle();
+        }
+        finally
+        {
+            FileUndoService.BeforeFolderRecycleForTests = null;
+            RecycleBin.FolderForTests = null;
+        }
+    }
+
+    [Fact]
+    public async Task The_Conflict_Prompt_Describes_The_File_Replace_Is_Bound_To()
+    {
+        var a = Write("src/a.txt", "new");
+        var existing = Write("dst/a.txt", "original A");
+        var aside = Path.Combine(_root, "aside.txt");
+        var originalSize = new FileInfo(existing).Length;
+
+        // Right after the identity is read, another program swaps A for B; while the prompt is open, it puts A back.
+        FileTransferService.AfterConflictIdentityForTests = path =>
+        {
+            File.Move(path, aside);
+            File.WriteAllText(path, "B, a different and longer file");
+        };
+        TransferConflict? shown = null;
+        Task<ConflictChoice> Resolve(TransferConflict c)
+        {
+            shown ??= c;
+            FileTransferService.AfterConflictIdentityForTests = null;
+            if (File.Exists(aside))
+            {
+                File.Delete(existing);
+                File.Move(aside, existing);
+            }
+
+            return Task.FromResult(ConflictChoice.Replace);
+        }
+
+        try
+        {
+            var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { a }, _dst), Resolve);
+            result.Items.Should().ContainSingle().Which.Outcome.Should().Be(TransferOutcome.Done);
+        }
+        finally
+        {
+            FileTransferService.AfterConflictIdentityForTests = null;
+        }
+
+        shown!.DestinationSize.Should().Be(originalSize, "the prompt describes A, the file that was then replaced");
+        _bin.Items.Should().ContainSingle().Which.Size.Should().Be(originalSize);
+        File.ReadAllText(existing).Should().Be("new");
+    }
+
+    [Fact]
+    public async Task A_Moved_Copy_Edited_In_Place_With_Its_Time_Put_Back_Keeps_Its_Original_And_Is_Kept_By_Undo()
+    {
+        var a = Write("src/folder/a.txt", "alpha");
+        var b = Write("src/folder/b.txt", "bravo");
+        var copyOfB = Path.Combine(_dst, "folder", "b.txt");
+        FileTransferService.FolderMovesAcrossDrivesForTests = true;
+        SafeDirectoryCopy.AfterFileCopiedForTests = path =>
+        {
+            if (path.EndsWith("b.txt", StringComparison.OrdinalIgnoreCase))
+            {
+                var written = File.GetLastWriteTimeUtc(path);
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write))
+                {
+                    stream.Write("BRAVO"u8); // same size, same file
+                }
+
+                File.SetLastWriteTimeUtc(path, written);
+            }
+        };
+        TransferResult result;
+        try
+        {
+            result = await Engine().TransferAsync(new TransferRequest(TransferKind.Move, new[] { Path.Combine(_src, "folder") }, _dst), Never);
+        }
+        finally
+        {
+            FileTransferService.FolderMovesAcrossDrivesForTests = false;
+            SafeDirectoryCopy.AfterFileCopiedForTests = null;
+        }
+
+        File.ReadAllText(b).Should().Be("bravo", "its copy no longer holds what was copied, so the original is kept");
+        var undo = Undo();
+        undo.Record(result.Undo!);
+        await undo.UndoAsync();
+
+        File.ReadAllText(a).Should().Be("alpha");
+        File.ReadAllText(copyOfB).Should().Be("BRAVO", "an edited copy is not this move's to remove");
+        _bin.Items.Should().BeEmpty();
+    }
+
     private static void MakeJunction(string link, string target)
     {
         Directory.CreateDirectory(target);

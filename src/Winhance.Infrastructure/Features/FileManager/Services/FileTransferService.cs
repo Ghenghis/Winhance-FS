@@ -36,6 +36,9 @@ public sealed class FileTransferService : IFileTransferService
     /// </summary>
     internal Func<string, RecycleOutcome>? Recycle { get; set; }
 
+    /// <summary>Test hook: runs right after the existing file's identity was read for a conflict prompt.</summary>
+    internal static Action<string>? AfterConflictIdentityForTests { get; set; }
+
     /// <summary>Test hook: runs after Replace was confirmed for a file, right before it is sent to the Recycle Bin.</summary>
     internal static Action<string>? BeforeReplaceRecycleForTests { get; set; }
 
@@ -387,8 +390,10 @@ public sealed class FileTransferService : IFileTransferService
     {
         for (var attempt = 0; ; attempt++)
         {
+            // What the prompt shows comes from the same read as the identity Replace is bound to.
             var known = SafeDirectoryCopy.TryIdentify(target, out var shown);
-            var choice = await resolveConflict(Conflict(source, target, isDirectory)).ConfigureAwait(false);
+            AfterConflictIdentityForTests?.Invoke(target);
+            var choice = await resolveConflict(Conflict(source, target, isDirectory, known ? shown : null)).ConfigureAwait(false);
             if (choice != ConflictChoice.Replace || isDirectory || !File.Exists(target))
             {
                 return (choice, known ? shown : null);
@@ -406,18 +411,30 @@ public sealed class FileTransferService : IFileTransferService
         }
     }
 
-    private static TransferConflict Conflict(string source, string target, bool isDirectory)
+    private static TransferConflict Conflict(string source, string target, bool isDirectory, SafeDirectoryCopy.FileIdentity? existing)
     {
         FileSystemInfo from = isDirectory ? new DirectoryInfo(source) : new FileInfo(source);
-        FileSystemInfo to = Directory.Exists(target) ? new DirectoryInfo(target) : new FileInfo(target);
+        var targetIsDirectory = Directory.Exists(target);
+        long size = 0;
+        DateTime modified;
+        if (existing is { } shown && !targetIsDirectory)
+        {
+            size = shown.Size;
+            modified = DateTime.FromFileTimeUtc(shown.LastWrite).ToLocalTime();
+        }
+        else
+        {
+            modified = targetIsDirectory ? Directory.GetLastWriteTime(target) : File.GetLastWriteTime(target);
+        }
+
         return new TransferConflict(
             source,
             target,
-            isDirectory || to is DirectoryInfo,
+            isDirectory || targetIsDirectory,
             from is FileInfo f ? f.Length : 0,
             from.LastWriteTime,
-            to is FileInfo t ? t.Length : 0,
-            to.LastWriteTime);
+            size,
+            modified);
     }
 
     /// <summary>Copies or moves one folder; returns how many links inside it were skipped (copies only).</summary>
@@ -616,6 +633,12 @@ public sealed class FileTransferService : IFileTransferService
 /// <param name="Fingerprint">See <see cref="SafeDirectoryCopy.Fingerprint(string)"/>.</param>
 internal sealed record RecycleCheck(SafeDirectoryCopy.FileIdentity? Identity, string? Fingerprint)
 {
+    /// <summary>
+    /// Gets a check of a folder's contents. With the real Recycle Bin it runs on the folder after it was moved there
+    /// (so nothing can be added between the check and the move); when it fails, the folder is moved back.
+    /// </summary>
+    public Func<string, bool>? Contents { get; init; }
+
     /// <summary>Checks through a handle opened with read-data access (files) or on a folder.</summary>
     public bool Matches(Microsoft.Win32.SafeHandles.SafeFileHandle handle, bool isDirectory) =>
         (Identity is not { } expected || (SafeDirectoryCopy.TryIdentity(handle, out var now) && now.Matches(expected, isDirectory))) &&
@@ -656,7 +679,7 @@ internal static class RecycleBin
     {
         if (fake != null)
         {
-            return check != null && !check.Matches(path) ? Changed : fake(path);
+            return check != null && (!check.Matches(path) || check.Contents?.Invoke(path) == false) ? Changed : fake(path);
         }
 
         var folder = FolderForTests ?? UserRecycleFolder(path);
@@ -681,7 +704,10 @@ internal static class RecycleBin
     /// <summary>Test hook: the Recycle Bin folder to use instead of the current user's.</summary>
     internal static string? FolderForTests { get; set; }
 
-    private static RecycleOutcome Changed => new("it changed since it was checked, so it was kept", null);
+    /// <summary>The error of an item that was not recycled because it no longer matched its check.</summary>
+    internal const string ChangedMessage = "it changed since it was checked, so it was kept";
+
+    private static RecycleOutcome Changed => new(ChangedMessage, null);
 
     /// <summary>
     /// Moves the item into the Recycle Bin folder through a handle and writes its <c>$I</c> record (what the shell
@@ -741,6 +767,18 @@ internal static class RecycleBin
             }
 
             var error = SafeDirectoryCopy.RenameThroughHandle(handle, data);
+            if (error == 0 && check?.Contents != null && !check.Contents(data))
+            {
+                // Something was added or changed inside before the move: put the folder back as it was.
+                if (SafeDirectoryCopy.RenameThroughHandle(handle, full) != 0)
+                {
+                    return new RecycleOutcome("it changed since it was checked and is in the Recycle Bin; restore it from there", info);
+                }
+
+                File.Delete(info);
+                return Changed;
+            }
+
             if (error == 0)
             {
                 return new RecycleOutcome(null, info);

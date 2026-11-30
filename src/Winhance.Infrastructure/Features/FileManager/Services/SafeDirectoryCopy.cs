@@ -126,6 +126,9 @@ public static class SafeDirectoryCopy
         return new CopyStats(files, bytes, skipped);
     }
 
+    /// <summary>Test hook: the copy's own handle yields no identity (as when reading it fails).</summary>
+    internal static bool NoCopyIdentityForTests { get; set; }
+
     /// <summary>Test hook: behave as on a drive that keeps no change time (FAT, exFAT).</summary>
     internal static bool NoChangeTimeForTests { get; set; }
 
@@ -153,10 +156,15 @@ public static class SafeDirectoryCopy
     /// one handle that nobody else can use to write, so a file swapped in under the name is never fingerprinted as
     /// this one. Null when it is a different file or cannot be read.
     /// </summary>
-    private static string? FingerprintIfSame(string path, FileIdentity expected)
+    /// <remarks>
+    /// The content is compared with the hash of what this move wrote, so an in-place edit that keeps the size and
+    /// puts the last write time back is not mistaken for the copy either.
+    /// </remarks>
+    private static string? FingerprintIfSame(string path, FileIdentity expected, byte[] writtenSha256)
     {
         using var handle = CreateFileW(path, FileReadAttributes | FileReadData, FileShareRead, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
-        return !handle.IsInvalid && TryIdentity(handle, out var now) && now.Matches(expected, isDirectory: false)
+        return !handle.IsInvalid && TryIdentity(handle, out var now) && now.Matches(expected, isDirectory: false) &&
+               HashThrough(handle).AsSpan().SequenceEqual(writtenSha256)
             ? Fingerprint(handle)
             : null;
     }
@@ -348,7 +356,7 @@ public static class SafeDirectoryCopy
         {
             try
             {
-                if (written == null && destinationFile != IntPtr.Zero && destinationFile != InvalidHandle &&
+                if (written == null && !NoCopyIdentityForTests && destinationFile != IntPtr.Zero && destinationFile != InvalidHandle &&
                     GetFileInformationByHandle(destinationFile, out var info))
                 {
                     written = (info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow);
@@ -382,7 +390,7 @@ public static class SafeDirectoryCopy
             AfterCopyFileForTests?.Invoke(target);
             using var handle = CreateFileW(target, FileReadAttributes | FileReadData, FileShareRead | FileShareWrite | FileShareDelete, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
             return !handle.IsInvalid && TryIdentity(handle, out var now) &&
-                   (written == null || (now.Volume == written.Value.Volume && now.FileId == written.Value.FileId))
+                   written is { } mine && now.Volume == mine.Volume && now.FileId == mine.FileId // unknown: not provably this copy's
                 ? Fingerprint(handle)
                 : null;
         }
@@ -595,7 +603,7 @@ public static class SafeDirectoryCopy
 
             // The copy as this move wrote it (only if it is still that file), so a later undo never takes a copy
             // that was changed or replaced since for this move's own.
-            var fingerprint = FingerprintIfSame(target, targetIdentity);
+            var fingerprint = FingerprintIfSame(target, targetIdentity, sha256);
             copied[file.FullName] = new CopiedFile(before, sha256, streams, target, targetIdentity, fingerprint);
             files++;
             bytes += file.Length;
@@ -638,8 +646,10 @@ public static class SafeDirectoryCopy
 
             // Hold the copy (no writers, no delete or rename) and make sure it is still the file this move wrote,
             // so the source is never deleted while its copy is missing or being changed.
-            using var copy = OpenHeld(expected.Target, readData: false);
+            // Its content too: an in-place edit can keep the size and put the time back.
+            using var copy = OpenHeld(expected.Target, readData: true);
             if (copy.IsInvalid || !TryIdentity(copy, out var copyNow) || !copyNow.Matches(expected.TargetIdentity, isDirectory: false) ||
+                !HashThrough(copy).AsSpan().SequenceEqual(expected.Sha256) ||
                 !DeleteIfSame(file.FullName, expected.Source, isDirectory: false, expected.Sha256, expected.Streams))
             {
                 kept++; // copy missing or changed, or source replaced, modified or in use
