@@ -21,6 +21,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         private string _deletedSummary = string.Empty;
 
+        /// <summary>The drive whose scan produced <see cref="DeletedItems"/>; recovery reads from this drive.</summary>
+        private string? _deletedScanDrive;
+
         public ObservableCollection<DeletedRow> DeletedItems { get; } = new();
 
         public ObservableCollection<string> DeletedDrives { get; } = new();
@@ -70,21 +73,51 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             Summary = _deletedSummary;
-            if (DeletedDrives.Count == 0)
+            LoadDeletedDrives(); // on every visit, so a drive attached since the last one can be chosen
+        }
+
+        /// <summary>Refreshes the drive list in place, keeping the chosen drive while it is still available.</summary>
+        internal void LoadDeletedDrives()
+        {
+            var drives = (_deletedFiles?.ScannableDrives() ?? Array.Empty<string>()).ToList();
+            foreach (var gone in DeletedDrives.Where(d => !drives.Contains(d, StringComparer.OrdinalIgnoreCase)).ToList())
             {
-                LoadDeletedDrives();
+                DeletedDrives.Remove(gone);
+            }
+
+            for (var i = 0; i < drives.Count; i++)
+            {
+                if (!DeletedDrives.Contains(drives[i], StringComparer.OrdinalIgnoreCase))
+                {
+                    DeletedDrives.Insert(Math.Min(i, DeletedDrives.Count), drives[i]);
+                }
+            }
+
+            if (SelectedDeletedDrive == null || !DeletedDrives.Contains(SelectedDeletedDrive, StringComparer.OrdinalIgnoreCase))
+            {
+                SelectedDeletedDrive = DeletedDrives.FirstOrDefault();
             }
         }
 
-        internal void LoadDeletedDrives()
+        partial void OnSelectedDeletedDriveChanged(string? value)
         {
-            DeletedDrives.Clear();
-            foreach (var d in _deletedFiles?.ScannableDrives() ?? Array.Empty<string>())
+            // The rows belong to the scanned drive; recovering them from another drive could copy the wrong file.
+            if (_deletedScanDrive != null && !string.Equals(_deletedScanDrive, value, StringComparison.OrdinalIgnoreCase))
             {
-                DeletedDrives.Add(d);
+                DeletedItems.Clear();
+                _deletedScanDrive = null;
+                SetDeletedSummary(string.Empty);
             }
+        }
 
-            SelectedDeletedDrive ??= DeletedDrives.FirstOrDefault();
+        /// <summary>Keeps the Deleted Files summary, and shows it only while that section is visible.</summary>
+        private void SetDeletedSummary(string summary)
+        {
+            _deletedSummary = summary;
+            if (IsDeletedSection)
+            {
+                Summary = summary;
+            }
         }
 
         [RelayCommand]
@@ -104,15 +137,35 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var ct = Begin($"Reading the file table of {drive}...");
+            var scanning = true;
             try
             {
                 DeletedItems.Clear();
-                var progress = new Progress<long>(n => StatusMessage = $"Reading the file table of {drive}: {n:N0} entries...");
+                _deletedScanDrive = null;
+                var progress = new Progress<long>(n =>
+                {
+                    if (scanning && IsCurrent(ct))
+                    {
+                        StatusMessage = $"Reading the file table of {drive}: {n:N0} entries...";
+                    }
+                });
                 var options = new DeletedFileScanOptions { Query = DeletedQuery.Trim(), Limit = 2000, IncludeOverwritten = IncludeOverwritten };
                 var scan = await _deletedFiles.ScanAsync(drive, options, progress, ct);
+                scanning = false;
+                if (!IsCurrent(ct))
+                {
+                    return; // a newer operation owns the status and the list
+                }
+
+                if (!string.Equals(SelectedDeletedDrive, drive, StringComparison.OrdinalIgnoreCase))
+                {
+                    StatusMessage = $"The drive was changed while {drive} was being read. Click Find Deleted Files to scan {SelectedDeletedDrive}.";
+                    return;
+                }
+
                 if (!scan.Success)
                 {
-                    _deletedSummary = Summary = string.Empty;
+                    SetDeletedSummary(string.Empty);
                     StatusMessage = $"Could not read {drive}: {scan.Error}";
                     return;
                 }
@@ -122,9 +175,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     DeletedItems.Add(new DeletedRow(file));
                 }
 
+                _deletedScanDrive = drive;
                 var recoverable = scan.Files.Count(f => f.Verdict == DeletedFileVerdict.Recoverable);
                 var erased = scan.Files.Count(f => f.Verdict == DeletedFileVerdict.Erased);
-                _deletedSummary = Summary = $"{Plural(scan.Total, "deleted file")} · {recoverable:N0} recoverable";
+                SetDeletedSummary($"{Plural(scan.Total, "deleted file")} · {recoverable:N0} recoverable");
                 StatusMessage = scan.Total == 0
                     ? $"No deleted files{(DeletedQuery.Length > 0 ? $" matching \"{DeletedQuery.Trim()}\"" : string.Empty)} are left in the file table of {scan.Drive}."
                     : $"{scan.Total:N0} deleted file(s){(scan.Truncated ? $", newest {scan.Files.Count:N0} shown" : string.Empty)}: " +
@@ -136,15 +190,23 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             catch (OperationCanceledException)
             {
-                StatusMessage = "Cancelled";
+                if (IsCurrent(ct))
+                {
+                    StatusMessage = "Cancelled";
+                }
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Could not read the file table: {ex.Message}";
+                if (IsCurrent(ct))
+                {
+                    SetDeletedSummary(string.Empty);
+                    StatusMessage = $"Could not read the file table: {ex.Message}";
+                }
             }
             finally
             {
-                IsBusy = false;
+                scanning = false;
+                End(ct);
             }
         }
 
@@ -163,7 +225,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var chosen = ChosenDeletedItems();
-            var drive = SelectedDeletedDrive;
+            var drive = _deletedScanDrive; // the drive these rows came from, not whatever the picker shows now
             if (chosen.Count == 0 || drive == null)
             {
                 StatusMessage = "Tick the files to recover first";
@@ -202,11 +264,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     {
                         recovered.Add(result);
                         row.RecoveredTo = result.Path;
+                        row.IsSelected = false; // retrying the same selection must not save it twice
+                        LastRecoveryFolder = folder;
                     }
                     else
                     {
                         errors.Add($"{row.Name}: {result.Error}");
                     }
+                }
+
+                if (!IsCurrent(ct))
+                {
+                    return; // a newer operation owns the status; the rows still show what was recovered
                 }
 
                 var damaged = recovered.Count(r => r.Verdict != DeletedFileVerdict.Recoverable);
@@ -215,19 +284,24 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     + (damaged > 0 ? $"; {damaged} may be damaged (parts were reused or erased)" : string.Empty)
                     + (skipped > 0 ? $"; {skipped} could not be recovered" : string.Empty)
                     + (errors.Count > 0 ? $"; {errors.Count} failed - {errors[0]}" : ".");
-                LastRecoveryFolder = recovered.Count > 0 ? folder : LastRecoveryFolder;
             }
             catch (OperationCanceledException)
             {
-                StatusMessage = $"Cancelled after recovering {recovered.Count} file(s)";
+                if (IsCurrent(ct))
+                {
+                    StatusMessage = $"Cancelled after recovering {recovered.Count} file(s)";
+                }
             }
             catch (Exception ex)
             {
-                StatusMessage = $"Recovery failed: {ex.Message}";
+                if (IsCurrent(ct))
+                {
+                    StatusMessage = $"Recovery failed: {ex.Message}";
+                }
             }
             finally
             {
-                IsBusy = false;
+                End(ct);
             }
         }
 
@@ -266,6 +340,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private bool _isSelected;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(StatusText))]
+        [NotifyPropertyChangedFor(nameof(Detail))]
         private string? _recoveredTo;
 
         public string Name => File.Name;
@@ -287,7 +363,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             _ => "Cannot recover",
         };
 
-        public string Detail => File.Reason
+        /// <summary>The verdict, or "Recovered" once this file has been saved.</summary>
+        public string StatusText => RecoveredTo != null ? "Recovered" : VerdictText;
+
+        public string Detail => RecoveredTo != null ? $"Saved as {RecoveredTo}" : File.Reason
             ?? (File.Verdict == DeletedFileVerdict.Partial && File.TotalClusters > 0
                 ? $"{File.ReusedClusters:N0} of {File.TotalClusters:N0} clusters now hold other files"
                 : File.Verdict == DeletedFileVerdict.Overwritten ? "Its space now holds other files" : string.Empty);

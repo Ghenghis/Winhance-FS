@@ -22,10 +22,12 @@ const MAX_DEPTH: usize = 512;
 pub enum Content {
     /// Small file stored inside the record itself.
     Resident(Vec<u8>),
-    /// Cluster list (`None` = sparse run) and the file's real size in bytes.
+    /// Cluster list (`None` = sparse run), the file's real size in bytes, and its valid data length: bytes at or
+    /// after `valid` were never written and read as zeros (the clusters there can hold older data).
     Runs {
         runs: Vec<(Option<u64>, u64)>,
         size: u64,
+        valid: u64,
     },
     /// Data that cannot be recovered from this record, with the reason.
     Unsupported(&'static str),
@@ -116,9 +118,11 @@ pub fn parse_deleted(rec: &[u8]) -> Option<DeletedRecord> {
                 Content::Unsupported("the file was encrypted (EFS)")
             } else {
                 let runs_off = u16_at(attr, 0x20)? as usize;
+                let size = u64_at(attr, 0x30)?;
                 Content::Runs {
                     runs: decode_runs_sparse(attr.get(runs_off..)?),
-                    size: u64_at(attr, 0x30)?,
+                    size,
+                    valid: u64_at(attr, 0x38)?.min(size),
                 }
             });
         }
@@ -225,7 +229,7 @@ pub fn assess(content: &Content, bytes_per_cluster: u64, bitmap: &Bitmap) -> (Ve
     match content {
         Content::Resident(_) => (Verdict::Recoverable, 0, 0),
         Content::Unsupported(_) => (Verdict::Unsupported, 0, 0),
-        Content::Runs { runs, size } => {
+        Content::Runs { runs, size, .. } => {
             let needed = size.div_ceil(bytes_per_cluster);
             let mut covered = 0u64;
             let mut allocated = 0u64;
@@ -313,44 +317,52 @@ pub fn resolve_path(
     (path, known, any_deleted)
 }
 
-/// Writes a file's data from its runs. `read(offset, buf)` reads the volume. Sparse runs become zeros. Returns the
-/// bytes written (the file's size), the allocated clusters read, and how many of them read back blank.
+/// Writes a file's data from its runs. `read(offset, buf)` reads the volume. Sparse runs, bytes at or after the
+/// valid data length, and clusters for which `taken(lcn)` says another file owns them now are written as zeros
+/// (never another file's data). Returns the bytes written (the file's size), the clusters read, how many of them
+/// read back blank, and how many were skipped because they are taken.
 pub fn copy_runs(
     read: &mut dyn FnMut(u64, &mut [u8]) -> Result<()>,
     runs: &[(Option<u64>, u64)],
     size: u64,
+    valid: u64,
     bytes_per_cluster: u64,
+    taken: &dyn Fn(u64) -> bool,
     out: &mut dyn Write,
 ) -> Result<CopyStats> {
-    const PIECE_CLUSTERS: u64 = 256;
-    let mut left = size;
-    let mut buf = Vec::new();
+    let bpc = bytes_per_cluster as usize;
+    let mut buf = vec![0u8; bpc];
     let mut stats = CopyStats::default();
+    let mut pos = 0u64; // offset in the file
     for &(lcn, count) in runs {
-        let mut done = 0u64;
-        while done < count && left > 0 {
-            let n = (count - done).min(PIECE_CLUSTERS);
-            let bytes = (n * bytes_per_cluster) as usize;
-            buf.resize(bytes, 0);
-            let take = (bytes as u64).min(left) as usize;
-            match lcn {
-                Some(l) => {
-                    read((l + done) * bytes_per_cluster, &mut buf)?;
-                    for cluster in buf[..take].chunks(bytes_per_cluster as usize) {
+        for i in 0..count {
+            if pos >= size {
+                break;
+            }
+            let take = (size - pos).min(bytes_per_cluster) as usize;
+            buf.fill(0);
+            if let Some(l) = lcn {
+                if pos < valid {
+                    if taken(l + i) {
+                        stats.skipped += 1;
+                    } else {
+                        read((l + i) * bytes_per_cluster, &mut buf)?;
+                        // Bytes of this cluster at or after the valid data length are zeros.
+                        let valid_here = ((valid - pos).min(bytes_per_cluster)) as usize;
+                        buf[valid_here..].fill(0);
                         stats.clusters += 1;
-                        stats.blank += blank(cluster) as u64;
+                        stats.blank += blank(&buf[..take.min(valid_here.max(1))]) as u64;
                     }
                 }
-                None => buf.fill(0),
             }
             out.write_all(&buf[..take])?;
-            left -= take as u64;
-            done += n;
+            pos += take as u64;
         }
-        if left == 0 {
+        if pos >= size {
             break;
         }
     }
+    let left = size - pos.min(size);
     if left > 0 {
         return Err(NexusError::Index(
             "the file's cluster list ends before its size".into(),
@@ -368,6 +380,8 @@ pub struct CopyStats {
     pub clusters: u64,
     /// Of those, clusters that read back blank (all 0x00 or 0xFF).
     pub blank: u64,
+    /// Clusters not read because another file owns them now (written as zeros).
+    pub skipped: u64,
 }
 
 /// How much of a file's sampled space read back blank.
@@ -375,10 +389,15 @@ pub struct CopyStats {
 pub enum Blank {
     None,
     Some,
-    All,
+    /// Every sampled cluster; `complete` when the samples were all of the file's clusters (conclusive).
+    All {
+        complete: bool,
+    },
 }
 
 const TRIM_ALL: &str = "the drive erased the freed space (TRIM): nothing is left to recover";
+const TRIM_MAYBE: &str =
+    "the parts checked read back blank: the drive may have erased the file (TRIM); recovering it shows what is left";
 const TRIM_SOME: &str = "parts of the file read back blank: the drive may have erased them (TRIM)";
 
 /// Replaces characters Windows does not allow in file names.
@@ -406,6 +425,8 @@ pub fn safe_name(name: &str) -> String {
 #[serde(rename_all = "camelCase")]
 pub struct DeletedFile {
     pub record: u64,
+    /// The record's sequence number when it was listed: recovery checks the record still holds this file.
+    pub seq: u16,
     pub name: String,
     pub path: String,
     pub folder_known: bool,
@@ -466,13 +487,14 @@ pub fn build_report(
         .into_iter()
         .filter(|(_, r)| !r.is_dir)
         .filter_map(|(record, r)| {
-            let (verdict, reused, total) = assess(&r.content, bytes_per_cluster, bitmap);
-            if verdict == Verdict::Overwritten && !opts.include_overwritten {
-                return None;
-            }
+            // The cheap name check first: checking clusters costs a bitmap lookup each.
             let (path, folder_known, folder_deleted) =
                 resolve_path(root, r.parent, r.parent_seq, &r.name, folders);
             if !query.is_empty() && !path.to_lowercase().contains(&query) {
+                return None;
+            }
+            let (verdict, reused, total) = assess(&r.content, bytes_per_cluster, bitmap);
+            if verdict == Verdict::Overwritten && !opts.include_overwritten {
                 return None;
             }
             let reason = match (&r.content, verdict) {
@@ -484,6 +506,7 @@ pub fn build_report(
             };
             let file = DeletedFile {
                 record,
+                seq: r.seq,
                 size: r.size(),
                 name: r.name,
                 path,
@@ -509,9 +532,13 @@ pub fn build_report(
         .map(|(mut f, content)| {
             if matches!(f.verdict, Verdict::Recoverable | Verdict::Partial) {
                 match blank_probe(&content) {
-                    Blank::All => {
+                    Blank::All { complete: true } => {
                         f.verdict = Verdict::Erased;
                         f.reason = Some(TRIM_ALL.into());
+                    }
+                    // Only some clusters were checked: the rest may still hold data, so it stays recoverable.
+                    Blank::All { complete: false } => {
+                        f.reason = Some(TRIM_MAYBE.into());
                     }
                     Blank::Some => {
                         f.verdict = Verdict::Partial;
@@ -653,37 +680,57 @@ mod volume {
         let bpc = mft.geo.bytes_per_cluster;
         let mut cluster = vec![0u8; bpc as usize];
         let mut probe = |content: &Content| match content {
-            Content::Runs { runs, size } => {
-                let lcns = sample_clusters(runs, *size, bpc);
+            Content::Runs { runs, size, valid } if !ctrl.cancel.load(Ordering::Relaxed) => {
+                let lcns = sample_clusters(runs, (*valid).min(*size), bpc);
+                let allocated: u64 = runs.iter().filter(|r| r.0.is_some()).map(|r| r.1).sum();
                 let blanks = lcns
                     .iter()
                     .filter(|&&l| {
-                        read_at(&mft.file, &mut cluster, l * bpc).is_ok() && blank(&cluster)
+                        !ctrl.cancel.load(Ordering::Relaxed)
+                            && read_at(&mft.file, &mut cluster, l * bpc).is_ok()
+                            && blank(&cluster)
                     })
                     .count();
                 match blanks {
                     0 => Blank::None,
-                    n if n == lcns.len() => Blank::All,
+                    n if n == lcns.len() => Blank::All {
+                        complete: lcns.len() as u64 >= allocated.min(size.div_ceil(bpc)),
+                    },
                     _ => Blank::Some,
                 }
             }
             _ => Blank::None,
         };
         let mut report = build_report(&root, deleted, &folders, &bitmap, bpc, opts, &mut probe);
+        if ctrl.cancel.load(Ordering::Relaxed) {
+            return Err(NexusError::Index("Cancelled".into()));
+        }
         report.records_scanned = scanned;
         Ok(report)
     }
 
-    /// Re-reads `record` and checks it is still the deleted file called `expected_name`.
-    fn reread(mft: &Mft, record: u64, expected_name: &str) -> Result<DeletedRecord> {
+    /// Re-reads `record` and checks it is still the deleted file called `expected_name` (and, when given, with
+    /// the sequence number it had when it was listed: a later file of the same name deleted from the same record
+    /// has another one).
+    fn reread(
+        mft: &Mft,
+        record: u64,
+        expected_name: &str,
+        expected_seq: Option<u16>,
+    ) -> Result<DeletedRecord> {
         let gone = || {
             NexusError::Index(
                 "that deleted file is no longer in the drive table: its record was reused by a new file".into(),
             )
         };
-        let rec = mft.read_record(record)?.ok_or_else(gone)?;
+        let rec = mft.read_record(record)?.ok_or_else(|| {
+            NexusError::Index(
+                "that record of the drive table could not be read (it may be damaged); scan again"
+                    .into(),
+            )
+        })?;
         let d = parse_deleted(&rec).ok_or_else(gone)?;
-        if d.name != expected_name || d.is_dir {
+        if d.name != expected_name || d.is_dir || expected_seq.is_some_and(|s| s != d.seq) {
             return Err(gone());
         }
         Ok(d)
@@ -695,51 +742,81 @@ mod volume {
         root: &str,
         record: u64,
         expected_name: &str,
+        expected_seq: Option<u16>,
+        ctrl: &BuildControl,
         out: &mut dyn Write,
     ) -> Result<RecoverResult> {
         let root = check_root(root)?;
         let mft = Mft::open(&root)?;
         let bitmap = load_bitmap(&mft)?;
-        let d = reread(&mft, record, expected_name)?;
+        let d = reread(&mft, record, expected_name, expected_seq)?;
         let bpc = mft.geo.bytes_per_cluster;
-        let (mut verdict, reused, _) = assess(&d.content, bpc, &bitmap);
+        let (mut verdict, mut reused, _) = assess(&d.content, bpc, &bitmap);
         let mut blank_clusters = 0;
-        let bytes = match &d.content {
-            Content::Resident(data) => {
-                out.write_all(data)?;
-                data.len() as u64
-            }
-            Content::Unsupported(why) => {
-                return Err(NexusError::Index(format!(
-                    "cannot recover this file: {why}"
-                )))
-            }
-            Content::Runs { runs, size } => {
-                if verdict == Verdict::Unsupported {
-                    return Err(NexusError::Index(
-                        "cannot recover this file: its cluster list is incomplete".into(),
-                    ));
+        let bytes =
+            match &d.content {
+                Content::Resident(data) => {
+                    out.write_all(data)?;
+                    data.len() as u64
                 }
-                let file = &mft.file;
-                let stats = copy_runs(
-                    &mut |off, buf| read_at(file, buf, off),
-                    runs,
-                    *size,
-                    bpc,
-                    out,
-                )?;
-                if stats.clusters > 0 && stats.blank == stats.clusters {
+                Content::Unsupported(why) => {
                     return Err(NexusError::Index(format!(
-                        "cannot recover this file: {TRIM_ALL}"
-                    )));
+                        "cannot recover this file: {why}"
+                    )))
                 }
-                if stats.blank > 0 && verdict == Verdict::Recoverable {
-                    verdict = Verdict::Partial;
+                Content::Runs { runs, size, valid } => {
+                    match verdict {
+                        Verdict::Unsupported => {
+                            return Err(NexusError::Index(
+                                "cannot recover this file: its cluster list is incomplete".into(),
+                            ))
+                        }
+                        Verdict::Overwritten => return Err(NexusError::Index(
+                            "cannot recover this file: every part of it now belongs to other files"
+                                .into(),
+                        )),
+                        _ => {}
+                    }
+                    let file = &mft.file;
+                    // Clusters other files own now are written as zeros, never copied.
+                    let stats = copy_runs(
+                        &mut |off, buf| {
+                            if ctrl.cancel.load(Ordering::Relaxed) {
+                                return Err(NexusError::Index("Cancelled".into()));
+                            }
+                            read_at(file, buf, off)
+                        },
+                        runs,
+                        *size,
+                        *valid,
+                        bpc,
+                        &|lcn| bitmap.used(lcn),
+                        out,
+                    )?;
+                    // The bitmap can change while the copy runs: clusters that were free before and are taken now may
+                    // have been read after another file wrote to them.
+                    let after = load_bitmap(&mft)?;
+                    let changed = runs
+                        .iter()
+                        .filter_map(|&(l, n)| l.map(|l| (l, n)))
+                        .flat_map(|(l, n)| l..l + n)
+                        .filter(|&c| !bitmap.used(c) && after.used(c))
+                        .count() as u64;
+                    reused += changed;
+                    if changed > 0 && verdict == Verdict::Recoverable {
+                        verdict = Verdict::Partial;
+                    }
+                    if stats.clusters > 0 && stats.blank == stats.clusters {
+                        // All of it reads back blank: erased by the drive (TRIM), or a file that really was all zeros.
+                        // The copy is kept; the verdict says to check it.
+                        verdict = Verdict::Erased;
+                    } else if stats.blank > 0 && verdict == Verdict::Recoverable {
+                        verdict = Verdict::Partial;
+                    }
+                    blank_clusters = stats.blank;
+                    stats.bytes
                 }
-                blank_clusters = stats.blank;
-                stats.bytes
-            }
-        };
+            };
         Ok(RecoverResult {
             path: String::new(),
             bytes,
@@ -776,16 +853,23 @@ mod volume {
         root: &str,
         record: u64,
         expected_name: &str,
+        expected_seq: Option<u16>,
         dest_dir: &str,
+        ctrl: &BuildControl,
     ) -> Result<RecoverResult> {
         let root = check_root(root)?;
-        let dest = std::path::Path::new(dest_dir);
+        // One absolute path for both the drive check and the file: a relative folder would be checked against one
+        // drive and written on another (the current directory's).
+        let dest_buf = std::path::absolute(dest_dir)
+            .map_err(|e| NexusError::InvalidPath(format!("{dest_dir}: {e}")))?;
+        let dest = dest_buf.as_path();
+        let dest_text = dest.to_string_lossy().into_owned();
         if !dest.is_dir() {
             return Err(NexusError::InvalidPath(format!(
                 "{dest_dir}: folder not found"
             )));
         }
-        if same_volume(&root, dest_dir)? {
+        if same_volume(&root, &dest_text)? {
             return Err(NexusError::InvalidPath(
                 "choose a folder on another drive: saving to the same drive could overwrite the file being recovered"
                     .into(),
@@ -814,7 +898,7 @@ mod volume {
             }
         };
         let mut out = std::io::BufWriter::new(file);
-        let result = recover_into(&root, record, expected_name, &mut out)
+        let result = recover_into(&root, record, expected_name, expected_seq, ctrl, &mut out)
             .and_then(|r| out.flush().map(|_| r).map_err(Into::into));
         drop(out);
         match result {
@@ -843,7 +927,14 @@ pub fn scan(
 }
 
 #[cfg(not(windows))]
-pub fn recover(_root: &str, _record: u64, _name: &str, _dest: &str) -> Result<RecoverResult> {
+pub fn recover(
+    _root: &str,
+    _record: u64,
+    _name: &str,
+    _seq: Option<u16>,
+    _dest: &str,
+    _ctrl: &BuildControl,
+) -> Result<RecoverResult> {
     Err(NexusError::Windows("only available on Windows".into()))
 }
 
@@ -915,6 +1006,7 @@ mod tests {
                 r[off + 0x0C..off + 0x0E].copy_from_slice(&flags.to_le_bytes());
                 r[off + 0x20..off + 0x22].copy_from_slice(&0x40u16.to_le_bytes());
                 r[off + 0x30..off + 0x38].copy_from_slice(&size.to_le_bytes());
+                r[off + 0x38..off + 0x40].copy_from_slice(&size.to_le_bytes()); // valid data length
                 r[off + 0x40..off + 0x40 + runs.len()].copy_from_slice(runs);
                 off += len;
             }
@@ -986,7 +1078,8 @@ mod tests {
             big.content,
             Content::Runs {
                 runs: vec![(Some(0x1000), 4), (None, 2)],
-                size: 20_000
+                size: 20_000,
+                valid: 20_000
             }
         );
         let packed = deleted(
@@ -1022,7 +1115,11 @@ mod tests {
     #[test]
     fn verdict_counts_clusters_now_used_by_other_files() {
         let bitmap = Bitmap(vec![0b0000_0110, 0x00]); // clusters 1 and 2 in use
-        let runs = |r: Vec<(Option<u64>, u64)>, size| Content::Runs { runs: r, size };
+        let runs = |r: Vec<(Option<u64>, u64)>, size| Content::Runs {
+            runs: r,
+            size,
+            valid: size,
+        };
         assert_eq!(
             assess(&runs(vec![(Some(8), 4)], 4 * 4096), 4096, &bitmap),
             (Verdict::Recoverable, 0, 4)
@@ -1115,12 +1212,14 @@ mod tests {
         };
         let mut out = Vec::new();
         let runs = [(Some(10), 2), (None, 1), (Some(3), 1)];
+        let free = |_: u64| false;
         assert_eq!(
-            copy_runs(&mut read, &runs, 60, bpc, &mut out).unwrap(),
+            copy_runs(&mut read, &runs, 60, 60, bpc, &free, &mut out).unwrap(),
             CopyStats {
                 bytes: 60,
                 clusters: 3,
-                blank: 0
+                blank: 0,
+                skipped: 0
             }
         );
         let mut want = vec![10u8; 16];
@@ -1129,9 +1228,54 @@ mod tests {
         want.extend([3u8; 12]);
         assert_eq!(out, want);
         assert!(
-            copy_runs(&mut read, &[(Some(1), 1)], 40, bpc, &mut Vec::new()).is_err(),
+            copy_runs(
+                &mut read,
+                &[(Some(1), 1)],
+                40,
+                40,
+                bpc,
+                &free,
+                &mut Vec::new()
+            )
+            .is_err(),
             "runs shorter than the size"
         );
+    }
+
+    #[test]
+    fn copy_writes_zeros_for_clusters_other_files_own_and_past_the_valid_data() {
+        let bpc = 16u64;
+        let disk: Vec<u8> = (0..16 * 64).map(|i| (i / 16) as u8).collect();
+        let mut reads = Vec::new();
+        let mut read = |off: u64, buf: &mut [u8]| {
+            reads.push(off / 16);
+            buf.copy_from_slice(&disk[off as usize..off as usize + buf.len()]);
+            Ok(())
+        };
+        let mut out = Vec::new();
+        // Clusters 10, 11, 12, 13; 11 belongs to another file now; only the first 40 bytes were ever written.
+        let stats = copy_runs(
+            &mut read,
+            &[(Some(10), 4)],
+            64,
+            40,
+            bpc,
+            &|c| c == 11,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            reads,
+            [10, 12],
+            "the taken cluster and the never-written one are not read"
+        );
+        assert_eq!((stats.clusters, stats.skipped, stats.bytes), (2, 1, 64));
+        let mut want = vec![10u8; 16];
+        want.extend([0u8; 16]); // taken: zeros, never the other file's data
+        want.extend([12u8; 8]); // valid up to byte 40
+        want.extend([0u8; 8]);
+        want.extend([0u8; 16]); // past the valid data
+        assert_eq!(out, want);
     }
 
     #[test]
@@ -1147,6 +1291,7 @@ mod tests {
             content: Content::Runs {
                 runs: vec![(Some(lcn), 1)],
                 size: 10,
+                valid: 10,
             },
         };
         let mut dir = rec("Folder", 9, 0);
@@ -1233,12 +1378,14 @@ mod tests {
             content: Content::Runs {
                 runs: vec![(Some(lcn), 1)],
                 size: 10,
+                valid: 10,
             },
         };
         let all = vec![
             (1, rec("kept.txt", 10)),
             (2, rec("trimmed.txt", 11)),
             (3, rec("half.txt", 12)),
+            (4, rec("big.txt", 13)),
         ];
         let opts = ScanOptions {
             limit: 10,
@@ -1255,7 +1402,12 @@ mod tests {
             &mut |c| {
                 probed.push(c.clone());
                 match c {
-                    Content::Runs { runs, .. } if runs[0].0 == Some(11) => Blank::All,
+                    Content::Runs { runs, .. } if runs[0].0 == Some(11) => {
+                        Blank::All { complete: true }
+                    }
+                    Content::Runs { runs, .. } if runs[0].0 == Some(13) => {
+                        Blank::All { complete: false }
+                    }
                     Content::Runs { runs, .. } if runs[0].0 == Some(12) => Blank::Some,
                     _ => Blank::None,
                 }
@@ -1275,14 +1427,35 @@ mod tests {
             .unwrap()
             .contains("TRIM"));
         assert_eq!(by_name("kept.txt").verdict, Verdict::Recoverable);
-        assert_eq!(probed.len(), 3);
+        // Blank samples that are not all of the file's clusters are only a warning: it can still be recovered.
+        assert_eq!(by_name("big.txt").verdict, Verdict::Recoverable);
+        assert!(by_name("big.txt")
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("may have erased"));
+        assert_eq!(probed.len(), 4);
+        assert_eq!(
+            by_name("kept.txt").seq,
+            2,
+            "the record's sequence number is listed for recovery"
+        );
 
-        // Blank data is refused by the copy check too.
+        // The copy counts blank clusters (the verdict then says to check the copy).
         let mut read = |_: u64, buf: &mut [u8]| {
             buf.fill(0xFF);
             Ok(())
         };
-        let stats = copy_runs(&mut read, &[(Some(1), 2)], 5000, 4096, &mut Vec::new()).unwrap();
+        let stats = copy_runs(
+            &mut read,
+            &[(Some(1), 2)],
+            5000,
+            5000,
+            4096,
+            &|_| false,
+            &mut Vec::new(),
+        )
+        .unwrap();
         assert_eq!((stats.clusters, stats.blank), (2, 2));
     }
 
@@ -1308,12 +1481,12 @@ mod tests {
     fn recovery_refuses_the_same_drive_and_writes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().to_string_lossy().into_owned();
-        let err = recover(&p[..2], 1_000_000, "x.txt", &p)
+        let err = recover(&p[..2], 1_000_000, "x.txt", None, &p, &Default::default())
             .unwrap_err()
             .to_string();
         assert!(err.contains("another drive"), "{err}");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
-        assert!(recover("not a drive", 1, "x", &p).is_err());
+        assert!(recover("not a drive", 1, "x", None, &p, &Default::default()).is_err());
     }
 
     /// Deletes real files on the system drive and reads them back from the drive table. Other programs reuse
@@ -1365,7 +1538,14 @@ mod tests {
             assert!(f.folder_known, "{}", f.path);
             assert!(f.path.ends_with(name.as_str()), "{}", f.path);
             let mut back = Vec::new();
-            match recover_into(&root, f.record, name, &mut back) {
+            match recover_into(
+                &root,
+                f.record,
+                name,
+                Some(f.seq),
+                &Default::default(),
+                &mut back,
+            ) {
                 Ok(r) if r.verdict == Verdict::Recoverable => {
                     assert_eq!(r.bytes, data.len() as u64);
                     assert!(
@@ -1381,7 +1561,12 @@ mod tests {
                 }
                 Err(e) => {
                     let e = e.to_string();
-                    assert!(e.contains("reused") || e.contains("TRIM"), "{name}: {e}");
+                    assert!(
+                        e.contains("reused")
+                            || e.contains("TRIM")
+                            || e.contains("belongs to other files"),
+                        "{name}: {e}"
+                    );
                     erased += e.contains("TRIM") as usize;
                 }
             }
@@ -1393,6 +1578,14 @@ mod tests {
         assert!(!report.files.is_empty(), "the deleted files are listed");
         assert!(read_back + erased > 0);
         let any = *made.keys().next().unwrap();
-        assert!(recover_into(&root, any, "another name.bin", &mut Vec::new()).is_err());
+        assert!(recover_into(
+            &root,
+            any,
+            "another name.bin",
+            None,
+            &Default::default(),
+            &mut Vec::new()
+        )
+        .is_err());
     }
 }

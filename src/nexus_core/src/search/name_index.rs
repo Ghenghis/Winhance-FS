@@ -1731,8 +1731,9 @@ impl NameIndex {
         let root_key = self.keys[root_idx as usize];
         let mut applied = 0usize;
         let mut touched: Vec<u32> = Vec::new();
-        // Events whose entry's size is known only after the sizes are read from the disk.
-        let mut sized: Vec<(usize, u32)> = Vec::new();
+        // Events whose file's size is known only after the sizes are read from the disk, by the file's key (its
+        // row can move to a new position later in the same batch).
+        let mut sized: Vec<(usize, u64)> = Vec::new();
         for c in changes {
             if let Some(events) = log.as_deref_mut() {
                 applied +=
@@ -1747,9 +1748,11 @@ impl NameIndex {
             self.refresh_stat(i);
         }
         if let Some(events) = log {
-            for (e, i) in sized {
-                if !self.deleted(i) && self.flags[i as usize] & FLAG_DIR == 0 {
-                    events[e].size = self.size[i as usize];
+            for (e, key) in sized {
+                if let Some(i) = self.find_entry(map, key, None, None) {
+                    if !self.deleted(i) && self.flags[i as usize] & FLAG_DIR == 0 {
+                        events[e].size = self.size[i as usize];
+                    }
                 }
             }
         }
@@ -1797,7 +1800,7 @@ impl NameIndex {
         root_key: u64,
         touched: &mut Vec<u32>,
         events: &mut Vec<activity::Event>,
-        sized: &mut Vec<(usize, u32)>,
+        sized: &mut Vec<(usize, u64)>,
     ) -> usize {
         use activity::{Event, Kind};
         let close = c.reason & usn::REASON_CLOSE != 0;
@@ -1806,10 +1809,12 @@ impl NameIndex {
         let hidden = c.attrs & (ATTR_HIDDEN | ATTR_SYSTEM) != 0;
         let is_dir = c.attrs & ATTR_DIRECTORY != 0;
         if c.reason & usn::REASON_RENAME_OLD_NAME != 0 {
-            if let Some(i) = self.entry_of_change(map, c, root_idx, root_key) {
-                map.old_paths
-                    .entry(c.frn)
-                    .or_insert_with(|| self.full_path(i));
+            // The old path is the record's own folder and name: the entry found by file ID may already be at the
+            // new place (the drive table can be read after the move that the journal now replays). When the folder
+            // is unknown, the old path stays unknown.
+            if let Some(p) = self.parent_of_change(map, c, root_idx, root_key) {
+                let old = format!("{}\\{}", self.full_path(p).trim_end_matches('\\'), c.name);
+                map.old_paths.entry(c.frn).or_insert(old);
             }
         }
         // A delete is described before the entry goes away.
@@ -1874,7 +1879,7 @@ impl NameIndex {
             (Kind::Renamed, None) => (Kind::Renamed, None),
             (k, _) => (k, None),
         };
-        sized.push((events.len(), i));
+        sized.push((events.len(), self.keys[i as usize]));
         events.push(event(kind, path, old_path, 0));
         applied
     }
@@ -2927,39 +2932,35 @@ mod tests {
         let mut maps = index.key_maps();
         let mut events = Vec::new();
         let close = REASON_CLOSE;
-        index.apply_changes_logged(
-            0,
-            &mut maps[0],
-            &[
-                // a new file: create, a write, then the close that sums them up
-                change(200, 100, REASON_FILE_CREATE, "new.txt", false),
-                change(200, 100, REASON_FILE_CREATE | 0x2, "new.txt", false),
-                change(200, 100, REASON_FILE_CREATE | 0x2 | close, "new.txt", false),
-                // renamed in place
-                change(102, 100, REASON_RENAME_OLD_NAME, "draft.txt", false),
-                change(102, 100, REASON_RENAME_NEW_NAME, "final.txt", false),
-                change(102, 100, REASON_RENAME_NEW_NAME | close, "final.txt", false),
-                // moved to another folder
-                change(104, 100, REASON_RENAME_OLD_NAME, "notes.txt", false),
-                change(104, 101, REASON_RENAME_NEW_NAME | close, "notes.txt", false),
-                // written
-                change(103, 100, 0x2 | close, "old.txt", false),
-                // a temporary file: created and deleted before it was closed
-                change(300, 100, REASON_FILE_CREATE, "~tmp1.tmp", false),
-                change(
-                    300,
-                    100,
-                    REASON_FILE_CREATE | REASON_FILE_DELETE | close,
-                    "~tmp1.tmp",
-                    false,
-                ),
-                // deleted
-                change(103, 100, REASON_FILE_DELETE | close, "old.txt", false),
-                // attributes only: not activity
-                change(101, 5, REASON_BASIC_INFO_CHANGE | close, "Photos", true),
-            ],
-            Some(&mut events),
-        );
+        let records = [
+            // a new file: create, a write, then the close that sums them up
+            change(200, 100, REASON_FILE_CREATE, "new.txt", false),
+            change(200, 100, REASON_FILE_CREATE | 0x2, "new.txt", false),
+            change(200, 100, REASON_FILE_CREATE | 0x2 | close, "new.txt", false),
+            // renamed in place
+            change(102, 100, REASON_RENAME_OLD_NAME, "draft.txt", false),
+            change(102, 100, REASON_RENAME_NEW_NAME, "final.txt", false),
+            change(102, 100, REASON_RENAME_NEW_NAME | close, "final.txt", false),
+            // moved to another folder
+            change(104, 100, REASON_RENAME_OLD_NAME, "notes.txt", false),
+            change(104, 101, REASON_RENAME_NEW_NAME | close, "notes.txt", false),
+            // written
+            change(103, 100, 0x2 | close, "old.txt", false),
+            // a temporary file: created and deleted before it was closed
+            change(300, 100, REASON_FILE_CREATE, "~tmp1.tmp", false),
+            change(
+                300,
+                100,
+                REASON_FILE_CREATE | REASON_FILE_DELETE | close,
+                "~tmp1.tmp",
+                false,
+            ),
+            // deleted
+            change(103, 100, REASON_FILE_DELETE | close, "old.txt", false),
+            // attributes only: not activity
+            change(101, 5, REASON_BASIC_INFO_CHANGE | close, "Photos", true),
+        ];
+        index.apply_changes_logged(0, &mut maps[0], &records, Some(&mut events));
         let got: Vec<(Kind, &str, Option<&str>)> = events
             .iter()
             .map(|e| (e.kind, e.path.as_str(), e.old_path.as_deref()))
@@ -2993,19 +2994,41 @@ mod tests {
             (104, 100, "notes.txt", false),
         ]);
         let mut plain_maps = plain.key_maps();
-        plain.apply_changes(
-            0,
-            &mut plain_maps[0],
-            &[
-                change(200, 100, REASON_FILE_CREATE | close, "new.txt", false),
-                change(102, 100, REASON_RENAME_OLD_NAME, "draft.txt", false),
-                change(102, 100, REASON_RENAME_NEW_NAME | close, "final.txt", false),
-                change(104, 100, REASON_RENAME_OLD_NAME, "notes.txt", false),
-                change(104, 101, REASON_RENAME_NEW_NAME | close, "notes.txt", false),
-                change(103, 100, REASON_FILE_DELETE | close, "old.txt", false),
-            ],
-        );
+        plain.apply_changes(0, &mut plain_maps[0], &records);
         assert_eq!(paths(&plain), paths(&index));
+    }
+
+    #[test]
+    fn a_replayed_move_reports_the_old_folder_from_the_journal() {
+        use super::activity::Kind;
+        use usn::*;
+        // The drive table was read after notes.txt had already moved to Photos; the journal then replays the move.
+        let mut index = drive(&[
+            (100, 5, "Docs", true),
+            (101, 5, "Photos", true),
+            (104, 101, "notes.txt", false),
+        ]);
+        let mut maps = index.key_maps();
+        let mut events = Vec::new();
+        index.apply_changes_logged(
+            0,
+            &mut maps[0],
+            &[
+                change(104, 100, REASON_RENAME_OLD_NAME, "notes.txt", false),
+                change(
+                    104,
+                    101,
+                    REASON_RENAME_NEW_NAME | REASON_CLOSE,
+                    "notes.txt",
+                    false,
+                ),
+            ],
+            Some(&mut events),
+        );
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, Kind::Moved);
+        assert_eq!(events[0].path, r"Q:\Photos\notes.txt");
+        assert_eq!(events[0].old_path.as_deref(), Some(r"Q:\Docs\notes.txt"));
     }
 
     #[test]

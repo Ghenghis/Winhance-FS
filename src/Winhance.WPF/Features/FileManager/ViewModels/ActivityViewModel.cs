@@ -24,8 +24,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         private readonly INexusIndexerService? _index;
         private readonly Timer? _timer;
-        private string _shownSignature = string.Empty;
+        private IReadOnlyList<NexusActivity>? _shownEvents;
+        private long _shownTotal = -1;
         private int _refreshing;
+        private int _refreshPending;
 
         public ActivityViewModel()
             : this(null)
@@ -129,16 +131,55 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private Task Refresh() => RefreshAsync(force: true);
 
-        /// <summary>Reloads the list; skipped when one is already running. Unchanged results leave the list alone.</summary>
+        /// <summary>
+        /// Reloads the list. A forced request made while one is running (a filter change) runs right after it, with
+        /// the latest filters. Unchanged results leave the list alone.
+        /// </summary>
         public async Task RefreshAsync(bool force = false)
         {
-            if (_index == null || Interlocked.Exchange(ref _refreshing, 1) == 1)
+            if (_index == null)
+            {
+                return;
+            }
+
+            if (force)
+            {
+                Interlocked.Exchange(ref _refreshPending, 1);
+            }
+
+            if (Interlocked.Exchange(ref _refreshing, 1) == 1)
             {
                 return;
             }
 
             try
             {
+                do
+                {
+                    var forced = Interlocked.Exchange(ref _refreshPending, 0) == 1;
+                    await RefreshOnceAsync(force || forced).ConfigureAwait(false);
+                    force = false;
+                }
+                while (Volatile.Read(ref _refreshPending) == 1);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _refreshing, 0);
+            }
+
+            if (Volatile.Read(ref _refreshPending) == 1)
+            {
+                await RefreshAsync().ConfigureAwait(false); // requested just as the loop ended
+            }
+        }
+
+        private string FilterKey() => $"{Period}|{KindFilter}|{FilterText.Trim()}|{MyFilesOnly}";
+
+        private async Task RefreshOnceAsync(bool force)
+        {
+            try
+            {
+                var filters = FilterKey();
                 var query = new NexusActivityQuery
                 {
                     Since = Since(),
@@ -147,12 +188,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     MyFilesOnly = MyFilesOnly,
                     Limit = 2000,
                 };
-                var report = await _index.GetActivityAsync(query).ConfigureAwait(false);
+                var report = await _index!.GetActivityAsync(query).ConfigureAwait(false);
                 var live = _index.GetLiveStatus();
-                var signature = $"{report.Total}|{string.Join("|", report.Events.Take(20).Select(e => $"{e.Time.Ticks}{e.Kind}{e.Path}{e.Size}"))}";
                 Dispatch(() =>
                 {
-                    if (force || signature != _shownSignature)
+                    if (filters != FilterKey())
+                    {
+                        return; // the filters changed meanwhile; the refresh they queued shows the right rows
+                    }
+
+                    // events are records, so this compares every shown row by value (size, old path, folder flag too)
+                    if (force || report.Total != _shownTotal || _shownEvents == null || !report.Events.SequenceEqual(_shownEvents))
                     {
                         var keep = Selected?.Event;
                         Items.Clear();
@@ -162,7 +208,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         }
 
                         Selected = keep == null ? null : Items.FirstOrDefault(r => r.Event == keep);
-                        _shownSignature = signature;
+                        _shownEvents = report.Events;
+                        _shownTotal = report.Total;
                     }
 
                     Summary = report.Total == 0 ? string.Empty : Describe(report);
@@ -172,10 +219,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             catch (Exception ex)
             {
                 Dispatch(() => StatusMessage = $"Could not read the activity: {ex.Message}");
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _refreshing, 0);
             }
         }
 

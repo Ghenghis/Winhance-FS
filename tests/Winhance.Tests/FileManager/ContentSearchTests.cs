@@ -57,6 +57,20 @@ public sealed class ContentSearchTests : IDisposable
         hit.Should().Be(new ContentHit(@"C:\Docs\a.pdf", "a.pdf", 2048, DateTimeOffset.FromUnixTimeSeconds(t).LocalDateTime, ContentKind.Pdf, 3.5, "Acme Corp invoice", "scanned; read with OCR"));
         hit.Folder.Should().Be(@"C:\Docs");
 
+        // "modified" is signed Unix seconds (before 1970 is negative, 1970-01-01 is 0); null or missing means unknown
+        var dated = ContentSearchService.ParseSearch("""
+            {"ok":true,"total":4,"words":[],"hits":[
+              {"path":"C:\\a","name":"a","size":1,"modified":-86400,"kind":"text"},
+              {"path":"C:\\b","name":"b","size":1,"modified":0,"kind":"text"},
+              {"path":"C:\\c","name":"c","size":1,"modified":null,"kind":"text"},
+              {"path":"C:\\d","name":"d","size":1,"kind":"text"}]}
+            """).Hits;
+        dated.Select(h => h.Modified).Should().Equal(
+            DateTimeOffset.FromUnixTimeSeconds(-86400).LocalDateTime,
+            DateTimeOffset.FromUnixTimeSeconds(0).LocalDateTime,
+            DateTime.MinValue,
+            DateTime.MinValue);
+
         var none = ContentSearchService.ParseSearch("""{"ok":false,"noIndex":true,"error":"There is no content index yet."}""");
         none.HasIndex.Should().BeFalse();
         none.Error.Should().Contain("no content index");
@@ -391,6 +405,31 @@ public sealed class ContentSearchTests : IDisposable
             .ReturnsAsync(ContentSearchResult.Failed("no index", hasIndex: false));
         await vm.SearchNowAsync();
         vm.StatusMessage.Should().Contain("Build Index");
+
+        // a missing engine is reported as such, not as a missing index
+        service.Setup(s => s.SearchAsync(It.IsAny<ContentSearchQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ContentSearchResult.Failed("The search engine (nexus_core.dll) is missing", hasIndex: false) with { EngineUnavailable = true });
+        await vm.SearchNowAsync();
+        vm.StatusMessage.Should().Be("The search engine (nexus_core.dll) is missing");
+    }
+
+    [Fact]
+    public async Task An_Older_Search_Finishing_Last_Does_Not_Replace_Newer_Results()
+    {
+        var (vm, service) = Panel();
+        var slow = new TaskCompletionSource<ContentSearchResult>();
+        service.Setup(s => s.SearchAsync(It.Is<ContentSearchQuery>(q => q.Text == "old"), It.IsAny<CancellationToken>())).Returns(slow.Task);
+        service.Setup(s => s.SearchAsync(It.Is<ContentSearchQuery>(q => q.Text == "new"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ContentSearchResult(new[] { Hit(@"C:\Docs\new.txt", ContentKind.Text) }, 1, new[] { "new" }, true, null));
+
+        vm.Query = "old";
+        var older = vm.SearchNowAsync();
+        vm.Query = "new";
+        await vm.SearchNowAsync();
+        slow.SetResult(new ContentSearchResult(new[] { Hit(@"C:\Docs\old.txt", ContentKind.Text) }, 1, new[] { "old" }, true, null));
+        await older;
+
+        vm.Results.Select(r => r.Hit.Path).Should().Equal(@"C:\Docs\new.txt");
     }
 
     [Fact]

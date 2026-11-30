@@ -38,6 +38,12 @@ public sealed record DeletedFile(
     long ReusedClusters,
     long TotalClusters)
 {
+    /// <summary>
+    /// The drive-table record's sequence number when the file was listed. Recovery checks the record still holds
+    /// this file (a later file of the same name deleted from the same record has another number).
+    /// </summary>
+    public int? Seq { get; init; }
+
     public bool CanRecover => Verdict is DeletedFileVerdict.Recoverable or DeletedFileVerdict.Partial;
 }
 

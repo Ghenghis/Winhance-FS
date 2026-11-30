@@ -63,7 +63,8 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         try
         {
             using var cancel = ct.Register(Native.nexus_undelete_cancel);
-            using var poll = recordsRead == null
+            // DisposeAsync waits for running callbacks, so none reads the counter after OneScan is released
+            await using var poll = recordsRead == null
                 ? null
                 : new Timer(_ => recordsRead.Report((long)Native.nexus_undelete_progress()), null, 250, 250);
             var json = await Task.Run(() => Call(Native.nexus_undelete_scan(request)), CancellationToken.None).ConfigureAwait(false);
@@ -100,11 +101,15 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             return Failed(file, file.Reason ?? "This file cannot be recovered");
         }
 
-        var request = JsonSerializer.Serialize(new { root, record = file.Record, name = file.Name, destination = destinationFolder });
+        var request = JsonSerializer.Serialize(new { root, record = file.Record, seq = file.Seq, name = file.Name, destination = destinationFolder });
         try
         {
             ct.ThrowIfCancellationRequested();
+
+            // A cancel stops the copy between clusters; the engine then removes the partial file.
+            using var cancel = ct.Register(Native.nexus_undelete_cancel);
             var json = await Task.Run(() => Call(Native.nexus_undelete_recover(request)), CancellationToken.None).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             return ParseRecovery(file, json);
         }
         catch (DllNotFoundException)
@@ -164,7 +169,10 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
                 ParseVerdict(f.GetProperty("verdict").GetString()),
                 f.TryGetProperty("reason", out var why) ? why.GetString() : null,
                 f.GetProperty("reusedClusters").GetInt64(),
-                f.GetProperty("totalClusters").GetInt64());
+                f.GetProperty("totalClusters").GetInt64())
+            {
+                Seq = f.TryGetProperty("seq", out var seq) && seq.TryGetInt32(out var n) ? n : null,
+            };
         }).ToList();
         return new DeletedFileScan(
             r.GetProperty("root").GetString() ?? root,

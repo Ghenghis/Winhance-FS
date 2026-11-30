@@ -153,6 +153,12 @@ public sealed class CommandPaletteTests
 
             File.WriteAllText(file, "{not json");
             new CommandPaletteViewModel(() => Sample, recentFile: file).Recent.Should().BeEmpty();
+
+            foreach (var notAnObject in new[] { "[]", "null", "42", "\"recent\"" })
+            {
+                File.WriteAllText(file, notAnObject);
+                new CommandPaletteViewModel(() => Sample, recentFile: file).Recent.Should().BeEmpty(notAnObject);
+            }
         }
         finally
         {
@@ -228,6 +234,12 @@ public sealed class CommandPaletteTests
 
             vm.PaletteCommandForText("%TEMP%")!.Title.Should().StartWith("Open ");
             vm.PaletteCommandForText(Path.Combine(dir, "missing")).Should().BeNull();
+
+            // a network path is offered without asking the network on the UI thread; it is checked when chosen
+            var unc = vm.PaletteCommandForText(@"\\wfs-no-such-server-" + Guid.NewGuid().ToString("N")[..8] + @"\share")!;
+            unc.Pinned.Should().BeTrue();
+            unc.Title.Should().StartWith(@"Open \\wfs-no-such-server-");
+            unc.Detail.Should().Be("Network location");
 
             var search = vm.PaletteCommandForText("invoice 2026")!;
             search.Pinned.Should().BeFalse();

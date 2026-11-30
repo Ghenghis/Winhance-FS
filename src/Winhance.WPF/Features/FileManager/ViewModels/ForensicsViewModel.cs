@@ -220,6 +220,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             return _cts.Token;
         }
 
+        /// <summary>True while <paramref name="ct"/> belongs to the newest operation (a later Begin replaces it).</summary>
+        private bool IsCurrent(CancellationToken ct) => _cts != null && _cts.Token == ct;
+
+        /// <summary>Clears the busy state only for the newest operation, so a superseded one cannot hide Cancel.</summary>
+        private void End(CancellationToken ct)
+        {
+            if (IsCurrent(ct))
+            {
+                IsBusy = false;
+            }
+        }
+
         [RelayCommand]
         private void Cancel() => _cts?.Cancel();
 
@@ -268,7 +280,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             finally
             {
-                IsBusy = false;
+                End(ct);
             }
         }
 
@@ -363,7 +375,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             finally
             {
-                IsBusy = false;
+                End(ct);
             }
         }
 
@@ -409,7 +421,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             finally
             {
-                IsBusy = false;
+                End(ct);
             }
         }
 
@@ -482,7 +494,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             finally
             {
-                IsBusy = false;
+                End(ct);
             }
         }
 
@@ -580,7 +592,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             finally
             {
-                IsBusy = false;
+                End(ct);
             }
         }
 
@@ -632,7 +644,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             finally
             {
-                IsBusy = false;
+                End(ct);
             }
         }
 
@@ -703,7 +715,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             finally
             {
-                IsBusy = false;
+                End(ct);
             }
         }
 

@@ -484,7 +484,9 @@ public sealed class NexusIndexerService : INexusIndexerService
             limit = Math.Clamp(query.Limit, 1, 10_000),
             indexFile = IndexFilePath,
         });
-        var reply = await Task.Run(() => Call(Native.nexus_activity(request)), cancellationToken).ConfigureAwait(false);
+        // Cancelling before the read starts skips it; cancelling during the read releases the caller while the worker
+        // finishes and frees the native reply.
+        var reply = await Task.Run(() => Call(Native.nexus_activity(request)), cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         return ParseActivity(reply);
     }
 

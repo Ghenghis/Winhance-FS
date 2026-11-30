@@ -183,8 +183,10 @@ def main():
     check('recycle_bin answers with totals', 'total' in r and 'items' in r, r)
     # 2.0.0: deleted files from a drive's file table (needs Administrator rights; says so otherwise).
     r = c.tool('deleted_files', drive='C:\\', filter='no-file-is-called-' + uuid.uuid4().hex, limit=3)
+    # Only the engine's own permission error is accepted (not the hint, which every failed scan carries).
     check('deleted_files reads the file table or explains the rights it needs',
-          ('files' in r and r.get('recordsRead', 0) > 1000) or 'Administrator' in json.dumps(r), r)
+          ('files' in r and r.get('recordsRead', 0) > 1000)
+          or ('files' not in r and 'needs Administrator rights' in r.get('error', '')), r)
     r = c.tool('recent_changes', period='week', limit=5)
     check('recent_changes answers (changes, or a note on how to record them)', 'changes' in r and 'total' in r, r)
     r = c.tool('recent_changes', kinds='exploded')

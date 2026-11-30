@@ -349,6 +349,9 @@ mod tests {
         r[4..6].copy_from_slice(&2u16.to_le_bytes());
         r[8..16].copy_from_slice(&(frn | (7u64 << 48)).to_le_bytes()); // with a sequence number
         r[16..24].copy_from_slice(&(parent | (3u64 << 48)).to_le_bytes());
+        // 2023-11-14 22:13:20 UTC as a FILETIME (100 ns since 1601).
+        let filetime: i64 = (1_700_000_000 + 11_644_473_600) * 10_000_000;
+        r[32..40].copy_from_slice(&filetime.to_le_bytes());
         r[40..44].copy_from_slice(&reason.to_le_bytes());
         r[52..56].copy_from_slice(&attrs.to_le_bytes());
         r[56..58].copy_from_slice(&((units.len() * 2) as u16).to_le_bytes());
@@ -376,6 +379,10 @@ mod tests {
         assert_eq!(changes[0].frn, 40);
         assert_eq!(changes[0].parent, 5);
         assert_eq!(changes[0].name, "notes.txt");
+        assert_eq!(
+            changes[0].time, 1_700_000_000,
+            "the record's time, in Unix seconds"
+        );
         assert_eq!(changes[1].reason, REASON_RENAME_NEW_NAME | REASON_CLOSE);
         assert_eq!(changes[1].attrs, 0x10);
         assert_eq!(parse_records(&bytes[..8]).1.len(), 0);

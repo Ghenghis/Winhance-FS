@@ -550,9 +550,13 @@ fn live_loop(
             }
         }
 
-        if dirty && last_save.elapsed() >= save_every {
-            // A failed save stays pending and is tried again after the next interval.
-            dirty = !save(&status);
+        // The index and the activity log are saved (and retried after a failure) independently.
+        let activity_dirty = ACTIVITY.lock().dirty;
+        if (dirty || activity_dirty) && last_save.elapsed() >= save_every {
+            if dirty {
+                // A failed save stays pending and is tried again after the next interval.
+                dirty = !save(&status);
+            }
             save_activity();
             last_save = std::time::Instant::now();
         }
@@ -744,7 +748,12 @@ pub unsafe extern "C" fn nexus_activity(request: *const c_char) -> *mut c_char {
                 now(),
             )
             .query(&req.query),
-            None => ACTIVITY.lock().log.query(&req.query),
+            None => {
+                // Events past their age limit go even while the journal is quiet.
+                let mut state = ACTIVITY.lock();
+                state.log.push(std::iter::empty::<activity::Event>(), now());
+                state.log.query(&req.query)
+            }
         };
         let mut out = serde_json::to_value(answer).unwrap_or_else(|_| json!({}));
         out["ok"] = json!(true);
@@ -825,11 +834,14 @@ struct UndeleteRecoverRequest {
     root: String,
     record: u64,
     name: String,
+    /// The record's sequence number from the scan (recommended): refuses a record reused by a later file.
+    #[serde(default)]
+    seq: Option<u16>,
     destination: String,
 }
 
 /// Recovers one deleted file into a folder on another drive. Never overwrites.
-/// Request: `{"root":"D:\\","record":12345,"name":"report.docx","destination":"E:\\Recovered"}`.
+/// Request: `{"root":"D:\\","record":12345,"seq":7,"name":"report.docx","destination":"E:\\Recovered"}`.
 ///
 /// # Safety
 /// `request` must be a valid NUL-terminated UTF-8 string.
@@ -844,7 +856,17 @@ pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut 
             Ok(r) => r,
             Err(e) => return e,
         };
-        match undelete::recover(&req.root, req.record, &req.name, &req.destination) {
+        // nexus_undelete_cancel stops the copy between clusters (the partial file is removed).
+        let ctrl = Arc::new(BuildControl::default());
+        *UNDELETE.write() = ctrl.clone();
+        match undelete::recover(
+            &req.root,
+            req.record,
+            &req.name,
+            req.seq,
+            &req.destination,
+            &ctrl,
+        ) {
             Ok(result) => {
                 let mut out = serde_json::to_value(result).unwrap_or_else(|_| json!({}));
                 out["ok"] = json!(true);
@@ -916,6 +938,9 @@ pub unsafe extern "C" fn nexus_content_build(request: *const c_char) -> *mut c_c
     if CONTENT_BUILDING.swap(true, Ordering::SeqCst) {
         return reply(failure("The content index is already being built"));
     }
+    // The build's control is in place before any work, so a cancel from now on reaches it.
+    let ctrl = Arc::new(content::BuildControl::default());
+    *CONTENT_CONTROL.write() = ctrl.clone();
     let result = guarded(move || {
         let req: ContentBuildRequest = match read_json(&text) {
             Ok(r) => r,
@@ -934,13 +959,18 @@ pub unsafe extern "C" fn nexus_content_build(request: *const c_char) -> *mut c_c
             })
             .filter(|f| !f.is_empty())
             .collect();
-        if let Some(missing) = folders.iter().find(|f| !Path::new(f).is_dir()) {
-            return failure(format!("Folder not found: {missing}"));
-        }
         let file = PathBuf::from(&req.index_file);
         let previous = content_index(&file).ok().flatten();
-        let ctrl = Arc::new(content::BuildControl::default());
-        *CONTENT_CONTROL.write() = ctrl.clone();
+        // A folder already in the index that cannot be reached now (an unplugged drive, a network share that is
+        // offline) keeps its files; a new folder must exist.
+        let known = |f: &str| {
+            previous
+                .as_ref()
+                .is_some_and(|p| p.folders.iter().any(|k| k.eq_ignore_ascii_case(f)))
+        };
+        if let Some(missing) = folders.iter().find(|f| !Path::new(f).is_dir() && !known(f)) {
+            return failure(format!("Folder not found: {missing}"));
+        }
         let opts = content::BuildOptions {
             folders,
             ocr: req.ocr,
@@ -1073,7 +1103,7 @@ pub unsafe extern "C" fn nexus_content_status(request: *const c_char) -> *mut c_
                 let unreadable = index
                     .docs
                     .iter()
-                    .filter(|d| d.words == 0 && d.note.as_deref() != Some("no text"))
+                    .filter(|d| d.state != content::ReadState::Read)
                     .count();
                 json!({
                     "ok": true,

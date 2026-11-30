@@ -396,7 +396,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             try
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(_recentFile));
-                if (doc.RootElement.TryGetProperty("recent", out var list) && list.ValueKind == JsonValueKind.Array)
+                if (doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("recent", out var list) && list.ValueKind == JsonValueKind.Array)
                 {
                     _recent.AddRange(list.EnumerateArray()
                         .Where(e => e.ValueKind == JsonValueKind.String)

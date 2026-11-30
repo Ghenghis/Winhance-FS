@@ -40,6 +40,9 @@ public sealed record ContentSearchQuery(string Text)
 
 public sealed record ContentSearchResult(IReadOnlyList<ContentHit> Hits, int Total, IReadOnlyList<string> Words, bool HasIndex, string? Error)
 {
+    /// <summary>The search engine (nexus_core.dll) is missing or out of date; <see cref="Error"/> says which.</summary>
+    public bool EngineUnavailable { get; init; }
+
     public static ContentSearchResult Failed(string error, bool hasIndex = true) =>
         new(Array.Empty<ContentHit>(), 0, Array.Empty<string>(), hasIndex, error);
 }

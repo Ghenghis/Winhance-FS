@@ -193,7 +193,53 @@ public sealed class ActivityTests
         fm.ActivityViewModel.IsActive.Should().BeTrue();
         fm.SelectBrowserTabCommand.Execute(null);
         fm.ActivityViewModel.IsActive.Should().BeFalse();
+
+        // leaving the File Manager with Activity selected stops it; coming back resumes it
+        fm.SelectActivityTabCommand.Execute(null);
+        fm.SetOnScreen(false);
+        fm.ActivityViewModel.IsActive.Should().BeFalse();
+        fm.SelectActivityTabCommand.Execute(null);
+        fm.ActivityViewModel.IsActive.Should().BeFalse("the File Manager is not on screen");
+        fm.SetOnScreen(true);
+        fm.ActivityViewModel.IsActive.Should().BeTrue();
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task A_Change_Further_Down_The_List_Refreshes_It()
+    {
+        var events = Enumerable.Range(0, 25).Select(i => Change(NexusActivityKind.Created, $@"C:\f{i}.txt", minutesAgo: i)).ToArray();
+        var (vm, index, _) = ViewModel(new NexusActivityReport(events, 25, Now, true));
+        await vm.RefreshAsync(force: true);
+        var grown = events.Select((e, i) => i == 21 ? e with { Size = 99_999 } : e).ToArray();
+        index.Setup(i => i.GetActivityAsync(It.IsAny<NexusActivityQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NexusActivityReport(grown, 25, Now, true));
+        await vm.RefreshAsync();
+        vm.Items[21].Event.Size.Should().Be(99_999, "row 22 changed size, same time and total");
+    }
+
+    [Fact]
+    public async Task A_Filter_Changed_During_A_Refresh_Is_Applied_When_It_Ends()
+    {
+        var all = new NexusActivityReport(new[] { Change(NexusActivityKind.Created, @"C:\new.txt") }, 1, Now, true);
+        var deleted = new NexusActivityReport(new[] { Change(NexusActivityKind.Deleted, @"C:\gone.txt") }, 1, Now, true);
+        var (vm, index, queries) = ViewModel(all);
+        var slow = new TaskCompletionSource<NexusActivityReport>();
+        index.Setup(i => i.GetActivityAsync(It.Is<NexusActivityQuery>(q => q.Kinds == null), It.IsAny<CancellationToken>()))
+            .Callback<NexusActivityQuery, CancellationToken>((q, _) => queries.Add(q))
+            .Returns(slow.Task);
+        index.Setup(i => i.GetActivityAsync(It.Is<NexusActivityQuery>(q => q.Kinds != null), It.IsAny<CancellationToken>()))
+            .Callback<NexusActivityQuery, CancellationToken>((q, _) => queries.Add(q))
+            .ReturnsAsync(deleted);
+
+        var running = vm.RefreshAsync(force: true);
+        vm.KindFilter = "Deleted"; // arrives while the first refresh is still reading
+        slow.SetResult(all);
+        await running;
+
+        queries.Should().HaveCount(2);
+        queries[1].Kinds.Should().Equal(NexusActivityKind.Deleted);
+        vm.Items.Select(r => r.Event.Path).Should().Equal(@"C:\gone.txt");
     }
 
     /// <summary>

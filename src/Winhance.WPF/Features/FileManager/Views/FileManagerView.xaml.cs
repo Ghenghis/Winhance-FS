@@ -16,6 +16,7 @@ namespace Winhance.WPF.Features.FileManager.Views
         public FileManagerView()
         {
             InitializeComponent();
+            IsVisibleChanged += (_, e) => (DataContext as FileManagerViewModel)?.SetOnScreen((bool)e.NewValue);
         }
 
         private CommandPaletteViewModel? Palette => (DataContext as FileManagerViewModel)?.CommandPalette;
@@ -35,10 +36,14 @@ namespace Winhance.WPF.Features.FileManager.Views
             {
                 _palette.PropertyChanged += Palette_PropertyChanged;
             }
+
+            (DataContext as FileManagerViewModel)?.SetOnScreen(IsVisible);
         }
 
         private void View_Unloaded(object sender, RoutedEventArgs e)
         {
+            (DataContext as FileManagerViewModel)?.SetOnScreen(false); // stops Activity's auto-refresh off screen
+
             if (_window != null)
             {
                 _window.PreviewKeyDown -= Window_PreviewKeyDown;

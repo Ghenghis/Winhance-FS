@@ -18,6 +18,22 @@ public sealed class DeletedFilesTests
 {
     private static readonly string SystemDrive = Path.GetPathRoot(Path.GetTempPath())!;
 
+    /// <summary>
+    /// The native tests read the drive holding TEMP, which must be NTFS (the only file system the engine reads).
+    /// On another file system (exFAT, ReFS) they have nothing to test and pass without asserting.
+    /// </summary>
+    private static bool TempIsOnNtfs()
+    {
+        try
+        {
+            return string.Equals(new DriveInfo(SystemDrive).DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
     [Theory]
     [InlineData("c:", "C:\\")]
     [InlineData("D:\\", "D:\\")]
@@ -34,7 +50,7 @@ public sealed class DeletedFilesTests
     {
         const string json = """
             {"ok":true,"root":"D:\\","total":3,"truncated":true,"recordsScanned":5000,"bytesPerCluster":4096,"files":[
-              {"record":40,"name":"a.txt","path":"D:\\Docs\\a.txt","folderKnown":true,"folderDeleted":false,"size":10,
+              {"record":40,"seq":7,"name":"a.txt","path":"D:\\Docs\\a.txt","folderKnown":true,"folderDeleted":false,"size":10,
                "modified":1700000000,"verdict":"recoverable","reusedClusters":0,"totalClusters":1},
               {"record":41,"name":"b.bin","path":"D:\\<unknown folder>\\b.bin","folderKnown":false,"folderDeleted":false,"size":9000,
                "modified":-9223372036854775808,"verdict":"erased","reason":"the drive erased the freed space (TRIM)","reusedClusters":0,"totalClusters":3}
@@ -48,6 +64,8 @@ public sealed class DeletedFilesTests
         scan.Files.Should().HaveCount(2);
         scan.Files[0].Verdict.Should().Be(DeletedFileVerdict.Recoverable);
         scan.Files[0].CanRecover.Should().BeTrue();
+        scan.Files[0].Seq.Should().Be(7, "recovery checks the record still holds this file");
+        scan.Files[1].Seq.Should().BeNull("an older engine does not send it");
         scan.Files[0].Modified.Should().Be(DateTimeOffset.FromUnixTimeSeconds(1700000000).LocalDateTime);
         scan.Files[1].Verdict.Should().Be(DeletedFileVerdict.Erased);
         scan.Files[1].CanRecover.Should().BeFalse("nothing is left of an erased file");
@@ -68,6 +86,11 @@ public sealed class DeletedFilesTests
     [Fact]
     public async Task The_Engine_Refuses_Bad_Drives_And_The_Same_Drive()
     {
+        if (!TempIsOnNtfs())
+        {
+            return; // prerequisite: TEMP on an NTFS drive
+        }
+
         var service = new DeletedFileService();
         service.ScannableDrives().Should().Contain(SystemDrive);
         service.IsOnDrive(Path.GetTempPath(), SystemDrive).Should().BeTrue();
@@ -97,6 +120,11 @@ public sealed class DeletedFilesTests
     [Fact]
     public async Task A_Real_Drive_Scan_Reads_The_Whole_File_Table_Or_Says_Why_Not()
     {
+        if (!TempIsOnNtfs())
+        {
+            return; // prerequisite: TEMP on an NTFS drive
+        }
+
         var scan = await new DeletedFileService().ScanAsync(
             SystemDrive,
             new DeletedFileScanOptions { Query = "no-file-is-called-" + Guid.NewGuid().ToString("N"), Limit = 5 });
@@ -200,5 +228,128 @@ public sealed class DeletedFilesTests
         vm.ChooseRecoveryFolder = () => "E:\\R";
         await vm.RecoverDeletedCommand.ExecuteAsync(null);
         vm.StatusMessage.Should().Be("Recovered 1 of 1 file(s) to E:\\R; 1 may be damaged (parts were reused or erased).");
+    }
+
+    [Fact]
+    public async Task Results_Belong_To_The_Scanned_Drive_And_Are_Dropped_When_The_Drive_Changes()
+    {
+        var kept = Deleted("kept.docx", DeletedFileVerdict.Recoverable);
+        var (vm, service) = ViewModel(kept);
+        service.Setup(s => s.ScannableDrives()).Returns(new[] { "D:\\", "E:\\" });
+        vm.IsDeletedSection = true;
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedItems.Should().ContainSingle();
+
+        vm.SelectedDeletedDrive = "E:\\";
+        vm.DeletedItems.Should().BeEmpty("rows from D: must not be recovered from E:");
+        vm.Summary.Should().BeEmpty();
+
+        // a scan that finishes after the picker moved is not shown for the new drive
+        var pending = new TaskCompletionSource<DeletedFileScan>();
+        service.Setup(s => s.ScanAsync("E:\\", It.IsAny<DeletedFileScanOptions>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(pending.Task);
+        var scan = vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.SelectedDeletedDrive = "D:\\";
+        pending.SetResult(new DeletedFileScan("E:\\", new[] { kept }, 1, false, 9000));
+        await scan;
+        vm.DeletedItems.Should().BeEmpty();
+        vm.StatusMessage.Should().Contain("drive was changed");
+
+        // recovery reads from the drive that produced the rows
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedItems[0].IsSelected = true;
+        service.Setup(s => s.RecoverAsync("D:\\", kept, "F:\\R", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeletedFileRecovery(true, "F:\\R\\kept.docx", 100, DeletedFileVerdict.Recoverable, 0, 0, null));
+        vm.ChooseRecoveryFolder = () => "F:\\R";
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+        service.Verify(s => s.RecoverAsync("D:\\", kept, "F:\\R", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Recovered_Rows_Are_Marked_Unticked_And_The_Folder_Is_Kept_Even_When_Cancelled()
+    {
+        var a = Deleted("a.docx", DeletedFileVerdict.Recoverable);
+        var b = Deleted("bb.docx", DeletedFileVerdict.Recoverable);
+        var (vm, service) = ViewModel(a, b);
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedItems.ToList().ForEach(r => r.IsSelected = true);
+        service.Setup(s => s.RecoverAsync("D:\\", a, "E:\\R", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                vm.CancelCommand.Execute(null); // the user cancels while the first file is being saved
+                return new DeletedFileRecovery(true, "E:\\R\\a.docx", 100, DeletedFileVerdict.Recoverable, 0, 0, null);
+            });
+        vm.ChooseRecoveryFolder = () => "E:\\R";
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+
+        vm.StatusMessage.Should().Be("Cancelled after recovering 1 file(s)");
+        vm.LastRecoveryFolder.Should().Be("E:\\R");
+        vm.OpenRecoveryFolderCommand.CanExecute(null).Should().BeTrue();
+        vm.DeletedItems[0].StatusText.Should().Be("Recovered");
+        vm.DeletedItems[0].Detail.Should().Contain("E:\\R\\a.docx");
+        vm.DeletedItems[0].IsSelected.Should().BeFalse("retrying the selection must not save it twice");
+        vm.DeletedItems[1].IsSelected.Should().BeTrue();
+        vm.DeletedItems[1].StatusText.Should().Be("Recoverable");
+        service.Verify(s => s.RecoverAsync("D:\\", b, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_Scan_Finishing_In_Another_Section_Keeps_That_Sections_Summary()
+    {
+        var (vm, service) = ViewModel();
+        var pending = new TaskCompletionSource<DeletedFileScan>();
+        service.Setup(s => s.ScanAsync("D:\\", It.IsAny<DeletedFileScanOptions>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(pending.Task);
+        var scan = vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.ShowSection("Streams");
+        pending.SetResult(new DeletedFileScan("D:\\", new[] { Deleted("a.txt", DeletedFileVerdict.Recoverable) }, 1, false, 9000));
+        await scan;
+        vm.Summary.Should().BeEmpty("the Hidden Streams section is on screen");
+        vm.ShowSection("Deleted");
+        vm.Summary.Should().Be("1 deleted file · 1 recoverable");
+    }
+
+    [Fact]
+    public void Returning_To_The_Section_Lists_New_Drives_And_Keeps_The_Choice()
+    {
+        var (vm, service) = ViewModel();
+        vm.ShowSection("Deleted");
+        vm.DeletedDrives.Should().Equal("D:\\");
+        service.Setup(s => s.ScannableDrives()).Returns(new[] { "C:\\", "D:\\", "F:\\" });
+        vm.ShowSection("Streams");
+        vm.ShowSection("Deleted");
+        vm.DeletedDrives.Should().Equal("C:\\", "D:\\", "F:\\");
+        vm.SelectedDeletedDrive.Should().Be("D:\\");
+
+        service.Setup(s => s.ScannableDrives()).Returns(new[] { "C:\\" });
+        vm.LoadDeletedDrives();
+        vm.DeletedDrives.Should().Equal("C:\\");
+        vm.SelectedDeletedDrive.Should().Be("C:\\", "the chosen drive went away");
+    }
+
+    [Fact]
+    public async Task A_Scan_Started_During_Recovery_Keeps_Cancel_Visible_Until_It_Ends()
+    {
+        var kept = Deleted("kept.docx", DeletedFileVerdict.Recoverable);
+        var (vm, service) = ViewModel(kept);
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedItems[0].IsSelected = true;
+        var copying = new TaskCompletionSource<DeletedFileRecovery>();
+        service.Setup(s => s.RecoverAsync("D:\\", kept, "E:\\R", It.IsAny<CancellationToken>())).Returns(copying.Task);
+        vm.ChooseRecoveryFolder = () => "E:\\R";
+        var recovery = vm.RecoverDeletedCommand.ExecuteAsync(null);
+
+        var scanning = new TaskCompletionSource<DeletedFileScan>();
+        service.Setup(s => s.ScanAsync("D:\\", It.IsAny<DeletedFileScanOptions>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(scanning.Task);
+        var scan = vm.ScanDeletedCommand.ExecuteAsync(null);
+        copying.SetResult(new DeletedFileRecovery(true, "E:\\R\\kept.docx", 100, DeletedFileVerdict.Recoverable, 0, 0, null));
+        await recovery;
+        vm.IsBusy.Should().BeTrue("the scan is still running, so Cancel stays visible");
+        vm.StatusMessage.Should().StartWith("Reading the file table");
+
+        scanning.SetResult(new DeletedFileScan("D:\\", new[] { kept }, 1, false, 9000));
+        await scan;
+        vm.IsBusy.Should().BeFalse();
     }
 }

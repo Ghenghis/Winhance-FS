@@ -115,13 +115,14 @@ public sealed class ContentSearchService : IContentSearchService
         });
         try
         {
-            var json = await Task.Run(() => Call(Native.nexus_content_search(request)), ct).ConfigureAwait(false);
+            // The native search cannot be interrupted; a cancelled caller stops waiting and the worker still frees the reply.
+            var json = await Task.Run(() => Call(Native.nexus_content_search(request)), ct).WaitAsync(ct).ConfigureAwait(false);
             return ParseSearch(json);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
             _log?.Log(LogLevel.Error, "nexus_core.dll is missing or out of date for content search", ex);
-            return ContentSearchResult.Failed(EngineMissing(ex), hasIndex: false);
+            return ContentSearchResult.Failed(EngineMissing(ex), hasIndex: false) with { EngineUnavailable = true };
         }
     }
 
@@ -206,7 +207,7 @@ public sealed class ContentSearchService : IContentSearchService
                         Str(h, "path") ?? string.Empty,
                         Str(h, "name") ?? string.Empty,
                         Long(h, "size"),
-                        Time(Long(h, "modified")) ?? DateTime.MinValue,
+                        Modified(h),
                         Enum.TryParse<ContentKind>(Str(h, "kind"), true, out var kind) ? kind : ContentKind.Text,
                         h.TryGetProperty("score", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetDouble() : 0,
                         Str(h, "snippet") ?? string.Empty,
@@ -221,6 +222,13 @@ public sealed class ContentSearchService : IContentSearchService
             return ContentSearchResult.Failed("Unexpected reply from the search engine");
         }
     }
+
+    /// <summary>Signed Unix seconds (negative = before 1970); null, missing or out of range = unknown.</summary>
+    private static DateTime Modified(JsonElement hit) =>
+        hit.TryGetProperty("modified", out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var unix)
+            && unix is >= -62135596800 and <= 253402300799
+            ? DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime
+            : DateTime.MinValue;
 
     private static DateTime? Time(long unix) => unix > 0 ? DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime : null;
 

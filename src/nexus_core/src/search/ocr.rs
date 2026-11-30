@@ -2,8 +2,12 @@
 //! scanned PDF pages (rendered with Windows.Data.Pdf). Nothing is sent anywhere. The languages are those of the
 //! user's Windows profile that have OCR installed (Settings > Time & language > Language).
 
+/// The text of each PDF page read with OCR, and why reading stopped early (pages read before it are kept).
+pub type PdfPages = (Vec<(u32, String)>, Option<String>);
+
 #[cfg(windows)]
 mod imp {
+    use super::PdfPages;
     use std::cell::RefCell;
     use std::path::Path;
     use windows::core::HSTRING;
@@ -15,37 +19,56 @@ mod imp {
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::StorageFile;
     use windows::Storage::Streams::{IRandomAccessStream, InMemoryRandomAccessStream};
-    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+    use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 
     /// Smallest picture read: icons and thumbnails hold no text worth finding.
     const MIN_SIDE: u32 = 48;
 
+    /// This thread's WinRT state: whether it joined the multithreaded apartment (and so must leave it), and its
+    /// OCR engine, released before the thread leaves.
+    #[derive(Default)]
+    struct ThreadWinRt {
+        tried: bool,
+        joined: bool,
+        engine: Option<OcrEngine>,
+    }
+
+    impl Drop for ThreadWinRt {
+        fn drop(&mut self) {
+            self.engine = None;
+            if self.joined {
+                // SAFETY: balances the successful RoInitialize made on this same thread.
+                unsafe { RoUninitialize() };
+            }
+        }
+    }
+
     thread_local! {
-        static ENGINE: RefCell<Option<OcrEngine>> = const { RefCell::new(None) };
+        static WINRT: RefCell<ThreadWinRt> = RefCell::new(ThreadWinRt::default());
     }
 
     fn init_thread() {
-        // Each worker thread joins the multithreaded apartment once; "already initialized" is fine.
-        thread_local! { static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
-        DONE.with(|d| {
-            if !d.get() {
-                // SAFETY: plain COM/WinRT initialization of the calling thread.
-                let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-                d.set(true);
+        WINRT.with(|w| {
+            let mut w = w.borrow_mut();
+            if !w.tried {
+                w.tried = true;
+                // SAFETY: plain WinRT initialization of the calling thread. "Already initialized" (S_FALSE) is a
+                // success and is balanced too; a thread in another apartment mode fails here and is left alone.
+                w.joined = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
             }
         });
     }
 
     fn engine() -> Result<OcrEngine, String> {
         init_thread();
-        ENGINE.with(|e| {
-            if let Some(engine) = e.borrow().as_ref() {
+        WINRT.with(|w| {
+            if let Some(engine) = w.borrow().engine.as_ref() {
                 return Ok(engine.clone());
             }
             let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| {
                 "Windows has no OCR language installed for your languages".to_string()
             })?;
-            *e.borrow_mut() = Some(engine.clone());
+            w.borrow_mut().engine = Some(engine.clone());
             Ok(engine)
         })
     }
@@ -132,7 +155,14 @@ mod imp {
         }
     }
 
-    pub fn pdf_text(path: &Path, max_pages: u32) -> Result<String, String> {
+    /// Reads PDF pages with OCR: `pages` (0-based), or the first `max_pages` when None. Returns the text of each page
+    /// read, and why reading stopped early when a page failed (the pages read before it are kept). An error means
+    /// the PDF could not be opened at all.
+    pub fn pdf_pages(
+        path: &Path,
+        pages: Option<&[u32]>,
+        max_pages: u32,
+    ) -> Result<PdfPages, String> {
         let engine = engine()?;
         let file = open(path)?;
         let doc = PdfDocument::LoadFromFileAsync(&file)
@@ -144,31 +174,52 @@ mod imp {
                     err("Windows could not open the PDF", e)
                 }
             })?;
-        let pages = doc.PageCount().unwrap_or(0).min(max_pages);
+        let count = doc.PageCount().unwrap_or(0);
+        let wanted: Vec<u32> = match pages {
+            Some(p) => p
+                .iter()
+                .copied()
+                .filter(|&i| i < count)
+                .take(max_pages as usize)
+                .collect(),
+            None => (0..count.min(max_pages)).collect(),
+        };
         let target = OcrEngine::MaxImageDimension().unwrap_or(2600).min(2400);
-        let mut text = String::new();
-        for i in 0..pages {
-            let page = doc.GetPage(i).map_err(|e| err("PDF page", e))?;
-            let size = page.Size().map_err(|e| err("PDF page", e))?;
-            let options = PdfPageRenderOptions::new().map_err(|e| err("PDF page", e))?;
-            if size.Width > 0.0 && size.Height > 0.0 {
-                // About 200 dots per inch for a letter page, never more than the OCR engine accepts.
-                let scale = (target as f32 / size.Width.max(size.Height)).min(200.0 / 96.0);
-                let _ = options.SetDestinationWidth((size.Width * scale) as u32);
-                let _ = options.SetDestinationHeight((size.Height * scale) as u32);
-            }
-            let stream = InMemoryRandomAccessStream::new().map_err(|e| err("PDF page", e))?;
-            page.RenderWithOptionsToStreamAsync(&stream, &options)
-                .and_then(|op| op.get())
-                .map_err(|e| err("the PDF page could not be drawn", e))?;
-            let stream: IRandomAccessStream =
-                windows::core::Interface::cast(&stream).map_err(|e| err("PDF page", e))?;
-            if let Some(bitmap) = decode(&stream)? {
-                text.push_str(&recognize(&engine, &bitmap)?);
-                text.push('\n');
+        let mut read = Vec::new();
+        for i in wanted {
+            match page_text(&engine, &doc, i, target) {
+                Ok(text) => read.push((i, text)),
+                Err(e) => return Ok((read, Some(format!("page {}: {e}", i + 1)))),
             }
         }
-        Ok(text)
+        Ok((read, None))
+    }
+
+    fn page_text(
+        engine: &OcrEngine,
+        doc: &PdfDocument,
+        i: u32,
+        target: u32,
+    ) -> Result<String, String> {
+        let page = doc.GetPage(i).map_err(|e| err("PDF page", e))?;
+        let size = page.Size().map_err(|e| err("PDF page", e))?;
+        let options = PdfPageRenderOptions::new().map_err(|e| err("PDF page", e))?;
+        if size.Width > 0.0 && size.Height > 0.0 {
+            // About 200 dots per inch for a letter page, never more than the OCR engine accepts.
+            let scale = (target as f32 / size.Width.max(size.Height)).min(200.0 / 96.0);
+            let _ = options.SetDestinationWidth((size.Width * scale) as u32);
+            let _ = options.SetDestinationHeight((size.Height * scale) as u32);
+        }
+        let stream = InMemoryRandomAccessStream::new().map_err(|e| err("PDF page", e))?;
+        page.RenderWithOptionsToStreamAsync(&stream, &options)
+            .and_then(|op| op.get())
+            .map_err(|e| err("the PDF page could not be drawn", e))?;
+        let stream: IRandomAccessStream =
+            windows::core::Interface::cast(&stream).map_err(|e| err("PDF page", e))?;
+        match decode(&stream)? {
+            Some(bitmap) => recognize(engine, &bitmap),
+            None => Ok(String::new()),
+        }
     }
 
     /// The OCR languages Windows has for this user ("en-US", ...), empty when OCR cannot run.
@@ -189,17 +240,22 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{available, image_text, languages, pdf_text};
+pub use imp::{available, image_text, languages, pdf_pages};
 
 #[cfg(not(windows))]
 mod imp {
+    use super::PdfPages;
     use std::path::Path;
 
     pub fn image_text(_path: &Path) -> Result<String, String> {
         Err("OCR needs Windows".into())
     }
 
-    pub fn pdf_text(_path: &Path, _max_pages: u32) -> Result<String, String> {
+    pub fn pdf_pages(
+        _path: &Path,
+        _pages: Option<&[u32]>,
+        _max_pages: u32,
+    ) -> Result<PdfPages, String> {
         Err("OCR needs Windows".into())
     }
 
@@ -213,4 +269,4 @@ mod imp {
 }
 
 #[cfg(not(windows))]
-pub use imp::{available, image_text, languages, pdf_text};
+pub use imp::{available, image_text, languages, pdf_pages};

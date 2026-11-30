@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::path::Path;
 
 /// What happened to a file or folder.
@@ -180,33 +180,61 @@ impl Log {
         self.events.is_empty()
     }
 
-    /// Adds events (any order). A write to a file already reported as created or modified a moment ago updates
-    /// that event instead of adding another one.
+    /// Adds events (any order). A write to a file already reported as created or modified a moment before (up to
+    /// [`MERGE_WINDOW`]) updates that event instead of adding another one.
     pub fn push(&mut self, events: impl IntoIterator<Item = Event>, now: i64) {
         for e in events {
             if e.kind == Kind::Modified {
-                let recent = self
-                    .events
-                    .iter_mut()
-                    .rev()
-                    .take_while(|x| e.time - x.time <= MERGE_WINDOW)
-                    .find(|x| x.path == e.path && matches!(x.kind, Kind::Created | Kind::Modified));
-                if let Some(x) = recent {
+                if let Some(i) = self.merge_target(&e) {
+                    let mut x = self.events.remove(i).expect("index from merge_target");
                     x.size = e.size;
                     if x.kind == Kind::Modified {
+                        // A later write moves the event to its new time (queries stop at the first older event).
                         x.time = x.time.max(e.time);
+                        self.insert_sorted(x);
+                    } else {
+                        self.events.insert(i, x); // a creation keeps its time
                     }
                     continue;
                 }
             }
-            // Keep time order: journal batches from several drives can interleave slightly.
-            let at = self
-                .events
-                .iter()
-                .rposition(|x| x.time <= e.time)
-                .map_or(0, |p| p + 1);
-            self.events.insert(at, e);
+            self.insert_sorted(e);
         }
+        self.prune(now);
+    }
+
+    /// The event a write merges into: the same file created or modified at most [`MERGE_WINDOW`] before it. Events
+    /// after the write are skipped; a rename, move or deletion at that path ends the search (the path may belong to
+    /// another file since).
+    fn merge_target(&self, e: &Event) -> Option<usize> {
+        for (i, x) in self.events.iter().enumerate().rev() {
+            let dt = e.time - x.time;
+            if dt < 0 {
+                continue;
+            }
+            if dt > MERGE_WINDOW {
+                return None;
+            }
+            if x.path == e.path || x.old_path.as_deref() == Some(e.path.as_str()) {
+                return (x.path == e.path && matches!(x.kind, Kind::Created | Kind::Modified))
+                    .then_some(i);
+            }
+        }
+        None
+    }
+
+    /// Keeps time order: journal batches from several drives can interleave slightly.
+    fn insert_sorted(&mut self, e: Event) {
+        let at = self
+            .events
+            .iter()
+            .rposition(|x| x.time <= e.time)
+            .map_or(0, |p| p + 1);
+        self.events.insert(at, e);
+    }
+
+    /// Drops the oldest events past the capacity and those older than [`MAX_AGE`].
+    fn prune(&mut self, now: i64) {
         while self.events.len() > self.capacity {
             self.events.pop_front();
         }
@@ -262,15 +290,18 @@ impl Log {
         std::fs::rename(&tmp, path)
     }
 
-    /// Loads a saved log; unreadable lines are skipped, a missing file is an empty log.
+    /// Loads a saved log as it was saved (writes are not merged again); unreadable lines are skipped, a missing
+    /// file is an empty log.
     pub fn load(path: &Path, capacity: usize, now: i64) -> Log {
         let mut log = Log::with_capacity(capacity);
-        if let Ok(file) = std::fs::File::open(path) {
-            let events = std::io::BufReader::new(file)
-                .lines()
-                .map_while(Result::ok)
-                .filter_map(|l| serde_json::from_str::<Event>(&l).ok());
-            log.push(events, now);
+        if let Ok(bytes) = std::fs::read(path) {
+            let mut events: Vec<Event> = bytes
+                .split(|&b| b == b'\n')
+                .filter_map(|line| serde_json::from_slice::<Event>(line).ok())
+                .collect();
+            events.sort_by_key(|e| e.time); // stable: equal times keep their saved order
+            log.events.extend(events);
+            log.prune(now);
         }
         log
     }
@@ -436,5 +467,96 @@ mod tests {
         let back = Log::load(&file, 100, 20);
         assert_eq!(back.events, log.events);
         assert!(Log::load(&dir.path().join("none"), 100, 0).is_empty());
+    }
+
+    fn times(log: &Log) -> Vec<(i64, Kind, &str)> {
+        log.events
+            .iter()
+            .map(|e| (e.time, e.kind, e.path.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn a_merged_write_moves_to_its_new_time() {
+        let mut log = Log::default();
+        log.push(
+            [
+                ev(100, Kind::Modified, r"C:\a.txt"),
+                ev(150, Kind::Created, r"C:\b.txt"),
+                ev(180, Kind::Modified, r"C:\a.txt"),
+            ],
+            180,
+        );
+        assert_eq!(
+            times(&log),
+            [
+                (150, Kind::Created, r"C:\b.txt"),
+                (180, Kind::Modified, r"C:\a.txt")
+            ]
+        );
+        let since = log.query(&Query {
+            since: 160,
+            ..Query::default()
+        });
+        assert_eq!(since.total, 1, "the later write is found by a recent query");
+    }
+
+    #[test]
+    fn writes_do_not_merge_across_another_file_or_back_in_time() {
+        let mut log = Log::default();
+        let mut away = ev(110, Kind::Moved, r"C:\q\a.txt");
+        away.old_path = Some(r"C:\p\a.txt".into());
+        let mut into = ev(120, Kind::Moved, r"C:\p\a.txt");
+        into.old_path = Some(r"C:\r\a.txt".into());
+        log.push(
+            [
+                ev(100, Kind::Modified, r"C:\p\a.txt"),
+                away,
+                into,
+                ev(130, Kind::Modified, r"C:\p\a.txt"),
+            ],
+            130,
+        );
+        assert_eq!(
+            log.len(),
+            4,
+            "the write at 130 is to the file moved in at 120, not the one written at 100"
+        );
+
+        let mut future = Log::default();
+        future.push(
+            [
+                ev(400, Kind::Created, r"C:\f.txt"),
+                ev(100, Kind::Modified, r"C:\f.txt"),
+            ],
+            400,
+        );
+        assert_eq!(
+            times(&future),
+            [
+                (100, Kind::Modified, r"C:\f.txt"),
+                (400, Kind::Created, r"C:\f.txt")
+            ]
+        );
+    }
+
+    #[test]
+    fn loading_keeps_the_saved_history_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("activity.jsonl");
+        let mut log = Log::default();
+        log.push([ev(200, Kind::Modified, r"C:\a.txt")], 200);
+        log.push([ev(100, Kind::Created, r"C:\a.txt")], 200);
+        assert_eq!(log.len(), 2);
+        log.save(&file).unwrap();
+        let back = Log::load(&file, 100, 200);
+        assert_eq!(back.events, log.events, "not merged again on load");
+
+        // A damaged line (not even UTF-8) in the middle does not hide the lines after it.
+        let mut bytes = std::fs::read(&file).unwrap();
+        let first_end = bytes.iter().position(|&b| b == b'\n').unwrap() + 1;
+        bytes.splice(first_end..first_end, b"\xff\xfe garbage\n".iter().copied());
+        std::fs::write(&file, bytes).unwrap();
+        assert_eq!(Log::load(&file, 100, 200).len(), 2);
     }
 }

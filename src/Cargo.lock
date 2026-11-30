@@ -1007,6 +1007,7 @@ dependencies = [
  "chrono",
  "criterion",
  "dashmap",
+ "flate2",
  "notify",
  "num_cpus",
  "once_cell",

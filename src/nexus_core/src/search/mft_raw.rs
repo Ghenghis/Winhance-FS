@@ -341,7 +341,7 @@ impl Mft {
                 if ctrl.cancel.load(Ordering::Relaxed) {
                     return Err(NexusError::Index("Cancelled".into()));
                 }
-                let n = (left as usize).min(CHUNK);
+                let n = left.min(CHUNK as u64) as usize; // capped first: on 32-bit, 4 GiB as usize is 0
                 let n = n - n % rs;
                 if n == 0 {
                     break;

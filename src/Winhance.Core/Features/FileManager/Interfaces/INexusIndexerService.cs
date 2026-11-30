@@ -56,7 +56,9 @@ public interface INexusIndexerService
     /// <summary>
     /// What changed recently on the live drives, newest first: files created, deleted, renamed, moved or
     /// modified, as seen by live updates (including changes made while the app was closed, replayed from the
-    /// change journal at start). Kept for 30 days next to <see cref="IndexFilePath"/>.
+    /// change journal at start). Kept next to <see cref="IndexFilePath"/> for up to 30 days, subject to a limit of
+    /// 50,000 events: on a busy drive the oldest events are dropped sooner, so an older change inside the requested
+    /// period can be missing.
     /// </summary>
     Task<NexusActivityReport> GetActivityAsync(NexusActivityQuery query, CancellationToken cancellationToken = default);
 

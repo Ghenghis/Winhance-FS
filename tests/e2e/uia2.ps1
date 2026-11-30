@@ -67,6 +67,12 @@ switch ($Action) {
     $l = (Lists)[$Index]
     foreach ($it in (Rows $l)) { RowText $it }
   }
+  'listrows' {
+    # Rows, in order, of the list whose accessible name is $Name: one 'cell | cell | ...' line per row
+    $l = @(All $root $CT::List) + @(All $root $CT::DataGrid) | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+    if (-not $l) { "NOT FOUND list '$Name'"; exit 1 }
+    foreach ($it in (Rows $l)) { RowText $it }
+  }
   'select' {
     # Select row(s) in list $Index whose first text cell equals $Value; -Add keeps existing selection
     $l = (Lists)[$Index]

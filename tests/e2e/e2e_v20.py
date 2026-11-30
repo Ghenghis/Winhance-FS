@@ -4,18 +4,54 @@ import os
 import subprocess
 import time
 import uuid
+from types import ModuleType
+from typing import Callable, List, Protocol
 
 
-def install(e2e):
+class Harness(Protocol):
+    """What this sweep uses from e2e.py (passed in as the e2e module)."""
+    SB: str
+
+    def ui(self, action: str, **kw: object) -> str: ...
+
+    def check(self, name: str, ok: object, detail: object = '') -> None: ...
+
+    def wait(self, pred: Callable[[], object], timeout: float = 10, step: float = 0.3) -> bool: ...
+
+    def shot(self, name: str) -> None: ...
+
+
+Sweep = Callable[[], None]
+
+
+def ocr_available() -> bool:
+    """True when Windows has an OCR language installed (as the unit test checks through the engine)."""
+    ps = ("[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null; "
+          "[Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages.Count")
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, timeout=60)
+        return r.stdout.strip().isdigit() and int(r.stdout.strip()) > 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
     ui, check, wait, shot, SB = e2e.ui, e2e.check, e2e.wait, e2e.shot, e2e.SB
 
-    def names(prefix):
+    def names(prefix: str) -> List[str]:
         return [n for n in ui('names', Value=prefix).splitlines() if n.strip()]
 
-    def status():
+    def rows(list_name: str) -> List[List[str]]:
+        """The cells of each row of a named list, in display order."""
+        out = ui('listrows', Name=list_name)
+        if out.startswith('NOT FOUND'):
+            return []
+        return [[c.strip() for c in line.split(' | ')] for line in out.splitlines() if line.strip()]
+
+    def status() -> str:
         return ui('texts', Value=r'deleted file|No deleted files|Could not read|Reading the file table').strip()
 
-    def forensics_v20():
+    def forensics_v20() -> None:
         out = ui('tab', Value='Forensics'); time.sleep(1.5)
         check('Forensics tab selectable', 'selected' in out, out)
         ui('radio', Name='Deleted files'); time.sleep(1)
@@ -48,7 +84,7 @@ def install(e2e):
               f'{len(listed)} listed; ' + msg.replace('\n', ' | ')[:240])
         shot('forensics-deleted-files')
 
-    def activity_v20():
+    def activity_v20() -> None:
         out = ui('tab', Value='Activity'); time.sleep(1.5)
         check('Activity tab selectable', 'selected' in out, out)
         check('the Activity tab has its period, kind and name filters and the list',
@@ -65,17 +101,18 @@ def install(e2e):
         seen = wait(lambda: any(name in n for n in names(SB[:3])), timeout=30, step=1)
         check('a new file shows up in the feed within seconds', seen, state[:200])
         os.remove(path)
-        gone = wait(lambda: 'Deleted' in ui('texts', Value='^Deleted$'), timeout=30, step=1)
-        check('deleting it shows up too', gone)
+        # the Deleted row must be this file's own row (path and kind in the same row), not any deletion
+        gone = wait(lambda: any(path in r and 'Deleted' in r for r in rows('Recent changes')), timeout=30, step=1)
+        check('deleting it shows up too', gone, rows('Recent changes')[:3])
         shot('activity')
         ui('setnamed', Name='Filter activity', Value='')
 
-    def palette(text):
+    def palette(text: str) -> None:
         """Open the palette with Ctrl+K and type into it."""
         ui('keys', Value='^k'); time.sleep(0.8)
         ui('setnamed', Name='Command palette', Value=text); time.sleep(0.6)
 
-    def palette_v20():
+    def palette_v20() -> None:
         ui('tab', Value='File Browser'); time.sleep(1)
         ui('keys', Value='^k'); time.sleep(0.8)
         check('Ctrl+K opens the command palette', 'Command palette' in names('Command palette'))
@@ -94,7 +131,8 @@ def install(e2e):
         check('a few letters are enough: "acti" opens the Activity tab', 'Time period' in names('Time period'))
 
         palette(SB)
-        check('a typed folder path is offered first', f'Open {SB}' in names('Open '), names('Open ')[:5])
+        first = rows('Matching actions')[:1]
+        check('a typed folder path is offered first', bool(first) and first[0][0] == f'Open {SB}', first)
         ui('keys', Value='{ENTER}'); time.sleep(2)
         edits = ui('edits')
         check('Enter opens it in the File Browser', any(line.endswith(' ' + SB) for line in edits.splitlines()), edits[:300])
@@ -103,11 +141,12 @@ def install(e2e):
         check('initials work: "nf" offers New Folder', 'New Folder' in names('New Folder'))
         ui('keys', Value='{ESC}'); time.sleep(0.5)
         palette('copy')
-        check('the palette shows the keyboard shortcut of an action', 'Copy Path' in names('Copy Path'))
+        copy = [r for r in rows('Matching actions') if r and r[0] == 'Copy Path']
+        check('the palette shows the keyboard shortcut of an action', bool(copy) and copy[0][-1] == 'Ctrl+Shift+C', copy)
         shot('command-palette-shortcuts')
         ui('keys', Value='{ESC}'); time.sleep(0.5)
 
-    def content_v20():
+    def content_v20() -> None:
         # Files with a word nobody else has: a note, and a picture of text (read with OCR).
         word = 'zq' + uuid.uuid4().hex[:8]
         folder = os.path.join(SB, 'inside-files')
@@ -133,7 +172,14 @@ def install(e2e):
         ui('btnname', Value='Build content index')
         done = wait(lambda: 'Indexed ' in ui('texts', Value='^Indexed |could not be built'), timeout=120, step=2)
         msg = ui('texts', Value='^Indexed |could not be built')
-        check('Build Index reads the folder (the picture with OCR)', done and 'with OCR' in msg, msg[:240])
+        # OCR needs a Windows OCR language. Without one the picture checks are skipped, as in the unit test, unless
+        # WINHANCE_REQUIRE_OCR=1 says this machine must have it. The plain-text checks always run.
+        ocr = ocr_available() or os.environ.get('WINHANCE_REQUIRE_OCR') == '1'
+        if ocr:
+            check('Build Index reads the folder (the picture with OCR)', done and 'with OCR' in msg, msg[:240])
+        else:
+            print('SKIP  OCR checks: no OCR language is installed in Windows (set WINHANCE_REQUIRE_OCR=1 to require it)', flush=True)
+            check('Build Index reads the folder', done, msg[:240])
 
         ui('setnamed', Name='Words to find inside files', Value=word)
         found = wait(lambda: any(n.endswith('meeting-notes.txt') for n in names(folder)), timeout=20, step=1)
@@ -142,9 +188,10 @@ def install(e2e):
         check('the result shows the text around the word', 'project starts on Monday' in snippet, snippet[:200])
         shot('search-inside-files')
 
-        ui('setnamed', Name='Words to find inside files', Value='pelican roadmap')
-        found = wait(lambda: any(n.endswith('whiteboard.png') for n in names(folder)), timeout=20, step=1)
-        check('words in a picture are found (on-device OCR)', found, names(folder)[:5])
+        if ocr:
+            ui('setnamed', Name='Words to find inside files', Value='pelican roadmap')
+            found = wait(lambda: any(n.endswith('whiteboard.png') for n in names(folder)), timeout=20, step=1)
+            check('words in a picture are found (on-device OCR)', found, names(folder)[:5])
         ui('setnamed', Name='Words to find inside files', Value='')
         ui('radio', Name='Search file names'); time.sleep(0.5)
 

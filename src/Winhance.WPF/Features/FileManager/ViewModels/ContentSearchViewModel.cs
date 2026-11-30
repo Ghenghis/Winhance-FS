@@ -30,6 +30,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private readonly IContentSearchService? _service;
         private CancellationTokenSource? _searchCts;
         private CancellationTokenSource? _buildCts;
+        private int _searchGeneration;
         private bool _loaded;
 
         public ContentSearchViewModel()
@@ -417,11 +418,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
+            // only the newest search may show its results: an older one finishing later must not replace them
+            var generation = Interlocked.Increment(ref _searchGeneration);
             var text = Query.Trim();
             if (text.Length == 0)
             {
                 Dispatch(() =>
                 {
+                    if (generation != Volatile.Read(ref _searchGeneration))
+                    {
+                        return;
+                    }
+
                     Results.Clear();
                     Summary = string.Empty;
                 });
@@ -432,8 +440,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             ct.ThrowIfCancellationRequested();
             Dispatch(() =>
             {
+                if (generation != Volatile.Read(ref _searchGeneration))
+                {
+                    return;
+                }
+
                 Results.Clear();
-                if (!result.HasIndex)
+                if (!result.HasIndex && !result.EngineUnavailable)
                 {
                     Summary = string.Empty;
                     StatusMessage = "There is no index yet: add folders and click Build Index.";

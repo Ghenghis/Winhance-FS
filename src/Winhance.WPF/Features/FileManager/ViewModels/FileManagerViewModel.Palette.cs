@@ -144,13 +144,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         /// <summary>
         /// For typed text: a folder or file path opens in the File Browser (environment variables such as %USERPROFILE%
-        /// work); anything else may be looked up in the Search tab's index.
+        /// work); anything else may be looked up in the Search tab's index. This runs on the UI thread for every
+        /// keystroke, so only local drives are checked here: a network path (\\server\share or a mapped drive) can
+        /// take seconds to answer, and is checked off the UI thread when its command is chosen.
         /// </summary>
         public PaletteCommand? PaletteCommandForText(string text)
         {
             var path = Environment.ExpandEnvironmentVariables(text.Trim().Trim('"'));
             if (LooksLikePath(path))
             {
+                if (IsNetworkPath(path))
+                {
+                    return new PaletteCommand("Path", $"Open {path}", () => _ = OpenNetworkPathAsync(path), detail: "Network location") { Pinned = true };
+                }
+
                 try
                 {
                     if (Directory.Exists(path))
@@ -189,6 +196,57 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         private static bool LooksLikePath(string text) =>
             (text.Length >= 2 && char.IsLetter(text[0]) && text[1] == ':') || text.StartsWith(@"\\", StringComparison.Ordinal);
+
+        /// <summary>A UNC path or a mapped network drive (the drive type is known locally, without asking the network).</summary>
+        private static bool IsNetworkPath(string path)
+        {
+            if (path.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            try
+            {
+                return char.IsAsciiLetter(path[0]) && new DriveInfo(path[..1]).DriveType == System.IO.DriveType.Network;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Checks a network path off the UI thread (giving up after a few seconds), then opens it.</summary>
+        private async Task OpenNetworkPathAsync(string path)
+        {
+            StatusMessage = $"Opening {path}...";
+            try
+            {
+                var kind = await Task.Run(() => Directory.Exists(path) ? 1 : File.Exists(path) ? 2 : 0).WaitAsync(TimeSpan.FromSeconds(10));
+                switch (kind)
+                {
+                    case 1:
+                        OpenInBrowser(Path.GetFullPath(path));
+                        StatusMessage = "Ready";
+                        break;
+                    case 2:
+                        var full = Path.GetFullPath(path);
+                        OpenInBrowser(Path.GetDirectoryName(full)!, full);
+                        StatusMessage = "Ready";
+                        break;
+                    default:
+                        StatusMessage = $"Not found: {path}";
+                        break;
+                }
+            }
+            catch (TimeoutException)
+            {
+                StatusMessage = $"{path} did not answer";
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+            {
+                StatusMessage = $"Cannot open {path}: {ex.Message}";
+            }
+        }
 
         /// <summary>Opens a folder in the active pane of the File Browser and, when given, selects a file in it.</summary>
         private void OpenInBrowser(string folder, string? select = null)

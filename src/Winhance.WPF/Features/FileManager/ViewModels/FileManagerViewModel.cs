@@ -176,7 +176,22 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             IsActivityTabSelected = ReferenceEquals(view, ActivityViewModel);
             if (ActivityViewModel != null)
             {
-                ActivityViewModel.IsActive = ReferenceEquals(view, ActivityViewModel);
+                ActivityViewModel.IsActive = _onScreen && ReferenceEquals(view, ActivityViewModel);
+            }
+        }
+
+        private bool _onScreen = true;
+
+        /// <summary>
+        /// The File Manager view was shown or hidden (set by the view). Activity refreshes itself only while its tab
+        /// is on screen; this view model lives for the whole session, so leaving the File Manager must stop it.
+        /// </summary>
+        public void SetOnScreen(bool onScreen)
+        {
+            _onScreen = onScreen;
+            if (ActivityViewModel != null)
+            {
+                ActivityViewModel.IsActive = onScreen && IsActivityTabSelected;
             }
         }
 
@@ -273,7 +288,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
                 else if (IsSearchTabSelected && FastSearchViewModel != null)
                 {
-                    await FastSearchViewModel.SearchNowCommand.ExecuteAsync(null);
+                    if (FastSearchViewModel.IsContentMode && FastSearchViewModel.Content != null)
+                    {
+                        await FastSearchViewModel.Content.SearchNowCommand.ExecuteAsync(null);
+                    }
+                    else
+                    {
+                        await FastSearchViewModel.SearchNowCommand.ExecuteAsync(null);
+                    }
                 }
                 else if (IsActivityTabSelected && ActivityViewModel != null)
                 {

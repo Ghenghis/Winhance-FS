@@ -269,11 +269,32 @@ pub fn extract(path: &Path, kind: Kind, opts: &Options) -> Result<Extracted, Str
 /// Reads a text file: UTF-8 or UTF-16 with a byte-order mark, UTF-8, or else Windows-1252. Files with NUL bytes
 /// in their first 8 KB (binary files with a text extension) are refused.
 pub fn read_text(path: &Path) -> Result<String, String> {
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(Kind::Text.max_size()).read_to_end(&mut bytes))
-        .map_err(|e| e.to_string())?;
+    let bytes = read_local(path, Kind::Text.max_size())?;
     decode_text(&bytes).ok_or_else(|| "not a text file".into())
+}
+
+/// Opens a file for reading without recalling it from the cloud: an online-only OneDrive (or other cloud) file
+/// fails to open instead of being downloaded.
+pub fn open_local(path: &Path) -> Result<std::fs::File, String> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_NO_RECALL: u32 = 0x0010_0000;
+        options.custom_flags(FILE_FLAG_OPEN_NO_RECALL);
+    }
+    options.open(path).map_err(|e| e.to_string())
+}
+
+/// Up to `max` bytes of a file, without recalling it from the cloud.
+pub fn read_local(path: &Path, max: u64) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    open_local(path)?
+        .take(max)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    Ok(bytes)
 }
 
 pub fn decode_text(bytes: &[u8]) -> Option<String> {
@@ -331,7 +352,10 @@ pub fn decode_entities(s: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let end = rest[..rest.len().min(12)].find(';');
+        // Look for the ';' in the next few bytes (not chars: a slice there could split a character).
+        let end = rest.as_bytes()[..rest.len().min(12)]
+            .iter()
+            .position(|&b| b == b';');
         let decoded = end.and_then(|end| {
             let name = &rest[1..end];
             let ch = if let Some(num) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X"))
@@ -420,7 +444,8 @@ pub fn rtf_to_text(rtf: &str) -> String {
     let mut skip: Option<usize> = None;
     let mut depth = 0usize;
     let mut i = 0;
-    let mut uc_skip = 0usize;
+    // Fallback characters after each \u character: 1 unless the file says otherwise (\uc0 means none).
+    let mut uc_skip = 1usize;
     while i < b.len() {
         match b[i] {
             b'{' => {
@@ -473,7 +498,7 @@ pub fn rtf_to_text(rtf: &str) -> String {
                                     out.push(ch);
                                 }
                                 // Skip the fallback characters that follow.
-                                let mut left = if uc_skip == 0 { 1 } else { uc_skip };
+                                let mut left = uc_skip;
                                 while left > 0
                                     && i < b.len()
                                     && b[i] != b'\\'
@@ -569,7 +594,7 @@ pub fn office_xml_text(xml: &str, out: &mut String) {
 
 /// Text of a Word, Excel, PowerPoint, OpenDocument or EPUB file (zip archives of XML).
 pub fn office_text(path: &Path) -> Result<String, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let file = open_local(path)?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file))
         .map_err(|_| "not a valid Office file".to_string())?;
     let mut names: Vec<String> = zip
@@ -608,10 +633,11 @@ pub fn office_text(path: &Path) -> Result<String, String> {
         budget = budget.saturating_sub(xml.len() as u64);
         let l = name.to_ascii_lowercase();
         if l.starts_with("xl/worksheets/") {
-            // Only text typed into cells (inline strings); numbers and shared strings are elsewhere.
-            if !xml.contains("inlineStr") {
-                continue;
-            }
+            // Text kept in the cells themselves: typed inline strings and the text results of formulas. Numbers
+            // are not indexed, and shared strings are read from sharedStrings.xml.
+            worksheet_text(&xml, &mut out);
+            out.push('\n');
+            continue;
         }
         if l.ends_with(".xhtml") || l.ends_with(".html") || l.ends_with(".htm") {
             out.push_str(&html_to_text(&xml));
@@ -624,6 +650,31 @@ pub fn office_text(path: &Path) -> Result<String, String> {
         }
     }
     Ok(out)
+}
+
+/// Text of a worksheet's cells that hold it themselves: `t="inlineStr"` (typed text) and `t="str"` (the cached text
+/// result of a formula).
+fn worksheet_text(xml: &str, out: &mut String) {
+    static CELL: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r#"(?s)<c\b([^>]*?)(?:/>|>(.*?)</c>)"#).expect("valid regex")
+    });
+    static VALUE: once_cell::sync::Lazy<regex::Regex> =
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?s)<v>(.*?)</v>").expect("valid regex"));
+    for cell in CELL.captures_iter(xml) {
+        let attrs = &cell[1];
+        let Some(inner) = cell.get(2).map(|m| m.as_str()) else {
+            continue;
+        };
+        if attrs.contains(r#"t="inlineStr""#) {
+            office_xml_text(inner, out);
+            out.push(' ');
+        } else if attrs.contains(r#"t="str""#) {
+            if let Some(v) = VALUE.captures(inner) {
+                out.push_str(&decode_entities(&v[1]));
+                out.push(' ');
+            }
+        }
+    }
 }
 
 /// "slide10.xml" sorts after "slide9.xml".
@@ -648,30 +699,82 @@ fn natural_key(name: &str) -> (String, u64) {
     )
 }
 
-/// Text of a PDF. A PDF with (almost) no text is a scan: its pages are read with OCR when it is on.
+/// Text of a PDF. Pages with (almost) no text are scans: with OCR on, those pages are read with OCR and their text
+/// is added to the text of the other pages.
 pub fn pdf_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let text = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(&bytes))
+    let bytes = read_local(path, Kind::Pdf.max_size())?;
+    let pages = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem_by_pages(&bytes))
         .map_err(|_| "the PDF could not be read".to_string())
         .and_then(|r| r.map_err(|e| pdf_error(&e.to_string())));
-    let text = match text {
-        Ok(t) => t,
+    let mut pages = match pages {
+        Ok(p) => p,
         Err(e) if e == "encrypted" => return Err(e),
         // Fall through to OCR for PDFs the text reader does not understand.
         Err(e) if !opts.ocr => return Err(e),
-        Err(_) => String::new(),
+        Err(_) => Vec::new(),
     };
-    let letters = text.chars().filter(|c| c.is_alphanumeric()).count();
-    if letters >= 40 || !opts.ocr {
-        return Ok(Extracted { text, note: None });
+    if !opts.ocr {
+        return Ok(Extracted {
+            text: pages.join("\n"),
+            note: None,
+        });
     }
-    match crate::search::ocr::pdf_text(path, opts.max_ocr_pages) {
-        Ok(ocr) => Ok(Extracted {
-            text: ocr,
-            note: Some("scanned; read with OCR".into()),
-        }),
-        Err(e) if letters > 0 => Ok(Extracted {
-            text,
+    let letters = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).count();
+    // Pages to read with OCR: those with almost no text, or all of them when the text reader got no pages.
+    let scanned: Option<Vec<u32>> = if pages.is_empty() {
+        None
+    } else {
+        Some(
+            pages
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| letters(t) < 20)
+                .map(|(i, _)| i as u32)
+                .take(opts.max_ocr_pages as usize)
+                .collect(),
+        )
+    };
+    if scanned.as_ref().is_some_and(|s| s.is_empty()) {
+        return Ok(Extracted {
+            text: pages.join("\n"),
+            note: None,
+        });
+    }
+    let typed = pages.iter().map(|t| letters(t)).sum::<usize>();
+    match crate::search::ocr::pdf_pages(path, scanned.as_deref(), opts.max_ocr_pages) {
+        Ok((read, problem)) => {
+            let got = read.iter().any(|(_, t)| letters(t) > 0);
+            for (page, text) in read {
+                let i = page as usize;
+                if i >= pages.len() {
+                    pages.resize(i + 1, String::new());
+                }
+                pages[i].push('\n');
+                pages[i].push_str(&text);
+            }
+            let note = match (got, problem) {
+                (true, None) => Some(
+                    if typed > 0 {
+                        "scanned pages read with OCR"
+                    } else {
+                        "scanned; read with OCR"
+                    }
+                    .to_string(),
+                ),
+                (true, Some(e)) => Some(format!(
+                    "scanned; read with OCR up to a page that could not be read ({e})"
+                )),
+                (false, Some(e)) if typed == 0 => return Err(e),
+                (false, Some(e)) => Some(format!("OCR failed: {e}")),
+                (false, None) => None,
+            };
+            Ok(Extracted {
+                text: pages.join("\n"),
+                note,
+            })
+        }
+        Err(e) if typed > 0 => Ok(Extracted {
+            text: pages.join("\n"),
             note: Some(format!("OCR failed: {e}")),
         }),
         Err(e) => Err(e),
@@ -722,6 +825,34 @@ mod tests {
         assert_eq!(decode_text(b"caf\xE9 \x80").unwrap(), "café €"); // Windows-1252
         assert!(decode_text(b"MZ\x90\0\x03\0").is_none()); // binary
         assert_eq!(decode_text(b"ab\xC3").unwrap(), "ab"); // cut inside a character
+    }
+
+    #[test]
+    fn entities_next_to_multibyte_text_do_not_panic() {
+        assert_eq!(decode_entities("&éééééé budget"), "&éééééé budget");
+        assert_eq!(decode_entities("café&amp;crème"), "café&crème");
+    }
+
+    #[test]
+    fn worksheet_cells_with_their_own_text() {
+        let mut out = String::new();
+        worksheet_text(
+            r#"<sheetData><row><c r="A1" t="s"><v>3</v></c><c r="B1" t="str"><f>A1&amp;"x"</f><v>Formula &amp; result</v></c><c r="C1" t="inlineStr"><is><t>Typed here</t></is></c><c r="D1"><v>42</v></c><c r="E1" t="str"/></row></sheetData>"#,
+            &mut out,
+        );
+        assert_eq!(
+            out.split_whitespace().collect::<Vec<_>>(),
+            ["Formula", "&", "result", "Typed", "here"]
+        );
+    }
+
+    #[test]
+    fn rtf_unicode_without_fallback_characters() {
+        let t = rtf_to_text(r"{\rtf1\ansi\uc0\u233clair and \uc1\u233?t\'e9}");
+        assert_eq!(
+            t.split_whitespace().collect::<Vec<_>>(),
+            ["éclair", "and", "été"]
+        );
     }
 
     #[test]

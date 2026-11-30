@@ -34,8 +34,9 @@ if (args.Any(a => a is "--help" or "-h" or "/?" or "--config") || !Console.IsInp
         Windsurf, Cursor...) search your drives instantly and inspect files with Winhance-FS's tools. It never
         changes, moves or deletes your files.
 
-        Tools: search_files, largest_files, search_index_status, build_search_index, find_duplicates,
-               hidden_streams, check_file_contents, previous_versions, recycle_bin
+        Tools: search_files, search_file_contents, recent_changes, largest_files, folder_sizes,
+               search_index_status, build_search_index, find_duplicates, hidden_streams, check_file_contents,
+               previous_versions, recycle_bin, deleted_files, memory_status
 
         Add it to your client's MCP configuration (for Claude Desktop: Settings > Developer > Edit Config):
 

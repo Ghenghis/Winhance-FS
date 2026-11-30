@@ -232,7 +232,9 @@ public sealed class SearchTools(SearchIndexHolder index)
             "week" or "7d" or "last 7 days" => now.Date.AddDays(-6),
             "month" or "30d" or "last 30 days" => now.Date.AddDays(-29),
             "all" => null,
-            var h when double.TryParse(h, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours > 0 => now.AddHours(-hours),
+            // bounded to the 30 days of history that is kept, so a huge number (or "Infinity") cannot overflow the date
+            var h when double.TryParse(h, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours > 0
+                => now.AddHours(-Math.Min(hours, 30 * 24)),
             _ => now.Date,
         };
         var wanted = new List<NexusActivityKind>();
@@ -751,6 +753,11 @@ public sealed class ContentTools(IContentSearchService content)
         var result = await content.SearchAsync(
             new ContentSearchQuery(query) { Kinds = wanted, Folder = folder, Limit = Math.Clamp(limit, 1, 200) },
             cancellationToken);
+        if (result.EngineUnavailable)
+        {
+            return Out.Error(result.Error ?? "The search engine (nexus_core.dll) could not be loaded.");
+        }
+
         if (!result.HasIndex)
         {
             return Out.Error(
