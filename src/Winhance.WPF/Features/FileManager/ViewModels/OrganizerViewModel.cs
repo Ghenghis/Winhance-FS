@@ -345,6 +345,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         CanUndo = true;
                         StatusMessage += " (Undo moves them back)";
                     }
+
+                    // Show what went wrong, e.g. that the undo record could not be saved.
+                    var errors = result.Errors?.Where(e => !string.IsNullOrWhiteSpace(e)).ToList() ?? new List<string>();
+                    if (errors.Count > 0)
+                    {
+                        StatusMessage += ". " + errors[^1] + (errors.Count > 1 ? $" (+{errors.Count - 1} more)" : string.Empty);
+                    }
                 }
             }
             catch (Exception ex)

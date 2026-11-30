@@ -695,6 +695,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         StatusMessage += " (Undo restores the renamed files)";
                         ReloadFileList(_lastRenameMap);
                     }
+
+                    // Show what went wrong, e.g. that the undo record could not be saved.
+                    var errors = (result.Errors ?? Enumerable.Empty<RenameError>()).Select(e => e.ErrorMessage).Where(m => !string.IsNullOrWhiteSpace(m)).ToList();
+                    if (errors.Count > 0)
+                    {
+                        StatusMessage += ". " + errors[^1] + (errors.Count > 1 ? $" (+{errors.Count - 1} more)" : string.Empty);
+                    }
                 }
             }
             catch (Exception ex)

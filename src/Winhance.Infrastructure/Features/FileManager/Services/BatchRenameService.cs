@@ -151,6 +151,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             var transactionId = Guid.NewGuid().ToString();
             var transactionLog = new List<RenameTransaction>();
             OperationCanceledException? cancelled = null;
+            var checkpointed = 0; // entries covered by the last checkpoint that was saved
 
             try
             {
@@ -195,6 +196,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                             try
                             {
                                 await SaveTransactionAsync(transactionId, transactionLog);
+                                checkpointed = transactionLog.Count;
                             }
                             catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
                             {
@@ -249,7 +251,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     errors.Add(new RenameError
                     {
                         FilePath = string.Empty,
-                        ErrorMessage = $"The undo record could not be saved ({ex.Message}); the {transactionLog.Count} renamed files cannot be undone automatically.",
+                        ErrorMessage = $"The undo record could not be saved ({ex.Message}); the {transactionLog.Count} renamed files cannot be undone automatically." +
+                            (checkpointed > 0
+                                ? $" A partial undo record ({transactionId}) covers only the first {checkpointed} of {transactionLog.Count} renamed files."
+                                : string.Empty),
                     });
                     _logService.Log(LogLevel.Error, $"Undo record not saved: {ex.Message}");
                 }

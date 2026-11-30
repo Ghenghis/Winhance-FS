@@ -143,6 +143,18 @@ public class FileManagerRegressionTests : IDisposable
 
         executed.Should().NotBeNull();
         executed!.Categories.SelectMany(c => c.Items).Select(i => i.SourcePath).Should().Equal(source);
+
+        // Review fix: a failed undo save must be shown, not hidden behind "Organized 1, failed 0".
+        organizer.Setup(o => o.ExecuteAsync(It.IsAny<OrganizationPlan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OrganizationResult
+            {
+                Success = false,
+                FilesOrganized = 1,
+                Errors = new List<string> { "The undo record could not be saved (disk full); the 1 moved files cannot be undone automatically." },
+            });
+        await vm.AnalyzeAsync();
+        await vm.ApplyOrganizationCommand.ExecuteAsync(null);
+        vm.StatusMessage.Should().Contain("Organized 1, failed 0").And.Contain("undo record could not be saved");
     }
 
     [Fact]

@@ -130,6 +130,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             var transactionId = Guid.NewGuid().ToString();
             var transactionLog = new List<OrganizationTransaction>();
             OperationCanceledException? cancelled = null;
+            var checkpointed = 0; // entries covered by the last checkpoint that was saved
 
             try
             {
@@ -171,6 +172,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                                     try
                                     {
                                         await SaveTransactionAsync(transactionId, transactionLog);
+                                        checkpointed = transactionLog.Count;
                                     }
                                     catch (Exception saveEx) when (saveEx is IOException or UnauthorizedAccessException)
                                     {
@@ -223,7 +225,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
                 {
                     result.Success = false;
-                    errors.Add($"The undo record could not be saved ({ex.Message}); the {transactionLog.Count} moved files cannot be undone automatically.");
+                    errors.Add($"The undo record could not be saved ({ex.Message}); the {transactionLog.Count} moved files cannot be undone automatically." +
+                            (checkpointed > 0
+                                ? $" A partial undo record ({transactionId}) covers only the first {checkpointed} of {transactionLog.Count} moved files."
+                                : string.Empty));
                     _logService.Log(LogLevel.Error, $"Undo record not saved: {ex.Message}");
                 }
             }
