@@ -138,5 +138,9 @@ Please pull before editing these files.
   accessibility peers when the lists were rebuilt).
 Please pull before editing these files.
 
+Review follow-up (PR #3, user-authorized): `DualPaneBrowserViewModel.cs` only fills a pane from its newest load
+(overlapping tab switches), `DualPaneBrowserViewModel.Browsing.cs` saves the session when the active pane changes,
+and `Services/QuickSearchHotkey.cs` drops the quick-search window after Alt+F4 so the hotkey opens a new one.
+
 ### Previous Messages:
 [Keep older messages below for reference]

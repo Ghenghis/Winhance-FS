@@ -366,6 +366,230 @@ public sealed class TransferAndUndoTests : IDisposable
     }
 
     /// <summary>A Recycle Bin in a folder: Send moves items in, the forensics mock lists and restores them.</summary>
+    // ---------------------------------------------------------------- 1.8.0 review: transfer and undo safety
+
+    [Fact]
+    public async Task Copy_Refuses_A_Destination_That_Is_A_Junction_Into_The_Source_Folder()
+    {
+        Write("src/folder/a.txt", "a");
+        var inside = Path.Combine(_src, "folder", "inside");
+        var link = Path.Combine(_dst, "link");
+        MakeJunction(link, inside);
+
+        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { Path.Combine(_src, "folder") }, link), Never);
+
+        result.Items.Should().ContainSingle().Which.Outcome.Should().Be(TransferOutcome.Failed);
+        Directory.EnumerateFileSystemEntries(inside).Should().BeEmpty("nothing is copied into the tree being read");
+    }
+
+    [Fact]
+    public async Task Cancelling_During_The_Size_Scan_Finishes_The_Job_As_Cancelled()
+    {
+        Write("src/folder/a.txt", "a");
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { Path.Combine(_src, "folder") }, _dst), Never, cancellationToken: cts.Token);
+
+        result.Cancelled.Should().BeTrue();
+        result.Items.Should().OnlyContain(i => i.Outcome == TransferOutcome.Skipped);
+        Directory.EnumerateFileSystemEntries(_dst).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Replace_Asks_Again_When_The_Existing_File_Changed_While_The_Prompt_Was_Open()
+    {
+        var a = Write("src/a.txt", "new");
+        var existing = Write("dst/a.txt", "old");
+        var asked = new List<TransferConflict>();
+        Task<ConflictChoice> Resolve(TransferConflict c)
+        {
+            asked.Add(c);
+            if (asked.Count == 1)
+            {
+                File.WriteAllText(existing, "written by another program meanwhile");
+                return Task.FromResult(ConflictChoice.Replace);
+            }
+
+            return Task.FromResult(ConflictChoice.Skip);
+        }
+
+        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { a }, _dst), Resolve);
+
+        asked.Should().HaveCount(2, "the Replace was for a file that is no longer there");
+        asked[1].DestinationSize.Should().Be(new FileInfo(existing).Length);
+        result.Items.Should().ContainSingle().Which.Outcome.Should().Be(TransferOutcome.Skipped);
+        File.ReadAllText(existing).Should().Be("written by another program meanwhile");
+        _bin.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Undoing_A_Folder_Copy_Keeps_What_Was_Added_Or_Edited_Since()
+    {
+        Write("src/folder/a.txt", "alpha");
+        Write("src/folder/sub/b.txt", "bravo");
+        Write("src/folder/c.txt", "charl");
+        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { Path.Combine(_src, "folder") }, _dst), Never);
+        var copy = Path.Combine(_dst, "folder");
+        File.WriteAllText(Path.Combine(copy, "added.txt"), "mine");
+        File.WriteAllText(Path.Combine(copy, "c.txt"), "CHARL"); // same size
+
+        var undo = Undo();
+        undo.Record(result.Undo!);
+        var undone = await undo.UndoAsync();
+
+        File.ReadAllText(Path.Combine(copy, "added.txt")).Should().Be("mine");
+        File.ReadAllText(Path.Combine(copy, "c.txt")).Should().Be("CHARL");
+        File.Exists(Path.Combine(copy, "a.txt")).Should().BeFalse("an unchanged copied file is removed");
+        Directory.Exists(Path.Combine(copy, "sub")).Should().BeFalse("a copied folder left empty is removed");
+        undone!.Problems.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Undoing_An_Untouched_Folder_Copy_Recycles_It_As_One_Item()
+    {
+        Write("src/folder/a.txt", "alpha");
+        Write("src/folder/sub/b.txt", "bravo");
+        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { Path.Combine(_src, "folder") }, _dst), Never);
+
+        var undo = Undo();
+        undo.Record(result.Undo!);
+        var undone = await undo.UndoAsync();
+
+        undone!.Problems.Should().BeEmpty();
+        Directory.Exists(Path.Combine(_dst, "folder")).Should().BeFalse();
+        _bin.Items.Should().ContainSingle().Which.IsFolder.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Undoing_A_File_Copy_Keeps_A_Same_Size_Edit_Even_With_Its_Time_Put_Back()
+    {
+        var a = Write("src/a.txt", "12345");
+        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { a }, _dst), Never);
+        var copy = Path.Combine(_dst, "a.txt");
+        var written = File.GetLastWriteTimeUtc(copy);
+        File.WriteAllText(copy, "54321");
+        File.SetLastWriteTimeUtc(copy, written);
+
+        var undo = Undo();
+        undo.Record(result.Undo!);
+        var undone = await undo.UndoAsync();
+
+        File.ReadAllText(copy).Should().Be("54321");
+        undone!.Problems.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Undoing_A_Delete_Restores_The_Exact_Version_It_Recycled()
+    {
+        var a = Write("src/a.txt", "one");
+        await Engine().RecycleAsync(new[] { a });
+        Write("src/a.txt", "two"); // same size, recycled right after
+        var second = await Engine().RecycleAsync(new[] { a });
+
+        var undo = Undo();
+        undo.Record(second.Undo!);
+        var undone = await undo.UndoAsync();
+
+        undone!.Problems.Should().BeEmpty();
+        File.ReadAllText(a).Should().Be("two");
+        _bin.Items.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Undoing_A_Delete_Whose_Record_Is_Unknown_Does_Not_Guess_Between_Versions()
+    {
+        _bin.Identify = false;
+        var a = Write("src/a.txt", "one");
+        await Engine().RecycleAsync(new[] { a });
+        Write("src/a.txt", "two");
+        var second = await Engine().RecycleAsync(new[] { a });
+
+        var undo = Undo();
+        undo.Record(second.Undo!);
+        var undone = await undo.UndoAsync();
+
+        File.Exists(a).Should().BeFalse();
+        undone!.Problems.Should().ContainSingle().Which.Should().Contain("more than once");
+    }
+
+    [Fact]
+    public void A_Folder_Move_Carries_Named_Streams()
+    {
+        var a = Write("src/folder/a.txt", "alpha");
+        File.WriteAllText(a + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3");
+
+        SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_src, "folder"), Path.Combine(_dst, "folder"));
+
+        File.ReadAllText(Path.Combine(_dst, "folder", "a.txt:Zone.Identifier")).Should().Contain("ZoneId=3");
+        Directory.Exists(Path.Combine(_src, "folder")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_Partial_Folder_Move_Says_What_Was_Moved_And_What_Was_Only_Copied()
+    {
+        Write("src/folder/a.txt", "alpha");
+        var b = Write("src/folder/b.txt", "bravo");
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ => File.AppendAllText(b, "!");
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_src, "folder"), Path.Combine(_dst, "folder"));
+
+            var partial = act.Should().Throw<PartialMoveException>().Which;
+            partial.Moved.Should().ContainSingle().Which.Source.Should().EndWith("a.txt");
+            partial.CopiedOnly.Should().ContainSingle().Which.Should().EndWith("b.txt");
+            partial.CreatedFolders.Should().ContainSingle();
+            File.Exists(b).Should().BeTrue("the changed original is kept");
+        }
+        finally
+        {
+            SafeDirectoryCopy.BeforeRemoveSourceForTests = null;
+        }
+    }
+
+    [Fact]
+    public void Folder_Copies_And_Moves_Stop_Inside_A_Large_File_And_Leave_No_Partial_Copy()
+    {
+        var folder = Path.Combine(_src, "folder");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "big.bin"), new byte[8 << 20]);
+
+        foreach (var move in new[] { false, true })
+        {
+            using var cts = new CancellationTokenSource();
+            long seen = 0;
+            void Cancel(long bytes)
+            {
+                seen += bytes;
+                cts.Cancel();
+            }
+
+            var target = Path.Combine(_dst, move ? "moved" : "copied");
+            Action act = move
+                ? () => SafeDirectoryCopy.MoveAcrossVolumes(folder, target, cts.Token, Cancel)
+                : () => SafeDirectoryCopy.Copy(folder, target, cts.Token, Cancel);
+
+            act.Should().Throw<OperationCanceledException>();
+            seen.Should().BeLessThan(8 << 20, "it stopped inside the file");
+            File.Exists(Path.Combine(target, "big.bin")).Should().BeFalse("the partial copy is removed");
+            File.Exists(Path.Combine(folder, "big.bin")).Should().BeTrue();
+        }
+    }
+
+    private static void MakeJunction(string link, string target)
+    {
+        Directory.CreateDirectory(target);
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        p.WaitForExit();
+        p.ExitCode.Should().Be(0, "the test needs a junction");
+    }
+
     private sealed class FakeRecycleBin
     {
         private readonly string _dir;
@@ -405,7 +629,10 @@ public sealed class TransferAndUndoTests : IDisposable
 
         public IForensicsService Service { get; }
 
-        public string? Send(string path)
+        /// <summary>Gets or sets a value indicating whether Send reports the record it created (as Windows does).</summary>
+        public bool Identify { get; set; } = true;
+
+        public RecycleOutcome Send(string path)
         {
             var isFolder = Directory.Exists(path);
             if (!isFolder && !File.Exists(path))
@@ -426,7 +653,7 @@ public sealed class TransferAndUndoTests : IDisposable
 
             Items.Add(new RecycleBinItem(path, DateTime.Now, size, isFolder, data, data + ".info"));
             Thread.Sleep(15); // distinct deletion times
-            return null;
+            return new RecycleOutcome(null, Identify ? data + ".info" : null);
         }
     }
 }

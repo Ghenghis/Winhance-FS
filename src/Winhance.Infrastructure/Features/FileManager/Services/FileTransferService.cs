@@ -52,7 +52,7 @@ public sealed class FileTransferService : IFileTransferService
     /// Sends one item to the Recycle Bin and returns null, or returns why it could not (replaced for tests so they do
     /// not fill the real Recycle Bin).
     /// </summary>
-    internal Func<string, string?> Recycle { get; set; } = RecycleBin.Send;
+    internal Func<string, RecycleOutcome> Recycle { get; set; } = RecycleBin.Send;
 
     /// <inheritdoc />
     public Task<TransferResult> TransferAsync(
@@ -83,15 +83,15 @@ public sealed class FileTransferService : IFileTransferService
                     var path = Path.GetFullPath(raw);
                     long? size = File.Exists(path) ? new FileInfo(path).Length : null;
                     var at = DateTime.UtcNow;
-                    var error = Recycle(path);
-                    if (error != null)
+                    var outcome = Recycle(path);
+                    if (outcome.Error != null)
                     {
-                        errors.Add($"{Path.GetFileName(path)}: {error}");
+                        errors.Add($"{Path.GetFileName(path)}: {outcome.Error}");
                         continue;
                     }
 
                     recycled.Add(path);
-                    steps.Add(new UndoStep(UndoStepKind.RestoreRecycled, path, path, Size: size, AtUtc: at));
+                    steps.Add(new UndoStep(UndoStepKind.RestoreRecycled, path, path, Size: size, AtUtc: at, RecycledAs: outcome.RecycledAs));
                 }
 
                 var undo = steps.Count == 0 ? null : new UndoEntry($"Delete {Describe(recycled)}", steps);
@@ -162,15 +162,11 @@ public sealed class FileTransferService : IFileTransferService
         return bytes;
     }
 
-    private static UndoStep Created(string path, bool isDirectory)
+    /// <summary>Undo for a file this transfer created: removed only while it is still exactly as created.</summary>
+    private static UndoStep CreatedFile(string path)
     {
-        if (isDirectory)
-        {
-            return new UndoStep(UndoStepKind.RemoveCreated, path);
-        }
-
         var info = new FileInfo(path);
-        return new UndoStep(UndoStepKind.RemoveCreated, path, Size: info.Length, LastWriteUtc: info.LastWriteTimeUtc);
+        return new UndoStep(UndoStepKind.RemoveCreated, path, Size: info.Length, LastWriteUtc: info.LastWriteTimeUtc, Fingerprint: SafeDirectoryCopy.Fingerprint(path));
     }
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CopyFileExW")]
@@ -193,7 +189,7 @@ public sealed class FileTransferService : IFileTransferService
         var steps = new List<UndoStep>();
         var skippedLinks = 0;
         var cancelled = false;
-        var destination = Normalize(request.Destination);
+        var destination = Path.GetFullPath(request.Destination); // "C:\" stays a root ("C:" would mean C:'s current folder)
         var sources = request.Sources.Select(Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var meter = new Meter(sources.Count, progress, pause, ct);
 
@@ -205,10 +201,23 @@ public sealed class FileTransferService : IFileTransferService
 
         // Totals first, so progress and time left are meaningful from the start.
         var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-        foreach (var source in sources)
+        try
         {
-            sizes[source] = File.Exists(source) ? new FileInfo(source).Length : Directory.Exists(source) ? MeasureFolder(new DirectoryInfo(source), ct) : 0;
+            foreach (var source in sources)
+            {
+                ct.ThrowIfCancellationRequested();
+                sizes[source] = File.Exists(source) ? new FileInfo(source).Length : Directory.Exists(source) ? MeasureFolder(new DirectoryInfo(source), ct) : 0;
+            }
         }
+        catch (OperationCanceledException)
+        {
+            // Cancelled while measuring a large folder: nothing was transferred.
+            results.AddRange(sources.Select(s => new TransferItemResult(s, null, TransferOutcome.Skipped, null)));
+            return new TransferResult(request.Kind, results, 0, true, null);
+        }
+
+        // A destination reached through a junction or link can lie inside a source even when its path does not.
+        var realDestination = SafeDirectoryCopy.RealPath(destination);
 
         meter.BytesTotal = sizes.Values.Sum();
         meter.Report(string.Empty, force: true);
@@ -233,7 +242,7 @@ public sealed class FileTransferService : IFileTransferService
                 }
 
                 var parent = Path.GetDirectoryName(source) ?? string.Empty;
-                if (isDirectory && (SamePath(source, destination) || IsInside(destination, source)))
+                if (isDirectory && IsSameOrInside(destination, source, realDestination))
                 {
                     results.Add(new TransferItemResult(source, null, TransferOutcome.Failed, $"\"{name}\" cannot be {(isMove ? "moved" : "copied")} into itself."));
                     meter.ItemDone(name);
@@ -252,7 +261,7 @@ public sealed class FileTransferService : IFileTransferService
                 {
                     var choice = !isMove && SamePath(parent, destination)
                         ? ConflictChoice.KeepBoth // copy into its own folder: "name (1)", like Explorer
-                        : await resolveConflict(Conflict(source, target, isDirectory)).ConfigureAwait(false);
+                        : await AskAsync(source, target, isDirectory, resolveConflict).ConfigureAwait(false);
                     if (choice == ConflictChoice.Cancel)
                     {
                         cancelled = true;
@@ -275,15 +284,15 @@ public sealed class FileTransferService : IFileTransferService
                         // Never overwrite in place: the old file goes to the Recycle Bin (Undo brings it back).
                         long oldSize = new FileInfo(target).Length;
                         var at = DateTime.UtcNow;
-                        var error = Recycle(target);
-                        if (error != null)
+                        var outcome = Recycle(target);
+                        if (outcome.Error != null)
                         {
-                            results.Add(new TransferItemResult(source, null, TransferOutcome.Failed, $"The existing \"{name}\" could not be sent to the Recycle Bin: {error}"));
+                            results.Add(new TransferItemResult(source, null, TransferOutcome.Failed, $"The existing \"{name}\" could not be sent to the Recycle Bin: {outcome.Error}"));
                             meter.ItemDone(name);
                             continue;
                         }
 
-                        steps.Add(new UndoStep(UndoStepKind.RestoreRecycled, target, target, Size: oldSize, AtUtc: at));
+                        steps.Add(new UndoStep(UndoStepKind.RestoreRecycled, target, target, Size: oldSize, AtUtc: at, RecycledAs: outcome.RecycledAs));
                         replaced = true;
                     }
                     else
@@ -296,10 +305,19 @@ public sealed class FileTransferService : IFileTransferService
                 {
                     skippedLinks += TransferFolder(source, target, isMove, meter, steps, ct);
                 }
+                else if (TransferFile(source, target, isMove, meter, ct))
+                {
+                    steps.Add(isMove ? new UndoStep(UndoStepKind.MoveBack, target, source) : CreatedFile(target));
+                }
                 else
                 {
-                    TransferFile(source, target, isMove, meter, ct);
-                    steps.Add(isMove ? new UndoStep(UndoStepKind.MoveBack, target, source) : Created(target, isDirectory: false));
+                    // Windows copied the file to the other drive but could not remove the original (in use, or no
+                    // permission): this is a copy, and Undo removes the copy.
+                    steps.Add(CreatedFile(target));
+                    meter.BytesDone = itemStart + sizes[source];
+                    results.Add(new TransferItemResult(source, target, TransferOutcome.Failed, $"\"{name}\" was copied to {destination}, but the original could not be removed and is still in {parent}."));
+                    meter.ItemDone(name);
+                    continue;
                 }
 
                 meter.BytesDone = itemStart + sizes[source];
@@ -333,6 +351,45 @@ public sealed class FileTransferService : IFileTransferService
         return new TransferResult(request.Kind, results, skippedLinks, cancelled, undo);
     }
 
+    private static bool IsSameOrInside(string destination, string folder, string realDestination)
+    {
+        if (SamePath(folder, destination) || IsInside(destination, folder))
+        {
+            return true;
+        }
+
+        var realFolder = SafeDirectoryCopy.RealPath(folder);
+        return SamePath(realFolder, realDestination) || IsInside(realDestination, realFolder);
+    }
+
+    /// <summary>
+    /// Asks how to resolve a name conflict. A Replace only stands while the existing file is still the one the user
+    /// was shown (same file, size and time); if another program changed or swapped it meanwhile, the user is asked
+    /// again about the file that is there now.
+    /// </summary>
+    private static async Task<ConflictChoice> AskAsync(string source, string target, bool isDirectory, Func<TransferConflict, Task<ConflictChoice>> resolveConflict)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            SafeDirectoryCopy.TryIdentify(target, out var shown);
+            var choice = await resolveConflict(Conflict(source, target, isDirectory)).ConfigureAwait(false);
+            if (choice != ConflictChoice.Replace || isDirectory || !File.Exists(target))
+            {
+                return choice;
+            }
+
+            if (SafeDirectoryCopy.TryIdentify(target, out var now) && now == shown)
+            {
+                return choice;
+            }
+
+            if (attempt == 2)
+            {
+                throw new IOException($"\"{Path.GetFileName(target)}\" kept changing while you decided, so it was not replaced.");
+            }
+        }
+    }
+
     private static TransferConflict Conflict(string source, string target, bool isDirectory)
     {
         FileSystemInfo from = isDirectory ? new DirectoryInfo(source) : new FileInfo(source);
@@ -350,11 +407,11 @@ public sealed class FileTransferService : IFileTransferService
     /// <summary>Copies or moves one folder; returns how many links inside it were skipped (copies only).</summary>
     private static int TransferFolder(string source, string target, bool isMove, Meter meter, List<UndoStep> steps, CancellationToken ct)
     {
-        void FileCopied(long bytes)
+        void BytesCopied(long bytes)
         {
             meter.AddBytes(bytes);
             meter.Report(Path.GetFileName(source));
-            meter.WaitWhilePaused(); // blocking: SafeDirectoryCopy runs synchronously
+            meter.WaitWhilePaused(); // blocking: SafeDirectoryCopy runs synchronously; throws when cancelled
         }
 
         if (isMove && SameVolume(source, target))
@@ -367,26 +424,57 @@ public sealed class FileTransferService : IFileTransferService
         if (isMove)
         {
             // Copies, verifies and only then removes the original; on failure only what it created is removed.
-            SafeDirectoryCopy.MoveAcrossVolumes(source, target, ct, FileCopied);
+            try
+            {
+                SafeDirectoryCopy.MoveAcrossVolumes(source, target, ct, BytesCopied);
+            }
+            catch (PartialMoveException partial)
+            {
+                // Some originals changed during the move and were kept. Undo moves back what was moved, removes the
+                // copies of the kept originals (only while unchanged), then the folders it emptied. Steps run in
+                // reverse, so folders are recorded first (parents first: undone children first).
+                foreach (var folder in partial.CreatedFolders)
+                {
+                    steps.Add(new UndoStep(UndoStepKind.RemoveCreated, folder, OnlyIfEmpty: true));
+                }
+
+                steps.AddRange(partial.CopiedOnly.Select(CreatedFile));
+                steps.AddRange(partial.Moved.Select(m => new UndoStep(UndoStepKind.MoveBack, m.Target, m.Source)));
+                throw;
+            }
+
             steps.Add(new UndoStep(UndoStepKind.MoveBack, target, source));
             return 0;
         }
 
+        // Undo removes exactly what this copy created, and only while unchanged; a folder that another program
+        // created meanwhile, and anything added to the copy later, are kept.
+        var contents = new List<CreatedItem>();
+        void Created(string path, bool isDirectory)
+        {
+            var relative = Path.GetRelativePath(target, path);
+            contents.Add(new CreatedItem(relative == "." ? string.Empty : relative, isDirectory, isDirectory ? null : SafeDirectoryCopy.Fingerprint(path)));
+        }
+
         try
         {
-            return SafeDirectoryCopy.Copy(source, target, ct, FileCopied).SkippedLinks;
+            return SafeDirectoryCopy.Copy(source, target, ct, BytesCopied, Created).SkippedLinks;
         }
         finally
         {
             // Also after a failure or cancel: whatever part was copied can be removed again with Undo.
-            if (Directory.Exists(target))
+            if (contents.Count > 0)
             {
-                steps.Add(Created(target, isDirectory: true));
+                steps.Add(new UndoStep(UndoStepKind.RemoveCreated, target, Contents: contents));
             }
         }
     }
 
-    private static void TransferFile(string source, string target, bool isMove, Meter meter, CancellationToken ct)
+    /// <summary>
+    /// Copies or moves one file. Returns false when a move to another drive copied the file but Windows could not
+    /// remove the original (it is still there, unchanged).
+    /// </summary>
+    private static bool TransferFile(string source, string target, bool isMove, Meter meter, CancellationToken ct)
     {
         var start = meter.BytesDone;
         var name = Path.GetFileName(source);
@@ -407,6 +495,8 @@ public sealed class FileTransferService : IFileTransferService
         };
 
         bool ok;
+        SafeDirectoryCopy.FileIdentity original = default;
+        var crossDrive = isMove && !SameVolume(source, target) && SafeDirectoryCopy.TryIdentify(source, out original);
         if (isMove)
         {
             // Same drive: a rename. Another drive: Windows copies, then deletes the original only after a full copy.
@@ -429,6 +519,10 @@ public sealed class FileTransferService : IFileTransferService
 
             throw new IOException($"{name}: {new System.ComponentModel.Win32Exception(error).Message}");
         }
+
+        // MoveFileWithProgress succeeds when the copy worked even if the original could not be deleted.
+        return !(crossDrive && SafeDirectoryCopy.TryIdentify(source, out var still) &&
+                 still.Volume == original.Volume && still.FileId == original.FileId);
     }
 
     /// <summary>Counts bytes and items, throttles progress reports and measures speed without the paused time.</summary>
@@ -524,11 +618,87 @@ public sealed class FileTransferService : IFileTransferService
     }
 }
 
+/// <summary>What sending an item to the Recycle Bin did.</summary>
+/// <param name="Error">Why it failed; null when it worked.</param>
+/// <param name="RecycledAs">The Recycle Bin record (<c>$I</c> file) the item became, when it could be identified.</param>
+internal readonly record struct RecycleOutcome(string? Error, string? RecycledAs)
+{
+    /// <summary>A failure (or, with null, a success whose record is not known).</summary>
+    public static implicit operator RecycleOutcome(string? error) => new(error, null);
+}
+
 /// <summary>Sends items to the Recycle Bin through the shell, on an STA thread.</summary>
 internal static class RecycleBin
 {
-    /// <summary>Recycles a file or folder; returns null on success or the reason it failed.</summary>
-    public static string? Send(string path)
+    /// <summary>
+    /// Recycles a file or folder and finds the Recycle Bin record it became: the one new record in the current
+    /// user's Recycle Bin of that drive whose original path is this item (so Undo restores exactly this item, not
+    /// another version recycled under the same name).
+    /// </summary>
+    public static RecycleOutcome Send(string path)
+    {
+        var folder = UserRecycleFolder(path);
+        var before = folder == null ? null : Records(folder);
+        var error = SendToShell(path);
+        if (error != null || folder == null || before == null)
+        {
+            return new RecycleOutcome(error, null);
+        }
+
+        string? recycledAs = null;
+        foreach (var info in Records(folder) ?? new HashSet<string>())
+        {
+            if (before.Contains(info))
+            {
+                continue;
+            }
+
+            var item = ForensicsService.TryParseRecycleRecord(info);
+            if (item != null && string.Equals(Path.GetFullPath(item.OriginalPath).TrimEnd('\\'), Path.GetFullPath(path).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            {
+                if (recycledAs != null)
+                {
+                    return new RecycleOutcome(null, null); // two new records for this path: not knowable which
+                }
+
+                recycledAs = info;
+            }
+        }
+
+        return new RecycleOutcome(null, recycledAs);
+    }
+
+    private static string? UserRecycleFolder(string path)
+    {
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(path));
+            var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+            return string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal) || sid == null
+                ? null
+                : Path.Combine(root, "$Recycle.Bin", sid);
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.Security.SecurityException or IOException)
+        {
+            return null;
+        }
+    }
+
+    private static HashSet<string>? Records(string folder)
+    {
+        try
+        {
+            return !Directory.Exists(folder)
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(Directory.EnumerateFiles(folder, "$I*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 }), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string? SendToShell(string path)
     {
         string? error = null;
         var thread = new Thread(() =>

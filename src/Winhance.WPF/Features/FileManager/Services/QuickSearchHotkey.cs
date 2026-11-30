@@ -110,7 +110,20 @@ namespace Winhance.WPF.Features.FileManager.Services
         {
             if (msg == WmHotkey && wParam.ToInt32() == HotkeyId)
             {
-                _window ??= _createWindow();
+                if (_window == null)
+                {
+                    // Esc only hides the window (it is reused); Alt+F4 closes it, and a closed window cannot be shown again.
+                    var window = _createWindow();
+                    window.Closed += (_, _) =>
+                    {
+                        if (ReferenceEquals(_window, window))
+                        {
+                            _window = null;
+                        }
+                    };
+                    _window = window;
+                }
+
                 if (_window.IsVisible)
                 {
                     _window.Hide();

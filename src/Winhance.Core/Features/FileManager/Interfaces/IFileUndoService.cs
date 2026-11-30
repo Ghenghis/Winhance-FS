@@ -53,6 +53,15 @@ public enum UndoStepKind
 /// <param name="LastWriteUtc">For created files: the last write time when created.</param>
 /// <param name="AtUtc">For recycles: when the item was sent to the Recycle Bin.</param>
 /// <param name="OnlyIfEmpty">For created folders: only remove the folder while it is empty.</param>
+/// <param name="Fingerprint">
+/// For created files: evidence of the content as created (file ID, size, times and, where the drive has no change
+/// time, a hash). The file is only removed while it still matches.
+/// </param>
+/// <param name="RecycledAs">For recycles: the Recycle Bin record (<c>$I</c> file) the item became, when known.</param>
+/// <param name="Contents">
+/// For a copied folder: exactly what the copy created inside <see cref="Path"/>. Undo removes only those items, and
+/// only while unchanged; anything added or changed since is kept.
+/// </param>
 public sealed record UndoStep(
     UndoStepKind Kind,
     string Path,
@@ -60,7 +69,16 @@ public sealed record UndoStep(
     long? Size = null,
     DateTime? LastWriteUtc = null,
     DateTime? AtUtc = null,
-    bool OnlyIfEmpty = false);
+    bool OnlyIfEmpty = false,
+    string? Fingerprint = null,
+    string? RecycledAs = null,
+    IReadOnlyList<CreatedItem>? Contents = null);
+
+/// <summary>An item a folder copy created.</summary>
+/// <param name="RelativePath">Its path below the copied folder ("" for the folder itself).</param>
+/// <param name="IsDirectory">A folder (removed only when empty).</param>
+/// <param name="Fingerprint">For files: see <see cref="UndoStep.Fingerprint"/>.</param>
+public sealed record CreatedItem(string RelativePath, bool IsDirectory, string? Fingerprint);
 
 /// <summary>A reversible operation: a description for the UI and its steps in the order they were done.</summary>
 public sealed record UndoEntry(string Description, IReadOnlyList<UndoStep> Steps);

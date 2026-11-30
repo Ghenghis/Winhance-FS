@@ -160,6 +160,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         partial void OnIsLeftPaneActiveChanged(bool value)
         {
+            SaveSessionSoon(); // the active pane is part of the session
+
             if (_suppressPreview)
             {
                 return;

@@ -66,7 +66,7 @@ public sealed class FileUndoService : IFileUndoService
     }
 
     /// <summary>Sends one item to the Recycle Bin (replaced for tests).</summary>
-    internal Func<string, string?> Recycle { get; set; } = RecycleBin.Send;
+    internal Func<string, RecycleOutcome> Recycle { get; set; } = RecycleBin.Send;
 
     /// <inheritdoc />
     public void Record(UndoEntry entry)
@@ -195,6 +195,11 @@ public sealed class FileUndoService : IFileUndoService
     {
         var path = step.Path;
         var name = Path.GetFileName(path);
+        if (step.Contents != null)
+        {
+            return RemoveCopiedFolder(step);
+        }
+
         if (Directory.Exists(path))
         {
             if (step.OnlyIfEmpty && Directory.EnumerateFileSystemEntries(path).Any())
@@ -204,9 +209,7 @@ public sealed class FileUndoService : IFileUndoService
         }
         else if (File.Exists(path))
         {
-            var info = new FileInfo(path);
-            if ((step.Size is { } size && info.Length != size) ||
-                (step.LastWriteUtc is { } written && Math.Abs((info.LastWriteTimeUtc - written).TotalSeconds) > 2))
+            if (!Unchanged(path, step))
             {
                 return $"\"{name}\" was changed after it was copied, so it was kept.";
             }
@@ -216,8 +219,145 @@ public sealed class FileUndoService : IFileUndoService
             return null; // already gone
         }
 
-        var error = Recycle(path);
+        var error = Recycle(path).Error;
         return error == null ? null : $"\"{name}\" could not be sent to the Recycle Bin: {error}";
+    }
+
+    /// <summary>A created file is still exactly as created (by its fingerprint; older steps: size and time).</summary>
+    private static bool Unchanged(string path, UndoStep step)
+    {
+        if (step.Fingerprint != null)
+        {
+            return string.Equals(SafeDirectoryCopy.Fingerprint(path), step.Fingerprint, StringComparison.Ordinal);
+        }
+
+        var info = new FileInfo(path);
+        return (step.Size is not { } size || info.Length == size) &&
+               (step.LastWriteUtc is not { } written || Math.Abs((info.LastWriteTimeUtc - written).TotalSeconds) <= 2);
+    }
+
+    /// <summary>
+    /// Undoes a folder copy: removes exactly what the copy created and nothing else. When the folder is the copy's
+    /// own and holds only the unchanged copied items, it goes to the Recycle Bin as one item; otherwise each unchanged
+    /// copied file goes there, then the copy's folders that are left empty, and everything added or changed since is
+    /// kept.
+    /// </summary>
+    private string? RemoveCopiedFolder(UndoStep step)
+    {
+        var root = step.Path;
+        var name = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar));
+        if (!Directory.Exists(root))
+        {
+            return null; // already gone
+        }
+
+        var contents = step.Contents!;
+        if (contents.Any(c => c.IsDirectory && c.RelativePath.Length == 0) && HoldsExactly(root, contents))
+        {
+            var error = Recycle(root).Error;
+            return error == null ? null : $"\"{name}\" could not be sent to the Recycle Bin: {error}";
+        }
+
+        var kept = 0;
+        var problems = new List<string>();
+        foreach (var file in contents.Where(c => !c.IsDirectory))
+        {
+            var path = Path.Combine(root, file.RelativePath);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
+
+            if (file.Fingerprint == null || !string.Equals(SafeDirectoryCopy.Fingerprint(path), file.Fingerprint, StringComparison.Ordinal))
+            {
+                kept++;
+                continue;
+            }
+
+            var error = Recycle(path).Error;
+            if (error != null)
+            {
+                kept++;
+                problems.Add(error);
+            }
+        }
+
+        // Deepest first; a folder is only removed when empty (it has no data, so it is simply deleted).
+        foreach (var folder in contents.Where(c => c.IsDirectory).OrderByDescending(c => c.RelativePath.Length))
+        {
+            var path = folder.RelativePath.Length == 0 ? root : Path.Combine(root, folder.RelativePath);
+            if (!Directory.Exists(path))
+            {
+                continue;
+            }
+
+            if (Directory.EnumerateFileSystemEntries(path).Any())
+            {
+                kept++;
+                continue;
+            }
+
+            try
+            {
+                Directory.Delete(path, recursive: false);
+            }
+            catch (IOException)
+            {
+                kept++; // something appeared in it meanwhile
+            }
+        }
+
+        if (kept == 0)
+        {
+            return null;
+        }
+
+        var detail = problems.Count > 0 ? $" ({problems[0]})" : string.Empty;
+        return $"Part of the copy \"{name}\" was kept: it was changed, or holds items added after the copy{detail}.";
+    }
+
+    /// <summary>The folder holds exactly the copied items (nothing added, removed, or changed).</summary>
+    private static bool HoldsExactly(string root, IReadOnlyList<CreatedItem> contents)
+    {
+        var expected = contents.Where(c => c.RelativePath.Length > 0)
+            .ToDictionary(c => c.RelativePath, StringComparer.OrdinalIgnoreCase);
+        var seen = 0;
+        var pending = new Stack<string>();
+        pending.Push(root);
+        var options = new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false };
+        try
+        {
+            while (pending.Count > 0)
+            {
+                foreach (var entry in new DirectoryInfo(pending.Pop()).EnumerateFileSystemInfos("*", options))
+                {
+                    var relative = Path.GetRelativePath(root, entry.FullName);
+                    var isDirectory = entry is DirectoryInfo;
+                    if (!expected.TryGetValue(relative, out var item) || item.IsDirectory != isDirectory ||
+                        entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        return false; // added since (or replaced by a link)
+                    }
+
+                    if (isDirectory)
+                    {
+                        pending.Push(entry.FullName);
+                    }
+                    else if (item.Fingerprint == null || !string.Equals(SafeDirectoryCopy.Fingerprint(entry.FullName), item.Fingerprint, StringComparison.Ordinal))
+                    {
+                        return false; // changed since
+                    }
+
+                    seen++;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return seen == expected.Count;
     }
 
     private async Task<string?> RestoreAsync(UndoStep step, IReadOnlyList<RecycleBinItem> recycled, CancellationToken ct)
@@ -229,21 +369,42 @@ public sealed class FileUndoService : IFileUndoService
             return $"\"{name}\" is in the Recycle Bin; restore it from there.";
         }
 
-        // The item this operation recycled: same original path, recycled at or after the recorded time, earliest
-        // first (anything recycled later under the same name, e.g. by this undo, is not it).
-        var since = (step.AtUtc ?? DateTime.MinValue) - RecycleTolerance;
-        var candidates = recycled
-            .Where(i => string.Equals(Path.GetFullPath(i.OriginalPath), Path.GetFullPath(original), StringComparison.OrdinalIgnoreCase)
-                        && i.Deleted.ToUniversalTime() >= since)
-            .OrderBy(i => step.Size is { } size && !i.IsFolder && i.Size != size ? 1 : 0)
-            .ThenBy(i => i.Deleted)
-            .ToList();
-        if (candidates.Count == 0)
+        RecycleBinItem item;
+        if (step.RecycledAs != null)
         {
-            return $"\"{name}\" is no longer in the Recycle Bin.";
+            // Exactly the Recycle Bin record this operation created; never another version with the same name.
+            var exact = recycled.FirstOrDefault(i => string.Equals(Path.GetFullPath(i.InfoPath), Path.GetFullPath(step.RecycledAs), StringComparison.OrdinalIgnoreCase));
+            if (exact == null)
+            {
+                return $"\"{name}\" is no longer in the Recycle Bin.";
+            }
+
+            item = exact;
+        }
+        else
+        {
+            // The record was not identified when recycling: restore only when exactly one item fits (same original
+            // path, recycled at or after the recorded time); with several, choosing could restore the wrong version.
+            var since = (step.AtUtc ?? DateTime.MinValue) - RecycleTolerance;
+            var candidates = recycled
+                .Where(i => string.Equals(Path.GetFullPath(i.OriginalPath), Path.GetFullPath(original), StringComparison.OrdinalIgnoreCase)
+                            && i.Deleted.ToUniversalTime() >= since
+                            && (step.Size is not { } size || i.IsFolder || i.Size == size))
+                .ToList();
+            if (candidates.Count == 0)
+            {
+                return $"\"{name}\" is no longer in the Recycle Bin.";
+            }
+
+            if (candidates.Count > 1)
+            {
+                return $"\"{name}\" is in the Recycle Bin more than once; restore the right version from there.";
+            }
+
+            item = candidates[0];
         }
 
-        var restored = await _recycleBin.RestoreFromRecycleBinAsync(candidates[0], null, ct).ConfigureAwait(false);
+        var restored = await _recycleBin.RestoreFromRecycleBinAsync(item, null, ct).ConfigureAwait(false);
         return restored.Success ? null : $"\"{name}\" could not be restored: {restored.Error}";
     }
 }

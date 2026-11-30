@@ -687,8 +687,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             await LoadPaneAsync(RightPanePath, RightPaneItems, false);
         }
 
+        private int _leftLoad;
+        private int _rightLoad;
+
         private async Task LoadPaneAsync(string path, ObservableCollection<FileItemViewModel> items, bool isLeftPane)
         {
+            // Loads can overlap (switching tabs quickly); only the newest one for a pane may fill it, so a slower
+            // earlier listing never shows one folder's files under another folder's path.
+            var load = isLeftPane ? ++_leftLoad : ++_rightLoad;
+            bool IsCurrent() =>
+                load == (isLeftPane ? _leftLoad : _rightLoad) &&
+                string.Equals(isLeftPane ? LeftPanePath : RightPanePath, path, StringComparison.OrdinalIgnoreCase);
             try
             {
                 var tempItems = new List<FileItemViewModel>();
@@ -773,6 +782,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     }
                 }
 
+                if (!IsCurrent())
+                {
+                    return; // a newer load for this pane supplies its contents
+                }
+
                 if (!Directory.Exists(path))
                 {
                     StatusMessage = $"Folder not found: {path}";
@@ -784,7 +798,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             catch (Exception ex)
             {
                 // Shown to the user instead of leaving an empty pane without explanation.
-                StatusMessage = $"Could not open {path}: {ex.Message}";
+                if (IsCurrent())
+                {
+                    StatusMessage = $"Could not open {path}: {ex.Message}";
+                }
             }
         }
 

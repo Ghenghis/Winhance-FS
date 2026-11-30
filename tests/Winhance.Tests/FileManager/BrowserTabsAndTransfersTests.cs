@@ -136,6 +136,31 @@ public sealed class BrowserTabsAndTransfersTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Slow_Listing_Of_A_Folder_Left_Behind_Never_Replaces_The_Current_One()
+    {
+        var slow = new TaskCompletionSource<IEnumerable<FileSystemEntry>>();
+        var fm = new Mock<IFileManagerService>();
+        fm.Setup(x => x.GetDrivesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<FileManagerDriveInfo>());
+        fm.Setup(x => x.GetDirectoryContentsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string path, CancellationToken _) => path == Dir("A")
+                ? slow.Task
+                : Task.FromResult<IEnumerable<FileSystemEntry>>(new[] { new FileSystemEntry { Name = "fromB.txt", FullPath = Path.Combine(path, "fromB.txt") } }));
+        var services = new Dictionary<Type, object> { [typeof(FavoritesPanelViewModel)] = new FavoritesPanelViewModel() };
+        var sp = new Mock<IServiceProvider>();
+        sp.Setup(x => x.GetService(It.IsAny<Type>())).Returns((Type t) => services.TryGetValue(t, out var s) ? s : null);
+        var vm = new DualPaneBrowserViewModel(fm.Object, sp.Object);
+        await Until(() => vm.LeftTabs.Count == 1, "the pane has its tab");
+
+        var leftBehind = vm.NavigateLeftCommand.ExecuteAsync(Dir("A"));
+        await vm.NavigateLeftCommand.ExecuteAsync(Dir("B"));
+        slow.SetResult(new[] { new FileSystemEntry { Name = "fromA.txt", FullPath = Path.Combine(Dir("A"), "fromA.txt") } });
+        await leftBehind;
+
+        vm.LeftPanePath.Should().Be(Dir("B"));
+        vm.LeftPaneItems.Select(i => i.Name).Should().Contain("fromB.txt").And.NotContain("fromA.txt");
+    }
+
+    [Fact]
     public void PathBar_SplitsDrivesAndShares()
     {
         DualPaneBrowserViewModel.BuildCrumbs(@"C:\Users\me\Documents", true)
@@ -176,7 +201,7 @@ public sealed class BrowserTabsAndTransfersTests : IDisposable
         }
 
         var vm = Create();
-        vm.UseFileServices(new FileTransferService { Recycle = Recycle }, new FileUndoService { Recycle = Recycle });
+        vm.UseFileServices(new FileTransferService { Recycle = p => Recycle(p) }, new FileUndoService { Recycle = p => Recycle(p) });
         await vm.NavigateLeftCommand.ExecuteAsync(Dir("A"));
         await vm.NavigateRightCommand.ExecuteAsync(Dir("B"));
         vm.SelectedLeftItem = new FileItemViewModel { Name = "report.txt", FullPath = file };
@@ -233,7 +258,7 @@ public sealed class BrowserTabsAndTransfersTests : IDisposable
         var file = Path.Combine(Dir("A"), "before.txt");
         File.WriteAllText(file, "x");
         var vm = Create();
-        vm.UseFileServices(new FileTransferService(), new FileUndoService { Recycle = DeleteFolder });
+        vm.UseFileServices(new FileTransferService(), new FileUndoService { Recycle = p => DeleteFolder(p) });
         await vm.NavigateLeftCommand.ExecuteAsync(Dir("A"));
 
         vm.RenamingItem = new FileItemViewModel { Name = "before.txt", FullPath = file };
