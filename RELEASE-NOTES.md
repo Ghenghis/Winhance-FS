@@ -1,5 +1,26 @@
 # Winhance-FS Release Notes
 
+## Version 1.6.0 - November 29, 2026
+
+A safety release, plus faster ways to find what uses your disk space.
+
+- **Safer file operations:** Delete, Rename and Move on the ".." row no longer act on the parent folder. Moving a
+  folder to another drive now works: it copies, verifies, and only then removes the original, file by file. Copies
+  never follow junctions or links. ZIP files can no longer write outside the folder you extract to.
+- **Verified updates:** an update is opened only if its SHA-256 matches the one published with the release.
+- **Undo you can rely on:** Smart Organizer and Batch Rename keep an undo record even after an error or a cancel,
+  and tell you if it could not be saved.
+- **Search filters:** `size:>1gb`, `dm:7d`, `dm:2024-03`, `regex:` and more. Folder results show the total size of
+  everything inside; `folder:` with **Largest first** lists the biggest folders.
+- **MCP server:** new `folder_sizes` tool (what takes the space in a folder or drive, from the index, no disk
+  scan); `build_search_index` will not shrink the shared index unless asked to.
+- Security updates for .NET and Rust dependencies; continuous integration now runs every test and a dependency
+  audit.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#160---2026-11-29).
+
+---
+
 ## Version 1.5.0 - November 23, 2026
 
 - **Search**: a new File Manager tab that finds any file or folder by name on whole drives while you type.
