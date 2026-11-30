@@ -268,6 +268,65 @@ public sealed class MemoryCleanerViewModelTests
     }
 
     [Fact]
+    public async Task A_Partly_Failed_Trim_Is_Retried_Only_For_What_Was_Left()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(20, "w.exe", 80), P(21, "w.exe", 80) });
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
+        service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>())).Returns(new[]
+        {
+            new MemorySuggestion(SuggestionKind.TrimGroup, "Trim all 2 copies of w.exe", "y", 160 * MB, new[] { 20, 21 }) { ProcessCreateTimes = new[] { 1020L, 1021L } },
+        });
+        service.Setup(s => s.TrimProcess(20, 1020)).Returns(new ProcessActionResult(true, "ok", 70 * MB));
+        service.SetupSequence(s => s.TrimProcess(21, 1021))
+            .Returns(new ProcessActionResult(false, "access denied"))
+            .Returns(new ProcessActionResult(true, "ok", 60 * MB));
+
+        await vm.FindWhatToCleanCommand.ExecuteAsync(null);
+        await vm.ApplySuggestionCommand.ExecuteAsync(vm.Suggestions[0]);
+        vm.Suggestions[0].Done.Should().BeFalse("one process is left");
+        vm.Suggestions[0].Result.Should().Be("Trimmed 1 of 2 process(es): 70 MB moved out of RAM; try again for the rest");
+
+        await vm.ApplySuggestionCommand.ExecuteAsync(vm.Suggestions[0]);
+        vm.Suggestions[0].Done.Should().BeTrue();
+        vm.Suggestions[0].Result.Should().Be("Trimmed 2 process(es): 130 MB moved out of RAM");
+        service.Verify(s => s.TrimProcess(20, 1020), Times.Once, "what was trimmed is not trimmed again");
+    }
+
+    [Fact]
+    public async Task A_Failed_Read_Leaves_Both_Lists_As_They_Were()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "a.exe", 100) });
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("service manager unavailable"));
+
+        await vm.FindWhatToCleanCommand.ExecuteAsync(null);
+        vm.StatusMessage.Should().Be("Could not look: service manager unavailable");
+        vm.ProcessFilter = "All processes";
+        vm.Processes.Should().BeEmpty("the process list is replaced only when both reads succeed");
+        service.Verify(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_Section_Opened_While_Busy_Loads_Once_Even_When_The_Load_Fails()
+    {
+        var (vm, service, _) = Create();
+        var gate = new TaskCompletionSource<MemoryCleanResult>();
+        service.Setup(s => s.CleanAsync(It.IsAny<IReadOnlyCollection<MemoryOperation>>(), It.IsAny<CancellationToken>())).Returns(gate.Task);
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("no list"));
+
+        var clean = vm.DeepCleanCommand.ExecuteAsync(null);
+        vm.IsProcessesSection = true; // opened while the clean runs: waits for it
+        service.Verify(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        gate.SetResult(new MemoryCleanResult(Snap(4000), Snap(4000), Array.Empty<MemoryOperationResult>()));
+        await clean;
+        await Task.Delay(50);
+        service.Verify(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()), Times.Once, "loaded once; the failure is not retried in a loop");
+        vm.StatusMessage.Should().Be("Could not read processes: no list");
+    }
+
+    [Fact]
     public async Task A_Failed_Suggestion_Can_Be_Tried_Again()
     {
         var (vm, service, _) = Create();
@@ -362,7 +421,14 @@ public sealed class MemoryCleanerViewModelTests
             (await restarted.AutoCleanIfNeededAsync(Snap(1000))).Should().BeFalse("the last automatic clean was a minute ago, before the restart");
             restarted.Now = () => now.AddMinutes(6);
             (await restarted.AutoCleanIfNeededAsync(Snap(1000))).Should().BeTrue();
+            restarted.Now = () => now.AddMinutes(12); // past the cooldown, so only the zero total can stop it
             (await restarted.AutoCleanIfNeededAsync(Snap(1000) with { TotalPhysical = 0 })).Should().BeFalse("an unreadable sample never starts a clean");
+            service.Verify(s => s.CleanAsync(It.IsAny<IReadOnlyCollection<MemoryOperation>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+            File.WriteAllText(file, "{\"autoClean\": true, \"autoThreshold\": \"15\"}"); // a threshold of the wrong type
+            var odd = new MemoryCleanerViewModel(service.Object, file);
+            odd.IsAutoClean.Should().BeTrue();
+            odd.AutoThreshold.Should().Be(15, "the default stays");
 
             File.WriteAllText(file, "[1, 2, 3]");
             new MemoryCleanerViewModel(service.Object, file).IsAutoClean.Should().BeFalse();

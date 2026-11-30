@@ -442,7 +442,7 @@ internal static class MemoryNative
                 PrivateBytes = Size(p + offPrivate),
             };
 
-            // Suspended: every thread waits with a suspend reason (state 5 = waiting; reason 5 = Suspended, 26 = WrSuspended).
+            // Suspended: every thread waits with a suspend reason (state 5 = waiting; see IsSuspendWait).
             if (threads > 0 && pid > 4)
             {
                 var all = true;
@@ -450,7 +450,7 @@ internal static class MemoryNative
                 {
                     var th = p + offThreads + t * threadSize;
                     var reason = Marshal.ReadInt32(th, offWaitReason);
-                    all = Marshal.ReadInt32(th, offThreadState) == 5 && (reason == 5 || reason == 26);
+                    all = Marshal.ReadInt32(th, offThreadState) == 5 && IsSuspendWait(reason);
                 }
 
                 raw.Suspended = all;
@@ -467,6 +467,9 @@ internal static class MemoryNative
 
         return list;
     }
+
+    /// <summary>KWAIT_REASON values of a suspended thread: Suspended (5) and WrSuspended (12). WrKernel (26) is not one.</summary>
+    public static bool IsSuspendWait(int reason) => reason is 5 or 12;
 
     /// <summary>A Windows error as text, for NTSTATUS codes too.</summary>
     public static string StatusText(uint status)

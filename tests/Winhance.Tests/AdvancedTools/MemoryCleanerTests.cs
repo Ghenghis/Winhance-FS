@@ -192,15 +192,31 @@ public sealed class MemoryCleanerTests
             _service.SetEfficiencyMode(p.Id, true, entry.CreateTime).Succeeded.Should().BeTrue();
             p.Refresh();
             p.PriorityClass.Should().Be(ProcessPriorityClass.Idle);
+            _service.SetEfficiencyMode(p.Id, true, entry.CreateTime).Succeeded.Should().BeTrue(); // twice: the original is kept
             _service.SetEfficiencyMode(p.Id, false, entry.CreateTime).Succeeded.Should().BeTrue();
             p.Refresh();
             p.PriorityClass.Should().Be(ProcessPriorityClass.BelowNormal);
+
+            // A process that already ran at Idle priority goes back to Idle, not Normal.
+            p.PriorityClass = ProcessPriorityClass.Idle;
+            _service.SetEfficiencyMode(p.Id, true, entry.CreateTime).Succeeded.Should().BeTrue();
+            _service.SetEfficiencyMode(p.Id, false, entry.CreateTime).Succeeded.Should().BeTrue();
+            p.Refresh();
+            p.PriorityClass.Should().Be(ProcessPriorityClass.Idle);
         }
         finally
         {
             Kill(p);
         }
     }
+
+    [Theory]
+    [InlineData(5, true)] // Suspended
+    [InlineData(12, true)] // WrSuspended
+    [InlineData(26, false)] // WrKernel: waiting in the kernel, not suspended
+    [InlineData(6, false)] // UserRequest
+    public void Only_Suspend_Wait_Reasons_Count_As_Suspended(int reason, bool suspended) =>
+        MemoryNative.IsSuspendWait(reason).Should().Be(suspended);
 
     [Fact]
     public async Task Ending_A_Tree_Ends_The_Children_Too()
@@ -282,7 +298,7 @@ public sealed class MemoryCleanerTests
     public void Suggestions_Cover_Hung_Suspended_Idle_Groups_Stuck_Services_And_Page_Lists()
     {
         static ProcessEntry P(int id, string name, ulong ws, string? window = null, bool hung = false, bool suspended = false, double cpu = 0, bool critical = false, int session = 1, bool measured = true) =>
-            new(id, 1, name, $@"C:\Apps\{name}", null, session, ws, ws, cpu, TimeSpan.Zero, null, 4, 100, window, hung, suspended, critical, false, Array.Empty<string>()) { CpuMeasured = measured };
+            new(id, 1, name, $@"C:\Apps\{name}", null, session, ws, ws, cpu, TimeSpan.Zero, null, 4, 100, window, hung, suspended, critical, false, Array.Empty<string>()) { CpuMeasured = measured, NoCpuUsed = measured && cpu == 0 };
 
         var processes = new List<ProcessEntry>
         {
@@ -298,7 +314,8 @@ public sealed class MemoryCleanerTests
         processes.AddRange(Enumerable.Range(0, 10).Select(i => P(200 + i, "msedgewebview2.exe", 80 * MB, cpu: 1)));
         var services = new[]
         {
-            new ServiceEntry("Stuck", "Stuck Service", ServiceState.StopPending, "Manual", 300, false, 50 * MB, false, null) { Stuck = true },
+            new ServiceEntry("Stuck", "Stuck Service", ServiceState.StopPending, "Manual", 300, false, 50 * MB, false, null) { Stuck = true, OwnProcess = true },
+            new ServiceEntry("StuckShared", "Stuck In A Shared Host", ServiceState.StopPending, "Manual", 303, true, 900 * MB, false, null) { Stuck = true },
             new ServiceEntry("Slow", "Just Starting", ServiceState.StartPending, "Manual", 302, false, 50 * MB, false, null),
             new ServiceEntry("Fine", "Fine Service", ServiceState.Running, "Automatic", 301, false, 50 * MB, true, null),
         };
@@ -314,7 +331,7 @@ public sealed class MemoryCleanerTests
         s.Take(2).Select(x => x.Kind).Should().BeEquivalentTo(new[] { SuggestionKind.EndNotResponding, SuggestionKind.ForceStopService }); // urgent first
         s.Single(x => x.Kind == SuggestionKind.TrimIdle).ProcessIds.Should().Equal(102); // not busy, unmeasured, critical, session 0 or small
         s.Single(x => x.Kind == SuggestionKind.TrimGroup).ProcessIds.Should().HaveCount(10);
-        s.Single(x => x.Kind == SuggestionKind.ForceStopService).ServiceName.Should().Be("Stuck"); // not the one only starting
+        s.Single(x => x.Kind == SuggestionKind.ForceStopService).ServiceName.Should().Be("Stuck"); // not the one only starting, nor a shared host
         s.Single(x => x.Kind == SuggestionKind.PurgeStandby).Bytes.Should().Be(1524 * MB); // priorities 0-4
         s.Should().NotContain(x => x.ProcessIds.Contains(105));
     }
@@ -400,11 +417,16 @@ public sealed class MemoryCleanerTests
         }
 
         // A "service" that never talks to the service manager stays "starting" until the manager gives up (30 s).
+        // It runs a copy of PING under a name of its own, so only this test's process is ever checked or ended.
         var name = "WfsStuckTest" + Guid.NewGuid().ToString("N")[..6];
         var sc = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\sc.exe");
-        var ping = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE");
-        Run(sc, $"create {name} binPath= \"{ping} -n 300 127.0.0.1\" start= demand").Should().Be(0);
+        var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name);
+        System.IO.Directory.CreateDirectory(folder);
+        var host = System.IO.Path.Combine(folder, name + ".exe");
+        System.IO.File.Copy(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE"), host);
+        Run(sc, $"create {name} binPath= \"{host} -n 300 127.0.0.1\" start= demand").Should().Be(0);
         Process? starter = null;
+        var deleted = -1;
         try
         {
             starter = Start(sc, $"start {name}");
@@ -415,6 +437,7 @@ public sealed class MemoryCleanerTests
                 return stuck is { State: ServiceState.StartPending };
             }, 15)).Should().BeTrue("the service is stuck starting");
             stuck!.Pending.Should().BeTrue();
+            stuck.OwnProcess.Should().BeTrue();
             stuck.Stuck.Should().BeFalse("it has only just started; stuck means no progress for a while");
             stuck.ProcessId.Should().Be(0, "the service manager learns the process ID only when the service checks in");
 
@@ -424,23 +447,35 @@ public sealed class MemoryCleanerTests
             var forced = await _service.StopServiceAsync(name, force: true);
             forced.Succeeded.Should().BeTrue(forced.Message);
             forced.Message.Should().Contain("ended its process");
-            var after = await _service.GetProcessesAsync(TimeSpan.Zero);
-            var manager = after.Single(p => p.Name == "services.exe").Id;
-            after.Should().NotContain(p => p.ParentId == manager && p.Name.Equals("PING.EXE", StringComparison.OrdinalIgnoreCase));
+            (await _service.GetProcessesAsync(TimeSpan.Zero)).Should().NotContain(p => string.Equals(p.Path, host, StringComparison.OrdinalIgnoreCase));
             (await _service.GetServicesAsync()).Single(s => s.Name == name).State.Should().Be(ServiceState.Stopped);
         }
         finally
         {
-            Kill(starter);
-            // The service's own process (a PING started by the service manager) never outlives the test.
-            var manager = Process.GetProcessesByName("services").FirstOrDefault()?.Id;
-            foreach (var host in (await _service.GetProcessesAsync(TimeSpan.Zero)).Where(p => p.ParentId == manager && p.Name.Equals("PING.EXE", StringComparison.OrdinalIgnoreCase)))
+            try
             {
-                await _service.EndProcessAsync(host.Id, createTime: host.CreateTime);
+                Kill(starter);
+                // The service's own process (this test's copy of PING) never outlives the test.
+                foreach (var own in (await _service.GetProcessesAsync(TimeSpan.Zero)).Where(p => string.Equals(p.Path, host, StringComparison.OrdinalIgnoreCase)))
+                {
+                    await _service.EndProcessAsync(own.Id, createTime: own.CreateTime);
+                }
             }
-
-            Run(sc, $"delete {name}");
+            finally
+            {
+                deleted = Run(sc, $"delete {name}");
+                try
+                {
+                    System.IO.Directory.Delete(folder, true);
+                }
+                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+                {
+                    // Removed with the temp folder later; the service registration is what matters.
+                }
+            }
         }
+
+        deleted.Should().Be(0, $"the test service {name} must be removed (sc delete)");
     }
 
     private static int Run(string file, string arguments)
