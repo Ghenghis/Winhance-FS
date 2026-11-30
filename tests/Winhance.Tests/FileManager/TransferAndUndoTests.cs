@@ -1303,6 +1303,54 @@ public sealed class TransferAndUndoTests : IDisposable
         _bin.Items.Should().BeEmpty();
     }
 
+    [Fact]
+    public void The_Copy_Stays_Held_Until_Its_Original_Is_Deleted()
+    {
+        var a = Write("src/folder/a.txt", "alpha");
+        File.WriteAllText(a + ":Zone.Identifier", "ZoneId=3");
+        var copy = Path.Combine(_dst, "folder", "a.txt");
+        var attempts = new List<string>();
+        SafeDirectoryCopy.AfterIdentityCheckForTests = _ =>
+        {
+            // Between the last check and the delete of the original, another program tries to change the copy.
+            foreach (var (what, act) in new (string, Action)[]
+            {
+                ("data", () => File.WriteAllText(copy, "changed")),
+                ("stream", () => File.WriteAllText(copy + ":Zone.Identifier", "ZoneId=0")),
+                ("delete", () => File.Delete(copy)),
+                ("rename", () => File.Move(copy, copy + ".moved")),
+            })
+            {
+                try
+                {
+                    act();
+                    attempts.Add(what + " succeeded");
+                }
+                catch (IOException)
+                {
+                    attempts.Add(what + " blocked");
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    attempts.Add(what + " blocked");
+                }
+            }
+        };
+        try
+        {
+            SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_src, "folder"), Path.Combine(_dst, "folder"));
+        }
+        finally
+        {
+            SafeDirectoryCopy.AfterIdentityCheckForTests = null;
+        }
+
+        attempts.Should().Equal("data blocked", "stream blocked", "delete blocked", "rename blocked");
+        File.ReadAllText(copy).Should().Be("alpha");
+        File.ReadAllText(copy + ":Zone.Identifier").Should().Be("ZoneId=3");
+        File.Exists(a).Should().BeFalse();
+    }
+
     private static void MakeJunction(string link, string target)
     {
         Directory.CreateDirectory(target);

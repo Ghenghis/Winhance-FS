@@ -665,7 +665,10 @@ public static class SafeDirectoryCopy
                 continue;
             }
 
-            if (CopyStillAsWritten(expected) && DeleteIfSame(file.FullName, expected.Source, isDirectory: false, expected.Sha256, expected.Streams))
+            // The copy stays held (its data and every named stream: no writers, no delete or rename) from its check
+            // until the original is gone, so the only copy can never change or vanish in between.
+            using var hold = HoldCopyAsWritten(expected);
+            if (hold != null && DeleteIfSame(file.FullName, expected.Source, isDirectory: false, expected.Sha256, expected.Streams))
             {
                 removed.Add(file.FullName);
             }
@@ -709,28 +712,96 @@ public static class SafeDirectoryCopy
     internal static Action<string>? BeforeVerifyCopyForTests { get; set; }
 
     /// <summary>
-    /// The copy is still exactly what this move wrote: same file, same size and time, same content, and the same
-    /// named streams. It is held (no writers, no delete or rename) for the unnamed data while checked; named streams
-    /// have their own sharing, so they are compared by content. Any failure to verify counts as "no".
+    /// Holds the copy and checks that it is still exactly what this move wrote: same file, same size and time, same
+    /// content, and the same named streams. Every stream has its own sharing, so the data and each named stream are
+    /// opened denying other writers and deleters, and checked through those handles. Returns the held handles (keep
+    /// them until the original is deleted), or null when the copy is not as written or cannot be verified.
     /// </summary>
-    private static bool CopyStillAsWritten(CopiedFile expected)
+    private static Hold? HoldCopyAsWritten(CopiedFile expected)
     {
+        var hold = new Hold();
         try
         {
             BeforeVerifyCopyForTests?.Invoke(expected.Target);
-            using var copy = OpenHeld(expected.Target, readData: true);
+            var copy = hold.Add(OpenHeld(expected.Target, readData: true));
             if (copy.IsInvalid || !TryIdentity(copy, out var now) || !now.Matches(expected.TargetIdentity, isDirectory: false) ||
                 !HashThrough(copy).AsSpan().SequenceEqual(expected.Sha256))
             {
-                return false;
+                hold.Dispose();
+                return null;
             }
 
-            var streams = HashStreams(expected.Target, input: null);
-            return streams == null ? expected.Streams == null : expected.Streams != null && streams.AsSpan().SequenceEqual(expected.Streams);
+            var names = NamedStreams(expected.Target);
+            byte[]? streams = null;
+            if (names.Count > 0)
+            {
+                using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                foreach (var name in names)
+                {
+                    var stream = hold.Add(CreateFileW(expected.Target + name, GenericRead, FileShareRead, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero));
+                    if (stream.IsInvalid)
+                    {
+                        hold.Dispose();
+                        return null;
+                    }
+
+                    hash.AppendData(System.Text.Encoding.Unicode.GetBytes(name.ToUpperInvariant())); // as HashStreams
+                    hash.AppendData(HashInput(stream));
+                }
+
+                streams = hash.GetHashAndReset();
+            }
+
+            if (streams == null ? expected.Streams != null : expected.Streams == null || !streams.AsSpan().SequenceEqual(expected.Streams))
+            {
+                hold.Dispose();
+                return null;
+            }
+
+            return hold;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            hold.Dispose();
+            return null;
+        }
+    }
+
+    /// <summary>All bytes behind a handle (named streams are small: zone marks, tags).</summary>
+    private static byte[] HashInput(SafeFileHandle handle)
+    {
+        using var data = new MemoryStream();
+        var buffer = new byte[1 << 16];
+        long offset = 0;
+        int read;
+        while ((read = RandomAccess.Read(handle, buffer, offset)) > 0)
+        {
+            data.Write(buffer, 0, read);
+            offset += read;
+        }
+
+        return data.ToArray();
+    }
+
+    /// <summary>Handles kept open together and closed together.</summary>
+    private sealed class Hold : IDisposable
+    {
+        private readonly List<SafeFileHandle> _handles = new();
+
+        public SafeFileHandle Add(SafeFileHandle handle)
+        {
+            _handles.Add(handle);
+            return handle;
+        }
+
+        public void Dispose()
+        {
+            foreach (var handle in _handles)
+            {
+                handle.Dispose();
+            }
+
+            _handles.Clear();
         }
     }
 
