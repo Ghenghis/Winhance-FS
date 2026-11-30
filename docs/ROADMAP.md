@@ -15,15 +15,15 @@ matched what ships.
 | File Browser | ~~No tabs, no breadcrumbs; long copies have no progress, cancel or conflict choice; no undo for copy / move / delete; delete runs on the UI thread~~ | done in 1.8 |
 | Search | ~~Only inside the app~~: global quick-search hotkey | done in 1.8 |
 | Search | ~~Index is rebuilt by hand; changes after the build are not seen~~: live updates for whole NTFS drives (folders are still rebuilt by hand) | done in 1.9 |
-| Search | No content search (names only) | 2.0 (optional) |
+| Search | No content search (names only); text in images is not searchable | 2.0 (full-text + OCR) |
 | Space | ~~No treemap / space map from the index~~ | done in 1.9 |
 | Space | ~~Duplicates are found per folder; no whole-drive duplicate search from the index~~ (the hasher already streamed) | done in 1.9 |
 | Space | ~~No cleanup suggestions (old installers, caches, large untouched files)~~ | done in 1.9 |
 | Search | ~~No saved searches~~ | done in 1.9 |
 | Search | Folders and non-NTFS drives are not live (no change journal there) | later: a folder watcher |
 | Forensics | Deleted files still in the MFT are not listed (raw reader discards not-in-use records) | 2.0 (list and recover to another drive) |
-| Tools | Folder compare and one-way sync have services but no UI; mirror deletes permanently; bidirectional sync is not real | 2.0 |
-| Tools | Watch folders: rename loop, permanent delete, runs scripts from imported JSON | 2.0 (fix before any UI) |
+| Tools | Folder compare and one-way sync have services but no UI; mirror deletes permanently; bidirectional sync is not real | 2.1 |
+| Tools | Watch folders: rename loop, permanent delete, runs scripts from imported JSON | 2.1 (fix before any UI) |
 | Accessibility | Icon buttons lack names; hard-coded colours ignore the theme | 1.7 |
 | Distribution | Exe is not Authenticode-signed (needs a certificate); updates from 1.5.0 use the old unverified updater | when a certificate is available |
 | Code health | Dead code: legacy `ffi/mod.rs` exports, `indexer/`, `watcher/`, Python `nexus_mcp`, Playwright suite, stub ViewModels, `src/Winhance.Infrastructure/Tests` | 1.7 |
@@ -53,7 +53,7 @@ Ordered by how often people use them (decided 2026-11-29: daily-use features bef
 5. Undo for everything in the browser (Ctrl+Z): copy, move, paste, rename, new folder, delete (restored from the
    Recycle Bin). Undo never deletes permanently and keeps anything changed since.
 
-## 1.9.0: live index and space (this release)
+## 1.9.0: live index and space (released)
 
 Built in the order of how often people use them (decided 2026-11-30): the context menu extras and saved searches
 first, then cleanup suggestions, whole-drive duplicates, the space map, and the live index last.
@@ -67,15 +67,35 @@ first, then cleanup suggestions, whole-drive duplicates, the space map, and the 
 5. Saved searches pinned in Quick Access.
 6. Context menu: Copy path, Open terminal here, Open in VS Code.
 
-## 2.0.0: recover, compare, content search
+## 2.0.0: find anything, get it back (decided 2026-11-30: daily-use features first)
 
-1. Deleted files still in the MFT: list them (Forensics tab + read-only MCP tool) and recover to a different
-   drive (never to the same volume).
-2. Folder compare UI (`CompareService`; bounded memory for text diffs) and one-way sync with a preview of every
+1. Deleted files still in the MFT: list them (Forensics tab + read-only MCP tool) with an honest verdict
+   (recoverable / partly overwritten / overwritten) and recover to a different drive (never to the same volume).
+2. "What changed" activity feed from the live journal: files created, renamed or deleted today across all live
+   drives, with one click to open or reveal them.
+3. Command palette (Ctrl+K): every browser action reachable by typing.
+4. Content search: Tantivy full-text index behind the `fulltext` feature, opt-in per folder, plus on-device
+   Windows OCR for screenshots, photos and scanned PDFs; an MCP tool for it.
+
+## 2.1.0: an assistant that proposes, you approve
+
+1. MCP tools that only propose changes (move / rename / delete to the Recycle Bin); the app shows the plan as a
+   preview, applies it with one click, and every step goes through the existing undo history.
+2. Watch-folder rules after the safety fixes (no rename loop, Recycle Bin, never run scripts from imported
+   files); rules can be proposed by the assistant and approved in the same preview.
+3. Folder compare UI (`CompareService`; bounded memory for text diffs) and one-way sync with a preview of every
    change; deletions go to the Recycle Bin.
-3. Watch folders after the safety fixes (no rename loop, Recycle Bin, never run scripts from imported files).
-4. Tantivy full-text index behind the `fulltext` feature, opt-in per folder, with an MCP tool.
-5. Signed binaries if a code-signing certificate is available.
+
+## 2.2.0: understand and protect
+
+1. Natural-language search on the PC: the query is turned into filters (type, date, folder) plus a meaning-based
+   match over file text from a small local model (ONNX); nothing leaves the machine.
+2. Ransomware tripwire: the live journal plus the content (entropy) check alert when files are mass-renamed or
+   rewritten into encrypted-looking data, and link straight to Previous Versions.
+
+## Any release
+
+- Signed binaries when a code-signing certificate is available (stops SmartScreen warnings).
 
 ## How each release is validated
 

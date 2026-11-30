@@ -1,9 +1,10 @@
 //! Search: the instant file-name index (`name_index`) and a Tantivy full-text engine.
 
-mod mft_raw;
+pub(crate) mod mft_raw;
 pub mod name_index;
 #[cfg(feature = "fulltext")]
 mod tantivy_engine;
+pub mod undelete;
 pub mod usn;
 
 pub use name_index::{NameIndex, Query as NameQuery};
