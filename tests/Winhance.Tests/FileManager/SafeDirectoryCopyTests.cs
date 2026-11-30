@@ -418,6 +418,46 @@ public class SafeDirectoryCopyTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_SourceFolderCannotBeSwappedForAJunctionAfterItIsChecked()
+    {
+        // Review fix: cleanup checked a folder's attributes, then recursed by path, so the folder could be replaced
+        // by a junction in between. Folders are now opened (no link following), checked and held while processed.
+        var sub = Path.Combine(_root, "src", "sub");
+        Exception? swap = null;
+        SafeDirectoryCopy.BeforeDescendForTests = path =>
+        {
+            if (!string.Equals(path, sub, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.Move(sub, sub + "-moved");
+                MakeJunction(sub, Path.Combine(_root, "elsewhere"));
+                swap = new InvalidOperationException("the checked folder was swapped");
+            }
+            catch (IOException ex)
+            {
+                swap = ex;
+            }
+        };
+        try
+        {
+            SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), Path.Combine(_root, "dst"));
+        }
+        finally
+        {
+            SafeDirectoryCopy.BeforeDescendForTests = null;
+        }
+
+        swap.Should().BeOfType<IOException>("the folder is held without delete/rename sharing while it is processed");
+        Directory.Exists(Path.Combine(_root, "src")).Should().BeFalse("nothing was swapped, so the move completed");
+        File.ReadAllText(Path.Combine(_root, "dst", "sub", "b.txt")).Should().Be("bb");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public void MoveAcrossVolumes_RemovesReadOnlySourceFiles()
     {
         var ro = Path.Combine(_root, "src", "a.txt");

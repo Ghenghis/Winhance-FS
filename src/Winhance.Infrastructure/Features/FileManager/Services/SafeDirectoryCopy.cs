@@ -74,6 +74,9 @@ public static class SafeDirectoryCopy
     /// <summary>Test hook: runs after the copy is verified, before the source is removed.</summary>
     internal static Action<string>? BeforeRemoveSourceForTests { get; set; }
 
+    /// <summary>Test hook: runs after a source subfolder is opened, checked and held, before its contents are removed.</summary>
+    internal static Action<string>? BeforeDescendForTests { get; set; }
+
     /// <summary>Test hook: runs while a checked file is held for deletion (between the identity check and the delete).</summary>
     internal static Action<string>? AfterIdentityCheckForTests { get; set; }
 
@@ -132,12 +135,13 @@ public static class SafeDirectoryCopy
 
         var created = new List<Created> { root };
         var copied = new Dictionary<string, CopiedFile>(StringComparer.OrdinalIgnoreCase);
+        var copiedFolders = new Dictionary<string, FileIdentity>(StringComparer.OrdinalIgnoreCase);
         try
         {
             AfterReserveForTests?.Invoke(destDir);
             int files = 0, skipped = 0;
             long bytes = 0;
-            CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken, created, copied);
+            CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken, created, copied, copiedFolders);
             if (files != expectedFiles || bytes != expectedBytes)
             {
                 throw new IOException(
@@ -158,7 +162,12 @@ public static class SafeDirectoryCopy
         }
 
         BeforeRemoveSourceForTests?.Invoke(sourceDir);
-        var left = RemoveCopiedSource(source, copied);
+        int left;
+        using (var rootHandle = OpenFolderHeld(source.FullName, copiedFolders))
+        {
+            left = rootHandle == null ? 1 : RemoveCopiedSource(source, rootHandle, copied, copiedFolders);
+        }
+
         if (left > 0)
         {
             throw new IOException(
@@ -221,8 +230,14 @@ public static class SafeDirectoryCopy
         ref int skipped,
         CancellationToken ct,
         List<Created>? created = null,
-        Dictionary<string, CopiedFile>? copied = null)
+        Dictionary<string, CopiedFile>? copied = null,
+        Dictionary<string, FileIdentity>? copiedFolders = null)
     {
+        if (copiedFolders != null)
+        {
+            copiedFolders[source.FullName] = IdentifyPath(source.FullName, isDirectory: true);
+        }
+
         if (created == null)
         {
             Directory.CreateDirectory(destDir);
@@ -287,7 +302,7 @@ public static class SafeDirectoryCopy
                 continue;
             }
 
-            CopyInto(sub, Path.Combine(destDir, sub.Name), ref files, ref bytes, ref skipped, ct, created, copied);
+            CopyInto(sub, Path.Combine(destDir, sub.Name), ref files, ref bytes, ref skipped, ct, created, copied, copiedFolders);
         }
     }
 
@@ -295,8 +310,14 @@ public static class SafeDirectoryCopy
     /// Deletes source files that are still exactly the files copied, then the emptied folders (never recursively,
     /// so anything added during the move stays). Returns how many items were kept.
     /// </summary>
-    private static int RemoveCopiedSource(DirectoryInfo source, IReadOnlyDictionary<string, CopiedFile> copied)
+    private static int RemoveCopiedSource(
+        DirectoryInfo source,
+        SafeFileHandle sourceHandle,
+        IReadOnlyDictionary<string, CopiedFile> copied,
+        IReadOnlyDictionary<string, FileIdentity> copiedFolders)
     {
+        // sourceHandle is held for the whole call (no delete/rename sharing), so this path keeps naming the folder
+        // that was checked; it cannot be swapped for a junction or another folder while its contents are processed.
         var kept = 0;
         foreach (var file in source.EnumerateFiles("*", Direct))
         {
@@ -318,28 +339,57 @@ public static class SafeDirectoryCopy
 
         foreach (var sub in source.EnumerateDirectories("*", Direct))
         {
-            if (sub.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            // Open without following links, check through the handle (not a link, the folder that was copied),
+            // and keep it held while descending; a link or a substituted folder is kept, never followed.
+            using var subHandle = OpenFolderHeld(sub.FullName, copiedFolders);
+            if (subHandle == null)
             {
-                kept++; // a link that appeared after the check: never followed, and kept
+                kept++;
                 continue;
             }
 
-            kept += RemoveCopiedSource(sub, copied);
+            BeforeDescendForTests?.Invoke(sub.FullName);
+            kept += RemoveCopiedSource(sub, subHandle, copied, copiedFolders);
         }
 
-        if (kept == 0)
+        if (kept == 0 && !DeleteThroughHandle(sourceHandle, isDirectory: true))
         {
-            try
-            {
-                source.Delete(recursive: false); // fails if anything new appeared in it
-            }
-            catch (IOException)
-            {
-                kept++;
-            }
+            kept++; // something new appeared in this folder
         }
 
         return kept;
+    }
+
+    /// <summary>
+    /// Opens a source folder for cleanup: no link following, delete access, others may read and write inside it but
+    /// not delete or rename it. Returns null (and keeps the folder) when it is a link, is not the folder that was
+    /// copied, or cannot be opened.
+    /// </summary>
+    private static SafeFileHandle? OpenFolderHeld(string path, IReadOnlyDictionary<string, FileIdentity> copiedFolders)
+    {
+        if (!copiedFolders.TryGetValue(path, out var expected))
+        {
+            return null;
+        }
+
+        var handle = CreateFileW(
+            path,
+            Delete | FileReadAttributes | FileListDirectory,
+            FileShareRead | FileShareWrite,
+            IntPtr.Zero,
+            OpenExisting,
+            FileFlagBackupSemantics | FileFlagOpenReparsePoint,
+            IntPtr.Zero);
+        if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info) ||
+            (info.FileAttributes & (uint)FileAttributes.ReparsePoint) != 0 ||
+            (info.FileAttributes & (uint)FileAttributes.Directory) == 0 ||
+            !TryIdentity(handle, out var actual) || !actual.Matches(expected, isDirectory: true))
+        {
+            handle.Dispose();
+            return null;
+        }
+
+        return handle;
     }
 
     /// <summary>Removes what a failed move created, newest first, skipping anything changed or replaced since.</summary>
