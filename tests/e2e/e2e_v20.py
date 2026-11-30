@@ -41,6 +41,11 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
     def names(prefix: str) -> List[str]:
         return [n for n in ui('names', Value=prefix).splitlines() if n.strip()]
 
+    def names_under(folder: str) -> List[str]:
+        """Names that are paths below `folder`, compared without case (the app shows the folder's real case)."""
+        f = folder.lower().rstrip('\\') + '\\'
+        return [n for n in names(folder[:2]) if n.lower().startswith(f)]
+
     def rows(list_name: str) -> List[List[str]]:
         """The cells of each row of a named list, in display order."""
         out = ui('listrows', Name=list_name)
@@ -102,7 +107,7 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         check('a new file shows up in the feed within seconds', seen, state[:200])
         os.remove(path)
         # the Deleted row must be this file's own row (path and kind in the same row), not any deletion
-        gone = wait(lambda: any(path in r and 'Deleted' in r for r in rows('Recent changes')), timeout=30, step=1)
+        gone = wait(lambda: any(path.lower() in [c.lower() for c in r] and 'Deleted' in r for r in rows('Recent changes')), timeout=30, step=1)
         check('deleting it shows up too', gone, rows('Recent changes')[:3])
         shot('activity')
         ui('setnamed', Name='Filter activity', Value='')
@@ -182,16 +187,16 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             check('Build Index reads the folder', done, msg[:240])
 
         ui('setnamed', Name='Words to find inside files', Value=word)
-        found = wait(lambda: any(n.endswith('meeting-notes.txt') for n in names(folder)), timeout=20, step=1)
-        check('a word inside a text file finds it', found, names(folder)[:5])
+        found = wait(lambda: any(n.endswith('meeting-notes.txt') for n in names_under(folder)), timeout=20, step=1)
+        check('a word inside a text file finds it', found, names_under(folder)[:5])
         snippet = ui('texts', Value=word)
         check('the result shows the text around the word', 'project starts on Monday' in snippet, snippet[:200])
         shot('search-inside-files')
 
         if ocr:
             ui('setnamed', Name='Words to find inside files', Value='pelican roadmap')
-            found = wait(lambda: any(n.endswith('whiteboard.png') for n in names(folder)), timeout=20, step=1)
-            check('words in a picture are found (on-device OCR)', found, names(folder)[:5])
+            found = wait(lambda: any(n.endswith('whiteboard.png') for n in names_under(folder)), timeout=20, step=1)
+            check('words in a picture are found (on-device OCR)', found, names_under(folder)[:5])
         ui('setnamed', Name='Words to find inside files', Value='')
         ui('radio', Name='Search file names'); time.sleep(0.5)
 
