@@ -2442,31 +2442,35 @@ mod tests {
         assert!(index.search(&Query::parse("notes"), 10).results.is_empty());
         assert!(index.garbage() > 0.0);
 
-        // Hard-link records say "added or removed" with one reason: the disk decides. Nothing of this pretend drive
-        // exists, so a link reported as added is not indexed, and an indexed name reported as changed goes.
-        index.apply_changes(
-            0,
-            &mut maps[0],
-            &[change(
-                201,
-                100,
-                REASON_HARD_LINK_CHANGE,
-                "plan link.md",
-                false,
-            )],
-        );
-        assert!(!paths(&index).contains(&r"Q:\Users\plan link.md".to_string()));
-        index.apply_changes(
-            0,
-            &mut maps[0],
-            &[change(201, 200, REASON_HARD_LINK_CHANGE, "plan.md", false)],
-        );
-        assert!(!paths(&index).contains(&r"Q:\Projects\plan.md".to_string()));
-        index.apply_changes(
-            0,
-            &mut maps[0],
-            &[change(201, 200, REASON_FILE_CREATE, "plan.md", false)],
-        );
+        // Hard-link records are checked against the disk (Windows only: elsewhere the lookup fails and changes
+        // nothing, which the real-file test covers on Windows).
+        if cfg!(windows) {
+            // Hard-link records say "added or removed" with one reason: the disk decides. Nothing of this pretend drive
+            // exists, so a link reported as added is not indexed, and an indexed name reported as changed goes.
+            index.apply_changes(
+                0,
+                &mut maps[0],
+                &[change(
+                    201,
+                    100,
+                    REASON_HARD_LINK_CHANGE,
+                    "plan link.md",
+                    false,
+                )],
+            );
+            assert!(!paths(&index).contains(&r"Q:\Users\plan link.md".to_string()));
+            index.apply_changes(
+                0,
+                &mut maps[0],
+                &[change(201, 200, REASON_HARD_LINK_CHANGE, "plan.md", false)],
+            );
+            assert!(!paths(&index).contains(&r"Q:\Projects\plan.md".to_string()));
+            index.apply_changes(
+                0,
+                &mut maps[0],
+                &[change(201, 200, REASON_FILE_CREATE, "plan.md", false)],
+            );
+        }
 
         // Deleting a folder deletes what is below it.
         index.apply_changes(
@@ -2666,6 +2670,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // file reference numbers are an NTFS feature
     fn hard_link_records_follow_the_file_on_disk_not_just_the_name() {
         use usn::*;
         let dir = tempfile::tempdir().unwrap();
