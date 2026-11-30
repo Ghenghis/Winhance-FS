@@ -213,6 +213,37 @@ public sealed class NexusIndexerService : INexusIndexerService
             results);
     }
 
+    /// <inheritdoc />
+    public async Task<NexusSizeGroupReport> GetSizeGroupsAsync(string? folder, long minSize, int limit = 500, int maxPaths = 200, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        var request = JsonSerializer.Serialize(new { path = folder, minSize = Math.Max(1, minSize), limit, maxPaths });
+        var reply = await Task.Run(() => Call(Native.nexus_index_size_groups(request)), cancellationToken).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var root = doc.RootElement;
+        var groups = root.GetProperty("groups").EnumerateArray().Select(g => new NexusSizeGroup(
+            g.GetProperty("size").GetInt64(),
+            g.GetProperty("count").GetInt64(),
+            g.GetProperty("paths").EnumerateArray().Select(p => p.GetString() ?? string.Empty).ToList())).ToList();
+        return new NexusSizeGroupReport(
+            root.TryGetProperty("folder", out var f) ? f.GetString() : null,
+            groups,
+            root.GetProperty("totalGroups").GetInt64(),
+            root.GetProperty("totalFiles").GetInt64(),
+            root.GetProperty("complete").GetBoolean(),
+            root.GetProperty("ms").GetInt64());
+    }
+
     private void EnsureAvailable()
     {
         if (!IsAvailable)
@@ -298,6 +329,9 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_folders([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_size_groups([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);

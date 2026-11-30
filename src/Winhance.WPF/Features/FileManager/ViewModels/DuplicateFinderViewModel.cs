@@ -69,6 +69,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private SizeOption _selectedSize = SizeOptions[1];
 
+        /// <summary>
+        /// 1.9.0: use the search index instead of walking folders: whole indexed drives when no folder is listed,
+        /// otherwise only the listed folders; only files sharing a size are read.
+        /// </summary>
+        [ObservableProperty]
+        private bool _useIndex;
+
         [ObservableProperty]
         private KeepRule _selectedRule = KeepRules[0];
 
@@ -182,9 +189,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 AddFolder();
             }
 
-            if (Folders.Count == 0)
+            if (Folders.Count == 0 && !UseIndex)
             {
-                StatusMessage = "Add a folder to search first";
+                StatusMessage = "Add a folder to search first, or tick 'Use the search index' to search whole drives";
                 return;
             }
 
@@ -217,7 +224,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             try
             {
                 var folders = Folders.ToList();
-                var result = await Task.Run(() => _finder.ScanForDuplicatesAsync(folders, options, progress, ct), ct);
+                var result = UseIndex
+                    ? await Task.Run(() => _finder.ScanIndexAsync(folders, options, progress, ct), ct)
+                    : await Task.Run(() => _finder.ScanForDuplicatesAsync(folders, options, progress, ct), ct);
                 var index = 0;
                 foreach (var group in result.Groups)
                 {

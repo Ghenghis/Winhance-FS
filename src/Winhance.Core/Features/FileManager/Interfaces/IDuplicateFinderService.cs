@@ -22,6 +22,18 @@ namespace Winhance.Core.Features.FileManager.Interfaces
             CancellationToken ct = default);
 
         /// <summary>
+        /// Finds duplicates on whole indexed drives (or only under <paramref name="folders"/>) without walking the disk:
+        /// the search index gives every file's size, only files that share a size are read, first a sample of each
+        /// and then, for matching samples, the whole file (streamed). Throws
+        /// <see cref="InvalidOperationException"/> when there is no search index.
+        /// </summary>
+        Task<DuplicateScanResult> ScanIndexAsync(
+            IReadOnlyList<string>? folders,
+            DuplicateScanOptions options,
+            IProgress<DuplicateScanProgress>? progress = null,
+            CancellationToken ct = default);
+
+        /// <summary>
         /// Verify if two files are identical (byte-level comparison).
         /// </summary>
         /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>

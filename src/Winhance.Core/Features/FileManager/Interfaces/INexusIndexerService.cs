@@ -67,7 +67,27 @@ public interface INexusIndexerService
     /// folder is not in it.
     /// </summary>
     Task<NexusFolderReport> GetFolderSizesAsync(string? folder, bool largest = false, int limit = 100, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Files that share their size with at least one other file of <paramref name="minSize"/> bytes or more, under
+    /// <paramref name="folder"/> (or everything indexed), from the index without reading the disk: the only files
+    /// that can be duplicates. Groups that could waste the most space come first. Throws
+    /// <see cref="InvalidOperationException"/> when there is no index or the folder is not in it.
+    /// </summary>
+    Task<NexusSizeGroupReport> GetSizeGroupsAsync(string? folder, long minSize, int limit = 500, int maxPaths = 200, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Files of one size (paths capped; <see cref="Count"/> is the real number).</summary>
+public sealed record NexusSizeGroup(long Size, long Count, IReadOnlyList<string> Paths);
+
+/// <summary>Same-size groups from the index.</summary>
+/// <param name="Folder">The folder looked in, or null for everything indexed.</param>
+/// <param name="Groups">The groups, most possible waste first.</param>
+/// <param name="TotalGroups">Groups before the limit.</param>
+/// <param name="TotalFiles">Files in those groups.</param>
+/// <param name="Complete">False when some sizes were missing from the index.</param>
+/// <param name="Milliseconds">Time taken.</param>
+public sealed record NexusSizeGroupReport(string? Folder, IReadOnlyList<NexusSizeGroup> Groups, long TotalGroups, long TotalFiles, bool Complete, long Milliseconds);
 
 /// <summary>Folder sizes for one folder (or all indexed roots).</summary>
 /// <param name="Folder">The folder reported on; null for all indexed roots.</param>

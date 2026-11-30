@@ -556,6 +556,34 @@ pub struct FolderReport {
     pub results: Vec<FolderSize>,
 }
 
+/// Files that all have the same size: candidates for being duplicates (the caller compares their contents).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SizeGroup {
+    pub size: u64,
+    /// Full paths, at most the requested number per group.
+    pub paths: Vec<String>,
+    /// How many files have this size (can be more than `paths`).
+    pub count: u64,
+}
+
+/// Same-size groups from the index, the ones that could waste the most space first.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SizeGroupReport {
+    /// The folder the report is for; absent for the whole index.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    pub groups: Vec<SizeGroup>,
+    /// Groups found before the limit was applied.
+    pub total_groups: u64,
+    /// Files in those groups.
+    pub total_files: u64,
+    /// False when some sizes were not in the index (those files are not considered).
+    pub complete: bool,
+    pub ms: u64,
+}
+
 /// Raw record before parents are resolved.
 pub(crate) struct Raw {
     pub key: u64,
@@ -974,6 +1002,80 @@ impl NameIndex {
             complete: !t.incomplete,
             ms: start.elapsed().as_millis() as u64,
             results: rows.iter().map(|&(_, i)| self.folder_row(i)).collect(),
+        })
+    }
+
+    /// Groups the files under `folder` (or the whole index) by size, keeping sizes shared by two or more files
+    /// of at least `min_size` bytes: the only files that can be duplicates of each other. Groups are ordered by
+    /// the space they could waste (size times (count - 1)), at most `limit` groups and `max_paths` paths per
+    /// group. Nothing is read from the disk.
+    pub fn size_groups(
+        &self,
+        folder: Option<&str>,
+        min_size: u64,
+        limit: usize,
+        max_paths: usize,
+    ) -> Result<SizeGroupReport> {
+        let start = Instant::now();
+        let target = match folder.filter(|f| !f.trim().is_empty()) {
+            Some(f) => Some(self.find_folder(f).ok_or_else(|| {
+                NexusError::InvalidPath(format!("{f} is not a folder in the search index"))
+            })?),
+            None => None,
+        };
+        let under = |mut i: u32| -> bool {
+            let Some(target) = target else { return true };
+            let mut depth = 0;
+            while i != NONE && depth < 4096 {
+                if i == target {
+                    return true;
+                }
+                i = self.parent[i as usize];
+                depth += 1;
+            }
+            false
+        };
+        let min_size = min_size.max(1);
+        let files: Vec<(u64, u32)> = (0..self.len() as u32)
+            .into_par_iter()
+            .filter(|&i| {
+                self.flags[i as usize] & FLAG_DIR == 0
+                    && self.size[i as usize] >= min_size
+                    && under(i)
+            })
+            .map(|i| (self.size[i as usize], i))
+            .collect();
+        let mut by_size: HashMap<u64, Vec<u32>> = HashMap::new();
+        for (size, i) in files {
+            by_size.entry(size).or_default().push(i);
+        }
+        let mut groups: Vec<(u64, Vec<u32>)> =
+            by_size.into_iter().filter(|(_, v)| v.len() > 1).collect();
+        let total_groups = groups.len() as u64;
+        let total_files = groups.iter().map(|(_, v)| v.len() as u64).sum();
+        let waste = |g: &(u64, Vec<u32>)| g.0.saturating_mul(g.1.len() as u64 - 1);
+        groups.sort_unstable_by(|a, b| waste(b).cmp(&waste(a)).then(b.0.cmp(&a.0)));
+        groups.truncate(limit.clamp(1, 100_000));
+        let max_paths = max_paths.clamp(2, 10_000);
+        let incomplete = self.totals().incomplete;
+        Ok(SizeGroupReport {
+            folder: target.map(|i| self.full_path(i)),
+            groups: groups
+                .into_iter()
+                .map(|(size, members)| SizeGroup {
+                    size,
+                    count: members.len() as u64,
+                    paths: members
+                        .iter()
+                        .take(max_paths)
+                        .map(|&i| self.full_path(i))
+                        .collect(),
+                })
+                .collect(),
+            total_groups,
+            total_files,
+            complete: !incomplete,
+            ms: start.elapsed().as_millis() as u64,
         })
     }
 
@@ -1824,6 +1926,51 @@ mod tests {
         assert_eq!(parse_date_filter(">7d", now).unwrap().0, i64::MIN);
         assert_eq!(parse_date_filter("7d", now).unwrap().1, i64::MAX);
         assert!(parse_date_filter("2024-13", now).is_none());
+    }
+
+    #[test]
+    fn size_groups_find_same_size_files_most_waste_first() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("a.bin"), vec![1u8; 3000]).unwrap();
+        std::fs::write(dir.path().join("sub").join("b.bin"), vec![2u8; 3000]).unwrap();
+        std::fs::write(dir.path().join("c.bin"), vec![3u8; 10]).unwrap();
+        std::fs::write(dir.path().join("d.bin"), vec![4u8; 10]).unwrap();
+        std::fs::write(dir.path().join("e.bin"), vec![5u8; 10]).unwrap();
+        std::fs::write(dir.path().join("lonely.bin"), vec![6u8; 7000]).unwrap();
+        let index = build(dir.path());
+
+        let all = index.size_groups(None, 1, 10, 10).unwrap();
+        assert_eq!(all.total_groups, 2);
+        assert_eq!(all.total_files, 5);
+        assert_eq!(all.groups[0].size, 3000, "3000 wasted beats 2 x 10");
+        assert_eq!(all.groups[0].count, 2);
+        assert_eq!(all.groups[1].count, 3);
+        assert!(all.groups[0].paths.iter().any(|p| p.ends_with("b.bin")));
+
+        assert_eq!(
+            index.size_groups(None, 100, 10, 10).unwrap().total_groups,
+            1
+        );
+        let capped = index.size_groups(None, 1, 1, 2).unwrap();
+        assert_eq!(capped.groups.len(), 1);
+        let small = index.size_groups(None, 1, 10, 2).unwrap();
+        assert_eq!(
+            small.groups[1].paths.len(),
+            2,
+            "paths are capped, count is not"
+        );
+        assert_eq!(small.groups[1].count, 3);
+
+        let sub = dir.path().join("sub").to_string_lossy().into_owned();
+        assert_eq!(
+            index
+                .size_groups(Some(&sub), 1, 10, 10)
+                .unwrap()
+                .total_groups,
+            0
+        );
+        assert!(index.size_groups(Some(r"Z:\no\such"), 1, 10, 10).is_err());
     }
 
     #[test]

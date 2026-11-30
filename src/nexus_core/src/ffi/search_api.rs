@@ -249,6 +249,59 @@ pub unsafe extern "C" fn nexus_index_folders(request: *const c_char) -> *mut c_c
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SizeGroupsRequest {
+    /// Folder to look in; absent or empty for the whole index.
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default = "default_min_size")]
+    min_size: u64,
+    #[serde(default = "default_limit")]
+    limit: usize,
+    #[serde(default = "default_max_paths")]
+    max_paths: usize,
+}
+
+fn default_min_size() -> u64 {
+    1024 * 1024
+}
+
+fn default_max_paths() -> usize {
+    200
+}
+
+/// Same-size file groups (duplicate candidates) from the loaded index.
+/// Request: `{"path":"D:\\","minSize":1048576,"limit":500,"maxPaths":200}`.
+/// Reply: `{"ok":true,"groups":[{size,count,paths}],"totalGroups":N,"totalFiles":N,"complete":true,"ms":..}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_size_groups(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: SizeGroupsRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(index) = INDEX.read().clone() else {
+            return failure("No index yet");
+        };
+        match index.size_groups(req.path.as_deref(), req.min_size, req.limit, req.max_paths) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +362,13 @@ mod tests {
             &json!({ "path": dir.path() }).to_string(),
         );
         assert_eq!(inside["results"][0]["name"], "Quarterly Report.xlsx");
+        let groups = call(nexus_index_size_groups, r#"{"minSize":1}"#);
+        assert_eq!(groups["ok"], true, "{groups}");
+        assert_eq!(
+            groups["totalGroups"], 0,
+            "the two files have different sizes"
+        );
+        assert_eq!(call(nexus_index_size_groups, "nope")["ok"], false);
         assert_eq!(
             call(nexus_index_build, r#"{"roots":["Z:\\no\\such"]}"#)["ok"],
             false
