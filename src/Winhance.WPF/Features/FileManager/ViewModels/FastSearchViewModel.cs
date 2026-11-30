@@ -76,6 +76,48 @@ public partial class FastSearchViewModel : ObservableObject
         {
             StatusMessage = _engine?.UnavailableReason ?? "The search engine is not available.";
         }
+        else
+        {
+            _engine.LiveStatusChanged += (_, _) => OnUi(() => LiveSummary = DescribeLive(_engine.GetLiveStatus()));
+        }
+    }
+
+    /// <summary>Gets which indexed drives are kept up to date by themselves (1.9.0), and why others are not.</summary>
+    [ObservableProperty]
+    private string _liveSummary = string.Empty;
+
+    /// <summary>One line about live updates for the Search tab.</summary>
+    public static string DescribeLive(NexusLiveStatus status)
+    {
+        if (!status.Running || status.Roots.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var live = status.Roots.Where(r => r.Live).Select(r => r.Path).ToList();
+        var off = status.Roots.Where(r => !r.Live).ToList();
+        var text = live.Count > 0
+            ? $"Kept up to date as files change: {string.Join(", ", live)}"
+            : "Not kept up to date automatically";
+        if (off.Count > 0)
+        {
+            text += live.Count > 0 ? $" · not {string.Join(", ", off.Select(r => r.Path))} ({off[0].Reason})" : $" ({off[0].Reason})";
+        }
+
+        return text + (status.Error != null ? $" · {status.Error}" : string.Empty);
+    }
+
+    private static void OnUi(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.CheckAccess())
+        {
+            action();
+        }
+        else
+        {
+            dispatcher.BeginInvoke(action);
+        }
     }
 
     public ObservableCollection<FastSearchRow> Results { get; } = new();
@@ -368,6 +410,10 @@ public partial class FastSearchViewModel : ObservableObject
         HasIndex = true;
         var where = string.Join(", ", info.Roots.Select(r => r.Method == "mft" ? $"{r.Path} (drive table)" : r.Path));
         IndexSummary = $"{info.Files + info.Folders:N0} items · {where} · built {Ago(info.BuiltUtc)} in {info.BuildMilliseconds / 1000.0:0.0} s";
+        if (_engine != null)
+        {
+            LiveSummary = DescribeLive(_engine.GetLiveStatus());
+        }
         foreach (var drive in Drives)
         {
             drive.IsSelected = info.Roots.Any(r => string.Equals(r.Path, drive.Root, StringComparison.OrdinalIgnoreCase));

@@ -328,6 +328,9 @@ struct LiveStatus {
     saved: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// The loop has looked at the current index once (each root's state is known).
+    #[serde(skip)]
+    ready: bool,
 }
 
 struct Live {
@@ -372,7 +375,11 @@ fn live_loop(
         let Some(current) = current else {
             seen = std::ptr::null();
             readers.clear();
-            status.lock().roots.clear();
+            {
+                let mut st = status.lock();
+                st.roots.clear();
+                st.ready = true;
+            }
             sleep_unless(&stop, interval);
             continue;
         };
@@ -397,7 +404,11 @@ fn live_loop(
                 });
                 readers.push(reader);
             }
-            status.lock().roots = roots;
+            {
+                let mut st = status.lock();
+                st.roots = roots;
+                st.ready = true;
+            }
             seen = Arc::as_ptr(&current);
         }
 
@@ -559,8 +570,17 @@ pub unsafe extern "C" fn nexus_index_live_start(request: *const c_char) -> *mut 
                 }
             }
         }
-        // Give the loop a moment to open the journals so the reply already says which drives are live.
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        // Wait (up to 10 s) until the loop has opened the journals, so the reply says which drives are live.
+        for _ in 0..100 {
+            let ready = LIVE
+                .lock()
+                .as_ref()
+                .is_none_or(|l| l.status.lock().ready || l.thread.is_finished());
+            if ready {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
         live_status_value()
     })
 }
@@ -598,6 +618,75 @@ mod tests {
         let text = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
         crate::ffi::nexus_free_string(ptr);
         serde_json::from_str(&text).unwrap()
+    }
+
+    fn find(name: &str) -> Vec<String> {
+        let found = call(nexus_index_search, &json!({ "query": name }).to_string());
+        found["results"]
+            .as_array()
+            .map(|r| {
+                r.iter()
+                    .filter_map(|h| h["path"].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
+        for _ in 0..100 {
+            if ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    /// The whole loop on a real drive: build C:\ from its drive table, then create, rename and delete a file
+    /// and watch each change appear in searches within seconds.
+    #[test]
+    #[ignore = "needs Administrator rights and C:\\ on NTFS; run with --ignored"]
+    fn live_updates_follow_real_changes_on_c() {
+        let built = call(nexus_index_build, r#"{"roots":["C:\\"]}"#);
+        assert_eq!(built["ok"], true, "{built}");
+        assert_eq!(built["roots"][0]["method"], "mft", "{built}");
+        assert!(built["roots"][0]["journal"].is_object(), "{built}");
+        let live = call(nexus_index_live_start, r#"{"intervalMs":300}"#);
+        assert_eq!(live["roots"][0]["live"], true, "{live}");
+
+        let unique = format!(
+            "wfs-live-probe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(&unique);
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join(format!("{unique}.txt"));
+        std::fs::write(&file, "probe").unwrap();
+        wait_for("the new file", || {
+            find(&format!("{unique}.txt"))
+                .iter()
+                .any(|p| p.eq_ignore_ascii_case(file.to_str().unwrap()))
+        });
+
+        let renamed = dir.join(format!("{unique}-renamed.txt"));
+        std::fs::rename(&file, &renamed).unwrap();
+        wait_for("the rename", || {
+            !find(&format!("{unique}-renamed")).is_empty()
+                && find(&format!("{unique}.txt")).is_empty()
+        });
+
+        std::fs::remove_dir_all(&dir).unwrap();
+        wait_for("the delete", || find(&unique).is_empty());
+
+        let status = call(nexus_index_live_start, "{}");
+        assert!(status["changes"].as_u64().unwrap() >= 3, "{status}");
+        let ptr = nexus_index_live_stop();
+        crate::ffi::nexus_free_string(ptr);
+        nexus_index_unload();
     }
 
     #[test]

@@ -224,6 +224,16 @@ namespace Winhance.WPF
             try
             {
                 _quickSearchHotkey?.Dispose();
+
+                // Live index updates save what changed since their last save.
+                try
+                {
+                    _host?.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>()?.StopLiveUpdates();
+                }
+                catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+                {
+                    // Nothing to save without the engine.
+                }
                 if (_host != null)
                 {
                     // Dispose of the ThemeManager to clean up event subscriptions

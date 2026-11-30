@@ -168,7 +168,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IOrganizerService,
                 Winhance.Infrastructure.Features.FileManager.Services.OrganizerService>();
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>(sp =>
-                new Winhance.Infrastructure.Features.FileManager.Services.NexusIndexerService(sp.GetService<ILogService>()));
+                new Winhance.Infrastructure.Features.FileManager.Services.NexusIndexerService(sp.GetService<ILogService>())
+                {
+                    // 1.9.0: the app keeps whole NTFS drives up to date from their change journals.
+                    StartLiveUpdatesAutomatically = true,
+                });
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IAdvancedFileOperations,
                 Winhance.Infrastructure.Features.FileManager.Services.AdvancedFileOperationsService>();
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IDuplicateFinderService,

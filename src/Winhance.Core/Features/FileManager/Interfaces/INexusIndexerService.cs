@@ -37,6 +37,22 @@ public interface INexusIndexerService
     /// <summary>Raised when an index is built or loaded.</summary>
     event EventHandler? IndexChanged;
 
+    /// <summary>Raised when live updates start or stop, or a drive's live state changes.</summary>
+    event EventHandler? LiveStatusChanged;
+
+    /// <summary>
+    /// Starts keeping the loaded index up to date from the drives' NTFS change journals (whole drives read from
+    /// the drive table as Administrator); other roots are reported with the reason. Changes are saved to
+    /// <see cref="IndexFilePath"/> about once a minute and when live updates stop.
+    /// </summary>
+    Task<NexusLiveStatus> StartLiveUpdatesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Stops live updates, saving pending changes.</summary>
+    void StopLiveUpdates();
+
+    /// <summary>Gets how live updates are doing.</summary>
+    NexusLiveStatus GetLiveStatus();
+
     /// <summary>Loads the saved index, if one exists. Returns null when there is none or it cannot be read.</summary>
     Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default);
 
@@ -136,6 +152,22 @@ public sealed record NexusIndexInfo(
 /// <param name="Method">"mft" (read from the drive's file table) or "scan" (folder walk).</param>
 /// <param name="Note">Why the faster method could not be used, if it could not.</param>
 public sealed record NexusRootInfo(string Path, string Method, long Entries, string? Note);
+
+/// <summary>Live index updates: whether they run, per root whether it is kept up to date (and why not).</summary>
+/// <param name="Running">The background updater runs.</param>
+/// <param name="Roots">Each indexed root.</param>
+/// <param name="Changes">Changes applied since live updates started.</param>
+/// <param name="LastChangeUtc">When the last change was applied.</param>
+/// <param name="SavedUtc">When the updated index was last saved.</param>
+/// <param name="Error">The last problem (for example saving), or null.</param>
+public sealed record NexusLiveStatus(bool Running, IReadOnlyList<NexusLiveRoot> Roots, long Changes, DateTime? LastChangeUtc, DateTime? SavedUtc, string? Error)
+{
+    /// <summary>Gets a status for "not running".</summary>
+    public static NexusLiveStatus Off { get; } = new(false, Array.Empty<NexusLiveRoot>(), 0, null, null, null);
+}
+
+/// <summary>One root's live state.</summary>
+public sealed record NexusLiveRoot(string Path, bool Live, string? Reason);
 
 /// <summary>Search results; <see cref="Total"/> counts every match, <see cref="Results"/> the best ones.</summary>
 public sealed record NexusSearchResult(long Total, long Milliseconds, IReadOnlyList<NexusFileEntry> Results);

@@ -60,6 +60,158 @@ public sealed class NexusIndexerService : INexusIndexerService
 
     public NexusIndexInfo? Current => _current;
 
+    /// <summary>
+    /// Gets or sets a value indicating whether live updates start by themselves after every load and build. The
+    /// app turns this on; the MCP server leaves it off (one writer per index file).
+    /// </summary>
+    public bool StartLiveUpdatesAutomatically { get; set; }
+
+    /// <inheritdoc />
+    public event EventHandler? LiveStatusChanged;
+
+    /// <inheritdoc />
+    public async Task<NexusLiveStatus> StartLiveUpdatesAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable || _current == null)
+        {
+            return NexusLiveStatus.Off;
+        }
+
+        var request = JsonSerializer.Serialize(new { saveTo = IndexFilePath, intervalMs = 2000, saveEverySeconds = 60 });
+        var reply = await Task.Run(() => Call(Native.nexus_index_live_start(request)), cancellationToken).ConfigureAwait(false);
+        var status = ParseLive(reply);
+        var live = status.Roots.Where(r => r.Live).Select(r => r.Path).ToList();
+        _log?.Log(LogLevel.Info, live.Count > 0
+            ? $"Live search index updates on for {string.Join(", ", live)}"
+            : $"Live search index updates off: {status.Roots.FirstOrDefault()?.Reason ?? status.Error ?? "nothing to watch"}");
+        WatchIndexFile();
+        LiveStatusChanged?.Invoke(this, EventArgs.Empty);
+        return status;
+    }
+
+    /// <inheritdoc />
+    public void StopLiveUpdates()
+    {
+        if (!IsAvailable)
+        {
+            return;
+        }
+
+        Call(Native.nexus_index_live_stop());
+        LiveStatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <inheritdoc />
+    public NexusLiveStatus GetLiveStatus() => IsAvailable ? ParseLive(Call(Native.nexus_index_live_status())) : NexusLiveStatus.Off;
+
+    private static NexusLiveStatus ParseLive(string reply)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(reply);
+            var root = doc.RootElement;
+            if (!Ok(doc, out var error))
+            {
+                return NexusLiveStatus.Off with { Error = error };
+            }
+
+            DateTime? Time(string name) =>
+                root.TryGetProperty(name, out var t) && t.GetInt64() > 0 ? DateTimeOffset.FromUnixTimeSeconds(t.GetInt64()).UtcDateTime : null;
+            var roots = root.TryGetProperty("roots", out var r)
+                ? r.EnumerateArray().Select(x => new NexusLiveRoot(
+                    x.GetProperty("path").GetString() ?? string.Empty,
+                    x.GetProperty("live").GetBoolean(),
+                    x.TryGetProperty("reason", out var why) ? why.GetString() : null)).ToList()
+                : new List<NexusLiveRoot>();
+            return new NexusLiveStatus(
+                root.TryGetProperty("running", out var run) && run.GetBoolean(),
+                roots,
+                root.TryGetProperty("changes", out var c) ? c.GetInt64() : 0,
+                Time("lastChange"),
+                Time("saved"),
+                root.TryGetProperty("error", out var e) ? e.GetString() : null);
+        }
+        catch (JsonException ex)
+        {
+            return NexusLiveStatus.Off with { Error = ex.Message };
+        }
+    }
+
+    private FileSystemWatcher? _fileWatcher;
+    private CancellationTokenSource? _reloadSoon;
+
+    /// <summary>
+    /// Reloads the index when another program (the MCP server) saves a newly built one. Saves made by live updates
+    /// keep the build time, so they never cause a reload here.
+    /// </summary>
+    private void WatchIndexFile()
+    {
+        if (_fileWatcher != null || Path.GetDirectoryName(IndexFilePath) is not { } folder || !Directory.Exists(folder))
+        {
+            return;
+        }
+
+        try
+        {
+            _fileWatcher = new FileSystemWatcher(folder, Path.GetFileName(IndexFilePath))
+            {
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
+            };
+            FileSystemEventHandler changed = (_, _) => ReloadSoon();
+            _fileWatcher.Changed += changed;
+            _fileWatcher.Created += changed;
+            _fileWatcher.Renamed += (_, _) => ReloadSoon();
+            _fileWatcher.EnableRaisingEvents = true;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or PlatformNotSupportedException)
+        {
+            _log?.Log(LogLevel.Warning, $"The search index file cannot be watched: {ex.Message}");
+        }
+    }
+
+    private void ReloadSoon()
+    {
+        _reloadSoon?.Cancel();
+        var cts = _reloadSoon = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(1500, cts.Token).ConfigureAwait(false);
+                if (_isBuilding || _current == null || ReadBuiltUtc(IndexFilePath) is not { } built || built == _current.BuiltUtc)
+                {
+                    return;
+                }
+
+                _log?.Log(LogLevel.Info, "A newer search index was saved by another program; loading it.");
+                await LoadSavedIndexAsync(cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
+    }
+
+    /// <summary>The build time stored in an index file's header, or null when it cannot be read.</summary>
+    internal static DateTime? ReadBuiltUtc(string file)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var header = new byte[16];
+            if (stream.Read(header, 0, 16) != 16 || !System.Text.Encoding.ASCII.GetString(header, 0, 6).Equals("WFSIDX", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return DateTimeOffset.FromUnixTimeSeconds(BitConverter.ToInt64(header, 8)).UtcDateTime;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public string IndexFilePath { get; }
 
     /// <summary>
@@ -256,6 +408,10 @@ public sealed class NexusIndexerService : INexusIndexerService
     {
         _current = info;
         IndexChanged?.Invoke(this, EventArgs.Empty);
+        if (StartLiveUpdatesAutomatically)
+        {
+            _ = StartLiveUpdatesAsync(); // the running updater picks up the new index by itself
+        }
     }
 
     private static bool Ok(JsonDocument doc, out string error)
@@ -332,6 +488,15 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_size_groups([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_live_start([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_live_stop();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_live_status();
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);

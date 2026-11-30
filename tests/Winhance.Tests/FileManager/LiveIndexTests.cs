@@ -1,0 +1,84 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.FileManager.Services;
+using Winhance.WPF.Features.FileManager.ViewModels;
+using Xunit;
+
+namespace Winhance.Tests.FileManager;
+
+/// <summary>
+/// 1.9.0: live index updates. The journal itself needs Administrator rights and a whole NTFS drive, so these tests
+/// cover what a normal test run can: the updater starts and stops, says why a scanned folder is not live, saves in
+/// format 2 and the index file header is read for reloads. The change application is tested in the engine.
+/// </summary>
+[Collection("NexusEngine")]
+public sealed class LiveIndexTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "winhance-live-" + Guid.NewGuid().ToString("N"));
+
+    public LiveIndexTests()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "data"));
+        File.WriteAllText(Path.Combine(_root, "data", "a.txt"), "a");
+    }
+
+    private string IndexFile => Path.Combine(_root, "index", "search-index.bin");
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    [Fact]
+    public async Task Live_Updates_Start_Report_Each_Root_And_Stop()
+    {
+        var service = new NexusIndexerService(null, IndexFile);
+        service.IsAvailable.Should().BeTrue(service.UnavailableReason);
+        var changes = 0;
+        service.LiveStatusChanged += (_, _) => changes++;
+        var info = await service.BuildIndexAsync(new[] { Path.Combine(_root, "data") });
+
+        var status = await service.StartLiveUpdatesAsync();
+
+        status.Running.Should().BeTrue();
+        var root = status.Roots.Should().ContainSingle().Which;
+        root.Live.Should().BeFalse("a scanned folder has no change journal");
+        root.Reason.Should().Contain("NTFS drive");
+        service.GetLiveStatus().Running.Should().BeTrue();
+        FastSearchViewModel.DescribeLive(status).Should().StartWith("Not kept up to date automatically").And.Contain("NTFS drive");
+
+        service.StopLiveUpdates();
+        service.GetLiveStatus().Running.Should().BeFalse();
+        changes.Should().Be(2);
+
+        // The saved file is format 2 and its header carries the build time used to spot newer builds.
+        File.ReadAllBytes(IndexFile)[..8].Should().Equal("WFSIDX02"u8.ToArray());
+        NexusIndexerService.ReadBuiltUtc(IndexFile).Should().Be(info.BuiltUtc);
+        NexusIndexerService.ReadBuiltUtc(Path.Combine(_root, "nothing.bin")).Should().BeNull();
+        (await service.LoadSavedIndexAsync())!.Files.Should().Be(1, "format 2 files load again");
+    }
+
+    [Fact]
+    public void The_Search_Tab_Says_Which_Drives_Are_Live_And_Why_Others_Are_Not()
+    {
+        var status = new NexusLiveStatus(
+            true,
+            new[] { new NexusLiveRoot(@"C:\", true, null), new NexusLiveRoot(@"D:\Data", false, "live updates need a whole NTFS drive") },
+            3,
+            DateTime.UtcNow,
+            null,
+            null);
+
+        FastSearchViewModel.DescribeLive(status).Should().Be(@"Kept up to date as files change: C:\ · not D:\Data (live updates need a whole NTFS drive)");
+        FastSearchViewModel.DescribeLive(NexusLiveStatus.Off).Should().BeEmpty();
+    }
+}
