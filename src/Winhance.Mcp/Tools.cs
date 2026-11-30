@@ -132,6 +132,12 @@ public sealed class SearchIndexHolder(INexusIndexerService engine)
         return p.Length > 3 ? p.TrimEnd('\\', '/') : p;
     }
 
+    /// <summary>
+    /// After a build that could not be saved: the next check reloads the saved (shared) index instead of trusting
+    /// the unsaved one in memory, so a later non-replacing build is checked against what is really on disk.
+    /// </summary>
+    public void MarkUnsaved() => _loadedFileTime = DateTime.MinValue;
+
     public void MarkBuilt() => _loadedFileTime = File.Exists(engine.IndexFilePath) ? File.GetLastWriteTimeUtc(engine.IndexFilePath) : DateTime.UtcNow;
 
     public string NoIndex() => engine.IsAvailable
@@ -369,6 +375,14 @@ public sealed class SearchTools(SearchIndexHolder index)
         try
         {
             var info = await index.Engine.BuildIndexAsync(normalized, null, cancellationToken);
+            if (info.SaveError != null)
+            {
+                index.MarkUnsaved();
+                return Out.Error(
+                    $"The index was built but could not be saved ({info.SaveError}). The shared index was not updated.",
+                    $"Check that {index.Engine.IndexFilePath} is writable, then build again.");
+            }
+
             index.MarkBuilt();
             return Out.Json(new
             {

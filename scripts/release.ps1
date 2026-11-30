@@ -56,8 +56,9 @@ $checksumPath = "$archivePath.sha256"
 # The search engine ships inside the app; build it for the target first (tests load it too).
 cargo build --release --manifest-path (Join-Path $repoRoot 'src\Cargo.toml') --target $rustTarget
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-if ($Runtime -eq 'win-x64') {
-    # Tests run on this machine's (x64) build output, which uses src	argetelease.
+if (-not $SkipTests -or $Runtime -eq 'win-x64') {
+    # Tests run on this machine's build output, which loads the host build from src\target\release,
+    # so build it whenever tests run, whatever the target runtime.
     cargo build --release --manifest-path (Join-Path $repoRoot 'src\Cargo.toml')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

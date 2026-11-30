@@ -314,6 +314,79 @@ public class SafeDirectoryCopyTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_KeepsASourceEditedInPlaceWithTheSameSizeAndTime()
+    {
+        // Review fix: file ID, size and write time do not describe contents; an in-place edit that keeps all three
+        // (here: time restored, as can happen within FAT's 2-second resolution) must not be deleted.
+        var srcFile = Path.Combine(_root, "src", "a.txt");
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ =>
+        {
+            var time = File.GetLastWriteTimeUtc(srcFile);
+            using (var fs = new FileStream(srcFile, FileMode.Open, FileAccess.Write))
+            {
+                fs.Write("EDIT"u8);
+            }
+
+            File.SetLastWriteTimeUtc(srcFile, time);
+        };
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), Path.Combine(_root, "dst"));
+            act.Should().Throw<IOException>().WithMessage("*kept*");
+        }
+        finally
+        {
+            SafeDirectoryCopy.BeforeRemoveSourceForTests = null;
+        }
+
+        File.ReadAllText(srcFile).Should().Be("EDIT", "the edited bytes exist only in the source");
+        File.ReadAllText(Path.Combine(_root, "dst", "a.txt")).Should().Be("aaaa");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_KeepsTheSourceWhenItsCopyDisappearedBeforeRemoval()
+    {
+        // Review fix: the source was deleted even if the verified copy had been removed meanwhile.
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ => File.Delete(Path.Combine(_root, "dst", "a.txt"));
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), Path.Combine(_root, "dst"));
+            act.Should().Throw<IOException>().WithMessage("*kept*");
+        }
+        finally
+        {
+            SafeDirectoryCopy.BeforeRemoveSourceForTests = null;
+        }
+
+        File.ReadAllText(Path.Combine(_root, "src", "a.txt")).Should().Be("aaaa", "its only copy is gone, so it stays");
+        File.Exists(Path.Combine(_root, "src", "sub", "b.txt")).Should().BeFalse("b.txt's copy is intact, so it moved");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_SourceCleanupNeverFollowsALinkAddedDuringTheMove()
+    {
+        // Review fix: cleanup walked the source again without checking for links substituted after the pre-check.
+        var loop = Path.Combine(_root, "src", "sub", "loop");
+        SafeDirectoryCopy.BeforeRemoveSourceForTests = _ => MakeJunction(loop, Path.Combine(_root, "src"));
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), Path.Combine(_root, "dst"));
+            act.Should().Throw<IOException>().WithMessage("*kept*");
+        }
+        finally
+        {
+            SafeDirectoryCopy.BeforeRemoveSourceForTests = null;
+        }
+
+        Directory.Exists(loop).Should().BeTrue("the link is kept, not followed or removed");
+        File.Exists(Path.Combine(_root, "src", "a.txt")).Should().BeFalse("copied files were still moved");
+        File.ReadAllText(Path.Combine(_root, "dst", "sub", "b.txt")).Should().Be("bb");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public void MoveAcrossVolumes_RemovesReadOnlySourceFiles()
     {
         var ro = Path.Combine(_root, "src", "a.txt");

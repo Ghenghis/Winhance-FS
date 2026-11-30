@@ -132,12 +132,14 @@ public sealed class NexusIndexerService : INexusIndexerService
                 throw new InvalidOperationException(error);
             }
 
-            if (root.TryGetProperty("saveError", out var saveError))
+            string? saveError = null;
+            if (root.TryGetProperty("saveError", out var saveErrorElement))
             {
-                _log?.Log(LogLevel.Warning, $"Search index built but not saved: {saveError.GetString()}");
+                saveError = saveErrorElement.GetString() ?? "unknown error";
+                _log?.Log(LogLevel.Warning, $"Search index built but not saved: {saveError}");
             }
 
-            var info = ParseInfo(root);
+            var info = ParseInfo(root) with { SaveError = saveError };
             SetCurrent(info);
             _log?.Log(LogLevel.Info, $"Search index: {info.Entries:N0} items in {info.BuildMilliseconds} ms ({string.Join(", ", info.Roots.Select(r => $"{r.Path} {r.Method}"))})");
             return info;

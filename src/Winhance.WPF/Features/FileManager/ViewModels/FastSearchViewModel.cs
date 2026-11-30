@@ -204,6 +204,19 @@ public partial class FastSearchViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (ct.IsCancellationRequested)
+            {
+                return; // a newer search replaced this one; its error must not overwrite the newer results
+            }
+
+            // The current query was rejected (e.g. a bad regex): drop the previous query's rows so none of them
+            // can be opened as if they matched.
+            lock (_resultsLock)
+            {
+                Results.Clear();
+            }
+
+            SelectedResult = null;
             ResultSummary = $"Search failed: {ex.Message}";
         }
     }

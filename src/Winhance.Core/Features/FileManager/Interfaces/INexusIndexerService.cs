@@ -103,7 +103,14 @@ public sealed record NexusIndexInfo(
     long Folders,
     DateTime BuiltUtc,
     long BuildMilliseconds,
-    IReadOnlyList<NexusRootInfo> Roots);
+    IReadOnlyList<NexusRootInfo> Roots)
+{
+    /// <summary>
+    /// Gets why a freshly built index could not be saved, or null. When set, the index is searchable in this
+    /// process only; the saved (shared) index file was not replaced.
+    /// </summary>
+    public string? SaveError { get; init; }
+}
 
 /// <summary>One indexed drive or folder.</summary>
 /// <param name="Method">"mft" (read from the drive's file table) or "scan" (folder walk).</param>

@@ -1162,6 +1162,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             StatusMessage = $"Pasting {sources.Count} item(s)...";
             var done = 0;
             var skipped = new List<string>();
+            var skippedLinks = 0;
 
             try
             {
@@ -1212,7 +1213,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                             else
                             {
                                 // Never follows junctions/symlinks, so looping profile junctions cannot recurse forever.
-                                Winhance.Infrastructure.Features.FileManager.Services.SafeDirectoryCopy.Copy(sourceFull, destItemPath);
+                                var stats = Winhance.Infrastructure.Features.FileManager.Services.SafeDirectoryCopy.Copy(sourceFull, destItemPath);
+                                System.Threading.Interlocked.Add(ref skippedLinks, stats.SkippedLinks);
                             }
                         }
                         else if (isCut)
@@ -1249,6 +1251,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 StatusMessage = skipped.Count == 0
                     ? $"Pasted {done} item(s)"
                     : $"Pasted {done} item(s); skipped {skipped.Count}: {string.Join(", ", skipped)}";
+                if (skippedLinks > 0)
+                {
+                    // Linked folders and files (junctions, symbolic links) are not followed, so the copy is not complete.
+                    StatusMessage += $". {skippedLinks} linked item(s) inside the copied folders were not copied (links are never followed)";
+                }
                 await RefreshAsync();
             }
             catch (Exception ex)

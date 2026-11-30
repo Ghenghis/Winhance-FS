@@ -156,6 +156,42 @@ public sealed class NexusSearchTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public async Task A_Build_That_Cannot_Be_Saved_Reports_SaveError()
+    {
+        // Review fix (MCP): an unsaved build was treated as the shared index. The service now reports it.
+        var blocker = Path.Combine(_root, "not-a-folder");
+        File.WriteAllText(blocker, "x");
+        var service = new NexusIndexerService(null, Path.Combine(blocker, "search-index.bin"));
+
+        var info = await service.BuildIndexAsync(new[] { _root });
+
+        info.Files.Should().BeGreaterThan(0, "the index itself was built");
+        info.SaveError.Should().NotBeNullOrEmpty("it could not be written under a file");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task SearchTab_Rejected_Query_Clears_The_Previous_Results()
+    {
+        // Review fix: after a bad query, the previous query's rows stayed and could be opened.
+        var service = NewService();
+        await service.BuildIndexAsync(new[] { _root });
+        var vm = new FastSearchViewModel(service);
+        await vm.EnsureLoadedAsync();
+
+        vm.Query = "readme";
+        await vm.SearchNowCommand.ExecuteAsync(null);
+        vm.Results.Should().ContainSingle();
+
+        vm.Query = "regex:([";
+        await vm.SearchNowCommand.ExecuteAsync(null);
+        vm.Results.Should().BeEmpty();
+        vm.SelectedResult.Should().BeNull();
+        vm.ResultSummary.Should().StartWith("Search failed");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public async Task Corrupt_Saved_Index_Is_Ignored()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(IndexFile)!);

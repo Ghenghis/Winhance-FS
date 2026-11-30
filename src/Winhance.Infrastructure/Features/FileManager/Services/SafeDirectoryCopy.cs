@@ -53,6 +53,12 @@ public static class SafeDirectoryCopy
     /// </remarks>
     private sealed record Created(string Path, FileIdentity Identity, bool IsDirectory, SafeFileHandle? Handle);
 
+    /// <summary>
+    /// A source file and its copy: the source's identity and SHA-256 when it was read, and the copy's identity from
+    /// its creation handle.
+    /// </summary>
+    private sealed record CopiedFile(FileIdentity Source, byte[] Sha256, string Target, FileIdentity TargetIdentity);
+
     /// <summary>Test hook: runs right after the destination is reserved (to simulate a concurrent writer).</summary>
     internal static Action<string>? AfterReserveForTests { get; set; }
 
@@ -125,7 +131,7 @@ public static class SafeDirectoryCopy
         }
 
         var created = new List<Created> { root };
-        var copied = new Dictionary<string, FileIdentity>(StringComparer.OrdinalIgnoreCase);
+        var copied = new Dictionary<string, CopiedFile>(StringComparer.OrdinalIgnoreCase);
         try
         {
             AfterReserveForTests?.Invoke(destDir);
@@ -215,7 +221,7 @@ public static class SafeDirectoryCopy
         ref int skipped,
         CancellationToken ct,
         List<Created>? created = null,
-        Dictionary<string, FileIdentity>? copied = null)
+        Dictionary<string, CopiedFile>? copied = null)
     {
         if (created == null)
         {
@@ -257,14 +263,15 @@ public static class SafeDirectoryCopy
                 // Remember exactly which file was copied, so only that file is ever deleted from the source later;
                 // a file that changes while being copied fails the move.
                 var before = IdentifyPath(file.FullName, isDirectory: false);
-                created.Add(new Created(target, CopyFileOwned(file, target), false, null));
+                var (targetIdentity, sha256) = CopyFileOwned(file, target);
+                created.Add(new Created(target, targetIdentity, false, null));
                 AfterFileCopiedForTests?.Invoke(target);
                 if (!IdentifyPath(file.FullName, isDirectory: false).Matches(before, isDirectory: false))
                 {
                     throw new IOException($"'{file.Name}' changed while it was being copied. The original was kept.");
                 }
 
-                copied[file.FullName] = before;
+                copied[file.FullName] = new CopiedFile(before, sha256, target, targetIdentity);
             }
 
             files++;
@@ -288,19 +295,35 @@ public static class SafeDirectoryCopy
     /// Deletes source files that are still exactly the files copied, then the emptied folders (never recursively,
     /// so anything added during the move stays). Returns how many items were kept.
     /// </summary>
-    private static int RemoveCopiedSource(DirectoryInfo source, IReadOnlyDictionary<string, FileIdentity> copied)
+    private static int RemoveCopiedSource(DirectoryInfo source, IReadOnlyDictionary<string, CopiedFile> copied)
     {
         var kept = 0;
         foreach (var file in source.EnumerateFiles("*", Direct))
         {
-            if (!copied.TryGetValue(file.FullName, out var expected) || !DeleteIfSame(file.FullName, expected, isDirectory: false))
+            if (!copied.TryGetValue(file.FullName, out var expected))
             {
-                kept++; // added, replaced, modified or in use since it was copied
+                kept++; // added since it was copied
+                continue;
+            }
+
+            // Hold the copy (no writers, no delete or rename) and make sure it is still the file this move wrote,
+            // so the source is never deleted while its copy is missing or being changed.
+            using var copy = OpenHeld(expected.Target, readData: false);
+            if (copy.IsInvalid || !TryIdentity(copy, out var copyNow) || !copyNow.Matches(expected.TargetIdentity, isDirectory: false) ||
+                !DeleteIfSame(file.FullName, expected.Source, isDirectory: false, expected.Sha256))
+            {
+                kept++; // copy missing or changed, or source replaced, modified or in use
             }
         }
 
         foreach (var sub in source.EnumerateDirectories("*", Direct))
         {
+            if (sub.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                kept++; // a link that appeared after the check: never followed, and kept
+                continue;
+            }
+
             kept += RemoveCopiedSource(sub, copied);
         }
 
@@ -343,11 +366,11 @@ public static class SafeDirectoryCopy
     /// other programs write and delete access, so nothing can be changed, renamed or swapped in between. Folders
     /// are only deleted when empty. Returns false (and deletes nothing) when the item is different, in use or gone.
     /// </summary>
-    private static bool DeleteIfSame(string path, FileIdentity expected, bool isDirectory)
+    private static bool DeleteIfSame(string path, FileIdentity expected, bool isDirectory, byte[]? expectedSha256 = null)
     {
         using var handle = CreateFileW(
             path,
-            Delete | FileReadAttributes | FileWriteAttributes,
+            Delete | FileReadAttributes | FileWriteAttributes | (expectedSha256 != null ? FileReadData : 0),
             FileShareRead,
             IntPtr.Zero,
             OpenExisting,
@@ -358,8 +381,41 @@ public static class SafeDirectoryCopy
             return false;
         }
 
+        // File ID, size and time do not describe the contents (an in-place edit of the same size can keep all
+        // three, e.g. within FAT's two-second time resolution), so compare the bytes too. No one can write
+        // meanwhile: the handle denies write access.
+        if (expectedSha256 != null && !HashThrough(handle).AsSpan().SequenceEqual(expectedSha256))
+        {
+            return false;
+        }
+
         AfterIdentityCheckForTests?.Invoke(path);
         return DeleteThroughHandle(handle, isDirectory);
+    }
+
+    /// <summary>Opens a file so that nobody else can write, delete or rename it while the handle is held.</summary>
+    private static SafeFileHandle OpenHeld(string path, bool readData) => CreateFileW(
+        path,
+        FileReadAttributes | (readData ? FileReadData : 0),
+        FileShareRead,
+        IntPtr.Zero,
+        OpenExisting,
+        FileFlagOpenReparsePoint,
+        IntPtr.Zero);
+
+    private static byte[] HashThrough(SafeFileHandle handle)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[1 << 16];
+        long offset = 0;
+        int read;
+        while ((read = RandomAccess.Read(handle, buffer, offset)) > 0)
+        {
+            hash.AppendData(buffer, 0, read);
+            offset += read;
+        }
+
+        return hash.GetHashAndReset();
     }
 
     /// <summary>Marks the file or (empty) folder behind <paramref name="handle"/> for deletion.</summary>
@@ -422,11 +478,19 @@ public static class SafeDirectoryCopy
     /// Copies a file to a new path through a handle this move created exclusively (no sharing), copies its times and
     /// attributes, and returns the identity read from that handle before it is closed.
     /// </summary>
-    private static FileIdentity CopyFileOwned(FileInfo file, string target)
+    private static (FileIdentity Identity, byte[] Sha256) CopyFileOwned(FileInfo file, string target)
     {
         using var input = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
         using var output = new FileStream(target, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16);
-        input.CopyTo(output);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[1 << 16];
+        int read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            output.Write(buffer, 0, read);
+            hash.AppendData(buffer, 0, read);
+        }
+
         output.Flush(flushToDisk: false);
         var handle = output.SafeFileHandle;
         File.SetCreationTimeUtc(handle, file.CreationTimeUtc);
@@ -438,7 +502,7 @@ public static class SafeDirectoryCopy
             throw new IOException($"File information for '{target}' could not be read (Windows error {Marshal.GetLastWin32Error()}).");
         }
 
-        return identity;
+        return (identity, hash.GetHashAndReset());
     }
 
     /// <summary>
@@ -503,6 +567,7 @@ public static class SafeDirectoryCopy
     private const uint OpenExisting = 3;
     private const uint FileFlagBackupSemantics = 0x02000000;
     private const uint FileFlagOpenReparsePoint = 0x00200000;
+    private const uint FileReadData = 0x0001;
     private const uint Synchronize = 0x00100000;
     private const uint FileListDirectory = 0x0001;
     private const uint ObjCaseInsensitive = 0x40;
