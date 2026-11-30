@@ -207,6 +207,14 @@ public sealed class FileUndoService : IFileUndoService
             return RemoveCopiedFolder(step);
         }
 
+        // Folder steps (new folders, folders a move created) are OnlyIfEmpty; every other step is for a file. An item
+        // of the other kind under the same name is not what was created, so it is kept.
+        var isFolderStep = step.OnlyIfEmpty;
+        if (isFolderStep ? File.Exists(path) : Directory.Exists(path))
+        {
+            return $"\"{name}\" is now a {(isFolderStep ? "file" : "folder")}, not the {(isFolderStep ? "folder" : "file")} that was created, so it was kept.";
+        }
+
         RecycleCheck? check = null;
         if (Directory.Exists(path))
         {

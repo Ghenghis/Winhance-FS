@@ -1279,6 +1279,30 @@ public sealed class TransferAndUndoTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_Folder_That_Took_The_Place_Of_A_Copied_File_Or_The_Reverse_Is_Kept()
+    {
+        var a = Write("src/a.txt", "alpha");
+        var result = await Engine().TransferAsync(new TransferRequest(TransferKind.Copy, new[] { a }, _dst), Never);
+        var copy = Path.Combine(_dst, "a.txt");
+        File.Delete(copy);
+        Directory.CreateDirectory(copy);
+        var newFolder = Path.Combine(_dst, "New folder");
+        File.WriteAllText(newFolder, "a file now");
+
+        var undo = Undo();
+        undo.Record(new UndoEntry("New folder", new[] { new UndoStep(UndoStepKind.RemoveCreated, newFolder, OnlyIfEmpty: true) }));
+        undo.Record(result.Undo!);
+        var copyUndone = await undo.UndoAsync();
+        var folderUndone = await undo.UndoAsync();
+
+        Directory.Exists(copy).Should().BeTrue();
+        File.ReadAllText(newFolder).Should().Be("a file now");
+        copyUndone!.Problems.Should().ContainSingle();
+        folderUndone!.Problems.Should().ContainSingle();
+        _bin.Items.Should().BeEmpty();
+    }
+
     private static void MakeJunction(string link, string target)
     {
         Directory.CreateDirectory(target);
