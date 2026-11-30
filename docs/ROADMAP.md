@@ -67,7 +67,7 @@ first, then cleanup suggestions, whole-drive duplicates, the space map, and the 
 5. Saved searches pinned in Quick Access.
 6. Context menu: Copy path, Open terminal here, Open in VS Code.
 
-## 2.0.0: find anything, get it back (decided 2026-11-30: daily-use features first)
+## 2.0.0: find anything, get it back (released 2026-11-30)
 
 1. Deleted files still in the MFT: list them (Forensics tab + read-only MCP tool) with an honest verdict
    (recoverable / partly overwritten / overwritten) and recover to a different drive (never to the same volume).

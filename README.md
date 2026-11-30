@@ -89,7 +89,7 @@ operations use a throwaway sandbox folder; the Environment Doctor runs on a **de
 |------|----------------|-------------|
 | **File Manager section** | — | New: File Browser, Search, Batch Rename, Smart Organizer, Space Recovery, Environment Doctor, Duplicates, Forensics |
 | File search | — | Rust engine: whole NTFS drives read from the Master File Table (6 million files in about 6 s on a fast SSD), other drives and folders scanned; results while you type (tens of milliseconds); words, wildcards, path terms, exclusions, `ext:` and `file:`/`folder:` filters; sort by name match, size or date; index saved and reloaded |
-| AI assistants | — | `Winhance-FS-MCP.exe`: a read-only MCP server (search, largest files, duplicates, hidden streams, content check, previous versions, Recycle Bin, deleted files) for Claude Desktop, Claude Code, VS Code, Windsurf, Cursor |
+| AI assistants | — | `Winhance-FS-MCP.exe`: a read-only MCP server (search by name and inside files, recent changes, largest files, duplicates, hidden streams, content check, previous versions, Recycle Bin, deleted files, memory status) for Claude Desktop, Claude Code, VS Code, Windsurf, Cursor |
 | Dual-pane browser | — | F5/F6 copy/move between panes, Explorer-compatible cut/copy/paste, F2 rename with validation, Recycle Bin delete, right-click menu |
 | Batch rename | — | 8 rule types, live preview, conflict detection, undo of the last batch |
 | Folder organizer | — | By type / date / project / size / AI category, preview before moving, undo |

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] - 2.0.0
+## [2.0.0] - 2026-11-30
 
 2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use).
 

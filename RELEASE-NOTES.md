@@ -1,5 +1,22 @@
 # Winhance-FS Release Notes
 
+## Version 2.0.0 - November 30, 2026
+
+Find anything, get it back, and keep the PC responsive.
+
+- **Search inside files**: find documents, PDFs, notes, code, and even pictures and scanned PDFs (read with Windows'
+  own OCR, on your PC) by the words in them. Search tab, "Inside files".
+- **What changed**: the Activity tab lists files created, changed, renamed, moved or deleted on your drives, newest
+  first, with one click to open them or their folder.
+- **Deleted files**: Forensics lists files deleted for good that are still in the drive's file table, says honestly
+  whether they can be recovered, and recovers them to another drive.
+- **Memory Cleaner** (Advanced Tools): free memory, end programs that are not responding, and stop stuck services,
+  with suggestions you can apply in one click. Processes Windows needs are never ended.
+- **Command palette (Ctrl+K)**: type a few letters of any action, folder or path.
+- AI assistants get `search_file_contents`, `recent_changes`, `deleted_files` and `memory_status` (all read-only).
+
+Full list: [CHANGELOG.md](CHANGELOG.md#200---2026-11-30).
+
 ## Version 1.9.0 - November 30, 2026
 
 Search that keeps up, and better ways to free space.
