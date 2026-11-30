@@ -543,7 +543,13 @@
           <ItemsControl ItemsSource="{Binding QuickAccessItems}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Margin="0,1" Padding="6,4" HorizontalAlignment="Stretch" Command="{Binding DataContext.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Name, StringFormat='Quick Access: {0}'}">
+                <Button Margin="0,1" Padding="6,4" HorizontalAlignment="Stretch" Command="{Binding DataContext.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Name, StringFormat='Quick Access: {0}'}" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                  <Button.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Open" Command="{Binding PlacementTarget.Tag.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                      <MenuItem Header="Remove from Quick Access" Visibility="{Binding CanRemove, Converter={StaticResource BooleanToVisibilityConverter}}" Command="{Binding PlacementTarget.Tag.RemoveQuickAccessCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                    </ContextMenu>
+                  </Button.ContextMenu>
                   <!-- The icon button template centres its content; a fixed-width panel keeps the list left-aligned. -->
                   <StackPanel Orientation="Horizontal" Width="140">
                     <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />

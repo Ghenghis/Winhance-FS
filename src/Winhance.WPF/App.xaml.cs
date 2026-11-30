@@ -508,7 +508,8 @@ namespace Winhance.WPF
                 mainWindow,
                 () => new Features.FileManager.Views.QuickSearchWindow(
                     new Features.FileManager.ViewModels.QuickSearchViewModel(
-                        _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>())),
+                        _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>(),
+                        _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.ISavedSearchStore>())),
                 _host.Services.GetService<ILogService>());
         }
 

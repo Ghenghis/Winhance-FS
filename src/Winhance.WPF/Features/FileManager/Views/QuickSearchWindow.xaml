@@ -4,6 +4,9 @@
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
   Title="Winhance quick search" Width="720" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" Topmost="True" ShowInTaskbar="False" AllowsTransparency="True" Background="Transparent"
   Deactivated="Window_Deactivated" PreviewKeyDown="Window_PreviewKeyDown">
+  <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+  </Window.Resources>
   <Border Margin="12" Padding="12" CornerRadius="10" Background="{DynamicResource CardBackground}" BorderThickness="1" BorderBrush="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}">
     <Border.Effect>
       <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.45" />
@@ -11,6 +14,20 @@
     <StackPanel>
       <DockPanel>
         <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="Magnify" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+        <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="6,2" Command="{Binding ToggleSavedCommand}" Visibility="{Binding CanSave, Converter={StaticResource BoolToVisibility}}" ToolTip="Pin this search to Quick Access in the File Browser (Ctrl+S)" AutomationProperties.Name="Pin search to Quick Access" Style="{DynamicResource IconButtonStyle}">
+          <iconPacks:PackIconMaterial Width="18" Height="18" Foreground="{DynamicResource PrimaryTextColor}">
+            <iconPacks:PackIconMaterial.Style>
+              <Style TargetType="iconPacks:PackIconMaterial">
+                <Setter Property="Kind" Value="PinOutline" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsSaved}" Value="True">
+                    <Setter Property="Kind" Value="Pin" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </iconPacks:PackIconMaterial.Style>
+          </iconPacks:PackIconMaterial>
+        </Button>
         <TextBox x:Name="QueryBox" Margin="10,0,0,0" FontSize="18" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource PrimaryTextColor}" CaretBrush="{DynamicResource PrimaryTextColor}" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Quick search" />
       </DockPanel>
       <ListBox x:Name="ResultList" Margin="0,10,0,0" MaxHeight="420" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="ResultList_MouseDoubleClick" AutomationProperties.Name="Quick search results">

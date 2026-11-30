@@ -40,6 +40,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.TryAddSingleton<IFileTransferService>(sp => new FileTransferService(sp.GetService<ILogService>()));
             services.TryAddSingleton<IFileUndoService>(sp => new FileUndoService(sp.GetService<IForensicsService>(), sp.GetService<ILogService>()));
             services.TryAddSingleton<IBrowserSessionStore>(_ => new BrowserSessionStore());
+            services.TryAddSingleton<ISavedSearchStore>(sp => new SavedSearchStore(null, sp.GetService<ILogService>()));
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();

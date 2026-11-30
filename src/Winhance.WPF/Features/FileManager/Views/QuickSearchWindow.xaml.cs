@@ -50,6 +50,9 @@ namespace Winhance.WPF.Features.FileManager.Views
                 case Key.Enter:
                     Finish(QuickSearchViewModel.Open(ViewModel.Selected));
                     break;
+                case Key.S when mods == ModifierKeys.Control:
+                    ViewModel.ToggleSavedCommand.Execute(null);
+                    break;
                 case Key.C when mods == (ModifierKeys.Control | ModifierKeys.Shift) && ViewModel.Selected is { } hit:
                     Clipboard.SetText(hit.Path);
                     ViewModel.Status = $"Copied {hit.Path}";

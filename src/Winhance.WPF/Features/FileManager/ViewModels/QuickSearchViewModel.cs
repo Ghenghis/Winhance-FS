@@ -19,7 +19,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     public sealed partial class QuickSearchViewModel : ObservableObject
     {
         /// <summary>The hint shown while the box is empty.</summary>
-        public const string Hint = "Type part of a name. Filters: ext:pdf  size:>100mb  dm:7d  folder:  regex:  -  Enter opens, Ctrl+Enter shows in Explorer, Esc closes";
+        public const string Hint = "Type part of a name. Filters: ext:pdf  size:>100mb  dm:7d  folder:  regex:  -  Enter opens, Ctrl+Enter shows in Explorer, Ctrl+S pins the search to Quick Access, Esc closes";
 
         private const int Limit = 50;
         private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(120);
@@ -36,9 +36,46 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private QuickSearchHit? _selected;
 
-        public QuickSearchViewModel(INexusIndexerService? engine)
+        private readonly ISavedSearchStore? _saved;
+
+        [ObservableProperty]
+        private bool _isSaved;
+
+        public QuickSearchViewModel(INexusIndexerService? engine, ISavedSearchStore? saved = null)
         {
             _engine = engine;
+            _saved = saved;
+        }
+
+        /// <summary>Gets a value indicating whether searches can be pinned (a store is available).</summary>
+        public bool CanSave => _saved != null;
+
+        /// <summary>Pins the current query to Quick Access, or unpins it when it is already pinned (Ctrl+S).</summary>
+        [CommunityToolkit.Mvvm.Input.RelayCommand]
+        private void ToggleSaved()
+        {
+            var query = Query.Trim();
+            if (_saved == null || query.Length == 0)
+            {
+                Status = _saved == null ? "Saved searches are not available." : "Type a search first, then pin it.";
+                return;
+            }
+
+            if (_saved.Contains(query))
+            {
+                _saved.Remove(query);
+                Status = $"Removed \"{query}\" from Quick Access";
+            }
+            else if (_saved.Add(query))
+            {
+                Status = $"Pinned \"{query}\" to Quick Access in the File Browser";
+            }
+            else
+            {
+                Status = "Quick Access holds as many saved searches as it can; remove one first.";
+            }
+
+            IsSaved = _saved.Contains(query);
         }
 
         /// <summary>Gets the best matches for <see cref="Query"/>.</summary>
@@ -85,7 +122,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
-        partial void OnQueryChanged(string value) => Pending = SearchAsync(value);
+        partial void OnQueryChanged(string value)
+        {
+            IsSaved = _saved?.Contains(value) == true;
+            Pending = SearchAsync(value);
+        }
 
         private async Task SearchAsync(string query)
         {

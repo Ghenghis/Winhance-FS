@@ -65,6 +65,7 @@ namespace Winhance.Infrastructure.Common.DependencyInjection
             services.TryAddSingleton<IFileTransferService>(sp => new FileTransferService(sp.GetService<ILogService>()));
             services.TryAddSingleton<IFileUndoService>(sp => new FileUndoService(sp.GetService<IForensicsService>(), sp.GetService<ILogService>()));
             services.TryAddSingleton<IBrowserSessionStore>(_ => new BrowserSessionStore());
+            services.TryAddSingleton<ISavedSearchStore>(sp => new SavedSearchStore(null, sp.GetService<ILogService>()));
             services.TryAddScoped<IViewModeService, ViewModeService>();
             services.TryAddScoped<ISortingService, SortingService>();
             services.TryAddScoped<ISelectionService, SelectionService>();
