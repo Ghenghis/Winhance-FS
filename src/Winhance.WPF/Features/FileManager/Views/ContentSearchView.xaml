@@ -1,0 +1,178 @@
+<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.ContentSearchView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:ContentSearchViewModel}" mc:Ignorable="d"
+  DataContextChanged="OnDataContextChanged">
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
+        <ResourceDictionary Source="/Features/Common/Resources/Styles/TableViewStyles.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Search box -->
+    <Border Grid.Row="0" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15,10" Margin="0,0,0,8">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <iconPacks:PackIconMaterial Grid.Column="0" Kind="TextBoxSearchOutline" Width="24" Height="24" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+        <TextBox x:Name="QueryBox" Grid.Column="1" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Height="36" FontSize="16" VerticalContentAlignment="Center" AutomationProperties.Name="Words to find inside files" ToolTip="Words in the files you are looking for">
+          <TextBox.InputBindings>
+            <KeyBinding Key="Enter" Command="{Binding OpenCommand}" />
+          </TextBox.InputBindings>
+        </TextBox>
+        <ComboBox Grid.Column="2" ItemsSource="{Binding KindChoices}" SelectedItem="{Binding KindFilter}" Width="210" Height="30" Margin="10,0,0,0" AutomationProperties.Name="Kind of file" />
+        <TextBlock Grid.Column="3" Text="{Binding Summary}" Margin="14,0,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" MinWidth="120" TextAlignment="Right" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Text="{x:Static viewModels:ContentSearchViewModel.Help}" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
+      </Grid>
+    </Border>
+
+    <!-- Folders and index -->
+    <Border Grid.Row="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15,10" Margin="0,0,0,8">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
+          <TextBlock Text="Folders:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+          <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" Width="260" Height="28" Margin="0,0,6,0" AutomationProperties.Name="Folders to search inside" ToolTip="Only these folders are read (with their subfolders)" />
+          <Button Content="Remove" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding RemoveFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Remove the selected folder" />
+          <TextBox Text="{Binding NewFolder, UpdateSourceTrigger=PropertyChanged}" Width="220" Height="28" VerticalContentAlignment="Center" Margin="0,0,6,0" AutomationProperties.Name="Folder to add" ToolTip="Type a folder path, or leave empty and click Add Folder to pick one">
+            <TextBox.InputBindings>
+              <KeyBinding Key="Enter" Command="{Binding AddFolderCommand}" />
+            </TextBox.InputBindings>
+          </TextBox>
+          <Button Content="Add Folder..." Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding AddFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="Add My Folders" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding AddMyFoldersCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Documents, Desktop, Downloads and Pictures" />
+          <CheckBox Content="Read pictures and scans (OCR)" IsChecked="{Binding UseOcr}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="Windows' own text recognition, on this PC. Slower: about a tenth of a second per picture." />
+        </WrapPanel>
+        <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0">
+          <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding OcrInfo}" Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
+          <TextBlock Text="The folder list changed: click Build Index to read it." Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding FoldersChanged, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </StackPanel>
+        <StackPanel Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
+          <StackPanel Orientation="Horizontal">
+            <Button Content="Build Index" MinWidth="120" Height="34" Padding="12,0" Command="{Binding BuildCommand}" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="Build content index" ToolTip="Read the folders' files. Later builds read only new and changed files. Read-only; online-only cloud files are not downloaded." />
+            <Button Content="Cancel" MinWidth="70" Height="34" Margin="6,0,0,0" Padding="10,0" Command="{Binding CancelBuildCommand}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" />
+          </StackPanel>
+          <ProgressBar Height="4" Margin="0,6,0,0" Maximum="100" Value="{Binding Progress}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Results -->
+    <Border Grid.Row="2" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="12">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+          <Button Content="Open" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenCommand}" ToolTip="Open the selected file (Enter or double-click)" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="Show in Folder" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding ShowInFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="Open in File Browser" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenFolderInBrowserCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="Copy Path" Height="28" Padding="10,0" Command="{Binding CopyPathCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+        </WrapPanel>
+
+        <ListBox x:Name="ResultsList" Grid.Row="1" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Files containing the words" MouseDoubleClick="OnResultDoubleClick">
+          <ListBox.InputBindings>
+            <KeyBinding Key="Enter" Command="{Binding OpenCommand}" />
+          </ListBox.InputBindings>
+          <ListBox.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="Open" Command="{Binding OpenCommand}" />
+              <MenuItem Header="Show in Folder" Command="{Binding ShowInFolderCommand}" />
+              <MenuItem Header="Open Folder in File Browser" Command="{Binding OpenFolderInBrowserCommand}" />
+              <MenuItem Header="Copy Path" Command="{Binding CopyPathCommand}" />
+            </ContextMenu>
+          </ListBox.ContextMenu>
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem">
+              <Setter Property="AutomationProperties.Name" Value="{Binding Hit.Path}" />
+              <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" CornerRadius="4" Padding="8,6" Margin="0,0,0,2">
+                      <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                        <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                      </Trigger>
+                      <Trigger Property="IsSelected" Value="True">
+                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+            </Style>
+          </ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*" />
+                  <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                  <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Hit.Path}" />
+                <TextBlock Grid.Column="1" FontSize="12" Opacity="0.8" Margin="12,0,0,0">
+                  <Run Text="{Binding KindText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding SizeText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding ModifiedText, Mode=OneWay}" />
+                </TextBlock>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Snippet}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis" />
+                <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Folder}" FontSize="11" Opacity="0.7" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding Results.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
+          <iconPacks:PackIconMaterial Kind="TextBoxSearchOutline" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
+          <TextBlock Text="Find documents, PDFs, notes and pictures by the words in them" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Status -->
+    <Border Grid.Row="3" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8" Padding="15,10" Margin="0,8,0,0">
+      <TextBlock Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource SubTextColor}" />
+    </Border>
+  </Grid>
+</UserControl>

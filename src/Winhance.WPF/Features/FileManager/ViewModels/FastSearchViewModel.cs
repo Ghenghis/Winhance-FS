@@ -29,6 +29,28 @@ public partial class FastSearchViewModel : ObservableObject
     [ObservableProperty]
     private string _query = string.Empty;
 
+    /// <summary>"Inside files" is shown instead of the file-name search.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNameMode))]
+    private bool _isContentMode;
+
+    /// <summary>Search inside files (set by the File Manager).</summary>
+    public ContentSearchViewModel? Content { get; set; }
+
+    public bool IsNameMode
+    {
+        get => !IsContentMode;
+        set => IsContentMode = !value;
+    }
+
+    partial void OnIsContentModeChanged(bool value)
+    {
+        if (value)
+        {
+            _ = Content?.LoadAsync();
+        }
+    }
+
     [ObservableProperty]
     private FastSearchRow? _selectedResult;
 

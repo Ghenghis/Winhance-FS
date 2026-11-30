@@ -62,6 +62,7 @@ Restart the assistant after editing its configuration.
 | Tool | What it does | Try asking |
 |------|--------------|------------|
 | `search_files` | Finds files and folders by name on every indexed drive in milliseconds. Words must all appear; `"quoted text"`, `*.iso` / `IMG_????.jpg` wildcards, path terms with `\`, `!exclude`, `ext:pdf;docx`, `file:` / `folder:`, `size:>1gb`, `dm:7d` / `dm:2024-03`, `regex:`. Sort by relevance, size or date. | "Find my 2024 tax return PDF" |
+| `search_file_contents` | Finds files by the words inside them (documents, PDFs, text and code, and pictures or scans read with on-device OCR) in the folders indexed in the app (Search → Inside files). All words must match; `"exact phrases"`; kinds `text`, `html`, `rtf`, `office`, `pdf`, `image`; a folder filter. Returns paths with the text around the match. Never builds the index. | "Which PDF mentions the Acme warranty?" |
 | `recent_changes` | Files created, changed, renamed, moved or deleted recently on drives the app keeps live, newest first (Windows and program churn hidden). | "Where did the PDF I just downloaded go?" |
 | `folder_sizes` | What takes the space in a folder or drive (subfolders and files with totals, largest first), or the largest folders anywhere below it. From the index, no disk scan. | "What is using the space on C:?" |
 | `largest_files` | Largest files on all indexed drives or under one folder, optionally by type. | "What are the 20 biggest videos in my Downloads?" |

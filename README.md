@@ -159,6 +159,7 @@ Winhance is useful to you, please support its developer:
 |------|--------|
 | [File Browser](#file-browser--available) | ✅ Available |
 | [Search](#search--available) (Rust engine, NTFS file table) | ✅ Available |
+| [Search inside files](#search-inside-files--available) (documents, PDFs, OCR of pictures and scans) | ✅ Available |
 | [Activity](#activity--available): what changed on your drives | ✅ Available |
 | [Batch Rename](#batch-rename--available) | ✅ Available |
 | [Smart Organizer](#smart-organizer--available) | ✅ Available |
@@ -249,6 +250,26 @@ and changes made while the app was closed are picked up at the next start. The S
 live, and why others are not. Live updates need the drive's NTFS change journal (Windows keeps one on system drives;
 if it was not available when the drive was indexed, rebuilding helps only once it is). Folders and other drives are
 updated by building the index again.
+
+---
+
+## Search inside files ✅ Available
+
+**Search → Inside files** finds files by the words in them, in folders you choose (**Add My Folders** adds
+Documents, Desktop, Downloads and Pictures). It reads:
+
+- text, notes and code (over 100 kinds), HTML, RTF, Markdown, CSV, JSON, XML and logs;
+- Word, Excel, PowerPoint, OpenDocument and EPUB files;
+- PDFs, and **scanned PDFs, photos and screenshots with Windows' own OCR**, on this PC (nothing is uploaded). OCR uses
+  the languages of your Windows profile that have OCR installed; the panel lists them.
+
+All words must appear (in the file or its name); `"quotes"` find an exact phrase; a word of 3+ letters also finds
+longer words that start with it. Filter by kind (documents, PDF, pictures, text and code, web pages). Each result
+shows the text around the match; double-click opens the file, and **Show in Folder** / **Open in File Browser** go to
+it. **Build Index** shows progress and can be cancelled; later builds read only new and changed files, so updating is
+quick. Read-only: files are only read; online-only OneDrive (and other cloud) files are skipped, never downloaded;
+links, app data, `.git`, `node_modules` and build output folders are not entered. The index is saved to
+`%LOCALAPPDATA%\Winhance-FS\content-index.bin`. Ctrl+K → "Search Inside Files" opens the panel.
 
 ---
 

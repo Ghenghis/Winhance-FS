@@ -156,6 +156,11 @@ WPF edits, please pull before editing these files:
   `FileManagerView.xaml(.cs)` gains the palette overlay and a window-level Ctrl+K / Ctrl+Shift+P handler (Loaded /
   Unloaded). `DualPaneBrowserViewModel.ShowCommandPalette` now raises `CommandPaletteRequested` instead of showing a
   message box. `ForensicsViewModel.ShowSection(name)` selects one section. Help text lists Ctrl+K.
+- Search inside files: new `ViewModels/ContentSearchViewModel.cs` and `Views/ContentSearchView.xaml(.cs)`.
+  `FastSearchViewModel.cs`: `IsContentMode` / `IsNameMode` and `Content`; `FastSearchView.xaml`: "File names | Inside
+  files" switch (`ModeStyle`) above the existing panel, which is now inside a Grid shown in name mode.
+  `FileManagerViewModel.cs` creates `Content` (with `IContentSearchService`); `FileManagerViewModel.Palette.cs` adds
+  "Search Inside Files".
 
 ### 2026-11-30 — Claude Code: 1.9.0 (user-authorized, branch `claude/v1.9.0`)
 

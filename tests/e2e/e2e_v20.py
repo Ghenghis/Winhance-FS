@@ -1,6 +1,7 @@
 """2.0.0 checks: Forensics > Deleted Files lists files deleted for good; the Activity tab shows what changed
 (imported by e2e.py)."""
 import os
+import subprocess
 import time
 import uuid
 
@@ -106,4 +107,45 @@ def install(e2e):
         shot('command-palette-shortcuts')
         ui('keys', Value='{ESC}'); time.sleep(0.5)
 
-    return [forensics_v20, activity_v20, palette_v20]
+    def content_v20():
+        # Files with a word nobody else has: a note, and a picture of text (read with OCR).
+        word = 'zq' + uuid.uuid4().hex[:8]
+        folder = os.path.join(SB, 'inside-files')
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, 'meeting-notes.txt'), 'w', encoding='utf-8') as fh:
+            fh.write(f'Minutes: the {word} project starts on Monday.')
+        png = os.path.join(folder, 'whiteboard.png')
+        ps = ("Add-Type -AssemblyName System.Drawing; $b=New-Object System.Drawing.Bitmap 1000,200; "
+              "$g=[System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::White); "
+              "$f=New-Object System.Drawing.Font('Segoe UI',40); "
+              "$g.DrawString('Quarterly Pelican Roadmap',$f,[System.Drawing.Brushes]::Black,20,50); "
+              f"$b.Save('{png}',[System.Drawing.Imaging.ImageFormat]::Png)")
+        subprocess.run(['powershell', '-NoProfile', '-Command', ps], check=True)
+
+        out = ui('tab', Value='Search'); time.sleep(1.5)
+        check('Search tab selectable', 'selected' in out, out)
+        ui('radio', Name='Search inside files'); time.sleep(1.5)
+        check('the Inside files panel has its search box, folder list and Build Index',
+              all(n in names('') for n in ('Words to find inside files', 'Folders to search inside', 'Folder to add', 'Build content index')))
+
+        ui('setnamed', Name='Folder to add', Value=folder)
+        ui('btnname', Value='Add Folder...'); time.sleep(0.5)
+        ui('btnname', Value='Build content index')
+        done = wait(lambda: 'Indexed ' in ui('texts', Value='^Indexed |could not be built'), timeout=120, step=2)
+        msg = ui('texts', Value='^Indexed |could not be built')
+        check('Build Index reads the folder (the picture with OCR)', done and 'with OCR' in msg, msg[:240])
+
+        ui('setnamed', Name='Words to find inside files', Value=word)
+        found = wait(lambda: any(n.endswith('meeting-notes.txt') for n in names(folder)), timeout=20, step=1)
+        check('a word inside a text file finds it', found, names(folder)[:5])
+        snippet = ui('texts', Value=word)
+        check('the result shows the text around the word', 'project starts on Monday' in snippet, snippet[:200])
+        shot('search-inside-files')
+
+        ui('setnamed', Name='Words to find inside files', Value='pelican roadmap')
+        found = wait(lambda: any(n.endswith('whiteboard.png') for n in names(folder)), timeout=20, step=1)
+        check('words in a picture are found (on-device OCR)', found, names(folder)[:5])
+        ui('setnamed', Name='Words to find inside files', Value='')
+        ui('radio', Name='Search file names'); time.sleep(0.5)
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20]

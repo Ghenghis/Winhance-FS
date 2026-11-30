@@ -57,6 +57,7 @@ builder.Services.AddSingleton<INexusIndexerService>(sp => new NexusIndexerServic
 builder.Services.AddSingleton<IDuplicateFinderService>(sp => new DuplicateFinderService(sp.GetRequiredService<ILogService>()));
 builder.Services.AddSingleton<IForensicsService>(sp => new ForensicsService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<IDeletedFileService>(sp => new DeletedFileService(sp.GetService<ILogService>()));
+builder.Services.AddSingleton<IContentSearchService>(sp => new ContentSearchService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<SearchIndexHolder>();
 
 builder.Services
@@ -69,7 +70,8 @@ builder.Services
             "Results can include file names, paths, hashes, original paths of deleted items and download source URLs " +
             "(from Zone.Identifier markers). " +
             "Use search_files to find files or folders by name on whole drives in milliseconds (it uses the index built by the " +
-            "Winhance-FS app). recent_changes lists files created, changed, renamed, moved or deleted recently on live drives. " +
+            "Winhance-FS app). search_file_contents finds files by the words inside them (documents, PDFs, code, and pictures or scans read " +
+            "with on-device OCR) in the folders the user indexed in the app. recent_changes lists files created, changed, renamed, moved or deleted recently on live drives. " +
             "Use largest_files to see what uses disk space. find_duplicates compares content (SHA-256). " +
             "hidden_streams, check_file_contents, previous_versions, recycle_bin and deleted_files are forensic checks: hidden NTFS data and " +
             "download markers, disguised or encrypted (ransomware-like) files, Windows snapshot copies, the Recycle Bin, and " +
@@ -78,7 +80,8 @@ builder.Services
     })
     .WithStdioServerTransport()
     .WithTools<SearchTools>()
-    .WithTools<InspectionTools>();
+    .WithTools<InspectionTools>()
+    .WithTools<ContentTools>();
 
 await builder.Build().RunAsync();
 return 0;

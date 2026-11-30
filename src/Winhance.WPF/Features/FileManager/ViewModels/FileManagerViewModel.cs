@@ -125,7 +125,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
             DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>());
             ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>());
-            FastSearchViewModel = new FastSearchViewModel(_nexusIndexer);
+            FastSearchViewModel = new FastSearchViewModel(_nexusIndexer)
+            {
+                Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>()),
+            };
+            FastSearchViewModel.Content.OpenInBrowser = folder =>
+            {
+                ShowTab(BrowserViewModel);
+                OnTabNavigationRequested(this, folder);
+            };
             ActivityViewModel = new ActivityViewModel(_nexusIndexer, autoRefresh: true)
             {
                 OpenInBrowser = folder =>

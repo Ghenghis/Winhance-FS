@@ -35,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   actions come first and are remembered in `%LOCALAPPDATA%\Winhance-FS\command-palette.json`. It replaces the old
   message box that only listed shortcuts.
 
+- **Search inside files** (Search → Inside files): a word index of folders you choose. Text and code, HTML, RTF,
+  Word, Excel, PowerPoint, OpenDocument, EPUB and PDF, plus pictures and scanned PDFs read with Windows' on-device
+  OCR (Windows.Media.Ocr; PDF pages drawn with Windows.Data.Pdf). All words must match, "exact phrases", word
+  prefixes, kind filters, ranked results with the text around the match; open, show in folder, open in the File
+  Browser. Updates read only new and changed files; online-only cloud files are never downloaded. Engine:
+  `search/content.rs` (own index, BM25 ranking; Tantivy was not used because its C code breaks the x86 and ARM64
+  builds), `search/extract.rs`, `search/ocr.rs`, `nexus_content_*`. Command palette: "Search Inside Files".
+- MCP tool `search_file_contents` (read-only): searches the content index the app built; it never builds it, and
+  never runs the PDF reader (PDF and OCR text is stored in the index), so nothing can write to the MCP console.
+
 ### Changed
 - File Manager tabs are a little narrower so the ninth tab (Activity) fits.
 

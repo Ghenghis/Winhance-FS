@@ -712,3 +712,71 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
         });
     }
 }
+
+/// <summary>Search inside files: reads the content index the Winhance-FS app builds. Never builds it.</summary>
+public sealed class ContentTools(IContentSearchService content)
+{
+    [McpServerTool(Name = "search_file_contents", Title = "Search inside files", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Finds files by the words inside them: documents (Word, Excel, PowerPoint, OpenDocument, PDF, RTF, HTML, " +
+                 "EPUB), text, notes and code, and pictures or scanned PDFs read with Windows' on-device OCR. Searches the " +
+                 "folders the user indexed in the Winhance-FS app (File Manager > Search > Inside files); it does not build " +
+                 "or change the index. All words must appear (in the file or its name); put \"exact phrases\" in quotes; a word " +
+                 "of 3+ letters also matches longer words starting with it. Returns paths with a snippet around the match.")]
+    public async Task<string> SearchFileContents(
+        [Description("Words to find, e.g. 'invoice acme' or '\"rental agreement\" 2026'.")] string query,
+        [Description("Only these kinds, comma-separated: text, html, rtf, office, pdf, image (default: all).")] string? kinds = null,
+        [Description("Only files below this folder (optional).")] string? folder = null,
+        [Description("Maximum files to list, 1-200 (default 25).")] int limit = 25,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return Out.Error("Give some words to look for.");
+        }
+
+        var wanted = new List<ContentKind>();
+        foreach (var k in (kinds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!Enum.TryParse<ContentKind>(k, true, out var kind))
+            {
+                return Out.Error($"Unknown kind '{k}'.", "Use text, html, rtf, office, pdf or image.");
+            }
+
+            wanted.Add(kind);
+        }
+
+        var result = await content.SearchAsync(
+            new ContentSearchQuery(query) { Kinds = wanted, Folder = folder, Limit = Math.Clamp(limit, 1, 200) },
+            cancellationToken);
+        if (!result.HasIndex)
+        {
+            return Out.Error(
+                "There is no index of file contents yet.",
+                "In the Winhance-FS app, open File Manager > Search > Inside files, add folders and click Build.");
+        }
+
+        if (result.Error != null)
+        {
+            return Out.Error(result.Error);
+        }
+
+        var status = await content.GetStatusAsync(false, cancellationToken);
+        return Out.Json(new
+        {
+            total = result.Total,
+            shown = result.Hits.Count,
+            indexedFolders = status.Folders,
+            indexedFiles = status.Files,
+            indexBuilt = status.Built?.ToString("yyyy-MM-dd HH:mm"),
+            files = result.Hits.Select(h => new
+            {
+                h.Path,
+                kind = h.Kind.ToString().ToLowerInvariant(),
+                size = Out.Size(h.Size),
+                modified = h.Modified.ToString("yyyy-MM-dd HH:mm"),
+                snippet = h.Snippet,
+                note = h.Note,
+            }),
+        });
+    }
+}

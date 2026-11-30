@@ -16,6 +16,8 @@ EXE = os.path.join(REPO, 'src', 'Winhance.WPF', 'bin', 'Debug', 'net9.0-windows'
 SHOTS = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', SWEEP)
 LOGDIR = r'C:\ProgramData\Winhance\Logs'
 os.makedirs(SHOTS, exist_ok=True)
+# The app under test keeps its own content index (Search > Inside files), never the user's.
+os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.bin')
 results = []
 
 
@@ -327,7 +329,7 @@ if __name__ == '__main__':
         sections += e2e_v20.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
-            'v20': ('forensics_v20', 'activity_v20', 'palette_v20')}.get(SWEEP)
+            'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         sections = [s for s in sections if s.__name__ in only]

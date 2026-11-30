@@ -30,6 +30,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             Tab("File Browser", BrowserViewModel, "explorer folders files dual pane home");
             Tab("Search", FastSearchViewModel, "find everything index locate");
+            if (FastSearchViewModel?.Content != null)
+            {
+                list.Add(new PaletteCommand("Go to", "Search Inside Files", () =>
+                {
+                    ShowTab(FastSearchViewModel);
+                    FastSearchViewModel.IsContentMode = true;
+                }, keywords: "content full text words documents pdf ocr pictures scans grep"));
+            }
             Tab("Activity", ActivityViewModel, "what changed recent history log journal");
             Tab("Batch Rename", BatchRenameViewModel, "rename many files pattern");
             Tab("Smart Organizer", OrganizerViewModel, "organize sort tidy downloads");
@@ -174,6 +182,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             return new PaletteCommand("Search", $"Search all files for \"{query}\"", () =>
             {
                 ShowTab(FastSearchViewModel);
+                FastSearchViewModel.IsContentMode = false;
                 FastSearchViewModel.Query = query;
             }, detail: "Search tab (file names in the index)");
         }
