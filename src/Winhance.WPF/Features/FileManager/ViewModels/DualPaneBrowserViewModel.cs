@@ -255,48 +255,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             ShowQuickAccess = !ShowQuickAccess;
         }
 
-        // P0-006-008: Tab management commands
-        [ObservableProperty]
-        private TabContainerViewModel? _tabContainerViewModel;
-
-        [RelayCommand]
-        private void NewTab()
-        {
-            if (_serviceProvider != null)
-            {
-                TabContainerViewModel ??= _serviceProvider.GetRequiredService<TabContainerViewModel>();
-            }
-            else
-            {
-                TabContainerViewModel ??= new TabContainerViewModel();
-            }
-            TabContainerViewModel.CreateTab(IsLeftPaneActive ? LeftPanePath : RightPanePath);
-        }
-
-        [RelayCommand]
-        private void CloseTab()
-        {
-            TabContainerViewModel?.CloseTab(TabContainerViewModel.ActiveTab);
-        }
-
-        [RelayCommand]
-        private void NextTab()
-        {
-            if (TabContainerViewModel == null || TabContainerViewModel.Tabs.Count <= 1) return;
-            var currentIndex = TabContainerViewModel.Tabs.IndexOf(TabContainerViewModel.ActiveTab!);
-            var nextIndex = (currentIndex + 1) % TabContainerViewModel.Tabs.Count;
-            TabContainerViewModel.ActivateTab(TabContainerViewModel.Tabs[nextIndex]);
-        }
-
-        [RelayCommand]
-        private void PreviousTab()
-        {
-            if (TabContainerViewModel == null || TabContainerViewModel.Tabs.Count <= 1) return;
-            var currentIndex = TabContainerViewModel.Tabs.IndexOf(TabContainerViewModel.ActiveTab!);
-            var prevIndex = (currentIndex - 1 + TabContainerViewModel.Tabs.Count) % TabContainerViewModel.Tabs.Count;
-            TabContainerViewModel.ActivateTab(TabContainerViewModel.Tabs[prevIndex]);
-        }
-
         [RelayCommand]
         private void FocusSearch()
         {
@@ -651,6 +609,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             BuildQuickAccess();
+            await RestoreSessionAsync();
             await RefreshAsync();
         }
 
@@ -908,11 +867,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
-            if (_fileManagerService == null)
-            {
-                return;
-            }
-
             var sourceFolder = IsLeftPaneActive ? LeftPanePath : RightPanePath;
             var destPath = IsLeftPaneActive ? RightPanePath : LeftPanePath;
             var destFull = Path.GetFullPath(destPath).TrimEnd(Path.DirectorySeparatorChar);
@@ -931,25 +885,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
-            IsLoading = true;
-            StatusMessage = $"{(isMove ? "Moving" : "Copying")} {items.Count} item(s)...";
-            try
+            StatusMessage = $"{(isMove ? "Moving" : "Copying")} {items.Count} item(s)…";
+            var result = await RunTransferAsync(isMove ? TransferKind.Move : TransferKind.Copy, items.Select(i => i.FullPath).ToList(), destPath);
+            if (result != null)
             {
-                var paths = items.Select(i => i.FullPath).ToList();
-                var result = isMove
-                    ? await _fileManagerService.MoveFilesAsync(paths, destPath)
-                    : await _fileManagerService.CopyFilesAsync(paths, destPath);
-                StatusMessage = result.Success
-                    ? $"{(isMove ? "Moved" : "Copied")} {result.ItemsProcessed} item(s) to {destPath}"
-                    : $"{verb} finished with errors: {string.Join("; ", result.Errors.Take(3))}";
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                StatusMessage = $"{verb} failed: {ex.Message}";
-            }
-            finally
-            {
-                IsLoading = false;
+                StatusMessage = Summarize(result, destPath);
             }
 
             await RefreshAsync();
@@ -1189,137 +1129,35 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
-            IsLoading = true;
-            StatusMessage = $"Pasting {sources.Count} item(s)...";
-            var done = 0;
-            var skipped = new List<string>();
-            var skippedLinks = 0;
+            StatusMessage = $"Pasting {sources.Count} item(s)…";
 
-            try
+            // Copy into the folder the items came from keeps both ("name (1)"); a cut pasted into its own folder
+            // changes nothing; a folder is never pasted into itself (the engine checks all three).
+            var result = await RunTransferAsync(isCut ? TransferKind.Move : TransferKind.Copy, sources, destPath);
+            if (result != null && isCut && !result.Cancelled)
             {
-                var destFull = Path.GetFullPath(destPath).TrimEnd(Path.DirectorySeparatorChar);
-                foreach (var sourcePath in sources)
+                // A cut can only be pasted once (Explorer clears it too).
+                ClipboardPaths.Clear();
+                ClipboardIsCut = false;
+                try
                 {
-                    var sourceFull = Path.GetFullPath(sourcePath).TrimEnd(Path.DirectorySeparatorChar);
-                    var sourceParent = Path.GetDirectoryName(sourceFull) ?? string.Empty;
-                    var isDirectory = Directory.Exists(sourceFull);
-
-                    if (!isDirectory && !File.Exists(sourceFull))
+                    if (Clipboard.ContainsFileDropList())
                     {
-                        skipped.Add($"{Path.GetFileName(sourceFull)} (no longer exists)");
-                        continue;
-                    }
-
-                    // A folder cannot be pasted into itself or one of its own subfolders.
-                    if (isDirectory &&
-                        (destFull.Equals(sourceFull, StringComparison.OrdinalIgnoreCase) ||
-                         destFull.StartsWith(sourceFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        skipped.Add($"{Path.GetFileName(sourceFull)} (cannot paste a folder into itself)");
-                        continue;
-                    }
-
-                    // Cut + paste into the folder it came from is a no-op (same as Explorer).
-                    if (isCut && sourceParent.Equals(destFull, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    var destItemPath = GetUniqueDestPath(Path.Combine(destFull, Path.GetFileName(sourceFull)));
-                    var sameVolume = string.Equals(Path.GetPathRoot(sourceFull), Path.GetPathRoot(destFull), StringComparison.OrdinalIgnoreCase);
-
-                    await Task.Run(() =>
-                    {
-                        if (isDirectory)
-                        {
-                            if (isCut && sameVolume)
-                            {
-                                Directory.Move(sourceFull, destItemPath);
-                            }
-                            else if (isCut)
-                            {
-                                // Cross-volume move: copy, verify, and only then remove the source.
-                                Winhance.Infrastructure.Features.FileManager.Services.SafeDirectoryCopy.MoveAcrossVolumes(sourceFull, destItemPath);
-                            }
-                            else
-                            {
-                                // Never follows junctions/symlinks, so looping profile junctions cannot recurse forever.
-                                var stats = Winhance.Infrastructure.Features.FileManager.Services.SafeDirectoryCopy.Copy(sourceFull, destItemPath);
-                                System.Threading.Interlocked.Add(ref skippedLinks, stats.SkippedLinks);
-                            }
-                        }
-                        else if (isCut)
-                        {
-                            File.Move(sourceFull, destItemPath);
-                        }
-                        else
-                        {
-                            File.Copy(sourceFull, destItemPath);
-                        }
-                    });
-
-                    done++;
-                }
-
-                if (isCut)
-                {
-                    // A cut can only be pasted once (Explorer clears it too).
-                    ClipboardPaths.Clear();
-                    ClipboardIsCut = false;
-                    try
-                    {
-                        if (Clipboard.ContainsFileDropList())
-                        {
-                            Clipboard.Clear();
-                        }
-                    }
-                    catch (Exception)
-                    {
-                        // Ignore: clipboard owned by another process.
+                        Clipboard.Clear();
                     }
                 }
-
-                StatusMessage = skipped.Count == 0
-                    ? $"Pasted {done} item(s)"
-                    : $"Pasted {done} item(s); skipped {skipped.Count}: {string.Join(", ", skipped)}";
-                if (skippedLinks > 0)
+                catch (Exception)
                 {
-                    // Linked folders and files (junctions, symbolic links) are not followed, so the copy is not complete.
-                    StatusMessage += $". {skippedLinks} linked item(s) inside the copied folders were not copied (links are never followed)";
+                    // Ignore: clipboard owned by another process.
                 }
-                await RefreshAsync();
-            }
-            catch (Exception ex)
-            {
-                StatusMessage = $"Paste error after {done} item(s): {ex.Message}";
-                await RefreshAsync();
-            }
-            finally
-            {
-                IsLoading = false;
-            }
-        }
-
-        private static string GetUniqueDestPath(string path)
-        {
-            if (!File.Exists(path) && !Directory.Exists(path))
-            {
-                return path;
             }
 
-            var dir = Path.GetDirectoryName(path) ?? string.Empty;
-            var name = Path.GetFileNameWithoutExtension(path);
-            var ext = Path.GetExtension(path);
-            int counter = 1;
-
-            string newPath;
-            do
+            if (result != null)
             {
-                newPath = Path.Combine(dir, $"{name} ({counter}){ext}");
-                counter++;
-            } while (File.Exists(newPath) || Directory.Exists(newPath));
+                StatusMessage = Summarize(result, destPath);
+            }
 
-            return newPath;
+            await RefreshAsync();
         }
 
         /// <summary>
@@ -1357,33 +1195,22 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             IsLoading = true;
-            StatusMessage = $"Deleting {itemsToDelete.Count} item(s)...";
+            StatusMessage = $"Deleting {itemsToDelete.Count} item(s)…";
 
             try
             {
-                foreach (var item in itemsToDelete)
+                var recycled = await TransferEngine.RecycleAsync(itemsToDelete.Select(i => i.FullPath).ToList());
+                if (recycled.Undo != null)
                 {
-                    if (item.IsDirectory)
-                    {
-                        // Move to recycle bin using shell
-                        Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(
-                            item.FullPath,
-                            Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                            Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-                    }
-                    else
-                    {
-                        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(
-                            item.FullPath,
-                            Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                            Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-                    }
+                    RecordUndo(recycled.Undo);
                 }
 
-                StatusMessage = $"Deleted {itemsToDelete.Count} item(s)";
+                StatusMessage = recycled.Errors.Count == 0
+                    ? $"Deleted {recycled.Recycled.Count} item(s) to the Recycle Bin. Ctrl+Z restores them"
+                    : $"Deleted {recycled.Recycled.Count} item(s); {recycled.Errors.Count} not deleted: {string.Join("; ", recycled.Errors.Take(3))}";
                 await RefreshAsync();
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 StatusMessage = $"Delete error: {ex.Message}";
             }
@@ -1439,7 +1266,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     File.Move(oldPath, newPath);
                 }
 
-                StatusMessage = $"Renamed to: {newName}";
+                RecordUndo(new UndoEntry(
+                    $"Rename \"{Path.GetFileName(oldPath)}\" to \"{newName}\"",
+                    new[] { new UndoStep(UndoStepKind.MoveBack, newPath, oldPath) }));
+                StatusMessage = $"Renamed to: {newName}. Ctrl+Z undoes it";
                 await RefreshAsync();
             }
             catch (Exception ex)
@@ -1473,6 +1303,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             try
             {
                 Directory.CreateDirectory(newFolderPath);
+                RecordUndo(new UndoEntry(
+                    $"New folder \"{Path.GetFileName(newFolderPath)}\"",
+                    new[] { new UndoStep(UndoStepKind.RemoveCreated, newFolderPath, OnlyIfEmpty: true) }));
                 StatusMessage = $"Created: {Path.GetFileName(newFolderPath)}";
                 await RefreshAsync();
             }

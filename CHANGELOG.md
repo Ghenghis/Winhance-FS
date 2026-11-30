@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.8.0] - 2026-11-29
+
+The daily-use set: tabs, a clickable path bar, quick search from anywhere, a copy queue and Undo for everything
+(see `docs/ROADMAP.md`).
+
+### Added
+- **Tabs in each pane**: Ctrl+T (or +) opens one, Ctrl+W / middle-click / x closes it, Ctrl+Tab and
+  Ctrl+Shift+Tab switch, Ctrl+Shift+T reopens the last closed tab; "Open in new tab" on folders. Each tab keeps
+  its own Back / Forward history. Open tabs are saved and restored at start-up
+  (`%LOCALAPPDATA%\Winhance\browser-session.json`; folders that no longer exist are dropped).
+- **Clickable path bar**: click any folder of the path to open it; the arrow after a folder lists its subfolders.
+  Click the empty space, or press Ctrl+L / Alt+D / F4, to type a path; Esc puts the current folder back.
+- **Quick search from any app**: a global hotkey opens a search box over whatever is in front, with results as
+  you type from the saved index. Enter opens, Ctrl+Enter shows the item in Explorer, Ctrl+Shift+C copies its path.
+  The hotkey is Ctrl+Alt+Space, or Win+Alt+Space / Ctrl+Alt+Shift+F when another program already uses it; the
+  File Browser shows which one.
+- **Transfers panel**: F5, F6 and paste run in a queue, one at a time, with progress, speed, time left, pause /
+  resume and cancel. When a name already exists the transfer asks: **Replace** (the old file goes to the Recycle
+  Bin), **Keep both** ("name (1)") or **Skip**, optionally for all conflicts. Copying into the same folder keeps
+  both without asking, like Explorer.
+- **Undo (Ctrl+Z)** for copy, move, paste, rename, new folder and delete: copies go to the Recycle Bin, moves and
+  renames go back, deleted items are restored from the Recycle Bin. Undo never deletes permanently, never
+  overwrites, and keeps (and reports) anything changed since. The Undo button's tooltip says what it will undo.
+
+### Changed
+- Delete sends items to the Recycle Bin off the UI thread.
+- File copies use `CopyFileEx` and moves `MoveFileWithProgress` (progress inside large files; a cancelled copy
+  leaves no partial file). Folder copies and cross-drive folder moves still go through the link-safe, verified
+  `SafeDirectoryCopy`.
+
+### Fixed
+- Path-bar and Quick Access buttons are visible to screen readers after the list is rebuilt (list items are no
+  longer records, whose equality made WPF reuse stale accessibility peers).
+
 ## [1.7.0] - 2026-11-29
 
 File Browser upgrade (part C of `docs/REVIEW-2026-11-29-v1.6.0.md`, see `docs/ROADMAP.md`).

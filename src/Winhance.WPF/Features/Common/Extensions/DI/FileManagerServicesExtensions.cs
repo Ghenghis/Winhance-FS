@@ -35,6 +35,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             // File Operations Services
             services.TryAddSingleton<IFileOperationsService, FileOperationsService>();
             services.TryAddSingleton<IAdvancedFileOperations, AdvancedFileOperationsService>();
+
+            // File Browser transfers (copy / move queue, conflicts), one undo history, saved tabs
+            services.TryAddSingleton<IFileTransferService>(sp => new FileTransferService(sp.GetService<ILogService>()));
+            services.TryAddSingleton<IFileUndoService>(sp => new FileUndoService(sp.GetService<IForensicsService>(), sp.GetService<ILogService>()));
+            services.TryAddSingleton<IBrowserSessionStore>(_ => new BrowserSessionStore());
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();

@@ -15,7 +15,22 @@ using Winhance.Core.Features.FileManager.Interfaces;
 namespace Winhance.WPF.Features.FileManager.ViewModels
 {
     /// <summary>A Quick Access entry: a known folder, a favorite or a drive.</summary>
-    public sealed record QuickAccessItem(string Name, string Path, string Icon, bool IsFavorite);
+    /// <remarks>
+    /// A class, not a record: WPF keys the accessibility peers of list items by item equality, so a rebuilt list of
+    /// equal records would keep peers that point at discarded buttons (invisible to screen readers and UI tests).
+    /// </remarks>
+    public sealed class QuickAccessItem(string name, string path, string icon, bool isFavorite)
+    {
+        public string Name { get; } = name;
+
+        public string Path { get; } = path;
+
+        public string Icon { get; } = icon;
+
+        public bool IsFavorite { get; } = isFavorite;
+
+        public override string ToString() => Name;
+    }
 
     /// <summary>
     /// 1.7.0 browser features: Forward history, click-to-sort columns, a filter for the active pane, the
@@ -312,6 +327,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             ShowPane(isLeft);
+            OnPaneShown(isLeft);
             _favoritesService?.RecordVisit(isLeft ? LeftPanePath : RightPanePath);
             if (ShowFolderSizes)
             {

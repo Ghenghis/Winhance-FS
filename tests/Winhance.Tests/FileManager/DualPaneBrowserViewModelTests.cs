@@ -37,14 +37,13 @@ public class DualPaneBrowserViewModelTests
         fileManagerService
             .Setup(x => x.GetDirectoryContentsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<FileSystemEntry>());
-        fileManagerService
-            .Setup(x => x.CopyFilesAsync(
-                It.IsAny<IEnumerable<string>>(),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FileOperationResult { Success = true });
+        var transfers = new Mock<IFileTransferService>();
+        transfers
+            .Setup(x => x.TransferAsync(It.IsAny<TransferRequest>(), It.IsAny<Func<TransferConflict, Task<ConflictChoice>>>(), It.IsAny<IProgress<TransferProgress>?>(), It.IsAny<PauseGate?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((TransferRequest r, Func<TransferConflict, Task<ConflictChoice>> _, IProgress<TransferProgress>? _, PauseGate? _, CancellationToken _) =>
+                new TransferResult(r.Kind, r.Sources.Select(s => new TransferItemResult(s, s, TransferOutcome.Done, null)).ToList(), 0, false, null));
 
-        var viewModel = CreateViewModel(fileManagerService.Object);
+        var viewModel = CreateViewModel(fileManagerService.Object, transfers.Object);
         var item = new FileItemViewModel { Name = "report.txt", FullPath = @"C:\Left\report.txt" };
 
         viewModel.RightPanePath = @"D:\Right";
@@ -52,10 +51,13 @@ public class DualPaneBrowserViewModelTests
 
         await viewModel.CopyToOtherPaneCommand.ExecuteAsync(null);
 
-        fileManagerService.Verify(
-            x => x.CopyFilesAsync(
-                It.Is<IEnumerable<string>>(paths => paths.Single() == @"C:\Left\report.txt"),
-                @"D:\Right",
+        // F5 goes through the transfer queue (progress, conflicts, undo) with exactly the selected item.
+        transfers.Verify(
+            x => x.TransferAsync(
+                It.Is<TransferRequest>(r => r.Kind == TransferKind.Copy && r.Sources.Single() == @"C:\Left\report.txt" && r.Destination == @"D:\Right"),
+                It.IsAny<Func<TransferConflict, Task<ConflictChoice>>>(),
+                It.IsAny<IProgress<TransferProgress>?>(),
+                It.IsAny<PauseGate?>(),
                 It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -79,7 +81,8 @@ public class DualPaneBrowserViewModelTests
             .Setup(x => x.GetDirectoryContentsAsync(It.Is<string>(p => p != @"C:\Root\Left"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Array.Empty<FileSystemEntry>());
 
-        var viewModel = CreateViewModel(fileManagerService.Object);
+        var transfers = new Mock<IFileTransferService>(MockBehavior.Strict);
+        var viewModel = CreateViewModel(fileManagerService.Object, transfers.Object);
         viewModel.RightPanePath = @"D:\Right";
         await viewModel.NavigateLeftCommand.ExecuteAsync(@"C:\Root\Left");
 
@@ -91,15 +94,13 @@ public class DualPaneBrowserViewModelTests
         await viewModel.DeleteCommand.ExecuteAsync(null);   // returns before any confirmation
         await viewModel.MoveToOtherPaneCommand.ExecuteAsync(null);
 
-        fileManagerService.Verify(
-            x => x.MoveFilesAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        transfers.VerifyNoOtherCalls(); // strict: any transfer or recycle call would also have thrown
         fileManagerService.Verify(
             x => x.DeleteFilesAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
-    private static DualPaneBrowserViewModel CreateViewModel(IFileManagerService fileManagerService)
+    private static DualPaneBrowserViewModel CreateViewModel(IFileManagerService fileManagerService, IFileTransferService? transfers = null)
     {
         var serviceProvider = new Mock<IServiceProvider>();
         var services = new Dictionary<Type, object>
@@ -110,6 +111,8 @@ public class DualPaneBrowserViewModelTests
             .Setup(x => x.GetService(It.IsAny<Type>()))
             .Returns((Type type) => services.TryGetValue(type, out var service) ? service : null);
 
-        return new DualPaneBrowserViewModel(fileManagerService, serviceProvider.Object);
+        var viewModel = new DualPaneBrowserViewModel(fileManagerService, serviceProvider.Object);
+        viewModel.UseFileServices(transfers, null);
+        return viewModel;
     }
 }

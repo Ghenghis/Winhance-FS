@@ -85,7 +85,11 @@ public static class SafeDirectoryCopy
     /// existing file. Linked folders and linked files inside the tree are skipped and counted, not followed; a
     /// source that is itself a link is refused. Throws when part of the source cannot be read.
     /// </summary>
-    public static CopyStats Copy(string sourceDir, string destDir, CancellationToken cancellationToken = default)
+    /// <param name="sourceDir">The folder to copy.</param>
+    /// <param name="destDir">The new folder.</param>
+    /// <param name="cancellationToken">Stops the copy between files.</param>
+    /// <param name="fileCopied">Called after each file with its size (progress; it may block to pause the copy).</param>
+    public static CopyStats Copy(string sourceDir, string destDir, CancellationToken cancellationToken = default, Action<long>? fileCopied = null)
     {
         var source = new DirectoryInfo(sourceDir);
         if (source.Attributes.HasFlag(FileAttributes.ReparsePoint))
@@ -96,7 +100,7 @@ public static class SafeDirectoryCopy
         int files = 0, skipped = 0;
         long bytes = 0;
         Directory.CreateDirectory(destDir);
-        CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken);
+        CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken, fileCopied);
         return new CopyStats(files, bytes, skipped);
     }
 
@@ -106,7 +110,11 @@ public static class SafeDirectoryCopy
     /// file by file, deleting only files that are still exactly the ones copied. If the copy fails, only the
     /// files and folders this move created (and that are still unchanged) are removed; the source is untouched.
     /// </summary>
-    public static void MoveAcrossVolumes(string sourceDir, string destDir, CancellationToken cancellationToken = default)
+    /// <param name="sourceDir">The folder to move.</param>
+    /// <param name="destDir">Its new place on the other drive (must not exist).</param>
+    /// <param name="cancellationToken">Stops the copy between files; what was copied is removed again.</param>
+    /// <param name="fileCopied">Called after each file with its size (progress; it may block to pause the move).</param>
+    public static void MoveAcrossVolumes(string sourceDir, string destDir, CancellationToken cancellationToken = default, Action<long>? fileCopied = null)
     {
         var source = new DirectoryInfo(sourceDir);
         if (ContainsLinks(source))
@@ -141,7 +149,7 @@ public static class SafeDirectoryCopy
             AfterReserveForTests?.Invoke(destDir);
             int files = 0, skipped = 0;
             long bytes = 0;
-            CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken, created, copied, copiedFolders);
+            CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken, fileCopied, created, copied, copiedFolders);
             if (files != expectedFiles || bytes != expectedBytes)
             {
                 throw new IOException(
@@ -229,6 +237,7 @@ public static class SafeDirectoryCopy
         ref long bytes,
         ref int skipped,
         CancellationToken ct,
+        Action<long>? fileCopied,
         List<Created>? created = null,
         Dictionary<string, CopiedFile>? copied = null,
         Dictionary<string, FileIdentity>? copiedFolders = null)
@@ -291,6 +300,7 @@ public static class SafeDirectoryCopy
 
             files++;
             bytes += file.Length;
+            fileCopied?.Invoke(file.Length);
         }
 
         foreach (var sub in source.EnumerateDirectories("*", Direct))
@@ -302,7 +312,7 @@ public static class SafeDirectoryCopy
                 continue;
             }
 
-            CopyInto(sub, Path.Combine(destDir, sub.Name), ref files, ref bytes, ref skipped, ct, created, copied, copiedFolders);
+            CopyInto(sub, Path.Combine(destDir, sub.Name), ref files, ref bytes, ref skipped, ct, fileCopied, created, copied, copiedFolders);
         }
     }
 

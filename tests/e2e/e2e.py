@@ -139,8 +139,9 @@ def browser():
     check('F5 copies multi-selection to other pane', wait(lambda: {'alpha.txt', 'beta.txt'} <= set(ls(R))) and {'alpha.txt', 'beta.txt'} <= set(ls(L)))
     check('right pane refreshes after copy', wait(lambda: 'alpha.txt' in rows(1), 5))
 
-    # copy again -> name conflict produces a unique name, never overwrites
+    # copy again -> name conflict: the transfers panel asks; Keep both gives a unique name, never overwrites
     ui('select', Index=0, Value='alpha.txt'); ui('keys', Value='{F5}')
+    wait(lambda: 'invoked' in ui('btnname', Value='Keep both'), 8, 0.4)
     check('copy onto existing name keeps both (no overwrite)', wait(lambda: any(n.startswith('alpha') and n != 'alpha.txt' for n in ls(R))), ','.join(ls(R)))
 
     # move folder F6
@@ -318,7 +319,10 @@ if __name__ == '__main__':
         sections += e2e_v14.install(sys.modules[__name__])
         import e2e_v15
         sections += e2e_v15.install(sys.modules[__name__])
-    only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras')}.get(SWEEP)
+        import e2e_v18
+        sections += e2e_v18.install(sys.modules[__name__])
+    only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
+            'v18': ('browser', 'browser_v18')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         sections = [s for s in sections if s.__name__ in only]

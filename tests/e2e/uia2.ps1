@@ -145,5 +145,17 @@ public static class M {
   }
   'checks' { foreach ($c in (All $root $CT::CheckBox)) { $tp = Pat $c ([System.Windows.Automation.TogglePattern]::Pattern); "$($c.Current.Name) = $(if($tp){$tp.Current.ToggleState})" } }
   'texts' { foreach ($t in (All $root $CT::Text)) { $n = $t.Current.Name; if ($n -match $Value) { $n } } }
+  'names' {
+    # Names of all elements (any control type) whose accessible name starts with $Value, e.g. 'Tab '
+    foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $n = $e.Current.Name; if ($n -and $n.StartsWith($Value)) { $n } }
+  }
+  'window' {
+    # Is a top-level window of the app named $Value open and visible? (e.g. the quick-search pop-up)
+    $c = New-Object System.Windows.Automation.AndCondition(
+      (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Value)),
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))
+    $w = $AE::RootElement.FindFirst($TS::Children, $c)
+    if ($w -and -not $w.Current.IsOffscreen) { "open '$Value'" } else { "closed '$Value'" }
+  }
   default { "unknown action $Action"; exit 9 }
 }

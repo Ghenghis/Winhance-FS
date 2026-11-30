@@ -11,17 +11,18 @@ matched what ships.
 
 | Area | Gap | Release |
 |------|-----|---------|
-| File Browser | No tabs, no Quick Access / favorites, no breadcrumbs, no Forward button, columns not sortable, no quick filter, no hidden-files toggle | 1.7 |
-| File Browser | No preview pane (backend `PreviewService` already renders image, text, code and hex) | 1.7 |
-| File Browser | Delete, rename and new folder run on the UI thread; errors show only in the status bar | 1.7 |
-| File Browser | Long copies have no progress, cancel or conflict dialog | 1.8 |
-| Search | Index is rebuilt by hand; changes after the build are not seen (USN journal not used) | 1.8 |
+| File Browser | ~~No Quick Access, no Forward button, columns not sortable, no quick filter, no hidden-files toggle, no preview~~ | done in 1.7 |
+| File Browser | ~~No tabs, no breadcrumbs; long copies have no progress, cancel or conflict choice; no undo for copy / move / delete; delete runs on the UI thread~~ | done in 1.8 |
+| Search | ~~Only inside the app~~: global quick-search hotkey | done in 1.8 |
+| Search | Index is rebuilt by hand; changes after the build are not seen (USN journal not used) | 1.9 |
 | Search | No content search (names only) | 2.0 (optional) |
-| Space | Folder sizes exist in the engine and MCP (1.6) but the app has no folder-size view or treemap from the index | 1.7 |
-| Space | Duplicates are found per folder; no whole-drive duplicate search from the index; the hasher reads whole files into memory | 1.8 |
-| Forensics | Deleted files still in the MFT are not listed (raw reader discards not-in-use records) | 1.8 (list), 1.9 (recover to another drive) |
-| Tools | Folder compare and one-way sync have services but no UI; mirror deletes permanently; bidirectional sync is not real | 1.9 |
-| Tools | Watch folders: rename loop, permanent delete, runs scripts from imported JSON | 1.9 (fix before any UI) |
+| Space | Folder sizes show in the browser (1.7) but there is no treemap / space map from the index | 1.9 |
+| Space | Duplicates are found per folder; no whole-drive duplicate search from the index; the hasher reads whole files into memory | 1.9 |
+| Space | No cleanup suggestions (old installers, caches, large untouched files) | 1.9 |
+| Search | No saved searches | 1.9 |
+| Forensics | Deleted files still in the MFT are not listed (raw reader discards not-in-use records) | 2.0 (list and recover to another drive) |
+| Tools | Folder compare and one-way sync have services but no UI; mirror deletes permanently; bidirectional sync is not real | 2.0 |
+| Tools | Watch folders: rename loop, permanent delete, runs scripts from imported JSON | 2.0 (fix before any UI) |
 | Accessibility | Icon buttons lack names; hard-coded colours ignore the theme | 1.7 |
 | Distribution | Exe is not Authenticode-signed (needs a certificate); updates from 1.5.0 use the old unverified updater | when a certificate is available |
 | Code health | Dead code: legacy `ffi/mod.rs` exports, `indexer/`, `watcher/`, Python `nexus_mcp`, Playwright suite, stub ViewModels, `src/Winhance.Infrastructure/Tests` | 1.7 |
@@ -33,38 +34,44 @@ matched what ships.
 - Part B: CI runs the C# tests and a NuGet + RustSec audit; versions are derived instead of pinned.
 - Search: `size:`, `dm:`, `regex:` filters; folder totals; MCP `folder_sizes`; cancel race fixed.
 
-## 1.7.0: a browser people can live in
+## 1.7.0: a browser people can live in (released)
 
-1. Tabs (Ctrl+T / Ctrl+W / Ctrl+Tab) using `TabService` (fix reopen order and session-load history first).
-2. Quick Access sidebar: favorites (`FavoritesService`, one store) and recent / frequent locations.
-3. Breadcrumb address bar with typed-path fallback; Back / Forward / Up.
-4. Sortable columns, quick filter box, hidden-files toggle (fix the secondary-sort bug in `SortingService`).
-5. Preview pane (images, text, code, hex) from `PreviewService`.
-6. Folder-size view in the Space tab from the index (`GetFolderSizesAsync`), with drill-down.
-7. File operations off the UI thread with a busy indicator and visible error messages.
-8. Accessibility names on icon buttons; theme brushes instead of hard-coded colours.
-9. Remove the dead code listed above.
+Forward history, click-to-sort columns, pane filter, hidden-items toggle, folder sizes from the index, Quick Access
+with pinned folders, preview pane, accessible names.
 
-## 1.8.0: live index, deleted files, big copies
+## 1.8.0: the daily-use set (this release)
+
+Ordered by how often people use them (decided 2026-11-29: daily-use features before the live index).
+
+1. Tabs in each pane (Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+Shift+T, middle-click), restored at start-up.
+2. Clickable path bar: each folder opens on click, its arrow lists subfolders, Ctrl+L / Alt+D / F4 to type.
+3. Quick search from any app with a global hotkey (Ctrl+Alt+Space, or the first free fallback).
+4. Copy / move queue: progress, speed, time left, pause, cancel, and Replace / Keep both / Skip on name
+   conflicts (a replaced file goes to the Recycle Bin). New engine `FileTransferService`; the old
+   `OperationQueueService` is not used by the browser.
+5. Undo for everything in the browser (Ctrl+Z): copy, move, paste, rename, new folder, delete (restored from the
+   Recycle Bin). Undo never deletes permanently and keeps anything changed since.
+
+## 1.9.0: live index and space
 
 1. USN journal live updates for whole NTFS drives: FRN column, tombstones, `RwLock`, index format v2 storing the
    last USN per volume; resume on start; the app reloads when the MCP server saves a newer index.
-2. Deleted files still in the MFT: list them (app Forensics tab + read-only MCP tool), with names, original
-   folder, size and deletion likelihood.
+2. Space map (treemap) of a drive or folder from the index, with Recycle Bin actions.
 3. Whole-drive duplicates from the index: group by size, hash only candidates, streaming hasher.
-4. Copy / move queue with progress, cancel, pause and a conflict dialog (`OperationQueueService` fixes).
+4. Cleanup suggestions with a preview: old installers in Downloads, temp and cache folders, large files untouched
+   for a year. Everything goes to the Recycle Bin.
+5. Saved searches pinned in Quick Access.
+6. Context menu: Copy path, Open terminal here, Open in VS Code.
 
-## 1.9.0: compare, sync, automate
+## 2.0.0: recover, compare, content search
 
-1. Folder compare UI (`CompareService`; bounded memory for text diffs).
-2. One-way sync / mirror with a preview of every change; deletions go to the Recycle Bin.
+1. Deleted files still in the MFT: list them (Forensics tab + read-only MCP tool) and recover to a different
+   drive (never to the same volume).
+2. Folder compare UI (`CompareService`; bounded memory for text diffs) and one-way sync with a preview of every
+   change; deletions go to the Recycle Bin.
 3. Watch folders after the safety fixes (no rename loop, Recycle Bin, never run scripts from imported files).
-4. Recover deleted files from the MFT to a different drive (never to the same volume).
-
-## 2.0.0: optional content search
-
-- Tantivy full-text index behind the `fulltext` feature, opt-in per folder, with an MCP tool.
-- Signed binaries if a code-signing certificate is available.
+4. Tantivy full-text index behind the `fulltext` feature, opt-in per folder, with an MCP tool.
+5. Signed binaries if a code-signing certificate is available.
 
 ## How each release is validated
 
