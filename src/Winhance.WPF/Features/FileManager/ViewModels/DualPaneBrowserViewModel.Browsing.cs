@@ -14,6 +14,9 @@ using Winhance.Core.Features.FileManager.Interfaces;
 
 namespace Winhance.WPF.Features.FileManager.ViewModels
 {
+    /// <summary>Items to select again in a pane after its list was rebuilt.</summary>
+    public sealed record PaneSelection(bool IsLeft, IReadOnlyList<FileItemViewModel> Items);
+
     /// <summary>A Quick Access entry: a known folder, a favorite or a drive.</summary>
     /// <remarks>
     /// A class, not a record: WPF keys the accessibility peers of list items by item equality, so a rebuilt list of
@@ -100,6 +103,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private string Header(string column, string label) =>
             SortColumn == column ? $"{label} {(SortAscending ? "▲" : "▼")}" : label;
 
+        /// <summary>Raised after a rebuild kept a multi-selection, so the view can select those rows again.</summary>
+        public event EventHandler<PaneSelection>? SelectionRestored;
+
         /// <summary>Uses a search engine (tests pass one directly; the app gets it from the service provider).</summary>
         public void UseIndexer(INexusIndexerService? indexer) => _indexer = indexer;
 
@@ -133,6 +139,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 {
                     item.FolderSize = null;
                 }
+
+                if (SortColumn == "Size")
+                {
+                    ShowPane(true);
+                    ShowPane(false);
+                }
+
+                UpdatePreview(); // a shown folder total is gone
             }
         }
 
@@ -355,8 +369,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var sorted = ApplySorting(visible).ToList();
 
             // Refilling the list clears its selection, which would make that pane active; keep both as they were.
+            // The selection is matched by path, because a refresh creates new items for the same files.
             var wasLeftActive = IsLeftPaneActive;
-            var selected = isLeft ? SelectedLeftItem : SelectedRightItem;
+            var current = isLeft ? SelectedLeftItem : SelectedRightItem;
+            var selectedPaths = (isLeft ? SelectedLeftItems : SelectedRightItems)
+                .Select(i => i.FullPath)
+                .Prepend(current?.FullPath)
+                .Where(p => !string.IsNullOrEmpty(p))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var restored = new List<FileItemViewModel>();
             _suppressPreview = true;
             try
             {
@@ -366,16 +387,29 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     target.Add(item);
                 }
 
-                if (selected != null && sorted.Contains(selected))
+                // Current item first (it becomes the bound SelectedItem), then the rest of the selection.
+                var focus = current == null ? null : sorted.FirstOrDefault(i => string.Equals(i.FullPath, current.FullPath, StringComparison.OrdinalIgnoreCase));
+                restored.AddRange(sorted.Where(i => !i.IsParentDirectory && selectedPaths.Contains(i.FullPath)));
+                if (focus != null)
                 {
-                    if (isLeft)
-                    {
-                        SelectedLeftItem = selected;
-                    }
-                    else
-                    {
-                        SelectedRightItem = selected;
-                    }
+                    restored.Remove(focus);
+                    restored.Insert(0, focus);
+                }
+
+                if (isLeft)
+                {
+                    SelectedLeftItem = restored.FirstOrDefault();
+                }
+                else
+                {
+                    SelectedRightItem = restored.FirstOrDefault();
+                }
+
+                var selection = isLeft ? SelectedLeftItems : SelectedRightItems;
+                selection.Clear();
+                foreach (var item in restored)
+                {
+                    selection.Add(item);
                 }
 
                 IsLeftPaneActive = wasLeftActive;
@@ -383,6 +417,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             finally
             {
                 _suppressPreview = false;
+            }
+
+            // The list itself only follows SelectedItem; the view adds the rest of a multi-selection back.
+            if (restored.Count > 1)
+            {
+                SelectionRestored?.Invoke(this, new PaneSelection(isLeft, restored));
+            }
+
+            if (isLeft == IsLeftPaneActive)
+            {
+                UpdatePreview(); // the selected item may have been filtered out or replaced
             }
         }
 
@@ -437,6 +482,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 if (SortColumn == "Size")
                 {
                     ShowPane(isLeft);
+                }
+                else if (isLeft == IsLeftPaneActive)
+                {
+                    UpdatePreview(); // a selected folder's total just arrived
                 }
             }
             catch (InvalidOperationException)
