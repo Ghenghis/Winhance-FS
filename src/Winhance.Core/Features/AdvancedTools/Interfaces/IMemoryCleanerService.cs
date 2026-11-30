@@ -232,6 +232,9 @@ public sealed record ProcessEntry(
 
     /// <summary>Whether <see cref="CpuPercent"/> was measured (the process existed for the whole sample).</summary>
     public bool CpuMeasured { get; init; }
+
+    /// <summary>Measured and its CPU time did not grow at all (decided before <see cref="CpuPercent"/> is rounded).</summary>
+    public bool NoCpuUsed { get; init; }
 }
 
 public enum ServiceState
@@ -264,6 +267,12 @@ public sealed record ServiceEntry(
     /// least 15 seconds). A service that has only just started or begun stopping is pending, not stuck.
     /// </summary>
     public bool Stuck { get; init; }
+
+    /// <summary>
+    /// Runs alone in a process of its own (an own-process service, not sharing it): only then can Force Stop end its
+    /// process, so only then does stopping it release that process's memory.
+    /// </summary>
+    public bool OwnProcess { get; init; }
 }
 
 public sealed record ProcessActionResult(bool Succeeded, string Message, ulong FreedBytes = 0);

@@ -103,40 +103,52 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [ObservableProperty]
     private bool _isServicesSection;
 
+    /// <summary>A section opened while something else ran: loaded once, when that finishes ("Processes"/"Services").</summary>
+    private string? _deferredLoad;
+
     partial void OnIsProcessesSectionChanged(bool value)
     {
-        if (value && _processes.Count == 0 && !IsBusy)
+        if (value && _processes.Count == 0)
         {
-            _ = RefreshProcessesAsync();
+            LoadSection("Processes");
         }
     }
 
     partial void OnIsServicesSectionChanged(bool value)
     {
-        if (value && _services.Count == 0 && !IsBusy)
+        if (value && _services.Count == 0)
         {
-            _ = RefreshServicesAsync();
+            LoadSection("Services");
         }
+    }
+
+    private void LoadSection(string section)
+    {
+        if (IsBusy)
+        {
+            _deferredLoad = section;
+            return;
+        }
+
+        _ = section == "Processes" ? RefreshProcessesAsync() : RefreshServicesAsync();
     }
 
     [ObservableProperty]
     private bool _isBusy;
 
-    // A section opened while something else ran is loaded once that finishes.
+    // A section opened while something else ran is loaded once that finishes; the request is used up first, so a
+    // load that fails or finds nothing is not started again (Refresh does that).
     partial void OnIsBusyChanged(bool value)
     {
-        if (value)
+        if (value || _deferredLoad is not { } section)
         {
             return;
         }
 
-        if (IsProcessesSection && _processes.Count == 0)
+        _deferredLoad = null;
+        if ((section == "Processes" && IsProcessesSection) || (section == "Services" && IsServicesSection))
         {
-            _ = RefreshProcessesAsync();
-        }
-        else if (IsServicesSection && _services.Count == 0)
-        {
-            _ = RefreshServicesAsync();
+            _ = section == "Processes" ? RefreshProcessesAsync() : RefreshServicesAsync();
         }
     }
 
@@ -418,8 +430,9 @@ public partial class MemoryCleanerViewModel : ObservableObject
         _timer = null;
         if (!value)
         {
-            // Scans the page started stop when it closes.
+            // Scans the page started stop when it closes, and a section waiting to load is forgotten.
             _pageCts.Cancel();
+            _deferredLoad = null;
         }
         else if (_pageCts.IsCancellationRequested)
         {
@@ -497,8 +510,10 @@ public partial class MemoryCleanerViewModel : ObservableObject
         {
             var processes = _service.GetProcessesAsync(TimeSpan.FromSeconds(1), _pageCts.Token);
             var services = _service.GetServicesAsync(_pageCts.Token);
-            _processes = (await processes).ToList();
-            _services = (await services).ToList();
+            // Both reads finish (and any failure of either is seen) before the lists are replaced together.
+            await Task.WhenAll(processes, services);
+            _processes = processes.Result.ToList();
+            _services = services.Result.ToList();
             Snapshot = _service.GetSnapshot();
             var found = _service.Suggest(Snapshot, _processes, _services);
             Suggestions.Clear();
@@ -597,7 +612,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     {
         try
         {
-            var (ok, message) = await ApplyAsync(row.Suggestion);
+            var (ok, message) = await ApplyAsync(row);
             row.Result = message;
             row.Done = ok;
         }
@@ -619,8 +634,9 @@ public partial class MemoryCleanerViewModel : ObservableObject
 
     private static bool Ends(MemorySuggestion s) => s.Kind is SuggestionKind.EndNotResponding or SuggestionKind.EndSuspended or SuggestionKind.ForceStopService;
 
-    private async Task<(bool Ok, string Message)> ApplyAsync(MemorySuggestion s)
+    private async Task<(bool Ok, string Message)> ApplyAsync(SuggestionRow row)
     {
+        var s = row.Suggestion;
         if (_service == null)
         {
             return (false, "Not available");
@@ -639,34 +655,38 @@ public partial class MemoryCleanerViewModel : ObservableObject
                 return (end.Succeeded, end.Message);
             case SuggestionKind.TrimIdle:
             case SuggestionKind.TrimGroup:
-                ulong freed = 0;
-                var ok = 0;
-                var unknown = 0;
+                // Processes already trimmed by an earlier try are skipped; the suggestion is done when none is left.
+                var known = 0;
                 for (var i = 0; i < s.ProcessIds.Count; i++)
                 {
                     var id = s.ProcessIds[i];
                     if (CreateTimeOf(s, i) is not { } time)
                     {
-                        unknown++; // no recorded identity: left alone
+                        continue; // no recorded identity: left alone
+                    }
+
+                    known++;
+                    if (row.Trimmed.Contains(id))
+                    {
                         continue;
                     }
 
                     var r = await Task.Run(() => _service.TrimProcess(id, time));
                     if (r.Succeeded)
                     {
-                        ok++;
-                        freed += r.FreedBytes;
+                        row.Trimmed.Add(id);
+                        row.TrimmedBytes += r.FreedBytes;
                     }
                 }
 
-                if (unknown == s.ProcessIds.Count)
+                if (known == 0)
                 {
                     return (false, StaleSuggestion);
                 }
 
-                return (ok > 0, ok == s.ProcessIds.Count
-                    ? $"Trimmed {ok} process(es): {Size(freed)} moved out of RAM"
-                    : $"Trimmed {ok} of {s.ProcessIds.Count} process(es): {Size(freed)} moved out of RAM");
+                return (row.Trimmed.Count == known, row.Trimmed.Count == known
+                    ? $"Trimmed {known} process(es): {Size(row.TrimmedBytes)} moved out of RAM"
+                    : $"Trimmed {row.Trimmed.Count} of {known} process(es): {Size(row.TrimmedBytes)} moved out of RAM; try again for the rest");
             case SuggestionKind.ForceStopService:
                 var stop = await _service.StopServiceAsync(s.ServiceName!, force: true);
                 return (stop.Succeeded, stop.Message);
@@ -1145,7 +1165,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
                 _lastAutoClean = when;
             }
 
-            if (root.TryGetProperty("autoThreshold", out var t) && t.TryGetInt32(out var threshold) && threshold is >= 1 and <= 90)
+            if (root.TryGetProperty("autoThreshold", out var t) && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var threshold) && threshold is >= 1 and <= 90)
             {
                 _autoThreshold = threshold;
             }
@@ -1234,6 +1254,11 @@ public partial class SuggestionRow : ObservableObject
     public SuggestionRow(MemorySuggestion suggestion) => Suggestion = suggestion;
 
     public MemorySuggestion Suggestion { get; }
+
+    /// <summary>Processes of a trim suggestion already trimmed (a retry trims only the rest), and what that moved.</summary>
+    public HashSet<int> Trimmed { get; } = new();
+
+    public ulong TrimmedBytes { get; set; }
 
     public string Title => Suggestion.Title;
 

@@ -6,10 +6,12 @@ service list, and a suggestion applied. Only processes and a service the sweep c
 every confirmation is read first and answered Yes only when it names the sweep's own process or service.
 """
 import os
+import shutil
 import subprocess
+import tempfile
 import time
 import uuid
-from typing import Callable, List
+from typing import Any, Callable, List, Protocol
 
 POWERSHELL = os.path.expandvars(r'%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe')
 SC = os.path.expandvars(r'%SystemRoot%\System32\sc.exe')
@@ -50,10 +52,12 @@ def stop(procs: List[subprocess.Popen]) -> None:
             p.kill()
 
 
-def end_test_service_hosts() -> None:
-    """Ends the PING processes the service manager started for the sweep's test service, whatever the UI did."""
-    script = ("$m = (Get-Process services).Id; Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | "
-              "Where-Object { $_.ParentProcessId -eq $m } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+def end_test_service_host(exe: str) -> None:
+    """Ends the sweep's own service host: the process running its uniquely named copy of PING, whatever the UI did.
+    Nothing else is matched, so another program's PING is never touched."""
+    literal = exe.replace("'", "''")  # a PowerShell single-quoted string
+    script = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -eq '{literal}' }} | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
     try:
         subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -67,8 +71,19 @@ def sc(*args: str) -> str:
         return ''
 
 
-def install(e2e) -> List[Callable[[], None]]:
-    ui, check, wait, shot, ps = e2e.ui, e2e.check, e2e.wait, e2e.shot, e2e.ps
+class Harness(Protocol):
+    """What e2e.py passes to install()."""
+    ui: Callable[..., str]
+    check: Callable[..., None]
+    wait: Callable[..., bool]
+    shot: Callable[[str], None]
+    ps: Callable[..., str]
+    SB: str
+
+
+def install(e2e: Any) -> List[Callable[[], None]]:
+    h: Harness = e2e
+    ui, check, wait, shot, ps = h.ui, h.check, h.wait, h.shot, h.ps
 
     def names(prefix: str) -> List[str]:
         return [n for n in ui('names', Value=prefix).splitlines() if n.strip()]
@@ -168,10 +183,15 @@ def install(e2e) -> List[Callable[[], None]]:
             stop(procs)
 
     def memory_services() -> None:
+        # The test service runs a copy of PING under a name of its own, so cleanup can match its host exactly.
         name = 'WfsE2eStuck' + uuid.uuid4().hex[:6]
-        sc('create', name, 'binPath=', f'{PING} -n 300 127.0.0.1', 'start=', 'demand')
-        starter = subprocess.Popen([SC, 'start', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        folder = tempfile.mkdtemp(prefix=name + '-')
+        exe = os.path.join(folder, name + '.exe')
+        shutil.copyfile(PING, exe)
+        sc('create', name, 'binPath=', f'{exe} -n 300 127.0.0.1', 'start=', 'demand')
+        starter = None
         try:
+            starter = subprocess.Popen([SC, 'start', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             ui('radio', Name='Services section'); time.sleep(2)
             wait(lambda: len(rows()) > 0, timeout=30, step=1)
             summary = texts(r'^\d+ of \d+ services; \d+ running')
@@ -192,9 +212,14 @@ def install(e2e) -> List[Callable[[], None]]:
             check('Force Stop ends the stuck service', done and 'STOPPED' in state, (texts('^Force stop') or [''])[0] + ' | ' + state.replace('\n', ' ')[:160])
             combo('Service filter', 'Running')
         finally:
-            stop([starter])
-            end_test_service_hosts()
-            sc('delete', name)
+            try:
+                if starter is not None:
+                    stop([starter])
+                end_test_service_host(exe)
+            finally:
+                deleted = sc('delete', name)
+                check('the test service is removed afterwards', 'SUCCESS' in deleted or 'marked for deletion' in deleted, deleted.strip()[:160])
+                shutil.rmtree(folder, ignore_errors=True)
 
     def memory_suggestions() -> None:
         title = 'wfs-e2e-suggest-' + uuid.uuid4().hex[:8]

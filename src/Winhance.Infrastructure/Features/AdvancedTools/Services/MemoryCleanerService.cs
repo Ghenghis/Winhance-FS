@@ -245,6 +245,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 {
                     CreateTime = p.CreateTime,
                     CpuMeasured = measured,
+                    NoCpuUsed = measured && p.CpuTime == before[(p.Id, p.CreateTime)],
                 });
             }
 
@@ -535,7 +536,8 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             }
 
             // Priority goes with throttling: on, to idle (remembering the priority it had); off, back to that priority.
-            var priority = on ? IdlePriorityClass : PriorPriority.TryRemove(key, out var saved) ? saved : NormalPriorityClass;
+            // The saved priority is only read here; it is forgotten once turning off has fully succeeded.
+            var priority = on ? IdlePriorityClass : PriorPriority.TryGetValue(key, out var saved) ? saved : NormalPriorityClass;
             if (!on && prior != IdlePriorityClass)
             {
                 priority = prior; // changed since by someone else: leave it
@@ -548,9 +550,14 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"Could not change its priority: {error}");
             }
 
-            if (on && prior != 0 && prior != IdlePriorityClass)
+            if (on && prior != 0)
             {
-                PriorPriority[key] = prior;
+                // The first priority seen is the original one (Idle included); turning it on twice keeps it.
+                PriorPriority.TryAdd(key, prior);
+            }
+            else if (!on)
+            {
+                PriorPriority.TryRemove(key, out _);
             }
 
             return new ProcessActionResult(true, on ? "Efficiency mode on" : "Efficiency mode off");
@@ -572,26 +579,50 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         return SetProcessInformation(h, ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<PowerThrottlingState>());
     }
 
-    /// <summary>The process that owns the desktop (taskbar and desktop window), or 0 when there is none.</summary>
-    private static int ShellProcess()
+    /// <summary>
+    /// The process that owns the desktop (taskbar and desktop window) with its start time, or (0, 0) when there is
+    /// none. The start time is read while the desktop window still belongs to that process, so the restart ends that
+    /// process and no other that might reuse its ID.
+    /// </summary>
+    private static (int Pid, long Created) ShellProcess()
     {
         var shell = GetShellWindow();
         if (shell == IntPtr.Zero)
         {
-            return 0;
+            return (0, 0);
         }
 
         GetWindowThreadProcessId(shell, out var pid);
-        return pid;
+        var h = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (h == IntPtr.Zero)
+        {
+            return (0, 0);
+        }
+
+        try
+        {
+            if (!GetProcessTimes(h, out var created, out _, out _, out _))
+            {
+                return (0, 0);
+            }
+
+            // Still the shell after the handle was opened: the start time belongs to it.
+            GetWindowThreadProcessId(GetShellWindow(), out var again);
+            return again == pid ? (pid, created) : (0, 0);
+        }
+        finally
+        {
+            CloseHandle(h);
+        }
     }
 
     public async Task<ProcessActionResult> RestartExplorerAsync(CancellationToken cancellationToken = default)
     {
         // The desktop shell, not any Explorer folder window, is what is restarted and then looked for.
         var old = ShellProcess();
-        if (old != 0)
+        if (old.Pid != 0)
         {
-            var (ok, message) = await Task.Run(() => Terminate(old), cancellationToken).ConfigureAwait(false);
+            var (ok, message) = await Task.Run(() => Terminate(old.Pid, old.Created), cancellationToken).ConfigureAwait(false);
             if (!ok)
             {
                 return new ProcessActionResult(false, $"Explorer could not be ended: {message}");
@@ -604,7 +635,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             {
                 await Task.Delay(250, cancellationToken).ConfigureAwait(false);
                 var now = ShellProcess();
-                if (now != 0 && now != old)
+                if (now.Pid != 0 && now != old)
                 {
                     return true;
                 }
@@ -736,6 +767,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                     description)
                 {
                     Stuck = IsPending(s.Status) && StuckFor(s.Name, s.Status, now),
+                    OwnProcess = (s.Status.ServiceType & 0x10) != 0 && (s.Status.ServiceType & 0x20) == 0,
                 });
             }
 
@@ -876,6 +908,15 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             }
 
             var pending = (ServiceState)status.CurrentState is ServiceState.StartPending or ServiceState.StopPending or ServiceState.ContinuePending or ServiceState.PausePending;
+
+            // Bind the host now, before the stop request, while the service runs and Windows' process ID is reliable
+            // (it is not while starting or stopping). Force stop later ends only this verified process.
+            (int Pid, long Created)? host = null;
+            if (force && !pending && status.ProcessId != 0)
+            {
+                host = VerifiedHost(scm, name, (int)status.ProcessId);
+            }
+
             if ((ServiceState)status.CurrentState != ServiceState.StopPending)
             {
                 if (!ControlService(svc, 1 /* SERVICE_CONTROL_STOP */, out _))
@@ -933,30 +974,46 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"{name} runs in a process that can host other services; ending it could stop those too, so nothing was ended");
             }
 
-            var pid = (int)status.ProcessId;
-            if (pid == 0)
+            var reported = (int)status.ProcessId;
+            if (host is { } bound && reported != 0 && reported != bound.Pid)
             {
-                if ((ServiceState)status.CurrentState != ServiceState.StartPending)
-                {
-                    return new ProcessActionResult(false, $"{name}: Windows reports no process for it; nothing was ended");
-                }
+                return new ProcessActionResult(false, $"{name}: Windows now reports another process for it; nothing was ended");
+            }
 
-                // A service stuck starting has no process ID yet (it never checked in with the service manager):
-                // find the one child of services.exe that runs the service's program and hosts no service.
-                pid = StartingProcess(scm, name, out var why);
-                if (pid == 0)
+            if (host == null)
+            {
+                // Not bound while running (it was already starting or stopping): the reported ID is not reliable, so it
+                // counts only when the process provably is this service's host.
+                if (reported != 0)
                 {
-                    return new ProcessActionResult(false, $"{name}: {why}; nothing was ended");
+                    host = VerifiedHost(scm, name, reported);
+                }
+                else if ((ServiceState)status.CurrentState == ServiceState.StartPending)
+                {
+                    // Stuck starting, no ID yet (it never checked in): the one child of services.exe running its program.
+                    var starting = StartingProcess(scm, name, out var why);
+                    if (starting == 0)
+                    {
+                        return new ProcessActionResult(false, $"{name}: {why}; nothing was ended");
+                    }
+
+                    host = VerifiedHost(scm, name, starting);
                 }
             }
 
+            if (host is not { } target)
+            {
+                return new ProcessActionResult(false, $"{name}: its process could not be verified as this service's own, so nothing was ended (Stop still asks it to stop)");
+            }
+
+            var pid = target.Pid;
             var sharing = EnumServices(scm).Where(s => s.Status.ProcessId == (uint)pid && s.Name != name).Select(s => s.Name).ToList();
             if (sharing.Count > 0)
             {
                 return new ProcessActionResult(false, $"{name} shares its process with {string.Join(", ", sharing.Take(5))}; ending it would stop those too");
             }
 
-            var (ok, message) = Terminate(pid);
+            var (ok, message) = Terminate(pid, target.Created);
             if (!ok)
             {
                 return new ProcessActionResult(false, $"{name}: its process could not be ended ({message})");
@@ -971,6 +1028,29 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             CloseServiceHandle(svc);
             CloseServiceHandle(scm);
         }
+    }
+
+    /// <summary>
+    /// A process verified as a service's own host: started by the service manager (a child of services.exe) and running
+    /// the service's own program. Returns its ID and start time (which ending it checks again), or null.
+    /// </summary>
+    private static (int Pid, long Created)? VerifiedHost(IntPtr scm, string name, int pid)
+    {
+        var exe = ServiceProgram(scm, name);
+        if (exe == null || pid <= 4)
+        {
+            return null;
+        }
+
+        var all = ReadProcesses();
+        var manager = all.FirstOrDefault(p => p.Name.Equals("services.exe", StringComparison.OrdinalIgnoreCase));
+        var process = all.FirstOrDefault(p => p.Id == pid);
+        if (manager == null || process == null || process.ParentId != manager.Id || process.CreateTime < manager.CreateTime)
+        {
+            return null;
+        }
+
+        return string.Equals(Inspect(pid).Path, exe, StringComparison.OrdinalIgnoreCase) ? (pid, process.CreateTime) : null;
     }
 
     /// <summary>The process of a service that is starting but has not reported its process ID, or 0 with a reason.</summary>
@@ -1170,7 +1250,7 @@ public static class MemoryAdvisor
         }
 
         var idle = processes
-            .Where(p => !p.HasWindow && p.SessionId > 0 && !p.Critical && !p.Suspended && p.CpuMeasured && p.CpuPercent == 0 && p.Services.Count == 0 && p.WorkingSet >= IdleTrimThreshold)
+            .Where(p => !p.HasWindow && p.SessionId > 0 && !p.Critical && !p.Suspended && p.NoCpuUsed && p.Services.Count == 0 && p.WorkingSet >= IdleTrimThreshold)
             .ToList();
         foreach (var p in idle)
         {
@@ -1197,7 +1277,9 @@ public static class MemoryAdvisor
             }
         }
 
-        foreach (var s in services.Where(s => s.Stuck))
+        // Force Stop can end only an own-process service's host; a stuck shared-host service is not suggested, since
+        // its host's memory would not be released.
+        foreach (var s in services.Where(s => s.Stuck && s.OwnProcess && !s.SharedProcess))
         {
             list.Add(new MemorySuggestion(SuggestionKind.ForceStopService, $"Force stop {s.DisplayName} ({StateText(s.State)})",
                 s.SharedProcess ? "It shares its process with other services, so only a normal stop is tried." : $"Its process holds {Format(s.HostMemory)}.",
