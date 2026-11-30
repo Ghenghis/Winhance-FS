@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.7.0] - Unreleased
+
+File Browser upgrade (part C of `docs/REVIEW-2026-11-29-v1.6.0.md`, see `docs/ROADMAP.md`).
+
+### Added
+- **Forward** button and history per pane; Alt+Left / Alt+Right / Alt+Up.
+- **Click a column header to sort** (Name, Size, Modified); click again to reverse. Sizes and dates sort largest /
+  newest first on the first click; the header shows the direction.
+- **Filter the active pane** (Ctrl+F): names containing the text, or `*` / `?` patterns; Esc clears, Down moves
+  into the list.
+- **Hidden items** toggle (Ctrl+H); hidden files are shown dimmed.
+- **Folder sizes in the browser** from the search index (when it covers the folder), also used when sorting by size.
+- **Quick Access** list: Home, Desktop, Documents, Downloads, Pictures, Music, Videos, pinned folders and drives;
+  **Pin / unpin folder** (Ctrl+D) uses the favorites service.
+- **Preview pane** (Alt+P): pictures, text and code (first 64 KB), folder totals.
+- Accessible names on the icon buttons and lists; the status line is announced to screen readers.
+
+### Fixed
+- Re-sorting or refreshing a pane no longer switches the active pane or loses the selection.
+- A folder that cannot be opened now says why in the status bar instead of showing an empty list.
+
 ## [1.6.0] - 2026-11-29
 
 Safety and release-pipeline work from the end-to-end review in `docs/REVIEW-2026-11-29-v1.6.0.md`, plus search

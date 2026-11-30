@@ -59,6 +59,36 @@ namespace Winhance.WPF.Features.FileManager.Views
                 PromptRename();
                 e.Handled = true;
             }
+            else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                // Ctrl+F: filter the active pane.
+                ActivatePane(sender);
+                FilterBox.Focus();
+                FilterBox.SelectAll();
+                e.Handled = true;
+            }
+        }
+
+        private void FilterBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && DataContext is ViewModels.DualPaneBrowserViewModel vm)
+            {
+                vm.PaneFilter = string.Empty;
+                (vm.IsLeftPaneActive ? LeftPaneList : RightPaneList).Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Down && DataContext is ViewModels.DualPaneBrowserViewModel vm2)
+            {
+                // Down arrow moves into the filtered list.
+                var list = vm2.IsLeftPaneActive ? LeftPaneList : RightPaneList;
+                if (list.Items.Count > 0)
+                {
+                    list.SelectedIndex = Math.Min(list.Items.Count - 1, list.Items[0] is ViewModels.FileItemViewModel { IsParentDirectory: true } ? 1 : 0);
+                    (list.ItemContainerGenerator.ContainerFromIndex(list.SelectedIndex) as UIElement)?.Focus();
+                }
+
+                e.Handled = true;
+            }
         }
 
         private void Rename_Click(object sender, RoutedEventArgs e) => PromptRename();

@@ -97,14 +97,24 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         partial void OnSelectedLeftItemChanged(FileItemViewModel? value)
         {
-            IsLeftPaneActive = true;
+            if (!_suppressPreview)
+            {
+                IsLeftPaneActive = true;
+            }
+
             SyncSingleSelection(SelectedLeftItems, value);
+            UpdatePreview();
         }
 
         partial void OnSelectedRightItemChanged(FileItemViewModel? value)
         {
-            IsLeftPaneActive = false;
+            if (!_suppressPreview)
+            {
+                IsLeftPaneActive = false;
+            }
+
             SyncSingleSelection(SelectedRightItems, value);
+            UpdatePreview();
         }
 
         private static void SyncSingleSelection(ObservableCollection<FileItemViewModel> selectedItems, FileItemViewModel? selectedItem)
@@ -597,8 +607,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     ? items.OrderBy(i => i.Name, NaturalStringComparer.Instance)
                     : items.OrderByDescending(i => i.Name, NaturalStringComparer.Instance),
                 "Size" => SortAscending
-                    ? items.OrderBy(i => i.Size)
-                    : items.OrderByDescending(i => i.Size),
+                    ? items.OrderBy(i => i.FolderSize ?? i.Size).ThenBy(i => i.Name, NaturalStringComparer.Instance)
+                    : items.OrderByDescending(i => i.FolderSize ?? i.Size).ThenBy(i => i.Name, NaturalStringComparer.Instance),
                 "Type" => SortAscending
                     ? items.OrderBy(i => i.Extension, StringComparer.OrdinalIgnoreCase)
                     : items.OrderByDescending(i => i.Extension, StringComparer.OrdinalIgnoreCase),
@@ -628,6 +638,19 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private async Task InitializeAsync()
         {
             await LoadDrivesAsync();
+            if (_favoritesService != null)
+            {
+                try
+                {
+                    await _favoritesService.LoadAsync();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    StatusMessage = $"Favorites could not be loaded: {ex.Message}";
+                }
+            }
+
+            BuildQuickAccess();
             await RefreshAsync();
         }
 
@@ -725,6 +748,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                             Size = entry.Size,
                             LastModified = entry.DateModified,
                             Extension = entry.Extension,
+                            Attributes = entry.Attributes,
+                            IsHidden = (entry.Attributes & FileAttributes.Hidden) != 0,
+                            IsSystem = (entry.Attributes & FileAttributes.System) != 0,
                         });
                     }
                 }
@@ -782,23 +808,25 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     }
                 }
 
-                // Apply sorting (FM-029 to FM-036) and replace entire collection for instant UI update
-                var sortedItems = ApplySorting(tempItems);
-                items.Clear();
-                foreach (var item in sortedItems)
+                if (!Directory.Exists(path))
                 {
-                    items.Add(item);
+                    StatusMessage = $"Folder not found: {path}";
                 }
+
+                // Hidden-files setting, filter and sort order are applied by ShowPane.
+                SetPaneContents(isLeftPane, tempItems);
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error loading {path}: {ex.Message}");
+                // Shown to the user instead of leaving an empty pane without explanation.
+                StatusMessage = $"Could not open {path}: {ex.Message}";
             }
         }
 
         [RelayCommand]
         private async Task NavigateLeftAsync(string path)
         {
+            LeftForwardHistory.Clear();
             LeftPathHistory.Push(LeftPanePath);
             LeftPanePath = path;
             await LoadLeftPaneAsync();
@@ -807,6 +835,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private async Task NavigateRightAsync(string path)
         {
+            RightForwardHistory.Clear();
             RightPathHistory.Push(RightPanePath);
             RightPanePath = path;
             await LoadRightPaneAsync();
@@ -838,6 +867,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (LeftPathHistory.Count > 0)
             {
                 var previousPath = LeftPathHistory.Pop();
+                LeftForwardHistory.Push(LeftPanePath);
                 LeftPanePath = previousPath;
                 await LoadLeftPaneAsync();
             }
@@ -849,6 +879,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (RightPathHistory.Count > 0)
             {
                 var previousPath = RightPathHistory.Pop();
+                RightForwardHistory.Push(RightPanePath);
                 RightPanePath = previousPath;
                 await LoadRightPaneAsync();
             }
