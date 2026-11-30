@@ -48,12 +48,34 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private ObservableCollection<TreeMapItem> _treeMapItems = new();
 
-        /// <summary>Shows the cleanup suggestions instead of the drive analysis.</summary>
+        /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup" or "Map".</summary>
         [ObservableProperty]
-        private bool _showCleanup;
+        [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap))]
+        private string _mode = "Analyze";
+
+        public bool ShowAnalyze => Mode == "Analyze";
+
+        public bool ShowCleanup => Mode == "Cleanup";
+
+        public bool ShowSpaceMap => Mode == "Map";
 
         /// <summary>Gets or sets the cleanup suggestions (1.9.0).</summary>
         public CleanupViewModel? Cleanup { get; set; }
+
+        /// <summary>Gets or sets the space map (1.9.0).</summary>
+        public SpaceMapViewModel? SpaceMap { get; set; }
+
+        [RelayCommand]
+        private void SetMode(string? mode) => Mode = mode is "Cleanup" or "Map" ? mode : "Analyze";
+
+        partial void OnModeChanged(string value)
+        {
+            // The map loads the indexed drives the first time it is shown.
+            if (value == "Map" && SpaceMap is { Items.Count: 0, IsBusy: false })
+            {
+                _ = SpaceMap.ShowTopCommand.ExecuteAsync(null);
+            }
+        }
 
         public SpaceRecoveryViewModel()
         {

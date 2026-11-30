@@ -144,23 +144,27 @@ namespace Winhance.WPF.Features.FileManager.Controls
             var currentBounds = bounds;
             int colorIndex = 0;
 
+            // Each row takes its share of the space that is still free, so its share is of what is left to place.
+            var left = (double)totalSize;
+
             while (remaining.Count > 0)
             {
                 var item = remaining[0];
                 remaining.RemoveAt(0);
 
                 var testRow = new List<TreeMapItem>(currentRow) { item };
-                var rowSize = testRow.Sum(i => i.Size);
-                var rowRatio = (double)rowSize / totalSize;
+                var rowRatio = testRow.Sum(i => i.Size) / left;
 
-                if (currentRow.Count == 0 || GetWorstRatio(testRow, currentBounds, rowRatio) <= GetWorstRatio(currentRow, currentBounds, (double)currentRow.Sum(i => i.Size) / totalSize))
+                if (currentRow.Count == 0 || GetWorstRatio(testRow, currentBounds, rowRatio) <= GetWorstRatio(currentRow, currentBounds, currentRow.Sum(i => i.Size) / left))
                 {
                     currentRow.Add(item);
                 }
                 else
                 {
-                    var rowBounds = LayoutRow(currentRow, currentBounds, (double)currentRow.Sum(i => i.Size) / totalSize, ref colorIndex);
+                    var rowSize = currentRow.Sum(i => i.Size);
+                    var rowBounds = LayoutRow(currentRow, currentBounds, rowSize / left, ref colorIndex);
                     currentBounds = GetRemainingBounds(currentBounds, rowBounds);
+                    left -= rowSize;
                     currentRow.Clear();
                     currentRow.Add(item);
                 }
@@ -168,7 +172,7 @@ namespace Winhance.WPF.Features.FileManager.Controls
 
             if (currentRow.Count > 0)
             {
-                LayoutRow(currentRow, currentBounds, (double)currentRow.Sum(i => i.Size) / totalSize, ref colorIndex);
+                LayoutRow(currentRow, currentBounds, Math.Min(1.0, currentRow.Sum(i => i.Size) / left), ref colorIndex);
             }
         }
 
@@ -335,5 +339,10 @@ namespace Winhance.WPF.Features.FileManager.Controls
         public int ItemCount { get; set; }
         public string Category { get; set; } = string.Empty;
         public bool IsDirectory { get; set; }
+
+        /// <summary>Gets the size for display ("1.5 GB").</summary>
+        public string SizeDisplay => ViewModels.FileItemViewModel.FormatBytes(Size);
+
+        public override string ToString() => Name;
     }
 }

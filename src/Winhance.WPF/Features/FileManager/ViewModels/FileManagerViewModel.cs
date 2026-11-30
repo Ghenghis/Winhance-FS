@@ -112,6 +112,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     _serviceProvider?.GetService<ICleanupAdvisor>(),
                     _serviceProvider?.GetService<IFileTransferService>(),
                     _serviceProvider?.GetService<IFileUndoService>()),
+                SpaceMap = new SpaceMapViewModel(
+                    _nexusIndexer,
+                    _serviceProvider?.GetService<IFileTransferService>(),
+                    _serviceProvider?.GetService<IFileUndoService>()),
             };
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
             DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>());

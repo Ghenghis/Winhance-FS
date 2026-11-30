@@ -25,13 +25,15 @@
 
     <!-- 1.9.0: drive analysis or cleanup suggestions -->
     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
-      <RadioButton Content="Analyze drive" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowCleanup, Converter={StaticResource InverseBooleanConverter}}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Analyze drive" />
-      <RadioButton Content="Cleanup suggestions" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowCleanup}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Cleanup suggestions" />
+      <RadioButton Content="Analyze drive" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowAnalyze, Mode=OneWay}" Command="{Binding SetModeCommand}" CommandParameter="Analyze" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Analyze drive" />
+      <RadioButton Content="Cleanup suggestions" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowCleanup, Mode=OneWay}" Command="{Binding SetModeCommand}" CommandParameter="Cleanup" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Cleanup suggestions" />
+      <RadioButton Content="Space map" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowSpaceMap, Mode=OneWay}" Command="{Binding SetModeCommand}" CommandParameter="Map" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Space map" />
     </StackPanel>
 
     <views:CleanupView Grid.Row="1" DataContext="{Binding Cleanup}" Visibility="{Binding DataContext.ShowCleanup, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:SpaceMapView Grid.Row="1" DataContext="{Binding SpaceMap}" Visibility="{Binding DataContext.ShowSpaceMap, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
-  <Grid Grid.Row="1" Visibility="{Binding ShowCleanup, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+  <Grid Grid.Row="1" Visibility="{Binding ShowAnalyze, Converter={StaticResource BooleanToVisibilityConverter}}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="200" />
