@@ -188,11 +188,21 @@ A dual-pane browser in the **File Manager** section of Winhance.
 | New folder | **Ctrl+Shift+N** |
 | Refresh | **Ctrl+R** |
 | Properties | **Alt+Enter** |
+| Undo the last copy, move, paste, rename, new folder or delete | **Ctrl+Z** or the **Undo** button (its tooltip says what it undoes) |
+| Tabs | **Ctrl+T** new, **Ctrl+W** close (or middle-click), **Ctrl+Tab** / **Ctrl+Shift+Tab** switch, **Ctrl+Shift+T** reopen; restored at start-up |
+| Path bar | Click a folder to open it, its **›** to pick a subfolder; **Ctrl+L** / **Alt+D** / **F4** to type a path |
+| Back / Forward / Up | **Alt+Left** / **Alt+Right** / **Alt+Up** |
+| Filter the pane, hidden items, preview | **Ctrl+F**, **Ctrl+H**, **Alt+P** |
 | Everything above | Right-click menu |
 
-Multi-select with **Ctrl**/**Shift**. Name conflicts never overwrite: a copy becomes `name (1).ext`.
-Pasting a folder into itself is refused, and moving a folder to another drive copies first and removes the
-source only after the copy completes.
+Multi-select with **Ctrl**/**Shift**. Copies and moves run in the **Transfers** panel with progress, pause and
+cancel. When a name already exists you choose **Replace** (the old file goes to the Recycle Bin), **Keep both**
+(`name (1).ext`) or **Skip**; nothing is ever overwritten in place. Pasting a folder into itself is refused, and
+moving a folder to another drive copies first and removes the source only after the copy is verified.
+
+**Quick search from any app:** press **Ctrl+Alt+Space** (if another program owns it, Win+Alt+Space or
+Ctrl+Alt+Shift+F; the File Browser shows which) and type part of a name. Enter opens, Ctrl+Enter shows it in
+Explorer. It uses the saved search index (Search tab, Build Index).
 
 ---
 

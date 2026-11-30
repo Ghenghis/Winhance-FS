@@ -35,6 +35,7 @@ namespace Winhance.WPF
     public partial class App : Application
     {
         private IHost? _host;
+        private Features.FileManager.Services.QuickSearchHotkey? _quickSearchHotkey;
         private BackupResult? _backupResult;
         private ScriptMigrationResult? _migrationResult;
         private Mutex? _singleInstanceMutex;
@@ -222,6 +223,7 @@ namespace Winhance.WPF
         {
             try
             {
+                _quickSearchHotkey?.Dispose();
                 if (_host != null)
                 {
                     // Dispose of the ThemeManager to clean up event subscriptions
@@ -500,6 +502,14 @@ namespace Winhance.WPF
 
             mainWindow.Show();
             LogStartupMessage("Main window shown");
+
+            // A global hotkey (Ctrl+Alt+Space, or a fallback) opens quick file-name search from any app.
+            _quickSearchHotkey = Features.FileManager.Services.QuickSearchHotkey.Register(
+                mainWindow,
+                () => new Features.FileManager.Views.QuickSearchWindow(
+                    new Features.FileManager.ViewModels.QuickSearchViewModel(
+                        _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>())),
+                _host.Services.GetService<ILogService>());
         }
 
         private static void CloseLoadingWindow(LoadingWindow? loadingWindow)

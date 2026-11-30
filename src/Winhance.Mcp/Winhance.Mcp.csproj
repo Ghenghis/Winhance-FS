@@ -10,9 +10,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Winhance-FS-MCP</AssemblyName>
     <RootNamespace>Winhance.Mcp</RootNamespace>
-    <Version>1.7.0</Version>
-    <FileVersion>1.7.0.0</FileVersion>
-    <AssemblyVersion>1.7.0.0</AssemblyVersion>
+    <Version>1.8.0</Version>
+    <FileVersion>1.8.0.0</FileVersion>
+    <AssemblyVersion>1.8.0.0</AssemblyVersion>
     <Company>Ghenghis</Company>
     <Product>Winhance-FS MCP Server</Product>
     <Copyright>Copyright © 2026 Ghenghis</Copyright>

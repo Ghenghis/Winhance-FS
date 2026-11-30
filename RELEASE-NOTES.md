@@ -1,5 +1,21 @@
 # Winhance-FS Release Notes
 
+## Version 1.8.0 - November 30, 2026
+
+The features you use every day.
+
+- **Tabs** in each pane (Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+Shift+T), reopened where you left off.
+- **Clickable path bar**: click a folder to jump there, or its arrow to pick a subfolder.
+- **Quick search from anywhere**: press Ctrl+Alt+Space (the File Browser shows the hotkey if that one is taken)
+  and type part of a file name.
+- **Copies you can follow**: a transfers panel with progress, pause and cancel, and a clear Replace / Keep both /
+  Skip choice when a name already exists.
+- **Undo for everything** (Ctrl+Z): copy, move, paste, rename, new folder and delete.
+- **Undo that never takes the wrong thing**: it only removes copies that are exactly what was copied, only
+  restores the exact item it deleted, and keeps (and tells you about) anything that changed since.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#180---2026-11-30).
+
 ## Version 1.7.0 - November 29, 2026
 
 A File Browser upgrade.

@@ -4,11 +4,73 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
-  xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:DualPaneBrowserViewModel}" mc:Ignorable="d">
+  xmlns:services="clr-namespace:Winhance.WPF.Features.FileManager.Services"
+  xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:DualPaneBrowserViewModel}" mc:Ignorable="d" PreviewKeyDown="View_PreviewKeyDown">
+
+  <UserControl.Resources>
+    <!-- Tabs: a list of folder tabs per pane, drawn as tabs. -->
+    <Style x:Key="PaneTabStrip" TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ItemsPanel">
+        <Setter.Value>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title, StringFormat='Tab {0}'}" />
+            <Setter Property="ToolTip" Value="{Binding Path}" />
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border x:Name="Bd" Margin="0,0,3,2" Padding="8,2,3,2" CornerRadius="6,6,0,0" Background="{DynamicResource MainContainerBorderBrush}" BorderThickness="0,0,0,2" BorderBrush="Transparent">
+                    <Border.InputBindings>
+                      <MouseBinding MouseAction="MiddleClick" Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                    </Border.InputBindings>
+                    <StackPanel Orientation="Horizontal">
+                      <iconPacks:PackIconMaterial Kind="Folder" Width="12" Height="12" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                      <TextBlock Text="{Binding Title}" Margin="5,0,4,0" MaxWidth="150" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                      <Button Width="18" Height="18" Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="Close tab (Ctrl+W, or middle-click the tab)" AutomationProperties.Name="Close tab">
+                        <iconPacks:PackIconMaterial Kind="Close" Width="8" Height="8" />
+                      </Button>
+                    </StackPanel>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CardBackground}" />
+                      <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </Style>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- Path bar: each folder opens on click; the arrow after it lists its subfolders. -->
+    <DataTemplate x:Key="CrumbTemplate">
+      <StackPanel Orientation="Horizontal">
+        <Button Height="24" Command="{Binding DataContext.NavigateCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}">
+          <TextBlock Text="{Binding Name}" Margin="5,0" FontSize="13" VerticalAlignment="Center" />
+        </Button>
+        <Button Width="16" Height="24" Click="CrumbChevron_Click" Tag="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Name, StringFormat='Folders in {0}'}" AutomationProperties.Name="{Binding Name, StringFormat='Folders in {0}'}">
+          <TextBlock Text="&#x203A;" FontSize="14" Foreground="{DynamicResource SubTextColor}" />
+        </Button>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
 
   <!--
     Element order matters for UI Automation tests (tests/e2e): the left path box must stay the first edit box of the
-    view and the left file list the first list. New controls (Quick Access, preview, options bar) come after both
+    view and the left file list the first list (tabs and path-bar buttons contain neither, so they may come first). New controls (Quick Access, preview, options bar) come after both
     panes in the markup and are placed with Grid.Row / Grid.Column.
   -->
   <DockPanel>
@@ -18,6 +80,7 @@
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
   <Grid Grid.Row="0">
@@ -46,11 +109,20 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- Left Pane Tabs -->
+        <DockPanel Grid.Row="0" Margin="6,4,6,0">
+          <Button DockPanel.Dock="Right" Width="26" Height="24" Margin="4,0,0,2" VerticalAlignment="Bottom" Command="{Binding NewTabCommand}" CommandParameter="Left" Style="{DynamicResource IconButtonStyle}" ToolTip="New tab (Ctrl+T)" AutomationProperties.Name="New tab">
+            <iconPacks:PackIconMaterial Kind="Plus" Width="12" Height="12" />
+          </Button>
+          <ListBox ItemsSource="{Binding LeftTabs}" SelectedItem="{Binding SelectedLeftTab}" Style="{StaticResource PaneTabStrip}" AutomationProperties.Name="Left pane tabs" />
+        </DockPanel>
+
         <!-- Left Pane Toolbar -->
-        <Border Grid.Row="0" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8,8,0,0" Padding="8">
+        <Border Grid.Row="1" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8,8,0,0" Padding="8">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto" />
@@ -73,16 +145,52 @@
               <iconPacks:PackIconMaterial Kind="Refresh" Width="16" Height="16" />
             </Button>
 
-            <TextBox Grid.Column="4" Text="{Binding LeftPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter" AutomationProperties.Name="Left pane path">
-              <TextBox.InputBindings>
-                <KeyBinding Key="Enter" Command="{Binding LoadLeftPaneCommand}" />
-              </TextBox.InputBindings>
-            </TextBox>
+            <!-- Path: the clickable path bar covers the path box until the box has the keyboard focus. -->
+            <Grid Grid.Column="4" Margin="8,0,0,0">
+              <TextBox x:Name="LeftPathBox" Text="{Binding LeftPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter (Ctrl+L)" AutomationProperties.Name="Left pane path" KeyDown="PathBox_KeyDown">
+                <TextBox.InputBindings>
+                  <KeyBinding Key="Enter" Command="{Binding LoadLeftPaneCommand}" />
+                </TextBox.InputBindings>
+                <TextBox.Style>
+                  <!-- The text is hidden while the path bar is shown on top of it (the card background is see-through). -->
+                  <Style TargetType="TextBox">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Visibility, ElementName=LeftCrumbBar}" Value="Visible">
+                        <Setter Property="Opacity" Value="0" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBox.Style>
+              </TextBox>
+              <!-- Long paths keep their last folders in view: the bar clips and right-aligns them (no scroll viewer,
+                   which would hide the buttons from screen readers). -->
+              <Border x:Name="LeftCrumbBar" Tag="Left" Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Cursor="IBeam" ClipToBounds="True" PreviewMouseLeftButtonDown="CrumbBar_PreviewMouseLeftButtonDown" SizeChanged="CrumbBar_SizeChanged">
+                <Border.Style>
+                  <Style TargetType="Border">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=LeftPathBox}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding LeftCrumbs.Count}" Value="0">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
+                <ItemsControl ItemsSource="{Binding LeftCrumbs}" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </Border>
+            </Grid>
           </Grid>
         </Border>
 
         <!-- Drive Selector -->
-        <Border Grid.Row="1" Background="{DynamicResource CardBackground}" Padding="8,4">
+        <Border Grid.Row="2" Background="{DynamicResource CardBackground}" Padding="8,4">
           <ItemsControl ItemsSource="{Binding Drives}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -98,7 +206,7 @@
         </Border>
 
         <!-- File List -->
-        <ListView x:Name="LeftPaneList" Grid.Row="2" ItemsSource="{Binding LeftPaneItems}" SelectedItem="{Binding SelectedLeftItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Left pane files">
+        <ListView x:Name="LeftPaneList" Grid.Row="3" ItemsSource="{Binding LeftPaneItems}" SelectedItem="{Binding SelectedLeftItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Left pane files">
           <ListView.InputBindings>
               <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedLeftItem}" />
               <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedLeftItem}" />
@@ -122,6 +230,9 @@
             <ListView.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Open" InputGestureText="Enter" Command="{Binding PlacementTarget.DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Open in new tab" Command="{Binding PlacementTarget.DataContext.OpenInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <Separator />
+                <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Command="{Binding PlacementTarget.DataContext.UndoLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{Binding PlacementTarget.DataContext.UndoToolTip, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
                 <MenuItem Header="Cut" InputGestureText="Ctrl+X" Command="{Binding PlacementTarget.DataContext.CutToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Copy" InputGestureText="Ctrl+C" Command="{Binding PlacementTarget.DataContext.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
@@ -205,11 +316,20 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
+        <!-- Right Pane Tabs -->
+        <DockPanel Grid.Row="0" Margin="6,4,6,0">
+          <Button DockPanel.Dock="Right" Width="26" Height="24" Margin="4,0,0,2" VerticalAlignment="Bottom" Command="{Binding NewTabCommand}" CommandParameter="Right" Style="{DynamicResource IconButtonStyle}" ToolTip="New tab (Ctrl+T)" AutomationProperties.Name="New tab">
+            <iconPacks:PackIconMaterial Kind="Plus" Width="12" Height="12" />
+          </Button>
+          <ListBox ItemsSource="{Binding RightTabs}" SelectedItem="{Binding SelectedRightTab}" Style="{StaticResource PaneTabStrip}" AutomationProperties.Name="Right pane tabs" />
+        </DockPanel>
+
         <!-- Right Pane Toolbar -->
-        <Border Grid.Row="0" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8,8,0,0" Padding="8">
+        <Border Grid.Row="1" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8,8,0,0" Padding="8">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto" />
@@ -232,16 +352,52 @@
               <iconPacks:PackIconMaterial Kind="Refresh" Width="16" Height="16" />
             </Button>
 
-            <TextBox Grid.Column="4" Text="{Binding RightPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="8,0,0,0" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter" AutomationProperties.Name="Right pane path">
-              <TextBox.InputBindings>
-                <KeyBinding Key="Enter" Command="{Binding LoadRightPaneCommand}" />
-              </TextBox.InputBindings>
-            </TextBox>
+            <!-- Path: the clickable path bar covers the path box until the box has the keyboard focus. -->
+            <Grid Grid.Column="4" Margin="8,0,0,0">
+              <TextBox x:Name="RightPathBox" Text="{Binding RightPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter (Ctrl+L)" AutomationProperties.Name="Right pane path" KeyDown="PathBox_KeyDown">
+                <TextBox.InputBindings>
+                  <KeyBinding Key="Enter" Command="{Binding LoadRightPaneCommand}" />
+                </TextBox.InputBindings>
+                <TextBox.Style>
+                  <!-- The text is hidden while the path bar is shown on top of it (the card background is see-through). -->
+                  <Style TargetType="TextBox">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding Visibility, ElementName=RightCrumbBar}" Value="Visible">
+                        <Setter Property="Opacity" Value="0" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBox.Style>
+              </TextBox>
+              <!-- Long paths keep their last folders in view: the bar clips and right-aligns them (no scroll viewer,
+                   which would hide the buttons from screen readers). -->
+              <Border x:Name="RightCrumbBar" Tag="Right" Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Cursor="IBeam" ClipToBounds="True" PreviewMouseLeftButtonDown="CrumbBar_PreviewMouseLeftButtonDown" SizeChanged="CrumbBar_SizeChanged">
+                <Border.Style>
+                  <Style TargetType="Border">
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsKeyboardFocused, ElementName=RightPathBox}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding RightCrumbs.Count}" Value="0">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
+                <ItemsControl ItemsSource="{Binding RightCrumbs}" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                      <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </Border>
+            </Grid>
           </Grid>
         </Border>
 
         <!-- Drive Selector -->
-        <Border Grid.Row="1" Background="{DynamicResource CardBackground}" Padding="8,4">
+        <Border Grid.Row="2" Background="{DynamicResource CardBackground}" Padding="8,4">
           <ItemsControl ItemsSource="{Binding Drives}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -257,7 +413,7 @@
         </Border>
 
         <!-- File List -->
-        <ListView x:Name="RightPaneList" Grid.Row="2" ItemsSource="{Binding RightPaneItems}" SelectedItem="{Binding SelectedRightItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Right pane files">
+        <ListView x:Name="RightPaneList" Grid.Row="3" ItemsSource="{Binding RightPaneItems}" SelectedItem="{Binding SelectedRightItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Right pane files">
           <ListView.InputBindings>
               <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedRightItem}" />
               <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedRightItem}" />
@@ -281,6 +437,9 @@
             <ListView.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Open" InputGestureText="Enter" Command="{Binding PlacementTarget.DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="Open in new tab" Command="{Binding PlacementTarget.DataContext.OpenInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <Separator />
+                <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Command="{Binding PlacementTarget.DataContext.UndoLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{Binding PlacementTarget.DataContext.UndoToolTip, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
                 <MenuItem Header="Cut" InputGestureText="Ctrl+X" Command="{Binding PlacementTarget.DataContext.CutToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Copy" InputGestureText="Ctrl+C" Command="{Binding PlacementTarget.DataContext.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
@@ -424,11 +583,82 @@
       <Button DockPanel.Dock="Left" Width="24" Height="24" Margin="2,0,0,0" Command="{Binding ClearPaneFilterCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Clear filter (Esc)" AutomationProperties.Name="Clear filter">
         <iconPacks:PackIconMaterial Kind="Close" Width="10" Height="10" />
       </Button>
+      <Button DockPanel.Dock="Left" Height="24" Margin="14,0,0,0" Command="{Binding UndoLastCommand}" IsEnabled="{Binding CanUndo}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding UndoToolTip}" AutomationProperties.Name="Undo">
+        <StackPanel Orientation="Horizontal" Margin="6,0">
+          <iconPacks:PackIconMaterial Kind="Undo" Width="12" Height="12" VerticalAlignment="Center" />
+          <TextBlock Text=" Undo" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
       <CheckBox DockPanel.Dock="Left" Margin="16,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowHiddenFiles}" Content="Hidden items" ToolTip="Show hidden and system files and folders (Ctrl+H)" Foreground="{DynamicResource PrimaryTextColor}" />
       <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowFolderSizes}" Content="Folder sizes" ToolTip="Show folder sizes from the search index (File Manager → Search → Build Index) when it covers the folder" Foreground="{DynamicResource PrimaryTextColor}" />
       <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding FoldersFirst}" Content="Folders first" ToolTip="List folders before files" Foreground="{DynamicResource PrimaryTextColor}" />
+      <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Path=(services:QuickSearchHotkey.Hint)}" ToolTip="Search file names from any app while Winhance is running (needs the search index: Search tab, Build Index)" Foreground="{DynamicResource SubTextColor}" />
       <CheckBox DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding IsPreviewVisible}" Content="Preview" ToolTip="Show a preview of the selected file (Alt+P)" Foreground="{DynamicResource PrimaryTextColor}" />
       <CheckBox DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowQuickAccess}" Content="Quick Access" ToolTip="Show the Quick Access list" Foreground="{DynamicResource PrimaryTextColor}" />
+    </DockPanel>
+  </Border>
+
+  <!-- Transfers: copies and moves run here one at a time, with progress, pause, cancel and name conflicts. -->
+  <Border Grid.Row="2" Margin="0,6,0,0" Padding="8,6" CornerRadius="6" Background="{DynamicResource CardBackground}" Visibility="{Binding HasTransfers, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="Transfers">
+    <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+        <Button DockPanel.Dock="Right" Height="22" Command="{Binding ClearFinishedTransfersCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Remove finished transfers from this list" AutomationProperties.Name="Clear finished">
+          <TextBlock Text="Clear finished" Margin="6,0" Foreground="{DynamicResource SubTextColor}" />
+        </Button>
+        <TextBlock Text="Transfers" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+      </DockPanel>
+      <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding Transfers}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Margin="0,2" Padding="8,6" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}">
+                <StackPanel>
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                      <Button Width="26" Height="24" Command="{Binding TogglePauseCommand}" Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="Pause or resume this transfer" AutomationProperties.Name="Pause or resume transfer">
+                        <iconPacks:PackIconMaterial Width="12" Height="12">
+                          <iconPacks:PackIconMaterial.Style>
+                            <Style TargetType="iconPacks:PackIconMaterial">
+                              <Setter Property="Kind" Value="Pause" />
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                                  <Setter Property="Kind" Value="Play" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </iconPacks:PackIconMaterial.Style>
+                        </iconPacks:PackIconMaterial>
+                      </Button>
+                      <Button Width="26" Height="24" Command="{Binding CancelCommand}" Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="Cancel this transfer (what is done stays; Undo removes it)" AutomationProperties.Name="Cancel transfer">
+                        <iconPacks:PackIconMaterial Kind="Stop" Width="12" Height="12" />
+                      </Button>
+                      <Button Width="26" Height="24" Command="{Binding DataContext.DismissTransferCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding IsActive, Converter={StaticResource InverseBooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="Remove from the list" AutomationProperties.Name="Dismiss transfer">
+                        <iconPacks:PackIconMaterial Kind="Close" Width="10" Height="10" />
+                      </Button>
+                    </StackPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                  </DockPanel>
+                  <ProgressBar Height="6" Margin="0,4" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" AutomationProperties.Name="Transfer progress" />
+                  <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Foreground="{DynamicResource SubTextColor}" />
+                  <!-- Name conflict: the transfer waits here for a choice. -->
+                  <Border Margin="0,6,0,0" Padding="8,6" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" Visibility="{Binding HasConflict, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                      <TextBlock Text="{Binding ConflictText}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
+                      <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button MinWidth="80" Height="26" Margin="0,0,6,0" Content="Replace" Command="{Binding ResolveCommand}" CommandParameter="Replace" Visibility="{Binding CanReplace, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Send the existing file to the Recycle Bin and put the new one in its place" />
+                        <Button MinWidth="80" Height="26" Margin="0,0,6,0" Content="Keep both" Command="{Binding ResolveCommand}" CommandParameter="KeepBoth" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Give the new one a numbered name: name (1)" />
+                        <Button MinWidth="80" Height="26" Margin="0,0,12,0" Content="Skip" Command="{Binding ResolveCommand}" CommandParameter="Skip" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Leave the existing one and do not transfer this item" />
+                        <CheckBox VerticalAlignment="Center" IsChecked="{Binding ApplyToAll}" Content="Do this for all conflicts" Foreground="{DynamicResource PrimaryTextColor}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
     </DockPanel>
   </Border>
   </Grid>

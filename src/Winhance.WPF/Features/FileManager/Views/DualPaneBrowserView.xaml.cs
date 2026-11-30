@@ -3,7 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using Winhance.WPF.Features.FileManager.ViewModels;
 
 namespace Winhance.WPF.Features.FileManager.Views
@@ -25,6 +27,23 @@ namespace Winhance.WPF.Features.FileManager.Views
                     vm.SelectionRestored += OnSelectionRestored;
                 }
             };
+        }
+
+        private void CrumbBar_SizeChanged(object sender, SizeChangedEventArgs e) => FitCrumbs(sender as Border);
+
+        private void CrumbItems_SizeChanged(object sender, SizeChangedEventArgs e) => FitCrumbs((sender as FrameworkElement)?.Parent as Border);
+
+        /// <summary>Short paths start at the left; a path too long for the bar shows its end (the folders nearest).</summary>
+        private static void FitCrumbs(Border? bar)
+        {
+            if (bar?.Child is not FrameworkElement items || bar.ActualWidth <= 0)
+            {
+                return;
+            }
+
+            items.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var room = bar.ActualWidth - bar.BorderThickness.Left - bar.BorderThickness.Right;
+            items.HorizontalAlignment = items.DesiredSize.Width <= room ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         }
 
         private DualPaneBrowserViewModel? ViewModel => DataContext as DualPaneBrowserViewModel;
@@ -157,6 +176,138 @@ namespace Winhance.WPF.Features.FileManager.Views
 
                 e.Handled = true;
             }
+        }
+
+        /// <summary>
+        /// Shortcuts that work anywhere in the browser: tabs (Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+Shift+Tab,
+        /// Ctrl+Shift+T), the path box (Ctrl+L, Alt+D, F4) and Undo (Ctrl+Z, except while typing in a text box).
+        /// </summary>
+        private void View_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            var mods = Keyboard.Modifiers;
+            var inTextBox = Keyboard.FocusedElement is TextBox;
+            if (mods == ModifierKeys.Control && key == Key.T)
+            {
+                vm.NewTabCommand.Execute(null);
+                FocusActiveListSoon();
+            }
+            else if (mods == ModifierKeys.Control && (key == Key.W || key == Key.F4))
+            {
+                vm.CloseTabCommand.Execute(null);
+                FocusActiveListSoon();
+            }
+            else if (mods == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.T)
+            {
+                vm.ReopenClosedTabCommand.Execute(null);
+                FocusActiveListSoon();
+            }
+            else if (mods == ModifierKeys.Control && key == Key.Tab)
+            {
+                vm.NextTabCommand.Execute(null);
+                FocusActiveListSoon();
+            }
+            else if (mods == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.Tab)
+            {
+                vm.PreviousTabCommand.Execute(null);
+                FocusActiveListSoon();
+            }
+            else if ((mods == ModifierKeys.Control && key == Key.L) || (mods == ModifierKeys.Alt && key == Key.D) || (mods == ModifierKeys.None && key == Key.F4 && !inTextBox))
+            {
+                var box = vm.IsLeftPaneActive ? LeftPathBox : RightPathBox;
+                box.Focus();
+                box.SelectAll();
+            }
+            else if (mods == ModifierKeys.Control && key == Key.Z && !inTextBox)
+            {
+                _ = vm.UndoLastCommand.ExecuteAsync(null);
+            }
+            else
+            {
+                return;
+            }
+
+            e.Handled = true;
+        }
+
+        /// <summary>After a tab shortcut the new folder's list keeps the keyboard (once it is filled).</summary>
+        private void FocusActiveListSoon() => Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Background,
+            () => (ViewModel?.IsLeftPaneActive != false ? LeftPaneList : RightPaneList).Focus());
+
+        /// <summary>Esc in a path box puts the current folder back and returns to the list.</summary>
+        private void PathBox_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || ViewModel is not { } vm)
+            {
+                return;
+            }
+
+            var isLeft = ReferenceEquals(sender, LeftPathBox);
+            var crumbs = isLeft ? vm.LeftCrumbs : vm.RightCrumbs;
+            if (crumbs.Count > 0)
+            {
+                if (isLeft)
+                {
+                    vm.LeftPanePath = crumbs[^1].Path;
+                }
+                else
+                {
+                    vm.RightPanePath = crumbs[^1].Path;
+                }
+            }
+
+            (isLeft ? LeftPaneList : RightPaneList).Focus();
+            e.Handled = true;
+        }
+
+        /// <summary>A click on the path bar's empty space (not on a folder) switches to typing a path.</summary>
+        private void CrumbBar_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            for (var element = e.OriginalSource as DependencyObject; element != null && !ReferenceEquals(element, sender); element = VisualTreeHelper.GetParent(element))
+            {
+                if (element is ButtonBase)
+                {
+                    return; // a folder or its arrow
+                }
+            }
+
+            var box = sender is FrameworkElement { Tag: "Right" } ? RightPathBox : LeftPathBox;
+            box.Focus();
+            box.SelectAll();
+            e.Handled = true;
+        }
+
+        /// <summary>The arrow after a path-bar folder lists its subfolders; picking one opens it.</summary>
+        private void CrumbChevron_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { Tag: PathCrumb crumb } button || ViewModel is not { } vm)
+            {
+                return;
+            }
+
+            var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+            var names = vm.ListSubfolders(crumb.Path);
+            if (names.Count == 0)
+            {
+                menu.Items.Add(new MenuItem { Header = "(no folders)", IsEnabled = false });
+            }
+
+            foreach (var name in names)
+            {
+                var target = new PathCrumb(name, Path.Combine(crumb.Path, name), crumb.IsLeft);
+                var item = new MenuItem { Header = name.Replace("_", "__", StringComparison.Ordinal) };
+                item.Click += (_, _) => vm.NavigateCrumbCommand.Execute(target);
+                menu.Items.Add(item);
+            }
+
+            menu.IsOpen = true;
         }
 
         private void Rename_Click(object sender, RoutedEventArgs e) => PromptRename();

@@ -123,5 +123,24 @@ Please pull before editing these files.
 - `FileItemViewModel.FolderSize` (+ `SizeDisplay` uses it), `FormatBytes`.
 Please pull before editing these files.
 
+### 2026-11-29 — Claude Code: daily-use set (user-authorized, 1.8.0, branch `claude/v1.8.0`)
+- New partials `ViewModels/DualPaneBrowserViewModel.Tabs.cs` (tabs per pane, saved session, path bar) and
+  `ViewModels/DualPaneBrowserViewModel.Transfers.cs` (transfer queue + conflict prompt, Ctrl+Z undo). The old
+  `NewTab`/`CloseTab`/`NextTab`/`PreviousTab` (TabContainerViewModel) commands were replaced by per-pane tabs.
+- F5/F6, paste, delete, rename and new folder now go through the new Core interfaces `IFileTransferService` and
+  `IFileUndoService` (Infrastructure: `FileTransferService`, `FileUndoService`); tabs are saved with
+  `IBrowserSessionStore`.
+- `Views/DualPaneBrowserView.xaml(.cs)`: tab strips, path bar over the path boxes (the boxes stay in the tree for
+  the UI tests and are hidden while the bar shows), Undo button, transfers panel (row 2), view-level shortcuts.
+- New `Views/QuickSearchWindow.xaml(.cs)`, `ViewModels/QuickSearchViewModel.cs`, `Services/QuickSearchHotkey.cs`;
+  `App.xaml.cs` registers the global hotkey after the main window is shown.
+- `QuickAccessItem` and `PathCrumb` are classes, not records, on purpose (record equality made WPF reuse stale
+  accessibility peers when the lists were rebuilt).
+Please pull before editing these files.
+
+Review follow-up (PR #3, user-authorized): `DualPaneBrowserViewModel.cs` only fills a pane from its newest load
+(overlapping tab switches), `DualPaneBrowserViewModel.Browsing.cs` saves the session when the active pane changes,
+and `Services/QuickSearchHotkey.cs` drops the quick-search window after Alt+F4 so the hotkey opens a new one.
+
 ### Previous Messages:
 [Keep older messages below for reference]

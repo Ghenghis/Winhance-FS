@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.Win32.SafeHandles;
@@ -57,7 +58,9 @@ public static class SafeDirectoryCopy
     /// A source file and its copy: the source's identity and SHA-256 when it was read, and the copy's identity from
     /// its creation handle.
     /// </summary>
-    private sealed record CopiedFile(FileIdentity Source, byte[] Sha256, string Target, FileIdentity TargetIdentity);
+    /// <remarks><c>Streams</c> is the SHA-256 of the file's named data streams (names and contents), null when it has none.
+    /// <c>Fingerprint</c> is the copy's fingerprint right after it was written (see <see cref="Fingerprint"/>).</remarks>
+    private sealed record CopiedFile(FileIdentity Source, byte[] Sha256, byte[]? Streams, string Target, FileIdentity TargetIdentity, string? Fingerprint);
 
     /// <summary>Test hook: runs right after the destination is reserved (to simulate a concurrent writer).</summary>
     internal static Action<string>? AfterReserveForTests { get; set; }
@@ -85,7 +88,25 @@ public static class SafeDirectoryCopy
     /// existing file. Linked folders and linked files inside the tree are skipped and counted, not followed; a
     /// source that is itself a link is refused. Throws when part of the source cannot be read.
     /// </summary>
-    public static CopyStats Copy(string sourceDir, string destDir, CancellationToken cancellationToken = default)
+    /// <param name="sourceDir">The folder to copy.</param>
+    /// <param name="destDir">The new folder.</param>
+    /// <param name="cancellationToken">Stops the copy, also inside a large file (its partial copy is removed).</param>
+    /// <param name="bytesCopied">
+    /// Called as data is copied, with the bytes since the last call (progress; it may block to pause the copy, or
+    /// throw <see cref="OperationCanceledException"/> to cancel it).
+    /// </param>
+    /// <param name="created">
+    /// Called for every file and folder this copy created, right after creating it (path, is a folder, and for files
+    /// the fingerprint of the file this copy wrote). Folders that already existed (or that another program created
+    /// meanwhile) are not reported. Folders come with their identity; a file whose fingerprint is null could not be
+    /// verified as this copy's (it may have been replaced) and must not be removed.
+    /// </param>
+    public static CopyStats Copy(
+        string sourceDir,
+        string destDir,
+        CancellationToken cancellationToken = default,
+        Action<long>? bytesCopied = null,
+        Action<string, bool, string?>? created = null)
     {
         var source = new DirectoryInfo(sourceDir);
         if (source.Attributes.HasFlag(FileAttributes.ReparsePoint))
@@ -95,9 +116,310 @@ public static class SafeDirectoryCopy
 
         int files = 0, skipped = 0;
         long bytes = 0;
-        Directory.CreateDirectory(destDir);
-        CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken);
+        var parent = Path.GetDirectoryName(Path.GetFullPath(destDir));
+        if (!string.IsNullOrEmpty(parent))
+        {
+            Directory.CreateDirectory(parent);
+        }
+
+        CopyTree(source, destDir, ref files, ref bytes, ref skipped, cancellationToken, bytesCopied, created);
         return new CopyStats(files, bytes, skipped);
+    }
+
+    /// <summary>Test hook: the copy's own handle yields no identity (as when reading it fails).</summary>
+    internal static bool NoCopyIdentityForTests { get; set; }
+
+    /// <summary>Test hook: behave as on a drive that keeps no change time (FAT, exFAT).</summary>
+    internal static bool NoChangeTimeForTests { get; set; }
+
+    /// <summary>Test hook: runs right after a folder copy wrote a file, before its identity is checked.</summary>
+    internal static Action<string>? AfterCopyFileForTests { get; set; }
+
+    /// <summary>
+    /// Test hook for listing named streams: given the file and how many streams were listed so far (0 before the
+    /// first call), returns a Windows error that the next native call reports instead of its own result
+    /// (38, ERROR_HANDLE_EOF, means "no more").
+    /// </summary>
+    internal static Func<string, int, int?>? StreamListResultForTests { get; set; }
+
+    /// <summary>
+    /// Evidence of a file's content as it is now: volume, file ID, size, last write and change time, and, on drives
+    /// without a change time (FAT, exFAT), a SHA-256 of the content. Any write to the file changes the change time
+    /// (programs cannot keep it the way they can keep the last write time), so an equal fingerprint means the file
+    /// was not edited. Null when the file cannot be read.
+    /// </summary>
+    internal static string? Fingerprint(string path)
+    {
+        using var handle = CreateFileW(path, FileReadAttributes | FileReadData, FileShareRead | FileShareWrite | FileShareDelete, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
+        return handle.IsInvalid ? null : Fingerprint(handle);
+    }
+
+    /// <summary>
+    /// The fingerprint of <paramref name="path"/>, but only while it is the file described by
+    /// <paramref name="expected"/> (read from the handle that created it). The identity check and the fingerprint use
+    /// one handle that nobody else can use to write, so a file swapped in under the name is never fingerprinted as
+    /// this one. Null when it is a different file or cannot be read.
+    /// </summary>
+    /// <remarks>
+    /// The content is compared with the hash of what this move wrote, so an in-place edit that keeps the size and
+    /// puts the last write time back is not mistaken for the copy either.
+    /// </remarks>
+    private static string? FingerprintIfSame(string path, FileIdentity expected, byte[] writtenSha256)
+    {
+        using var handle = CreateFileW(path, FileReadAttributes | FileReadData, FileShareRead, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
+        return !handle.IsInvalid && TryIdentity(handle, out var now) && now.Matches(expected, isDirectory: false) &&
+               HashThrough(handle).AsSpan().SequenceEqual(writtenSha256)
+            ? Fingerprint(handle)
+            : null;
+    }
+
+    /// <summary>The fingerprint of the file behind <paramref name="handle"/> (opened with read-data access).</summary>
+    internal static string? Fingerprint(SafeFileHandle handle)
+    {
+        if (!TryIdentity(handle, out var id) ||
+            !GetFileInformationByHandleEx(handle, FileBasicInfoClass, out var basic, (uint)Marshal.SizeOf<FileBasicInfo>()))
+        {
+            return null;
+        }
+
+        var changeTime = NoChangeTimeForTests ? 0 : basic.ChangeTime;
+        var text = $"{id.Volume:x}-{id.FileId:x}-{id.Size}-{id.LastWrite}-{changeTime}";
+        if (changeTime == 0)
+        {
+            try
+            {
+                text += "-" + Convert.ToHexString(HashThrough(handle));
+            }
+            catch (IOException)
+            {
+                return null; // no content evidence: callers keep the file
+            }
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// Opens a file or folder for sending it to the Recycle Bin through this handle: delete access, no link
+    /// following, and nobody else may write to the file or delete or rename it meanwhile.
+    /// </summary>
+    internal static SafeFileHandle OpenForRecycle(string path, bool isDirectory) => CreateFileW(
+        path,
+        Delete | FileReadAttributes | (isDirectory ? FileListDirectory : FileReadData),
+        isDirectory ? FileShareRead | FileShareWrite : FileShareRead,
+        IntPtr.Zero,
+        OpenExisting,
+        FileFlagBackupSemantics | FileFlagOpenReparsePoint,
+        IntPtr.Zero);
+
+    /// <summary>Renames the item behind <paramref name="handle"/> (same drive); returns 0 or the Windows error.</summary>
+    internal static int RenameThroughHandle(SafeFileHandle handle, string newPath)
+    {
+        var error = Rename(handle, newPath);
+        return error is 0 or not (123 or 161 or 3) ? error : Rename(handle, @"\??\" + newPath);
+    }
+
+    private static int Rename(SafeFileHandle handle, string newPath)
+    {
+        var nameOffset = (int)Marshal.OffsetOf<FileRenameInfo>(nameof(FileRenameInfo.FileNameLength)) + sizeof(uint);
+        var size = Math.Max(nameOffset + ((newPath.Length + 1) * 2), Marshal.SizeOf<FileRenameInfo>());
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.Copy(new byte[size], 0, buffer, size);
+            Marshal.StructureToPtr(new FileRenameInfo { FileNameLength = (uint)(newPath.Length * 2) }, buffer, false);
+            Marshal.Copy(newPath.ToCharArray(), 0, buffer + nameOffset, newPath.Length);
+            return SetFileInformationByHandle(handle, FileRenameInfoClass, buffer, (uint)size) ? 0 : Marshal.GetLastWin32Error();
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    /// <summary>Volume and file ID (and size and time) of a file or folder, without following links.</summary>
+    internal static bool TryIdentify(string path, out FileIdentity identity) => TryIdentify(path, out identity, out _);
+
+    /// <summary>The identity and whether it is a folder, both from one read of one handle.</summary>
+    internal static bool TryIdentify(string path, out FileIdentity identity, out bool isDirectory)
+    {
+        identity = default;
+        isDirectory = false;
+        using var handle = CreateFileW(path, FileReadAttributes, FileShareRead | FileShareWrite | FileShareDelete, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info))
+        {
+            return false;
+        }
+
+        isDirectory = (info.FileAttributes & (uint)FileAttributes.Directory) != 0;
+        identity = new FileIdentity(
+            info.VolumeSerialNumber,
+            ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow,
+            ((long)info.FileSizeHigh << 32) | info.FileSizeLow,
+            info.LastWriteTime);
+        return true;
+    }
+
+    /// <summary>Test hook: replaces resolving real paths (null: resolution failed).</summary>
+    internal static Func<string, string?>? RealPathForTests { get; set; }
+
+    /// <summary>
+    /// The path Windows really opens for <paramref name="path"/>, with every junction and symbolic link on the way
+    /// resolved. False when it cannot be resolved (for example, access to a part of the path is denied).
+    /// </summary>
+    internal static bool TryRealPath(string path, out string real)
+    {
+        var full = Path.GetFullPath(path);
+        real = full;
+        if (RealPathForTests != null)
+        {
+            var resolved = RealPathForTests(full);
+            real = resolved ?? full;
+            return resolved != null;
+        }
+
+        using var handle = CreateFileW(full, 0, FileShareRead | FileShareWrite | FileShareDelete, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            return false;
+        }
+
+        var buffer = new char[32768];
+        var length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, 0);
+        if (length == 0 || length >= buffer.Length)
+        {
+            return false;
+        }
+
+        var final = new string(buffer, 0, (int)length);
+        real = final.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + final[8..]
+            : final.StartsWith(@"\\?\", StringComparison.Ordinal) ? final[4..]
+            : final;
+        return true;
+    }
+
+    private static void CopyTree(
+        DirectoryInfo source,
+        string destDir,
+        ref int files,
+        ref long bytes,
+        ref int skipped,
+        CancellationToken ct,
+        Action<long>? bytesCopied,
+        Action<string, bool, string?>? created)
+    {
+        // Atomic: a folder only counts as this copy's if this copy created it.
+        var folder = CreateOwnedDirectory(destDir, out var error);
+        if (folder != null)
+        {
+            folder.Handle?.Dispose();
+            created?.Invoke(destDir, true, FolderId(folder.Identity));
+        }
+        else if (error != ErrorAlreadyExists)
+        {
+            throw new IOException($"{destDir} could not be created (Windows error {error}).");
+        }
+
+        foreach (var file in source.EnumerateFiles("*", Direct))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                // A file symbolic link: copying it would copy whatever it points to.
+                skipped++;
+                continue;
+            }
+
+            var target = Path.Combine(destDir, file.Name);
+            // Never overwrites. A copy that cannot be verified (null) is still reported: Undo keeps it and says so.
+            var fingerprint = CopyFileWithProgress(file.FullName, target, ct, bytesCopied);
+            created?.Invoke(target, false, fingerprint);
+
+            files++;
+            bytes += file.Length;
+        }
+
+        foreach (var sub in source.EnumerateDirectories("*", Direct))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (sub.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                skipped++;
+                continue;
+            }
+
+            CopyTree(sub, Path.Combine(destDir, sub.Name), ref files, ref bytes, ref skipped, ct, bytesCopied, created);
+        }
+    }
+
+    /// <summary>
+    /// Copies one file with <c>CopyFileEx</c> (all data streams, attributes and times) to a path that must not
+    /// exist. Progress is reported while copying; cancelling (or the callback throwing) stops inside the file and
+    /// Windows removes the partial copy. Returns the fingerprint of the new file, but only while it is still the file
+    /// this copy created (its volume and file ID are read from the copy's own handle during the copy); null when it
+    /// was replaced meanwhile or cannot be read.
+    /// </summary>
+    internal static string? CopyFileWithProgress(string source, string target, CancellationToken ct, Action<long>? bytesCopied, bool move = false)
+    {
+        long reported = 0;
+        Exception? failure = null;
+        (uint Volume, ulong FileId)? written = null;
+        CopyProgressRoutine routine = (_, transferred, _, _, _, _, _, destinationFile, _) =>
+        {
+            try
+            {
+                if (written == null && !NoCopyIdentityForTests && destinationFile != IntPtr.Zero && destinationFile != InvalidHandle &&
+                    GetFileInformationByHandle(destinationFile, out var info))
+                {
+                    written = (info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow);
+                }
+
+                var delta = transferred - reported;
+                reported = transferred;
+                if (delta > 0)
+                {
+                    bytesCopied?.Invoke(delta);
+                }
+
+                ct.ThrowIfCancellationRequested();
+                return ProgressContinue;
+            }
+            catch (Exception ex)
+            {
+                failure = ex; // never let an exception cross the native callback
+                return ProgressCancel;
+            }
+        };
+
+        var cancel = 0;
+        var ok = move
+            ? MoveFileWithProgressW(source, target, routine, IntPtr.Zero, MoveFileCopyAllowed | MoveFileWriteThrough)
+            : CopyFileExW(source, target, routine, IntPtr.Zero, ref cancel, CopyFileFailIfExists);
+        var error = Marshal.GetLastWin32Error();
+        GC.KeepAlive(routine);
+        if (ok)
+        {
+            AfterCopyFileForTests?.Invoke(target);
+            using var handle = CreateFileW(target, FileReadAttributes | FileReadData, FileShareRead | FileShareWrite | FileShareDelete, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics | FileFlagOpenReparsePoint, IntPtr.Zero);
+            return !handle.IsInvalid && TryIdentity(handle, out var now) &&
+                   written is { } mine && now.Volume == mine.Volume && now.FileId == mine.FileId // unknown: not provably this copy's
+                ? Fingerprint(handle)
+                : null;
+        }
+
+        if (failure != null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+        }
+
+        if (error == ErrorRequestAborted || ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
+
+        throw error is ErrorAlreadyExists or ErrorFileExists
+            ? new IOException($"'{target}' already exists.")
+            : new IOException($"'{Path.GetFileName(source)}' could not be copied: {new System.ComponentModel.Win32Exception(error).Message}");
     }
 
     /// <summary>
@@ -106,7 +428,19 @@ public static class SafeDirectoryCopy
     /// file by file, deleting only files that are still exactly the ones copied. If the copy fails, only the
     /// files and folders this move created (and that are still unchanged) are removed; the source is untouched.
     /// </summary>
-    public static void MoveAcrossVolumes(string sourceDir, string destDir, CancellationToken cancellationToken = default)
+    /// <param name="sourceDir">The folder to move.</param>
+    /// <param name="destDir">Its new place on the other drive (must not exist).</param>
+    /// <param name="cancellationToken">Stops the copy, also inside a large file; what was copied is removed again.</param>
+    /// <param name="bytesCopied">
+    /// Called as data is copied, with the bytes since the last call (progress; it may block to pause the move, or
+    /// throw <see cref="OperationCanceledException"/> to cancel it).
+    /// </param>
+    /// <remarks>
+    /// Named data streams (for example the "downloaded from the internet" mark) are copied and verified too; a move
+    /// to a drive that cannot store them (FAT, exFAT) is refused before anything is removed. When some originals
+    /// changed during the move and were kept, a <see cref="PartialMoveException"/> says what was moved.
+    /// </remarks>
+    public static void MoveAcrossVolumes(string sourceDir, string destDir, CancellationToken cancellationToken = default, Action<long>? bytesCopied = null)
     {
         var source = new DirectoryInfo(sourceDir);
         if (ContainsLinks(source))
@@ -141,7 +475,7 @@ public static class SafeDirectoryCopy
             AfterReserveForTests?.Invoke(destDir);
             int files = 0, skipped = 0;
             long bytes = 0;
-            CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken, created, copied, copiedFolders);
+            CopyInto(source, destDir, ref files, ref bytes, ref skipped, cancellationToken, bytesCopied, created, copied, copiedFolders);
             if (files != expectedFiles || bytes != expectedBytes)
             {
                 throw new IOException(
@@ -163,15 +497,22 @@ public static class SafeDirectoryCopy
 
         BeforeRemoveSourceForTests?.Invoke(sourceDir);
         int left;
+        var removed = new List<string>();
+        var removedFolders = new List<string>();
         using (var rootHandle = OpenFolderHeld(source.FullName, copiedFolders))
         {
-            left = rootHandle == null ? 1 : RemoveCopiedSource(source, rootHandle, copied, copiedFolders);
+            left = rootHandle == null ? 1 : RemoveCopiedSource(source, rootHandle, copied, copiedFolders, removed, removedFolders);
         }
 
         if (left > 0)
         {
-            throw new IOException(
-                $"'{source.Name}' was copied to {destDir}, but {left} item(s) in the original folder changed during the move and were kept there: {sourceDir}");
+            var moved = new HashSet<string>(removed, StringComparer.OrdinalIgnoreCase);
+            throw new PartialMoveException(
+                $"'{source.Name}' was copied to {destDir}, but {left} item(s) in the original folder changed during the move and were kept there: {sourceDir}",
+                removed.Select(s => (s, copied[s].Target)).ToList(),
+                copied.Where(c => !moved.Contains(c.Key)).Select(c => (c.Value.Target, c.Value.Fingerprint)).ToList(),
+                created.Where(c => c.IsDirectory).Select(c => c.Path).ToList(),
+                removedFolders);
         }
     }
 
@@ -229,20 +570,20 @@ public static class SafeDirectoryCopy
         ref long bytes,
         ref int skipped,
         CancellationToken ct,
-        List<Created>? created = null,
-        Dictionary<string, CopiedFile>? copied = null,
-        Dictionary<string, FileIdentity>? copiedFolders = null)
+        Action<long>? bytesCopied,
+        List<Created> created,
+        Dictionary<string, CopiedFile> copied,
+        Dictionary<string, FileIdentity> copiedFolders)
     {
-        if (copiedFolders != null)
+        copiedFolders[source.FullName] = IdentifyPath(source.FullName, isDirectory: true);
+
+        // Folders can carry named streams too; they are not carried over, so refuse before anything is removed.
+        if (NamedStreams(source.FullName).Count > 0)
         {
-            copiedFolders[source.FullName] = IdentifyPath(source.FullName, isDirectory: true);
+            throw new IOException($"The folder '{source.Name}' has extra data (named streams) that a move to another drive does not carry over; it was not moved. Copy it instead.");
         }
 
-        if (created == null)
-        {
-            Directory.CreateDirectory(destDir);
-        }
-        else if (!Directory.Exists(destDir) || !created.Exists(c => c.IsDirectory && string.Equals(c.Path, destDir, StringComparison.OrdinalIgnoreCase)))
+        if (!Directory.Exists(destDir) || !created.Exists(c => c.IsDirectory && string.Equals(c.Path, destDir, StringComparison.OrdinalIgnoreCase)))
         {
             // Atomic: a folder only counts as this move's if this move created it. One that another program
             // created meanwhile is used but never removed.
@@ -268,27 +609,22 @@ public static class SafeDirectoryCopy
                 continue;
             }
 
+            // Remember exactly which file was copied, so only that file is ever deleted from the source later;
+            // a file that changes while being copied fails the move.
             var target = Path.Combine(destDir, file.Name);
-            if (copied == null || created == null)
+            var before = IdentifyPath(file.FullName, isDirectory: false);
+            var (targetIdentity, sha256, streams) = CopyFileOwned(file, target, ct, bytesCopied);
+            created.Add(new Created(target, targetIdentity, false, null));
+            AfterFileCopiedForTests?.Invoke(target);
+            if (!IdentifyPath(file.FullName, isDirectory: false).Matches(before, isDirectory: false))
             {
-                file.CopyTo(target, overwrite: false);
-            }
-            else
-            {
-                // Remember exactly which file was copied, so only that file is ever deleted from the source later;
-                // a file that changes while being copied fails the move.
-                var before = IdentifyPath(file.FullName, isDirectory: false);
-                var (targetIdentity, sha256) = CopyFileOwned(file, target);
-                created.Add(new Created(target, targetIdentity, false, null));
-                AfterFileCopiedForTests?.Invoke(target);
-                if (!IdentifyPath(file.FullName, isDirectory: false).Matches(before, isDirectory: false))
-                {
-                    throw new IOException($"'{file.Name}' changed while it was being copied. The original was kept.");
-                }
-
-                copied[file.FullName] = new CopiedFile(before, sha256, target, targetIdentity);
+                throw new IOException($"'{file.Name}' changed while it was being copied. The original was kept.");
             }
 
+            // The copy as this move wrote it (only if it is still that file), so a later undo never takes a copy
+            // that was changed or replaced since for this move's own.
+            var fingerprint = FingerprintIfSame(target, targetIdentity, sha256);
+            copied[file.FullName] = new CopiedFile(before, sha256, streams, target, targetIdentity, fingerprint);
             files++;
             bytes += file.Length;
         }
@@ -302,7 +638,7 @@ public static class SafeDirectoryCopy
                 continue;
             }
 
-            CopyInto(sub, Path.Combine(destDir, sub.Name), ref files, ref bytes, ref skipped, ct, created, copied, copiedFolders);
+            CopyInto(sub, Path.Combine(destDir, sub.Name), ref files, ref bytes, ref skipped, ct, bytesCopied, created, copied, copiedFolders);
         }
     }
 
@@ -314,7 +650,9 @@ public static class SafeDirectoryCopy
         DirectoryInfo source,
         SafeFileHandle sourceHandle,
         IReadOnlyDictionary<string, CopiedFile> copied,
-        IReadOnlyDictionary<string, FileIdentity> copiedFolders)
+        IReadOnlyDictionary<string, FileIdentity> copiedFolders,
+        List<string> removed,
+        List<string> removedFolders)
     {
         // sourceHandle is held for the whole call (no delete/rename sharing), so this path keeps naming the folder
         // that was checked; it cannot be swapped for a junction or another folder while its contents are processed.
@@ -327,13 +665,16 @@ public static class SafeDirectoryCopy
                 continue;
             }
 
-            // Hold the copy (no writers, no delete or rename) and make sure it is still the file this move wrote,
-            // so the source is never deleted while its copy is missing or being changed.
-            using var copy = OpenHeld(expected.Target, readData: false);
-            if (copy.IsInvalid || !TryIdentity(copy, out var copyNow) || !copyNow.Matches(expected.TargetIdentity, isDirectory: false) ||
-                !DeleteIfSame(file.FullName, expected.Source, isDirectory: false, expected.Sha256))
+            // The copy stays held (its data and every named stream: no writers, no delete or rename) from its check
+            // until the original is gone, so the only copy can never change or vanish in between.
+            using var hold = HoldCopyAsWritten(expected);
+            if (hold != null && DeleteIfSame(file.FullName, expected.Source, isDirectory: false, expected.Sha256, expected.Streams))
             {
-                kept++; // copy missing or changed, or source replaced, modified or in use
+                removed.Add(file.FullName);
+            }
+            else
+            {
+                kept++; // copy missing, changed or unreadable, or source replaced, modified or in use
             }
         }
 
@@ -349,15 +690,167 @@ public static class SafeDirectoryCopy
             }
 
             BeforeDescendForTests?.Invoke(sub.FullName);
-            kept += RemoveCopiedSource(sub, subHandle, copied, copiedFolders);
+            kept += RemoveCopiedSource(sub, subHandle, copied, copiedFolders, removed, removedFolders);
         }
 
-        if (kept == 0 && !DeleteThroughHandle(sourceHandle, isDirectory: true))
+        if (kept == 0)
         {
-            kept++; // something new appeared in this folder
+            if (DeleteThroughHandle(sourceHandle, isDirectory: true))
+            {
+                removedFolders.Add(source.FullName);
+            }
+            else
+            {
+                kept++; // something new appeared in this folder
+            }
         }
 
         return kept;
+    }
+
+    /// <summary>Test hook: runs right before a copy is verified during source cleanup (may throw to simulate a read error).</summary>
+    internal static Action<string>? BeforeVerifyCopyForTests { get; set; }
+
+    /// <summary>
+    /// Holds the copy and checks that it is still exactly what this move wrote: same file, same size and time, same
+    /// content, and the same named streams. Every stream has its own sharing, so the data and each named stream are
+    /// opened denying other writers and deleters, and checked through those handles. Returns the held handles (keep
+    /// them until the original is deleted), or null when the copy is not as written or cannot be verified.
+    /// </summary>
+    private static Hold? HoldCopyAsWritten(CopiedFile expected)
+    {
+        var hold = new Hold();
+        try
+        {
+            BeforeVerifyCopyForTests?.Invoke(expected.Target);
+            var copy = hold.Add(OpenHeld(expected.Target, readData: true));
+            if (copy.IsInvalid || !TryIdentity(copy, out var now) || !now.Matches(expected.TargetIdentity, isDirectory: false) ||
+                !HashThrough(copy).AsSpan().SequenceEqual(expected.Sha256))
+            {
+                hold.Dispose();
+                return null;
+            }
+
+            var names = NamedStreams(expected.Target);
+            byte[]? streams = null;
+            if (names.Count > 0)
+            {
+                using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                foreach (var name in names)
+                {
+                    var stream = hold.Add(CreateFileW(expected.Target + name, GenericRead, FileShareRead, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero));
+                    if (stream.IsInvalid)
+                    {
+                        hold.Dispose();
+                        return null;
+                    }
+
+                    hash.AppendData(System.Text.Encoding.Unicode.GetBytes(name.ToUpperInvariant())); // as HashStreams
+                    hash.AppendData(HashInput(stream));
+                }
+
+                streams = hash.GetHashAndReset();
+            }
+
+            if (streams == null ? expected.Streams != null : expected.Streams == null || !streams.AsSpan().SequenceEqual(expected.Streams))
+            {
+                hold.Dispose();
+                return null;
+            }
+
+            return hold;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            hold.Dispose();
+            return null;
+        }
+    }
+
+    /// <summary>All bytes behind a handle (named streams are small: zone marks, tags).</summary>
+    private static byte[] HashInput(SafeFileHandle handle)
+    {
+        using var data = new MemoryStream();
+        var buffer = new byte[1 << 16];
+        long offset = 0;
+        int read;
+        while ((read = RandomAccess.Read(handle, buffer, offset)) > 0)
+        {
+            data.Write(buffer, 0, read);
+            offset += read;
+        }
+
+        return data.ToArray();
+    }
+
+    /// <summary>Handles kept open together and closed together.</summary>
+    private sealed class Hold : IDisposable
+    {
+        private readonly List<SafeFileHandle> _handles = new();
+
+        public SafeFileHandle Add(SafeFileHandle handle)
+        {
+            _handles.Add(handle);
+            return handle;
+        }
+
+        public void Dispose()
+        {
+            foreach (var handle in _handles)
+            {
+                handle.Dispose();
+            }
+
+            _handles.Clear();
+        }
+    }
+
+    /// <summary>A folder's identity as text (volume and file ID), as recorded for undo.</summary>
+    internal static string FolderId(FileIdentity identity) => $"{identity.Volume:x}-{identity.FileId:x}";
+
+    /// <summary>The identity of the folder at <paramref name="path"/> (not following links), or null.</summary>
+    internal static string? FolderId(string path) =>
+        Directory.Exists(path) && TryIdentify(path, out var identity) ? FolderId(identity) : null;
+
+    /// <summary>
+    /// The two files hold the same data (both read through handles that deny writers). False when either cannot be
+    /// read.
+    /// </summary>
+    internal static bool SameContent(string a, string b)
+    {
+        try
+        {
+            using var first = CreateFileW(a, FileReadAttributes | FileReadData, FileShareRead, IntPtr.Zero, OpenExisting, FileFlagOpenReparsePoint, IntPtr.Zero);
+            using var second = CreateFileW(b, FileReadAttributes | FileReadData, FileShareRead, IntPtr.Zero, OpenExisting, FileFlagOpenReparsePoint, IntPtr.Zero);
+            if (first.IsInvalid || second.IsInvalid || RandomAccess.GetLength(first) != RandomAccess.GetLength(second))
+            {
+                return false;
+            }
+
+            var x = new byte[1 << 16];
+            var y = new byte[1 << 16];
+            long offset = 0;
+            while (true)
+            {
+                var n = RandomAccess.Read(first, x, offset);
+                var m = RandomAccess.Read(second, y, offset);
+                if (n != m || !x.AsSpan(0, n).SequenceEqual(y.AsSpan(0, m)))
+                {
+                    return false;
+                }
+
+                if (n == 0)
+                {
+                    return true;
+                }
+
+                offset += n;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -416,7 +909,12 @@ public static class SafeDirectoryCopy
     /// other programs write and delete access, so nothing can be changed, renamed or swapped in between. Folders
     /// are only deleted when empty. Returns false (and deletes nothing) when the item is different, in use or gone.
     /// </summary>
-    private static bool DeleteIfSame(string path, FileIdentity expected, bool isDirectory, byte[]? expectedSha256 = null)
+    /// <param name="path">The item to delete.</param>
+    /// <param name="expected">What it must still be.</param>
+    /// <param name="isDirectory">A folder (deleted only when empty).</param>
+    /// <param name="expectedSha256">For a moved file: the hash of its data as copied.</param>
+    /// <param name="expectedStreams">For a moved file: the hash of its named streams as copied (null: it had none).</param>
+    private static bool DeleteIfSame(string path, FileIdentity expected, bool isDirectory, byte[]? expectedSha256 = null, byte[]? expectedStreams = null)
     {
         using var handle = CreateFileW(
             path,
@@ -434,9 +932,35 @@ public static class SafeDirectoryCopy
         // File ID, size and time do not describe the contents (an in-place edit of the same size can keep all
         // three, e.g. within FAT's two-second time resolution), so compare the bytes too. No one can write
         // meanwhile: the handle denies write access.
-        if (expectedSha256 != null && !HashThrough(handle).AsSpan().SequenceEqual(expectedSha256))
+        try
         {
-            return false;
+            if (expectedSha256 != null && !HashThrough(handle).AsSpan().SequenceEqual(expectedSha256))
+            {
+                return false;
+            }
+        }
+        catch (IOException)
+        {
+            return false; // cannot be compared: keep it
+        }
+
+        // Named streams (gained, lost or changed since the copy) would be lost with the original.
+        if (expectedSha256 != null)
+        {
+            byte[]? streams;
+            try
+            {
+                streams = HashStreams(path, input: null);
+            }
+            catch (IOException)
+            {
+                return false; // cannot tell: keep the original
+            }
+
+            if (streams == null ? expectedStreams != null : expectedStreams == null || !streams.AsSpan().SequenceEqual(expectedStreams))
+            {
+                return false;
+            }
         }
 
         AfterIdentityCheckForTests?.Invoke(path);
@@ -508,7 +1032,7 @@ public static class SafeDirectoryCopy
         return identity;
     }
 
-    private static bool TryIdentity(SafeFileHandle handle, out FileIdentity identity)
+    internal static bool TryIdentity(SafeFileHandle handle, out FileIdentity identity)
     {
         if (!GetFileInformationByHandle(handle, out var info))
         {
@@ -525,10 +1049,153 @@ public static class SafeDirectoryCopy
     }
 
     /// <summary>
-    /// Copies a file to a new path through a handle this move created exclusively (no sharing), copies its times and
-    /// attributes, and returns the identity read from that handle before it is closed.
+    /// The named data streams of a file (":name:$DATA"), without the main one. Empty when it has none or its drive
+    /// cannot store any. Any other failure to list them throws, so a move never treats an incomplete list as all of
+    /// them.
     /// </summary>
-    private static (FileIdentity Identity, byte[] Sha256) CopyFileOwned(FileInfo file, string target)
+    private static List<string> NamedStreams(string path)
+    {
+        var names = new List<string>();
+        var find = FindFirstStreamW(path, 0, out var data, 0);
+        var firstError = find == InvalidHandle ? Marshal.GetLastWin32Error() : 0;
+        if (StreamListResultForTests?.Invoke(path, 0) is int simulatedFirst)
+        {
+            if (find != InvalidHandle)
+            {
+                FindClose(find);
+            }
+
+            find = InvalidHandle;
+            firstError = simulatedFirst;
+        }
+
+        if (find == InvalidHandle)
+        {
+            var error = firstError;
+            if (error == ErrorHandleEof || !DriveHasNamedStreams(path))
+            {
+                return names;
+            }
+
+            throw StreamListError(path, error);
+        }
+
+        try
+        {
+            var listed = 0;
+            while (true)
+            {
+                listed++;
+                if (!string.Equals(data.StreamName, "::$DATA", StringComparison.OrdinalIgnoreCase) &&
+                    data.StreamName.EndsWith(":$DATA", StringComparison.OrdinalIgnoreCase))
+                {
+                    names.Add(data.StreamName);
+                }
+
+                var more = FindNextStreamW(find, out data);
+                var nextError = more ? 0 : Marshal.GetLastWin32Error();
+                if (StreamListResultForTests?.Invoke(path, listed) is int simulated)
+                {
+                    more = false;
+                    nextError = simulated;
+                }
+
+                if (!more)
+                {
+                    var error = nextError;
+                    if (error != ErrorHandleEof)
+                    {
+                        throw StreamListError(path, error);
+                    }
+
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            FindClose(find);
+        }
+
+        return names;
+    }
+
+    private static IOException StreamListError(string path, int error) =>
+        new($"The extra data of '{Path.GetFileName(path)}' could not be listed (Windows error {error}); it was not moved.");
+
+    private static bool DriveHasNamedStreams(string path)
+    {
+        var root = Path.GetPathRoot(Path.GetFullPath(path));
+        return string.IsNullOrEmpty(root) ||
+               !GetVolumeInformationW(root, null, 0, out _, out _, out var flags, null, 0) ||
+               (flags & FileNamedStreams) != 0;
+    }
+
+    /// <summary>
+    /// SHA-256 over the names and contents of a file's named streams, null when it has none. With
+    /// <paramref name="input"/> the streams are also copied to that file (it must be new); a drive that cannot store
+    /// them fails the copy.
+    /// </summary>
+    private static byte[]? HashStreams(string path, string? input, CancellationToken ct = default, Action<long>? bytesCopied = null)
+    {
+        var names = NamedStreams(path);
+        if (names.Count == 0)
+        {
+            return null;
+        }
+
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        var buffer = new byte[1 << 16];
+        foreach (var name in names)
+        {
+            using var from = CreateFileW(path + name, GenericRead, FileShareRead | FileShareDelete, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+            if (from.IsInvalid)
+            {
+                throw new IOException($"'{Path.GetFileName(path)}' has extra data ({name}) that could not be read (Windows error {Marshal.GetLastWin32Error()}).");
+            }
+
+            SafeFileHandle? to = null;
+            if (input != null)
+            {
+                to = CreateFileW(input + name, GenericWrite, FileShareDelete, IntPtr.Zero, CreateNew, FileAttributeNormal, IntPtr.Zero);
+                if (to.IsInvalid)
+                {
+                    var error = Marshal.GetLastWin32Error();
+                    to.Dispose();
+                    throw new IOException(
+                        $"'{Path.GetFileName(path)}' has extra data ({name.Split(':')[1]}) that {Path.GetPathRoot(Path.GetFullPath(input))} cannot store (Windows error {error}); the folder was not moved.");
+                }
+            }
+
+            using (to)
+            {
+                hash.AppendData(System.Text.Encoding.Unicode.GetBytes(name.ToUpperInvariant()));
+                long offset = 0;
+                int read;
+                while ((read = RandomAccess.Read(from, buffer, offset)) > 0)
+                {
+                    if (to != null)
+                    {
+                        RandomAccess.Write(to, buffer.AsSpan(0, read), offset);
+                        bytesCopied?.Invoke(read);
+                        ct.ThrowIfCancellationRequested();
+                    }
+
+                    hash.AppendData(buffer, 0, read);
+                    offset += read;
+                }
+            }
+        }
+
+        return hash.GetHashAndReset();
+    }
+
+    /// <summary>
+    /// Copies a file to a new path through a handle this move created exclusively (no sharing), with its named
+    /// streams, times and attributes, and returns the identity read from that handle before it is closed. Progress
+    /// is reported per chunk, so pausing and cancelling work inside a large file.
+    /// </summary>
+    private static (FileIdentity Identity, byte[] Sha256, byte[]? Streams) CopyFileOwned(FileInfo file, string target, CancellationToken ct, Action<long>? bytesCopied)
     {
         using var input = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
 
@@ -554,9 +1221,12 @@ public static class SafeDirectoryCopy
             {
                 output.Write(buffer, 0, read);
                 hash.AppendData(buffer, 0, read);
+                bytesCopied?.Invoke(read); // may pause, or throw to cancel
+                ct.ThrowIfCancellationRequested();
             }
 
             output.Flush(flushToDisk: false);
+            var streams = HashStreams(file.FullName, target, ct, bytesCopied);
             File.SetCreationTimeUtc(handle, file.CreationTimeUtc);
             File.SetLastWriteTimeUtc(handle, file.LastWriteTimeUtc);
             File.SetAttributes(handle, file.Attributes & ~(FileAttributes.Compressed | FileAttributes.Encrypted | FileAttributes.SparseFile | FileAttributes.ReparsePoint));
@@ -566,7 +1236,7 @@ public static class SafeDirectoryCopy
                 throw new IOException($"File information for '{target}' could not be read (Windows error {Marshal.GetLastWin32Error()}).");
             }
 
-            return (identity, hash.GetHashAndReset());
+            return (identity, hash.GetHashAndReset(), streams);
         }
         catch
         {
@@ -628,6 +1298,16 @@ public static class SafeDirectoryCopy
         }
     }
 
+    private const int ErrorHandleEof = 38;
+    private const uint FileNamedStreams = 0x00040000;
+    private const int FileRenameInfoClass = 3;
+    private const uint MoveFileCopyAllowed = 0x2;
+    private const uint MoveFileWriteThrough = 0x8;
+    private const uint ProgressContinue = 0;
+    private const uint ProgressCancel = 1;
+    private const uint CopyFileFailIfExists = 0x1;
+    private const int ErrorRequestAborted = 1235;
+    private static readonly IntPtr InvalidHandle = new(-1);
     private const uint Delete = 0x00010000;
     private const uint FileReadAttributes = 0x0080;
     private const uint FileWriteAttributes = 0x0100;
@@ -721,6 +1401,68 @@ public static class SafeDirectoryCopy
         public uint Flags;
     }
 
+    private delegate uint CopyProgressRoutine(
+        long totalFileSize,
+        long totalBytesTransferred,
+        long streamSize,
+        long streamBytesTransferred,
+        uint streamNumber,
+        uint callbackReason,
+        IntPtr sourceFile,
+        IntPtr destinationFile,
+        IntPtr data);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileRenameInfo
+    {
+        public byte ReplaceIfExists;
+        public IntPtr RootDirectory;
+        public uint FileNameLength;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct Win32FindStreamData
+    {
+        public long StreamSize;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 296)]
+        public string StreamName;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CopyFileExW(string existingFileName, string newFileName, CopyProgressRoutine progressRoutine, IntPtr data, ref int cancel, uint copyFlags);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool MoveFileWithProgressW(string existingFileName, string newFileName, CopyProgressRoutine progressRoutine, IntPtr data, uint flags);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(IntPtr file, out ByHandleFileInformation info);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, IntPtr info, uint size);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeInformationW(string rootPath, char[]? volumeName, uint volumeNameSize, out uint serial, out uint maxComponent, out uint flags, char[]? fileSystemName, uint fileSystemNameSize);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindFirstStreamW(string fileName, int infoLevel, out Win32FindStreamData data, uint flags);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FindNextStreamW(IntPtr findStream, out Win32FindStreamData data);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FindClose(IntPtr findFile);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint length, uint flags);
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(string fileName, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
 
@@ -760,4 +1502,41 @@ public static class SafeDirectoryCopy
 
     [DllImport("ntdll.dll")]
     private static extern int RtlNtStatusToDosError(int status);
+}
+
+/// <summary>
+/// A move to another drive that copied everything but kept some originals (they changed during the move). Says what
+/// was moved and what was only copied, so the move can still be undone.
+/// </summary>
+public sealed class PartialMoveException : IOException
+{
+    /// <summary>Initializes a new instance of the <see cref="PartialMoveException"/> class.</summary>
+    public PartialMoveException(
+        string message,
+        IReadOnlyList<(string Source, string Target)> moved,
+        IReadOnlyList<(string Target, string? Fingerprint)> copiedOnly,
+        IReadOnlyList<string> createdFolders,
+        IReadOnlyList<string>? removedFolders = null)
+        : base(message)
+    {
+        Moved = moved;
+        CopiedOnly = copiedOnly;
+        CreatedFolders = createdFolders;
+        RemovedFolders = removedFolders ?? Array.Empty<string>();
+    }
+
+    /// <summary>Gets the original folders that were emptied and removed (all their contents moved).</summary>
+    public IReadOnlyList<string> RemovedFolders { get; }
+
+    /// <summary>Gets the files whose original was removed: they are now only at the target.</summary>
+    public IReadOnlyList<(string Source, string Target)> Moved { get; }
+
+    /// <summary>
+    /// Gets the copies whose original was kept (it changed during the move), with their fingerprint as written (null
+    /// when it could not be read; such a copy is never removed by undo).
+    /// </summary>
+    public IReadOnlyList<(string Target, string? Fingerprint)> CopiedOnly { get; }
+
+    /// <summary>Gets the folders the move created, parents first.</summary>
+    public IReadOnlyList<string> CreatedFolders { get; }
 }
