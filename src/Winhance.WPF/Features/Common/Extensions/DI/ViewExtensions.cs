@@ -117,6 +117,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
         public static IServiceCollection AddAdvancedToolsViews(this IServiceCollection services)
         {
             services.AddTransient<WimUtilView>();
+            services.AddTransient<MemoryCleanerView>();
             return services;
         }
 

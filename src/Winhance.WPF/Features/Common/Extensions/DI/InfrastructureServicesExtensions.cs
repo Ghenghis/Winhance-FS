@@ -159,6 +159,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IWimUtilService,
                 Winhance.Infrastructure.Features.AdvancedTools.Services.WimUtilService>();
             services.AddSingleton<Winhance.Infrastructure.Features.AdvancedTools.Services.AutounattendScriptBuilder>();
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService,
+                Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryCleanerService>();
 
             // File Manager Services
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IFileManagerService,
@@ -242,6 +244,12 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 "WimUtil",
                 typeof(Winhance.WPF.Features.AdvancedTools.Views.WimUtilView),
                 typeof(Winhance.WPF.Features.AdvancedTools.ViewModels.WimUtilViewModel)
+            );
+
+            navigationService.RegisterViewMapping(
+                "MemoryCleaner",
+                typeof(Winhance.WPF.Features.AdvancedTools.Views.MemoryCleanerView),
+                typeof(Winhance.WPF.Features.AdvancedTools.ViewModels.MemoryCleanerViewModel)
             );
 
             // Settings view mapping

@@ -4,7 +4,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using Winhance.Core.Features.Common.Interfaces;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.AdvancedTools.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.Mcp;
 
@@ -59,6 +61,7 @@ builder.Services.AddSingleton<IForensicsService>(sp => new ForensicsService(sp.G
 builder.Services.AddSingleton<IDeletedFileService>(sp => new DeletedFileService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<IContentSearchService>(sp => new ContentSearchService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<SearchIndexHolder>();
+builder.Services.AddSingleton<IMemoryCleanerService, MemoryCleanerService>();
 
 builder.Services
     .AddMcpServer(o =>
@@ -76,12 +79,15 @@ builder.Services
             "hidden_streams, check_file_contents, previous_versions, recycle_bin and deleted_files are forensic checks: hidden NTFS data and " +
             "download markers, disguised or encrypted (ransomware-like) files, Windows snapshot copies, the Recycle Bin, and " +
             "deleted files still in a drive's file table. " +
+            "memory_status shows how memory is used, the programs using the most, hung or suspended programs, stuck services and " +
+            "what the Memory Cleaner in Winhance-FS suggests cleaning (it changes nothing; the user cleans in the app). " +
             "Paths are Windows paths such as C:\\Users\\Name\\Documents.";
     })
     .WithStdioServerTransport()
     .WithTools<SearchTools>()
     .WithTools<InspectionTools>()
-    .WithTools<ContentTools>();
+    .WithTools<ContentTools>()
+    .WithTools<SystemTools>();
 
 await builder.Build().RunAsync();
 return 0;

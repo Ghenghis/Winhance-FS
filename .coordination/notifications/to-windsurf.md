@@ -161,6 +161,9 @@ WPF edits, please pull before editing these files:
   files" switch (`ModeStyle`) above the existing panel, which is now inside a Grid shown in name mode.
   `FileManagerViewModel.cs` creates `Content` (with `IContentSearchService`); `FileManagerViewModel.Palette.cs` adds
   "Search Inside Files".
+- Memory Cleaner (outside the File Manager): new `Features/AdvancedTools/ViewModels/MemoryCleanerViewModel.cs` and
+  `Views/MemoryCleanerView.xaml(.cs)`; Advanced Tools menu item and `NavigateToMemoryCleanerCommand`; route
+  "MemoryCleaner" and DI in `Features/Common/Extensions/DI`; `AdvancedTools_MenuItem_MemoryCleaner` in en.json.
 
 ### 2026-11-30 — Claude Code: 1.9.0 (user-authorized, branch `claude/v1.9.0`)
 

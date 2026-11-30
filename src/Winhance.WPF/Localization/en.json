@@ -8,6 +8,7 @@
   "Nav_Settings": "Settings",
   "Nav_More": "More",
   "AdvancedTools_MenuItem_WIMUtil": "WIMUtil",
+  "AdvancedTools_MenuItem_MemoryCleaner": "Memory Cleaner",
   "AdvancedTools_MenuItem_CreateXML": "Create Autounattend XML",
   "Tooltip_SaveConfiguration": "Save Configuration",
   "Tooltip_ImportConfig": "Import Config",
