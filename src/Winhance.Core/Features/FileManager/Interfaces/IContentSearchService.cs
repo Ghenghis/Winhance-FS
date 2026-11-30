@@ -36,6 +36,12 @@ public sealed record ContentSearchQuery(string Text)
     public string? Folder { get; init; }
 
     public int Limit { get; init; } = 100;
+
+    /// <summary>
+    /// For search-as-you-type: a newer request with this flag replaces this one if it is still waiting for the
+    /// search before it (it then ends with <see cref="OperationCanceledException"/>). Other requests wait their turn.
+    /// </summary>
+    public bool ReplacesPending { get; init; }
 }
 
 public sealed record ContentSearchResult(IReadOnlyList<ContentHit> Hits, int Total, IReadOnlyList<string> Words, bool HasIndex, string? Error)

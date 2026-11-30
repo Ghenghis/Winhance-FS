@@ -252,8 +252,19 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             StreamPreview = string.Empty;
             try
             {
-                var progress = new Progress<string>(m => StatusMessage = m);
+                var progress = new Progress<string>(m =>
+                {
+                    if (IsCurrent(ct))
+                    {
+                        StatusMessage = m;
+                    }
+                });
                 var result = await _forensics.ScanStreamsAsync(path, Recursive, progress, ct);
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 foreach (var s in result.Streams)
                 {
                     Streams.Add(new StreamRow(s));
@@ -272,10 +283,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             catch (OperationCanceledException)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = "Cancelled";
             }
             catch (Exception ex)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = $"Stream scan failed: {ex.Message}";
             }
             finally
@@ -367,10 +388,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     }
                 }
 
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = $"Removed {result.Succeeded} stream(s)" + (result.Failed > 0 ? $"; {result.Failed} not removed: {result.Errors[0]}" : ".");
             }
             catch (Exception ex)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = $"Remove failed: {ex.Message}";
             }
             finally
@@ -395,8 +426,19 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Inspections.Clear();
             try
             {
-                var progress = new Progress<string>(m => StatusMessage = m);
+                var progress = new Progress<string>(m =>
+                {
+                    if (IsCurrent(ct))
+                    {
+                        StatusMessage = m;
+                    }
+                });
                 var result = await _forensics.ScanEntropyAsync(path, new EntropyScanOptions { Recursive = Recursive, OnlySuspicious = !ShowAllFiles }, progress, ct);
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 foreach (var f in result.Files)
                 {
                     Inspections.Add(new InspectionRow(f));
@@ -413,10 +455,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             catch (OperationCanceledException)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = "Cancelled";
             }
             catch (Exception ex)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = $"Content check failed: {ex.Message}";
             }
             finally
@@ -470,6 +522,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 await LoadProtectionAsync();
                 var versions = await _forensics.GetPreviousVersionsAsync(path, ct);
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 foreach (var v in versions)
                 {
                     Versions.Add(new VersionRow(v));
@@ -486,10 +543,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             catch (OperationCanceledException)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = "Cancelled";
             }
             catch (Exception ex)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 VersionsNote = StatusMessage = $"Could not list previous versions: {ex.Message}";
             }
             finally
@@ -584,10 +651,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             try
             {
                 var result = await _forensics!.RestorePreviousVersionAsync(v, destination, overwrite, ct);
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = result.Success ? $"Restored to {result.RestoredPath}" : $"Not restored: {result.Error}";
             }
             catch (Exception ex)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = $"Restore failed: {ex.Message}";
             }
             finally
@@ -629,6 +706,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     RecycleItems.Add(new RecycleRow(item));
                 }
 
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 _recycleSummary = Summary = $"{Plural(RecycleItems.Count, "deleted item")} · {FormatBytes(RecycleItems.Sum(r => r.Item.Size))}";
                 StatusMessage = RecycleItems.Count == 0
                     ? "Your Recycle Bin is empty. Files deleted with Shift+Delete or emptied from the bin may still be in Previous Versions."
@@ -636,10 +718,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             catch (OperationCanceledException)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = "Cancelled";
             }
             catch (Exception ex)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = $"Could not read the Recycle Bin: {ex.Message}";
             }
             finally
@@ -707,10 +799,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     }
                 }
 
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = $"Restored {restored} item(s)" + (errors.Count > 0 ? $"; {errors.Count} not restored - {errors[0]}" : ".");
             }
             catch (Exception ex)
             {
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the status
+                }
+
                 StatusMessage = $"Restore failed: {ex.Message}";
             }
             finally

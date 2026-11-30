@@ -109,8 +109,16 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             // A cancel stops the copy between clusters; the engine then removes the partial file.
             using var cancel = ct.Register(Native.nexus_undelete_cancel);
             var json = await Task.Run(() => Call(Native.nexus_undelete_recover(request)), CancellationToken.None).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            return ParseRecovery(file, json);
+
+            // A file the engine finished saving is reported as saved even if Cancel came too late to stop it;
+            // otherwise a retry would save it twice. An unfinished copy is reported as cancelled.
+            var result = ParseRecovery(file, json);
+            if (!result.Success)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            return result;
         }
         catch (DllNotFoundException)
         {

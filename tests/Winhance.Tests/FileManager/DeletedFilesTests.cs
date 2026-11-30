@@ -352,4 +352,61 @@ public sealed class DeletedFilesTests
         await scan;
         vm.IsBusy.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task A_New_Scan_Forgets_The_Old_Count_And_Saved_Rows_Are_Not_Recovered_Twice()
+    {
+        var half = Deleted("half.mp4", DeletedFileVerdict.Partial);
+        var (vm, service) = ViewModel(half);
+        vm.ShowSection("Deleted");
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.SelectedDeletedItem = vm.DeletedItems[0]; // focused, not ticked
+        service.Setup(s => s.RecoverAsync("D:\\", half, "E:\\R", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeletedFileRecovery(true, "E:\\R\\half.mp4", 100, DeletedFileVerdict.Partial, 1, 0, null));
+        vm.ChooseRecoveryFolder = () => "E:\\R";
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+        vm.DeletedItems[0].StatusText.Should().Be("Recovered, may be damaged");
+        vm.DeletedItems[0].Detail.Should().Contain("E:\\R\\half.mp4").And.Contain("check the copy");
+
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+        service.Verify(s => s.RecoverAsync(It.IsAny<string>(), It.IsAny<DeletedFile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        vm.StatusMessage.Should().Be("Already recovered to E:\\R\\half.mp4");
+
+        // a second scan that is cancelled leaves an empty list, and no count from the first one
+        service.Setup(s => s.ScanAsync("D:\\", It.IsAny<DeletedFileScanOptions>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException());
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedItems.Should().BeEmpty();
+        vm.Summary.Should().BeEmpty();
+        vm.ShowSection("Streams");
+        vm.ShowSection("Deleted");
+        vm.Summary.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_Superseded_Stream_Scan_Does_Not_Replace_The_Current_Status()
+    {
+        var forensics = new Mock<IForensicsService>();
+        var streams = new TaskCompletionSource<StreamScanResult>();
+        forensics.Setup(f => f.ScanStreamsAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<IProgress<string>?>(), It.IsAny<CancellationToken>()))
+            .Returns(streams.Task);
+        var deleted = new Mock<IDeletedFileService>();
+        deleted.Setup(s => s.ScannableDrives()).Returns(new[] { "D:\\" });
+        var reading = new TaskCompletionSource<DeletedFileScan>();
+        deleted.Setup(s => s.ScanAsync("D:\\", It.IsAny<DeletedFileScanOptions>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(reading.Task);
+        var vm = new ForensicsViewModel(forensics.Object, deleted.Object) { TargetPath = Path.GetTempPath() };
+
+        var streamScan = vm.ScanStreamsCommand.ExecuteAsync(null);
+        var deletedScan = vm.ScanDeletedCommand.ExecuteAsync(null);
+        streams.SetResult(new StreamScanResult(Array.Empty<AlternateStream>(), 10, 0, true));
+        await streamScan;
+        vm.StatusMessage.Should().StartWith("Reading the file table of D:");
+        vm.IsBusy.Should().BeTrue();
+
+        reading.SetResult(new DeletedFileScan("D:\\", Array.Empty<DeletedFile>(), 0, false, 9000));
+        await deletedScan;
+        vm.StatusMessage.Should().Contain("No deleted files");
+        vm.IsBusy.Should().BeFalse();
+    }
 }

@@ -16,6 +16,13 @@ namespace Winhance.Infrastructure.Features.FileManager.Services;
 public sealed class ContentSearchService : IContentSearchService
 {
     private static readonly SemaphoreSlim OneBuild = new(1, 1);
+
+    /// <summary>One native search at a time; it is released when the native call ends, not when its caller stops waiting.</summary>
+    private static readonly SemaphoreSlim OneSearch = new(1, 1);
+
+    /// <summary>Number of the newest search-as-you-type request (<see cref="ContentSearchQuery.ReplacesPending"/>); such a
+    /// request that is not the newest when its turn comes is dropped. Other requests (MCP tools) always run.</summary>
+    private static long _latestSearch;
     private readonly ILogService? _log;
     private volatile bool _building;
 
@@ -113,10 +120,32 @@ public sealed class ContentSearchService : IContentSearchService
             folder = string.IsNullOrWhiteSpace(query.Folder) ? null : query.Folder,
             limit = Math.Clamp(query.Limit, 1, 5000),
         });
+        var ticket = query.ReplacesPending ? Interlocked.Increment(ref _latestSearch) : 0;
         try
         {
-            // The native search cannot be interrupted; a cancelled caller stops waiting and the worker still frees the reply.
-            var json = await Task.Run(() => Call(Native.nexus_content_search(request)), ct).WaitAsync(ct).ConfigureAwait(false);
+            // The native search cannot be interrupted. Only one runs at a time, and of the requests waiting for it
+            // only the newest starts: typing does not pile up searches for words already replaced.
+            await OneSearch.WaitAsync(ct).ConfigureAwait(false);
+            if (query.ReplacesPending && ticket != Interlocked.Read(ref _latestSearch))
+            {
+                OneSearch.Release();
+                throw new OperationCanceledException("A newer search replaced this one");
+            }
+
+            var work = Task.Run(() =>
+            {
+                try
+                {
+                    return Call(Native.nexus_content_search(request));
+                }
+                finally
+                {
+                    OneSearch.Release();
+                }
+            });
+
+            // A cancelled caller stops waiting; the worker still finishes, frees the reply and lets the next search in.
+            var json = await work.WaitAsync(ct).ConfigureAwait(false);
             return ParseSearch(json);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)

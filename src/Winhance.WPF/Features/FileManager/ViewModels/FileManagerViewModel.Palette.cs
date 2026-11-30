@@ -218,10 +218,22 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Checks a network path off the UI thread (giving up after a few seconds), then opens it.</summary>
         private async Task OpenNetworkPathAsync(string path)
         {
-            StatusMessage = $"Opening {path}...";
+            var action = CommandPalette.ActionsRun;
+            var opening = StatusMessage = $"Opening {path}...";
             try
             {
                 var kind = await Task.Run(() => Directory.Exists(path) ? 1 : File.Exists(path) ? 2 : 0).WaitAsync(TimeSpan.FromSeconds(10));
+                if (action != CommandPalette.ActionsRun)
+                {
+                    // A later palette action ran while the network answered: it decides what is shown, not this one.
+                    if (StatusMessage == opening)
+                    {
+                        StatusMessage = $"Did not open {path}: another action was chosen meanwhile";
+                    }
+
+                    return;
+                }
+
                 switch (kind)
                 {
                     case 1:

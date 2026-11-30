@@ -142,6 +142,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 DeletedItems.Clear();
                 _deletedScanDrive = null;
+                SetDeletedSummary(string.Empty); // the old count no longer describes the (empty) list
                 var progress = new Progress<long>(n =>
                 {
                     if (scanning && IsCurrent(ct))
@@ -212,8 +213,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         private List<DeletedRow> ChosenDeletedItems()
         {
-            var ticked = DeletedItems.Where(r => r.IsSelected).ToList();
-            return ticked.Count > 0 || SelectedDeletedItem == null ? ticked : new List<DeletedRow> { SelectedDeletedItem };
+            // files already saved are left out, so clicking Recover To... again cannot save a second copy
+            var ticked = DeletedItems.Where(r => r.IsSelected && r.RecoveredTo == null).ToList();
+            return ticked.Count > 0 || SelectedDeletedItem is not { RecoveredTo: null } focused ? ticked : new List<DeletedRow> { focused };
         }
 
         [RelayCommand]
@@ -228,7 +230,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var drive = _deletedScanDrive; // the drive these rows came from, not whatever the picker shows now
             if (chosen.Count == 0 || drive == null)
             {
-                StatusMessage = "Tick the files to recover first";
+                StatusMessage = SelectedDeletedItem?.RecoveredTo is { } saved && !DeletedItems.Any(r => r.IsSelected)
+                    ? $"Already recovered to {saved}"
+                    : "Tick the files to recover first";
                 return;
             }
 
@@ -263,6 +267,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     if (result.Success)
                     {
                         recovered.Add(result);
+                        row.RecoveredVerdict = result.Verdict;
                         row.RecoveredTo = result.Path;
                         row.IsSelected = false; // retrying the same selection must not save it twice
                         LastRecoveryFolder = folder;
@@ -344,6 +349,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [NotifyPropertyChangedFor(nameof(Detail))]
         private string? _recoveredTo;
 
+        /// <summary>How complete the saved copy is (set with <see cref="RecoveredTo"/>).</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(StatusText))]
+        [NotifyPropertyChangedFor(nameof(Detail))]
+        private DeletedFileVerdict? _recoveredVerdict;
+
+        private bool CopyMayBeDamaged => RecoveredVerdict is { } v && v != DeletedFileVerdict.Recoverable;
+
         public string Name => File.Name;
 
         public string WasIn => File.FolderKnown
@@ -364,9 +377,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         };
 
         /// <summary>The verdict, or "Recovered" once this file has been saved.</summary>
-        public string StatusText => RecoveredTo != null ? "Recovered" : VerdictText;
+        public string StatusText => RecoveredTo == null ? VerdictText : CopyMayBeDamaged ? "Recovered, may be damaged" : "Recovered";
 
-        public string Detail => RecoveredTo != null ? $"Saved as {RecoveredTo}" : File.Reason
+        public string Detail => RecoveredTo != null
+            ? $"Saved as {RecoveredTo}" + (CopyMayBeDamaged ? " - parts were reused or erased; check the copy" : string.Empty)
+            : File.Reason
             ?? (File.Verdict == DeletedFileVerdict.Partial && File.TotalClusters > 0
                 ? $"{File.ReusedClusters:N0} of {File.TotalClusters:N0} clusters now hold other files"
                 : File.Verdict == DeletedFileVerdict.Overwritten ? "Its space now holds other files" : string.Empty);

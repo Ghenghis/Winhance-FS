@@ -135,6 +135,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         public void RunSelected() => Execute(Selected ?? Results.FirstOrDefault());
 
+        /// <summary>How many actions the palette has run; an action that finishes later can tell whether a newer one started.</summary>
+        public int ActionsRun { get; private set; }
+
         [RelayCommand]
         public void Execute(PaletteCommand? command)
         {
@@ -143,6 +146,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
+            ActionsRun++;
             Close();
             Remember(command);
             try

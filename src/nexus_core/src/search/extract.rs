@@ -446,10 +446,13 @@ pub fn rtf_to_text(rtf: &str) -> String {
     let mut i = 0;
     // Fallback characters after each \u character: 1 unless the file says otherwise (\uc0 means none).
     let mut uc_skip = 1usize;
+    // \ucN applies to its group: the outer group's count comes back when the group closes.
+    let mut uc_saved: Vec<usize> = Vec::new();
     while i < b.len() {
         match b[i] {
             b'{' => {
                 depth += 1;
+                uc_saved.push(uc_skip);
                 i += 1;
             }
             b'}' => {
@@ -457,6 +460,9 @@ pub fn rtf_to_text(rtf: &str) -> String {
                     skip = None;
                 }
                 depth = depth.saturating_sub(1);
+                if let Some(n) = uc_saved.pop() {
+                    uc_skip = n;
+                }
                 i += 1;
             }
             b'\\' if i + 1 < b.len() => {
@@ -497,15 +503,18 @@ pub fn rtf_to_text(rtf: &str) -> String {
                                 if let Some(ch) = char::from_u32(code) {
                                     out.push(ch);
                                 }
-                                // Skip the fallback characters that follow.
+                                // Skip the fallback characters that follow; an escaped \'hh counts as one.
                                 let mut left = uc_skip;
-                                while left > 0
-                                    && i < b.len()
-                                    && b[i] != b'\\'
-                                    && b[i] != b'{'
-                                    && b[i] != b'}'
-                                {
-                                    i += 1;
+                                while left > 0 && i < b.len() && b[i] != b'{' && b[i] != b'}' {
+                                    if b[i] == b'\\' {
+                                        if i + 3 < b.len() && b[i + 1] == b'\'' {
+                                            i += 4;
+                                        } else {
+                                            break; // a control word ends the fallback text
+                                        }
+                                    } else {
+                                        i += 1;
+                                    }
                                     left -= 1;
                                 }
                             }
@@ -660,15 +669,24 @@ fn worksheet_text(xml: &str, out: &mut String) {
     });
     static VALUE: once_cell::sync::Lazy<regex::Regex> =
         once_cell::sync::Lazy::new(|| regex::Regex::new(r"(?s)<v>(.*?)</v>").expect("valid regex"));
+    static TYPE: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r#"(?:^|\s)t\s*=\s*(?:"([^"]*)"|'([^']*)')"#).expect("valid regex")
+    });
     for cell in CELL.captures_iter(xml) {
         let attrs = &cell[1];
         let Some(inner) = cell.get(2).map(|m| m.as_str()) else {
             continue;
         };
-        if attrs.contains(r#"t="inlineStr""#) {
+        // The cell type, as an XML attribute value in either quote style.
+        let kind = TYPE
+            .captures(attrs)
+            .and_then(|t| t.get(1).or_else(|| t.get(2)))
+            .map(|m| m.as_str().to_owned())
+            .unwrap_or_default();
+        if kind == "inlineStr" {
             office_xml_text(inner, out);
             out.push(' ');
-        } else if attrs.contains(r#"t="str""#) {
+        } else if kind == "str" {
             if let Some(v) = VALUE.captures(inner) {
                 out.push_str(&decode_entities(&v[1]));
                 out.push(' ');
@@ -713,13 +731,18 @@ pub fn pdf_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
         Err(e) if !opts.ocr => return Err(e),
         Err(_) => Vec::new(),
     };
+    let letters = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).count();
     if !opts.ocr {
+        // Pages with almost no text may be scans: noted, so the PDF is read again once OCR is turned on.
+        let note = pages
+            .iter()
+            .any(|t| letters(t) < 20)
+            .then(|| "scanned pages were not read: OCR is off".to_string());
         return Ok(Extracted {
             text: pages.join("\n"),
-            note: None,
+            note,
         });
     }
-    let letters = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).count();
     // Pages to read with OCR: those with almost no text, or all of them when the text reader got no pages.
     let scanned: Option<Vec<u32>> = if pages.is_empty() {
         None
@@ -910,6 +933,29 @@ mod tests {
                 "ppt/slides/slide2.xml",
                 "ppt/slides/slide10.xml"
             ]
+        );
+    }
+
+    #[test]
+    fn rtf_fallback_counts_follow_groups_and_escaped_fallbacks() {
+        // \uc0 inside a group; the outer \uc1 applies again after it.
+        let t = rtf_to_text(r"{\rtf1\uc1{\uc0 \u233x}\u233?clair}");
+        assert_eq!(t.split_whitespace().collect::<Vec<_>>(), ["éxéclair"]);
+        // An escaped fallback (\'e9) is skipped as one character, not shown twice.
+        let t = rtf_to_text(r"{\rtf1\uc1\u233\'e9clair}");
+        assert_eq!(t.split_whitespace().collect::<Vec<_>>(), ["éclair"]);
+    }
+
+    #[test]
+    fn worksheet_cell_types_in_single_quotes() {
+        let mut out = String::new();
+        worksheet_text(
+            "<sheetData><row><c r='A1' t='inlineStr'><is><t>Zephyr</t></is></c><c r='B1' t='s'><v>4</v></c><c r=\"C1\" t='str'><v>Calc</v></c></row></sheetData>",
+            &mut out,
+        );
+        assert_eq!(
+            out.split_whitespace().collect::<Vec<_>>(),
+            ["Zephyr", "Calc"]
         );
     }
 }

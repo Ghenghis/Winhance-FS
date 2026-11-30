@@ -225,36 +225,68 @@ pub fn sample_clusters(runs: &[(Option<u64>, u64)], size: u64, bytes_per_cluster
 }
 
 /// Verdict, clusters reused, clusters needed.
+/// Verdict, clusters reused, clusters holding data. The run list must cover the whole size, but only the clusters
+/// that hold written data (before the valid data length) count: the rest is zeros and needs no cluster.
 pub fn assess(content: &Content, bytes_per_cluster: u64, bitmap: &Bitmap) -> (Verdict, u64, u64) {
     match content {
         Content::Resident(_) => (Verdict::Recoverable, 0, 0),
         Content::Unsupported(_) => (Verdict::Unsupported, 0, 0),
-        Content::Runs { runs, size, .. } => {
+        Content::Runs { runs, size, valid } => {
             let needed = size.div_ceil(bytes_per_cluster);
-            let mut covered = 0u64;
-            let mut allocated = 0u64;
-            let mut reused = 0u64;
-            for &(lcn, count) in runs {
-                let take = count.min(needed - covered);
-                if let Some(l) = lcn {
-                    allocated += take;
-                    reused += (l..l + take).filter(|&c| bitmap.used(c)).count() as u64;
-                }
-                covered += take;
-                if covered == needed {
-                    break;
-                }
+            let covered: u64 = runs.iter().map(|r| r.1).sum::<u64>().min(needed);
+            let (mut data, mut reused) = (0u64, 0u64);
+            for c in data_clusters(runs, *size, *valid, bytes_per_cluster) {
+                data += 1;
+                reused += bitmap.used(c) as u64;
             }
             if covered < needed {
-                (Verdict::Unsupported, reused, allocated)
+                (Verdict::Unsupported, reused, data)
             } else if reused == 0 {
-                (Verdict::Recoverable, 0, allocated)
-            } else if reused == allocated {
-                (Verdict::Overwritten, reused, allocated)
+                (Verdict::Recoverable, 0, data)
+            } else if reused == data {
+                (Verdict::Overwritten, reused, data)
             } else {
-                (Verdict::Partial, reused, allocated)
+                (Verdict::Partial, reused, data)
             }
         }
+    }
+}
+
+/// The clusters (LCNs) that hold a file's written data: allocated (not sparse) and before the valid data length.
+/// These are the clusters recovery reads.
+pub fn data_clusters(
+    runs: &[(Option<u64>, u64)],
+    size: u64,
+    valid: u64,
+    bytes_per_cluster: u64,
+) -> impl Iterator<Item = u64> + '_ {
+    let wanted = valid.min(size).div_ceil(bytes_per_cluster);
+    let mut logical = 0u64;
+    runs.iter().flat_map(move |&(lcn, count)| {
+        let first = logical;
+        logical += count;
+        let take = count.min(wanted.saturating_sub(first));
+        lcn.into_iter().flat_map(move |l| l..l + take)
+    })
+}
+
+/// A writer that stops with an error once the control is cancelled (checked before every write, so zero-filled
+/// stretches stop too).
+struct Cancellable<'a> {
+    inner: &'a mut dyn Write,
+    ctrl: &'a crate::search::name_index::BuildControl,
+}
+
+impl Write for Cancellable<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.ctrl.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(std::io::Error::other("Cancelled"));
+        }
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
     }
 }
 
@@ -395,7 +427,8 @@ pub enum Blank {
     },
 }
 
-const TRIM_ALL: &str = "the drive erased the freed space (TRIM): nothing is left to recover";
+const TRIM_ALL_MAYBE: &str =
+    "all of it reads back blank: the drive probably erased it (TRIM), unless the file really was blank";
 const TRIM_MAYBE: &str =
     "the parts checked read back blank: the drive may have erased the file (TRIM); recovering it shows what is left";
 const TRIM_SOME: &str = "parts of the file read back blank: the drive may have erased them (TRIM)";
@@ -532,9 +565,10 @@ pub fn build_report(
         .map(|(mut f, content)| {
             if matches!(f.verdict, Verdict::Recoverable | Verdict::Partial) {
                 match blank_probe(&content) {
+                    // Every cluster reads back blank. That says what the bytes are, not why: a TRIMmed file and a file
+                    // of zeros look the same, so recovery stays available with the warning.
                     Blank::All { complete: true } => {
-                        f.verdict = Verdict::Erased;
-                        f.reason = Some(TRIM_ALL.into());
+                        f.reason = Some(TRIM_ALL_MAYBE.into());
                     }
                     // Only some clusters were checked: the rest may still hold data, so it stays recoverable.
                     Blank::All { complete: false } => {
@@ -751,72 +785,73 @@ mod volume {
         let bitmap = load_bitmap(&mft)?;
         let d = reread(&mft, record, expected_name, expected_seq)?;
         let bpc = mft.geo.bytes_per_cluster;
-        let (mut verdict, mut reused, _) = assess(&d.content, bpc, &bitmap);
+        let (mut verdict, reused, _) = assess(&d.content, bpc, &bitmap);
         let mut blank_clusters = 0;
-        let bytes =
-            match &d.content {
-                Content::Resident(data) => {
-                    out.write_all(data)?;
-                    data.len() as u64
-                }
-                Content::Unsupported(why) => {
-                    return Err(NexusError::Index(format!(
-                        "cannot recover this file: {why}"
-                    )))
-                }
-                Content::Runs { runs, size, valid } => {
-                    match verdict {
-                        Verdict::Unsupported => {
-                            return Err(NexusError::Index(
-                                "cannot recover this file: its cluster list is incomplete".into(),
-                            ))
-                        }
-                        Verdict::Overwritten => return Err(NexusError::Index(
+        let bytes = match &d.content {
+            Content::Resident(data) => {
+                out.write_all(data)?;
+                data.len() as u64
+            }
+            Content::Unsupported(why) => {
+                return Err(NexusError::Index(format!(
+                    "cannot recover this file: {why}"
+                )))
+            }
+            Content::Runs { runs, size, valid } => {
+                match verdict {
+                    Verdict::Unsupported => {
+                        return Err(NexusError::Index(
+                            "cannot recover this file: its cluster list is incomplete".into(),
+                        ))
+                    }
+                    Verdict::Overwritten => {
+                        return Err(NexusError::Index(
                             "cannot recover this file: every part of it now belongs to other files"
                                 .into(),
-                        )),
-                        _ => {}
+                        ))
                     }
-                    let file = &mft.file;
-                    // Clusters other files own now are written as zeros, never copied.
-                    let stats = copy_runs(
-                        &mut |off, buf| {
-                            if ctrl.cancel.load(Ordering::Relaxed) {
-                                return Err(NexusError::Index("Cancelled".into()));
-                            }
-                            read_at(file, buf, off)
-                        },
-                        runs,
-                        *size,
-                        *valid,
-                        bpc,
-                        &|lcn| bitmap.used(lcn),
-                        out,
-                    )?;
-                    // The bitmap can change while the copy runs: clusters that were free before and are taken now may
-                    // have been read after another file wrote to them.
-                    let after = load_bitmap(&mft)?;
-                    let changed = runs
-                        .iter()
-                        .filter_map(|&(l, n)| l.map(|l| (l, n)))
-                        .flat_map(|(l, n)| l..l + n)
-                        .filter(|&c| !bitmap.used(c) && after.used(c))
-                        .count() as u64;
-                    reused += changed;
-                    if changed > 0 && verdict == Verdict::Recoverable {
-                        verdict = Verdict::Partial;
-                    }
-                    if stats.clusters > 0 && stats.blank == stats.clusters {
-                        // All of it reads back blank: erased by the drive (TRIM), or a file that really was all zeros.
-                        // The copy is kept; the verdict says to check it.
-                        verdict = Verdict::Erased;
-                    } else if stats.blank > 0 && verdict == Verdict::Recoverable {
-                        verdict = Verdict::Partial;
-                    }
-                    blank_clusters = stats.blank;
-                    stats.bytes
+                    _ => {}
                 }
-            };
+                let file = &mft.file;
+                // Clusters other files own now are written as zeros, never copied.
+                let stats = copy_runs(
+                    &mut |off, buf| {
+                        if ctrl.cancel.load(Ordering::Relaxed) {
+                            return Err(NexusError::Index("Cancelled".into()));
+                        }
+                        read_at(file, buf, off)
+                    },
+                    runs,
+                    *size,
+                    *valid,
+                    bpc,
+                    &|lcn| bitmap.used(lcn),
+                    &mut Cancellable { inner: out, ctrl },
+                )?;
+                // The bitmap can change while the copy runs. A cluster the copy read that is taken now may have
+                // been read after another file wrote to it: the copy is discarded (the caller removes the file).
+                // A cluster taken and freed again between the two bitmap reads cannot be seen: that needs a locked
+                // volume, which Windows does not allow on a drive in use. Recover from a drive that is idle.
+                let after = load_bitmap(&mft)?;
+                let changed = data_clusters(runs, *size, *valid, bpc)
+                    .filter(|&c| !bitmap.used(c) && after.used(c))
+                    .count() as u64;
+                if changed > 0 {
+                    return Err(NexusError::Index(format!(
+                            "the drive was in use: {changed} part(s) of the file were taken by another file during the copy, so the copy was removed; try again when the drive is idle"
+                        )));
+                }
+                if stats.clusters > 0 && stats.blank == stats.clusters {
+                    // All of it reads back blank: erased by the drive (TRIM), or a file that really was all zeros.
+                    // The copy is kept; the verdict says to check it.
+                    verdict = Verdict::Erased;
+                } else if stats.blank > 0 && verdict == Verdict::Recoverable {
+                    verdict = Verdict::Partial;
+                }
+                blank_clusters = stats.blank;
+                stats.bytes
+            }
+        };
         Ok(RecoverResult {
             path: String::new(),
             bytes,
@@ -1366,7 +1401,7 @@ mod tests {
     }
 
     #[test]
-    fn listed_files_whose_space_reads_blank_are_marked_erased() {
+    fn listed_files_whose_space_reads_blank_get_a_trim_warning_and_stay_recoverable() {
         let rec = |name: &str, lcn: u64| DeletedRecord {
             seq: 2,
             is_dir: false,
@@ -1414,7 +1449,11 @@ mod tests {
             },
         );
         let by_name = |n: &str| r.files.iter().find(|f| f.name == n).unwrap();
-        assert_eq!(by_name("trimmed.txt").verdict, Verdict::Erased);
+        assert_eq!(
+            by_name("trimmed.txt").verdict,
+            Verdict::Recoverable,
+            "blank bytes alone do not prove an erase"
+        );
         assert!(by_name("trimmed.txt")
             .reason
             .as_deref()
@@ -1564,7 +1603,9 @@ mod tests {
                     assert!(
                         e.contains("reused")
                             || e.contains("TRIM")
-                            || e.contains("belongs to other files"),
+                            || e.contains("belongs to other files")
+                            || e.contains("could not be read (it may be damaged)")
+                            || e.contains("the drive was in use"),
                         "{name}: {e}"
                     );
                     erased += e.contains("TRIM") as usize;
@@ -1587,5 +1628,47 @@ mod tests {
             &mut Vec::new()
         )
         .is_err());
+    }
+
+    #[test]
+    fn only_clusters_with_written_data_count_as_reused() {
+        let bitmap = Bitmap(vec![0b0000_0011, 0x00]); // clusters 0 and 1 in use by other files now
+        let never_written = Content::Runs {
+            runs: vec![(Some(0), 2)],
+            size: 8000,
+            valid: 0,
+        };
+        assert_eq!(
+            assess(&never_written, 4096, &bitmap),
+            (Verdict::Recoverable, 0, 0),
+            "all zeros, no cluster needed"
+        );
+        let half = Content::Runs {
+            runs: vec![(Some(4), 1), (Some(1), 1)],
+            size: 8000,
+            valid: 4096,
+        };
+        assert_eq!(
+            assess(&half, 4096, &bitmap),
+            (Verdict::Recoverable, 0, 1),
+            "the taken cluster holds no data"
+        );
+        let taken = Content::Runs {
+            runs: vec![(Some(1), 1), (Some(4), 1)],
+            size: 8000,
+            valid: 8000,
+        };
+        assert_eq!(assess(&taken, 4096, &bitmap), (Verdict::Partial, 1, 2));
+        assert_eq!(
+            data_clusters(
+                &[(Some(10), 2), (None, 1), (Some(20), 3)],
+                6 * 4096,
+                4 * 4096,
+                4096
+            )
+            .collect::<Vec<_>>(),
+            [10, 11, 20],
+            "sparse runs have no clusters; clusters past the valid data are not read"
+        );
     }
 }

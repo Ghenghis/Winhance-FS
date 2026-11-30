@@ -26,6 +26,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private readonly Timer? _timer;
         private IReadOnlyList<NexusActivity>? _shownEvents;
         private long _shownTotal = -1;
+        private DateTime _shownDate;
         private int _refreshing;
         private int _refreshPending;
 
@@ -198,7 +199,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     }
 
                     // events are records, so this compares every shown row by value (size, old path, folder flag too)
-                    if (force || report.Total != _shownTotal || _shownEvents == null || !report.Events.SequenceEqual(_shownEvents))
+                    // the rows' "When" text depends on today's date ("Yesterday 23:58"), so a new day rebuilds them too
+                    var today = Now().Date;
+                    if (force || today != _shownDate || report.Total != _shownTotal || _shownEvents == null || !report.Events.SequenceEqual(_shownEvents))
                     {
                         var keep = Selected?.Event;
                         Items.Clear();
@@ -210,6 +213,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         Selected = keep == null ? null : Items.FirstOrDefault(r => r.Event == keep);
                         _shownEvents = report.Events;
                         _shownTotal = report.Total;
+                        _shownDate = today;
                     }
 
                     Summary = report.Total == 0 ? string.Empty : Describe(report);

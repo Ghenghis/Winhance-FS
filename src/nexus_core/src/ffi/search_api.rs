@@ -456,6 +456,11 @@ fn live_loop(
                 st.roots.clear();
                 st.ready = true;
             }
+            // Activity recorded before the index was unloaded is still saved (and retried after a failure).
+            if last_save.elapsed() >= save_every {
+                save_activity();
+                last_save = std::time::Instant::now();
+            }
             sleep_unless(&stop, interval);
             continue;
         };
@@ -966,7 +971,7 @@ pub unsafe extern "C" fn nexus_content_build(request: *const c_char) -> *mut c_c
         let known = |f: &str| {
             previous
                 .as_ref()
-                .is_some_and(|p| p.folders.iter().any(|k| k.eq_ignore_ascii_case(f)))
+                .is_some_and(|p| p.folders.iter().any(|k| content::same_folder(k, f)))
         };
         if let Some(missing) = folders.iter().find(|f| !Path::new(f).is_dir() && !known(f)) {
             return failure(format!("Folder not found: {missing}"));
@@ -1103,7 +1108,12 @@ pub unsafe extern "C" fn nexus_content_status(request: *const c_char) -> *mut c_
                 let unreadable = index
                     .docs
                     .iter()
-                    .filter(|d| d.state != content::ReadState::Read)
+                    .filter(|d| {
+                        matches!(
+                            d.state,
+                            content::ReadState::Retry | content::ReadState::Failed
+                        )
+                    })
                     .count();
                 json!({
                     "ok": true,

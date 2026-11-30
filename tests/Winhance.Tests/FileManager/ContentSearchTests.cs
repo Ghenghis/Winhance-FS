@@ -430,6 +430,16 @@ public sealed class ContentSearchTests : IDisposable
         await older;
 
         vm.Results.Select(r => r.Hit.Path).Should().Equal(@"C:\Docs\new.txt");
+
+        // editing the query invalidates a running search at once, before the new search's delay ends
+        vm.SearchDelay = TimeSpan.FromMinutes(5);
+        var slower = new TaskCompletionSource<ContentSearchResult>();
+        service.Setup(s => s.SearchAsync(It.Is<ContentSearchQuery>(q => q.Text == "new"), It.IsAny<CancellationToken>())).Returns(slower.Task);
+        var manual = vm.SearchNowAsync();
+        vm.Query = "newer";
+        slower.SetResult(new ContentSearchResult(new[] { Hit(@"C:\Docs\stale.txt", ContentKind.Text) }, 1, new[] { "new" }, true, null));
+        await manual;
+        vm.Results.Select(r => r.Hit.Path).Should().Equal(@"C:\Docs\new.txt");
     }
 
     [Fact]

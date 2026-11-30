@@ -301,4 +301,16 @@ public sealed class ActivityTests
             Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public async Task A_New_Day_Relabels_The_Times()
+    {
+        var events = new[] { Change(NexusActivityKind.Created, @"C:\a.txt") };
+        var (vm, _, _) = ViewModel(new NexusActivityReport(events, 1, Now, true));
+        await vm.RefreshAsync(force: true);
+        vm.Items[0].When.Should().Be("14:55");
+        vm.Now = () => Now.AddDays(1);
+        await vm.RefreshAsync();
+        vm.Items[0].When.Should().Be("Yesterday 14:55");
+    }
 }

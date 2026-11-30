@@ -393,6 +393,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         {
             _searchCts?.Cancel();
             var cts = _searchCts = new CancellationTokenSource();
+
+            // The request is numbered and its input captured now, before the delay: an earlier search finishing
+            // during the delay must not show its rows under the new query.
+            var generation = Interlocked.Increment(ref _searchGeneration);
+            var text = Query.Trim();
+            var kinds = Kinds();
             try
             {
                 if (!immediately && SearchDelay > TimeSpan.Zero)
@@ -400,7 +406,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     await Task.Delay(SearchDelay, cts.Token).ConfigureAwait(false);
                 }
 
-                await SearchCoreAsync(cts.Token).ConfigureAwait(false);
+                await SearchCoreAsync(generation, text, kinds, cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -409,18 +415,27 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         }
 
         [RelayCommand]
-        public Task SearchNowAsync() => SearchCoreAsync(CancellationToken.None);
+        public async Task SearchNowAsync()
+        {
+            var generation = Interlocked.Increment(ref _searchGeneration);
+            try
+            {
+                await SearchCoreAsync(generation, Query.Trim(), Kinds(), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // the engine dropped it for a newer search
+            }
+        }
 
-        private async Task SearchCoreAsync(CancellationToken ct)
+        /// <summary>Only the newest request (<paramref name="generation"/>) may show its results.</summary>
+        private async Task SearchCoreAsync(int generation, string text, IReadOnlyList<ContentKind>? kinds, CancellationToken ct)
         {
             if (_service == null)
             {
                 return;
             }
 
-            // only the newest search may show its results: an older one finishing later must not replace them
-            var generation = Interlocked.Increment(ref _searchGeneration);
-            var text = Query.Trim();
             if (text.Length == 0)
             {
                 Dispatch(() =>
@@ -436,7 +451,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
-            var result = await _service.SearchAsync(new ContentSearchQuery(text) { Kinds = Kinds(), Limit = 200 }, ct).ConfigureAwait(false);
+            var result = await _service.SearchAsync(new ContentSearchQuery(text) { Kinds = kinds, Limit = 200, ReplacesPending = true }, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             Dispatch(() =>
             {
