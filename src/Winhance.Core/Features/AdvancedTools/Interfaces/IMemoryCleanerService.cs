@@ -91,7 +91,14 @@ public sealed record MemorySuggestion(
     string Detail,
     ulong Bytes,
     IReadOnlyList<int> ProcessIds,
-    string? ServiceName = null);
+    string? ServiceName = null)
+{
+    /// <summary>
+    /// The start time (FILETIME) of each process in <see cref="ProcessIds"/> when the suggestion was made. Actions
+    /// pass it on so a process ID reused since then is never touched; a process without one is not acted on.
+    /// </summary>
+    public IReadOnlyList<long>? ProcessCreateTimes { get; init; }
+}
 
 /// <summary>Operations that release memory, in the order they run.</summary>
 public enum MemoryOperation

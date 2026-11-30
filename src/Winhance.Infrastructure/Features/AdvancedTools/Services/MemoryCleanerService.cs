@@ -1154,13 +1154,19 @@ public static class MemoryAdvisor
         foreach (var p in processes.Where(p => p.NotResponding && p.CanEnd))
         {
             list.Add(new MemorySuggestion(SuggestionKind.EndNotResponding, $"End {Label(p)} (not responding)",
-                $"\"{p.WindowTitle}\" has not responded for 5 seconds or more; it holds {Format(p.PrivateBytes)}.", p.PrivateBytes, new[] { p.Id }));
+                $"\"{p.WindowTitle}\" has not responded for 5 seconds or more; it holds {Format(p.PrivateBytes)}.", p.PrivateBytes, new[] { p.Id })
+            {
+                ProcessCreateTimes = new[] { p.CreateTime },
+            });
         }
 
         foreach (var p in processes.Where(p => p.Suspended && p.CanEnd && p.SessionId > 0 && p.PrivateBytes >= 50 * MB))
         {
             list.Add(new MemorySuggestion(SuggestionKind.EndSuspended, $"End {Label(p)} (suspended in the background)",
-                $"Windows suspended it; it still holds {Format(p.PrivateBytes)} and starts again when you open it.", p.PrivateBytes, new[] { p.Id }));
+                $"Windows suspended it; it still holds {Format(p.PrivateBytes)} and starts again when you open it.", p.PrivateBytes, new[] { p.Id })
+            {
+                ProcessCreateTimes = new[] { p.CreateTime },
+            });
         }
 
         var idle = processes
@@ -1169,7 +1175,10 @@ public static class MemoryAdvisor
         foreach (var p in idle)
         {
             list.Add(new MemorySuggestion(SuggestionKind.TrimIdle, $"Trim {Label(p)} (idle in the background)",
-                $"No window and no CPU use while measured, with {Format(p.WorkingSet)} in RAM. Trimming moves it out until it is needed.", p.WorkingSet, new[] { p.Id }));
+                $"No window and no CPU use while measured, with {Format(p.WorkingSet)} in RAM. Trimming moves it out until it is needed.", p.WorkingSet, new[] { p.Id })
+            {
+                ProcessCreateTimes = new[] { p.CreateTime },
+            });
         }
 
         // Groups leave out processes already suggested alone, so no memory is counted twice.
@@ -1181,7 +1190,10 @@ public static class MemoryAdvisor
             if (count >= 8 && ws >= 500 * MB)
             {
                 list.Add(new MemorySuggestion(SuggestionKind.TrimGroup, $"Trim all {count} copies of {g.Key}",
-                    $"{count} processes of {g.Key} hold {Format(ws)} in RAM.", ws, g.Select(p => p.Id).ToList()));
+                    $"{count} processes of {g.Key} hold {Format(ws)} in RAM.", ws, g.Select(p => p.Id).ToList())
+                {
+                    ProcessCreateTimes = g.Select(p => p.CreateTime).ToList(),
+                });
             }
         }
 

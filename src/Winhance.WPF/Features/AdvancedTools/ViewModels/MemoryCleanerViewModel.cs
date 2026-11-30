@@ -608,7 +608,14 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
     }
 
-    private long CreateTimeOf(int id) => _processes.FirstOrDefault(p => p.Id == id)?.CreateTime ?? 0;
+    /// <summary>
+    /// The start time the suggestion recorded for its i-th process, or null when it has none. It is never looked up
+    /// in the current list: after a refresh that list can hold another program with the same process ID.
+    /// </summary>
+    private static long? CreateTimeOf(MemorySuggestion s, int i) =>
+        s.ProcessCreateTimes is { } times && i < times.Count && times[i] > 0 ? times[i] : null;
+
+    private const string StaleSuggestion = "Not done: the programs may have changed since this suggestion was made. Click Find What to Clean again.";
 
     private static bool Ends(MemorySuggestion s) => s.Kind is SuggestionKind.EndNotResponding or SuggestionKind.EndSuspended or SuggestionKind.ForceStopService;
 
@@ -623,20 +630,38 @@ public partial class MemoryCleanerViewModel : ObservableObject
         {
             case SuggestionKind.EndNotResponding:
             case SuggestionKind.EndSuspended:
-                var end = await _service.EndProcessAsync(s.ProcessIds[0], false, CreateTimeOf(s.ProcessIds[0]));
+                if (CreateTimeOf(s, 0) is not { } started)
+                {
+                    return (false, StaleSuggestion);
+                }
+
+                var end = await _service.EndProcessAsync(s.ProcessIds[0], false, started);
                 return (end.Succeeded, end.Message);
             case SuggestionKind.TrimIdle:
             case SuggestionKind.TrimGroup:
                 ulong freed = 0;
                 var ok = 0;
-                foreach (var id in s.ProcessIds)
+                var unknown = 0;
+                for (var i = 0; i < s.ProcessIds.Count; i++)
                 {
-                    var r = await Task.Run(() => _service.TrimProcess(id, CreateTimeOf(id)));
+                    var id = s.ProcessIds[i];
+                    if (CreateTimeOf(s, i) is not { } time)
+                    {
+                        unknown++; // no recorded identity: left alone
+                        continue;
+                    }
+
+                    var r = await Task.Run(() => _service.TrimProcess(id, time));
                     if (r.Succeeded)
                     {
                         ok++;
                         freed += r.FreedBytes;
                     }
+                }
+
+                if (unknown == s.ProcessIds.Count)
+                {
+                    return (false, StaleSuggestion);
                 }
 
                 return (ok > 0, ok == s.ProcessIds.Count

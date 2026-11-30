@@ -145,7 +145,7 @@ public sealed class MemoryCleanerViewModelTests
         service.Setup(s => s.EndProcessAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((int id, bool _, long _, CancellationToken _) => new ProcessActionResult(true, "ended", 400 * MB));
 
-        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        await vm.RefreshProcessesAsync();
         vm.Processes.Select(p => p.Name).Should().Equal("big.exe", "frozen.exe", "csrss.exe"); // most memory first
         vm.ProcessSummary.Should().Contain("1 not responding");
 
@@ -169,7 +169,7 @@ public sealed class MemoryCleanerViewModelTests
     {
         var (vm, service, asked) = Create(answer: false);
         service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "frozen.exe", 400, hung: true) });
-        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        await vm.RefreshProcessesAsync();
         await vm.EndAllNotRespondingCommand.ExecuteAsync(null);
         asked.Should().ContainSingle();
         service.Verify(s => s.EndProcessAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -183,7 +183,7 @@ public sealed class MemoryCleanerViewModelTests
         {
             P(10, "frozen.exe", 400, hung: true), P(12, "helper.exe", 50), P(13, "editor.exe", 90, window: "notes.txt"), P(14, "svchost.exe", 30, session: 0),
         });
-        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        await vm.RefreshProcessesAsync();
         vm.ProcessFilter = "Not responding";
         vm.Processes.Select(p => p.Id).Should().Equal(10);
         vm.ProcessFilter = "Background (no window)";
@@ -204,7 +204,7 @@ public sealed class MemoryCleanerViewModelTests
         service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { P(12, "a.exe", 300), P(13, "b.exe", 200), P(14, "c.exe", 100, window: "C") });
         service.Setup(s => s.TrimProcess(It.IsAny<int>(), It.IsAny<long>())).Returns((int id, long _) => new ProcessActionResult(true, "ok", (ulong)(id * 10) * MB));
-        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        await vm.RefreshProcessesAsync();
         await vm.TrimAllBackgroundCommand.ExecuteAsync(null);
         service.Verify(s => s.TrimProcess(12, 1012));
         service.Verify(s => s.TrimProcess(13, 1013));
@@ -247,8 +247,8 @@ public sealed class MemoryCleanerViewModelTests
         service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
         service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>())).Returns(new[]
         {
-            new MemorySuggestion(SuggestionKind.EndNotResponding, "End frozen.exe (not responding)", "x", 400 * MB, new[] { 10 }),
-            new MemorySuggestion(SuggestionKind.TrimGroup, "Trim all 2 copies of w.exe", "y", 160 * MB, new[] { 20, 21 }),
+            new MemorySuggestion(SuggestionKind.EndNotResponding, "End frozen.exe (not responding)", "x", 400 * MB, new[] { 10 }) { ProcessCreateTimes = new[] { 1010L } },
+            new MemorySuggestion(SuggestionKind.TrimGroup, "Trim all 2 copies of w.exe", "y", 160 * MB, new[] { 20, 21 }) { ProcessCreateTimes = new[] { 1020L, 1021L } },
         });
         service.Setup(s => s.EndProcessAsync(10, false, 1010, It.IsAny<CancellationToken>())).ReturnsAsync(new ProcessActionResult(true, "Ended frozen.exe; 400 MB released", 400 * MB));
         service.Setup(s => s.TrimProcess(It.IsAny<int>(), It.IsAny<long>())).Returns(new ProcessActionResult(true, "ok", 70 * MB));
@@ -271,7 +271,7 @@ public sealed class MemoryCleanerViewModelTests
         service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "frozen.exe", 400, hung: true) });
         service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
         service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>()))
-            .Returns(new[] { new MemorySuggestion(SuggestionKind.EndNotResponding, "End frozen.exe (not responding)", "x", 400 * MB, new[] { 10 }) });
+            .Returns(new[] { new MemorySuggestion(SuggestionKind.EndNotResponding, "End frozen.exe (not responding)", "x", 400 * MB, new[] { 10 }) { ProcessCreateTimes = new[] { 1010L } } });
         service.SetupSequence(s => s.EndProcessAsync(10, false, 1010, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("the process list could not be read"))
             .ReturnsAsync(new ProcessActionResult(true, "Ended frozen.exe"));
@@ -284,6 +284,42 @@ public sealed class MemoryCleanerViewModelTests
 
         await vm.ApplySuggestionCommand.ExecuteAsync(vm.Suggestions[0]);
         vm.Suggestions[0].Done.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_Stale_Suggestion_Acts_Only_On_The_Process_It_Was_Made_For()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "frozen.exe", 400, hung: true) });
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
+        service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>())).Returns(new[]
+        {
+            new MemorySuggestion(SuggestionKind.EndNotResponding, "End frozen.exe (not responding)", "x", 400 * MB, new[] { 10 }) { ProcessCreateTimes = new[] { 1010L } },
+            new MemorySuggestion(SuggestionKind.EndNotResponding, "End old.exe (not responding)", "x", 1 * MB, new[] { 30 }),
+            new MemorySuggestion(SuggestionKind.TrimGroup, "Trim all 2 copies of w.exe", "y", 2 * MB, new[] { 20, 21 }),
+        });
+        service.Setup(s => s.EndProcessAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessActionResult(false, "That process ID now belongs to another program; it was left alone"));
+        await vm.FindWhatToCleanCommand.ExecuteAsync(null);
+
+        // The list is refreshed: process ID 10 now belongs to another program, started later.
+        var reused = P(10, "editor.exe", 50) with { CreateTime = 9999 };
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { reused });
+        await vm.RefreshProcessesAsync();
+
+        await vm.ApplySuggestionCommand.ExecuteAsync(vm.Suggestions[0]);
+        service.Verify(s => s.EndProcessAsync(10, false, 1010L, It.IsAny<CancellationToken>()), Times.Once(),
+            "the start time recorded with the suggestion is passed, never the refreshed one");
+        service.Verify(s => s.EndProcessAsync(10, It.IsAny<bool>(), 9999L, It.IsAny<CancellationToken>()), Times.Never());
+
+        // Suggestions without a recorded identity are refused, not run with no check.
+        await vm.ApplySuggestionCommand.ExecuteAsync(vm.Suggestions[1]);
+        await vm.ApplySuggestionCommand.ExecuteAsync(vm.Suggestions[2]);
+        service.Verify(s => s.EndProcessAsync(30, It.IsAny<bool>(), It.IsAny<long>(), It.IsAny<CancellationToken>()), Times.Never());
+        service.Verify(s => s.TrimProcess(It.IsAny<int>(), It.IsAny<long>()), Times.Never());
+        vm.Suggestions[1].Done.Should().BeFalse();
+        vm.Suggestions[1].Result.Should().Contain("Find What to Clean again");
+        vm.Suggestions[2].Result.Should().Contain("Find What to Clean again");
     }
 
     [Fact]
