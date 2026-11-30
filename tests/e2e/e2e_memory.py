@@ -2,33 +2,36 @@
 
 Drives the real page and verifies every result outside the app: memory figures, quick and deep clean, a hung window
 found and ended from the process list, a 300 MB process trimmed, a test service stuck starting force-stopped from the
-service list, and a suggestion applied. Only processes and a service the sweep creates itself are ended or stopped.
+service list, and a suggestion applied. Only processes and a service the sweep creates itself are ended or stopped:
+every confirmation is read first and answered Yes only when it names the sweep's own process or service.
 """
 import os
 import subprocess
 import time
 import uuid
+from typing import Callable, List
 
 POWERSHELL = os.path.expandvars(r'%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe')
 SC = os.path.expandvars(r'%SystemRoot%\System32\sc.exe')
 PING = os.path.expandvars(r'%SystemRoot%\System32\PING.EXE')
+TIMEOUT = 60  # seconds for any helper command
 
 
-def alive(pid):
-    out = subprocess.run(['tasklist', '/FI', f'PID eq {pid}', '/NH'], capture_output=True, text=True).stdout
-    return str(pid) in out
+def alive(proc: subprocess.Popen) -> bool:
+    """Whether the sweep's own child process is still running (its handle, not a reusable PID)."""
+    return proc.poll() is None
 
 
-def working_set_mb(pid):
-    out = subprocess.run([POWERSHELL, '-NoProfile', '-Command', f'(Get-Process -Id {pid}).WorkingSet64 / 1MB'],
-                         capture_output=True, text=True).stdout.strip()
+def working_set_mb(pid: int) -> float:
     try:
+        out = subprocess.run([POWERSHELL, '-NoProfile', '-Command', f'(Get-Process -Id {pid}).WorkingSet64 / 1MB'],
+                             capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
         return float(out.replace(',', '.'))
-    except ValueError:
+    except (ValueError, subprocess.TimeoutExpired):
         return -1
 
 
-def hung_window(title):
+def hung_window(title: str) -> subprocess.Popen:
     """A window whose thread blocks: Windows reports it "Not responding" within seconds."""
     cmd = ("Add-Type -AssemblyName System.Windows.Forms; $f = New-Object System.Windows.Forms.Form; "
            f"$f.Text = '{title}'; $f.Show(); [System.Windows.Forms.Application]::DoEvents(); "
@@ -36,29 +39,63 @@ def hung_window(title):
     return subprocess.Popen([POWERSHELL, '-NoProfile', '-Command', cmd])
 
 
-def install(e2e):
+def memory_hog() -> subprocess.Popen:
+    return subprocess.Popen([POWERSHELL, '-NoProfile', '-Command',
+                             '$a = New-Object byte[] (300MB); for ($i = 0; $i -lt $a.Length; $i += 4096) { $a[$i] = 1 }; Start-Sleep -Seconds 180'])
+
+
+def stop(procs: List[subprocess.Popen]) -> None:
+    for p in procs:
+        if p.poll() is None:
+            p.kill()
+
+
+def end_test_service_hosts() -> None:
+    """Ends the PING processes the service manager started for the sweep's test service, whatever the UI did."""
+    script = ("$m = (Get-Process services).Id; Get-CimInstance Win32_Process -Filter \"Name='PING.EXE'\" | "
+              "Where-Object { $_.ParentProcessId -eq $m } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+    try:
+        subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def sc(*args: str) -> str:
+    try:
+        return subprocess.run([SC, *args], capture_output=True, text=True, timeout=TIMEOUT).stdout
+    except subprocess.TimeoutExpired:
+        return ''
+
+
+def install(e2e) -> List[Callable[[], None]]:
     ui, check, wait, shot, ps = e2e.ui, e2e.check, e2e.wait, e2e.shot, e2e.ps
 
-    def names(prefix):
+    def names(prefix: str) -> List[str]:
         return [n for n in ui('names', Value=prefix).splitlines() if n.strip()]
 
-    def texts(pattern):
+    def texts(pattern: str) -> List[str]:
         return [t for t in ui('texts', Value=pattern).splitlines() if t.strip()]
 
-    def combo(name, value):
+    def combo(name: str, value: str) -> str:
         for line in ui('combos').splitlines():
             if f'] {name} =' in line:
                 return ui('combo', Index=int(line[1:line.index(']')]), Value=value)
         return f'NO COMBO {name}'
 
-    def rows():
+    def rows() -> List[str]:
         return [r for r in ui('rows', Index=0).splitlines() if r.strip()]
 
-    def open_page():
+    def confirm_if(title: str, expected: str) -> str:
+        """Reads the confirmation and answers Yes only when it names the sweep's own target (else No)."""
+        msg = ps('msgbox.ps1', '-Title', title)
+        ps('msgbox.ps1', '-Title', title, '-Button', 'Yes' if expected in msg else 'No')
+        return msg
+
+    def open_page() -> None:
         ps('uia.ps1', '-Action', 'click', '-Name', 'Advanced  Tools'); time.sleep(1.5)
         ps('uia.ps1', '-Action', 'click', '-Name', 'Memory Cleaner'); time.sleep(3)
 
-    def memory_overview():
+    def memory_overview() -> None:
         open_page()
         check('Memory Cleaner opens from Advanced Tools', 'Memory overview' in names('Memory overview') and 'Processes section' in names('Processes section'))
         ui('radio', Name='Memory overview'); time.sleep(1)
@@ -69,7 +106,7 @@ def install(e2e):
         ui('btnname', Value='Quick Clean')
         done = wait(lambda: bool(texts('^Quick clean at')), timeout=60, step=1)
         result = texts('^Quick clean at')
-        check('Quick Clean frees memory and says how much', done and 'available' in (result or [''])[0], result)
+        check('Quick Clean reports the memory it made available', done and 'available' in (result or [''])[0], result)
         check('Quick Clean ran its two operations', len(texts('^✓ ')) == 2, texts('^[✓✗] '))
 
         ui('btnname', Value='Deep Clean')
@@ -78,12 +115,13 @@ def install(e2e):
         check('Deep Clean runs all seven operations successfully', done and len(steps) == 7 and all(s.startswith('✓') for s in steps), steps)
         shot('memory-overview')
 
-    def memory_processes():
+    def memory_processes() -> None:
         title = 'wfs-e2e-hung-' + uuid.uuid4().hex[:8]
         hung = hung_window(title)
-        hog = subprocess.Popen([POWERSHELL, '-NoProfile', '-Command',
-                                '$a = New-Object byte[] (300MB); for ($i = 0; $i -lt $a.Length; $i += 4096) { $a[$i] = 1 }; Start-Sleep -Seconds 180'])
+        procs = [hung]
         try:
+            hog = memory_hog()
+            procs.append(hog)
             wait(lambda: working_set_mb(hog.pid) > 250, timeout=30, step=1)
             time.sleep(6)  # Windows marks the window hung after a few seconds
             ui('radio', Name='Processes section'); time.sleep(1)
@@ -95,10 +133,9 @@ def install(e2e):
             shot('memory-processes-not-responding')
             ui('select', Index=0, Value='powershell.exe')
             ui('btnname', Value='End Process'); time.sleep(1)
-            msg = ps('msgbox.ps1', '-Title', 'End processes')
+            msg = confirm_if('End processes', f'({hung.pid})')
             check('ending asks first and names the process', f'({hung.pid})' in msg, msg[:200])
-            ps('msgbox.ps1', '-Title', 'End processes', '-Button', 'Yes')
-            check('Yes ends the hung program', wait(lambda: not alive(hung.pid), timeout=15))
+            check('Yes ends the hung program', wait(lambda: not alive(hung), timeout=15))
 
             combo('Process filter', 'All processes')
             ui('setnamed', Name='Find process', Value=str(hog.pid)); time.sleep(1)
@@ -113,8 +150,8 @@ def install(e2e):
 
             ui('select', Index=0, Value='powershell.exe')
             ui('btnname', Value='End Process Tree'); time.sleep(1)
-            ps('msgbox.ps1', '-Title', 'End processes', '-Button', 'Yes')
-            check('End Process Tree ends it', wait(lambda: not alive(hog.pid), timeout=15))
+            confirm_if('End processes', f'({hog.pid})')
+            check('End Process Tree ends it', wait(lambda: not alive(hog), timeout=15))
             ui('setnamed', Name='Find process', Value='')
 
             combo('Process filter', 'All processes')
@@ -122,16 +159,17 @@ def install(e2e):
             ui('select', Index=0, Value='csrss.exe')
             ui('btnname', Value='End Process'); time.sleep(1.5)
             status = texts('cannot be ended')
-            check('a process Windows needs is refused without asking', bool(status) and 'NO MESSAGEBOX' in ps('msgbox.ps1', '-Title', 'End processes'), status)
+            asked = ps('msgbox.ps1', '-Title', 'End processes')
+            if 'NO MESSAGEBOX' not in asked:
+                ps('msgbox.ps1', '-Title', 'End processes', '-Button', 'No')
+            check('a process Windows needs is refused without asking', bool(status) and 'NO MESSAGEBOX' in asked, status)
             ui('setnamed', Name='Find process', Value='')
         finally:
-            for p in (hung, hog):
-                if p.poll() is None:
-                    p.kill()
+            stop(procs)
 
-    def memory_services():
+    def memory_services() -> None:
         name = 'WfsE2eStuck' + uuid.uuid4().hex[:6]
-        subprocess.run([SC, 'create', name, 'binPath=', f'{PING} -n 300 127.0.0.1', 'start=', 'demand'], capture_output=True)
+        sc('create', name, 'binPath=', f'{PING} -n 300 127.0.0.1', 'start=', 'demand')
         starter = subprocess.Popen([SC, 'start', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             ui('radio', Name='Services section'); time.sleep(2)
@@ -139,27 +177,26 @@ def install(e2e):
             summary = texts(r'^\d+ of \d+ services; \d+ running')
             running = int(summary[0].split(';')[1].split()[0]) if summary else 0
             check('the service list shows the running services', running > 40, summary)
-            combo('Service filter', 'Stuck starting or stopping')
+            combo('Service filter', 'Starting or stopping')
             ui('btnname', Value='Refresh')
             wait(lambda: any(name in r for r in rows()), timeout=20, step=1)
             listed = rows()
-            check('a service stuck starting is listed as stuck', any(name in r and 'Starting' in r for r in listed), listed[:4])
+            check('a service stuck starting is listed as starting', any(name in r and 'Starting' in r for r in listed), listed[:4])
             shot('memory-services-stuck')
             ui('select', Index=0, Value=name)
             ui('btnname', Value='Force Stop'); time.sleep(1)
-            msg = ps('msgbox.ps1', '-Title', 'Force stop services')
+            msg = confirm_if('Force stop services', name)
             check('Force Stop asks first', name in msg, msg[:200])
-            ps('msgbox.ps1', '-Title', 'Force stop services', '-Button', 'Yes')
             done = wait(lambda: bool(texts('^Force stop: 1 of 1 done')), timeout=40, step=1)
-            state = subprocess.run([SC, 'query', name], capture_output=True, text=True).stdout
+            state = sc('query', name)
             check('Force Stop ends the stuck service', done and 'STOPPED' in state, (texts('^Force stop') or [''])[0] + ' | ' + state.replace('\n', ' ')[:160])
             combo('Service filter', 'Running')
         finally:
-            if starter.poll() is None:
-                starter.kill()
-            subprocess.run([SC, 'delete', name], capture_output=True)
+            stop([starter])
+            end_test_service_hosts()
+            sc('delete', name)
 
-    def memory_suggestions():
+    def memory_suggestions() -> None:
         title = 'wfs-e2e-suggest-' + uuid.uuid4().hex[:8]
         hung = hung_window(title)
         try:
@@ -176,10 +213,9 @@ def install(e2e):
             shot('memory-suggestions')
             if target:
                 ui('btnname', Value=target[0]); time.sleep(1)
-                ps('msgbox.ps1', '-Title', 'Memory Cleaner', '-Button', 'Yes')
-                check('applying the suggestion ends it', wait(lambda: not alive(hung.pid), timeout=15))
+                msg = confirm_if('Memory Cleaner', title)  # Yes only for the sweep's own window
+                check('applying the suggestion ends it', title in msg and wait(lambda: not alive(hung), timeout=15), msg[:200])
         finally:
-            if hung.poll() is None:
-                hung.kill()
+            stop([hung])
 
     return [memory_overview, memory_processes, memory_services, memory_suggestions]

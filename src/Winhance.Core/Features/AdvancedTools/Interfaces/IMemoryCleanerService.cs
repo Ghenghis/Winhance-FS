@@ -24,14 +24,23 @@ public interface IMemoryCleanerService
     /// <summary>Every process, with CPU measured over <paramref name="sample"/> (default half a second).</summary>
     Task<IReadOnlyList<ProcessEntry>> GetProcessesAsync(TimeSpan? sample = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Moves a process's memory out of RAM (it reads pages back as it needs them).</summary>
-    ProcessActionResult TrimProcess(int processId);
+    /// <summary>
+    /// Moves a process's memory out of RAM (it reads pages back as it needs them). With <paramref name="createTime"/>
+    /// (<see cref="ProcessEntry.CreateTime"/>), a different process that reused the ID is left alone.
+    /// </summary>
+    ProcessActionResult TrimProcess(int processId, long createTime = 0);
 
-    /// <summary>Ends a process (and its child processes with <paramref name="tree"/>) and waits up to 5 seconds.</summary>
-    Task<ProcessActionResult> EndProcessAsync(int processId, bool tree = false, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Ends a process (and its child processes with <paramref name="tree"/>), waiting up to 5 seconds for each to
+    /// exit. With <paramref name="createTime"/>, a different process that reused the ID is left alone.
+    /// </summary>
+    Task<ProcessActionResult> EndProcessAsync(int processId, bool tree = false, long createTime = 0, CancellationToken cancellationToken = default);
 
-    /// <summary>Efficiency mode, as in Task Manager: lowest priority and power throttling.</summary>
-    ProcessActionResult SetEfficiencyMode(int processId, bool on);
+    /// <summary>
+    /// Efficiency mode, as in Task Manager: lowest priority and power throttling. Turning it off restores the priority
+    /// the process had before it was turned on here.
+    /// </summary>
+    ProcessActionResult SetEfficiencyMode(int processId, bool on, long createTime = 0);
 
     /// <summary>Restarts Windows Explorer (taskbar, desktop and folder windows).</summary>
     Task<ProcessActionResult> RestartExplorerAsync(CancellationToken cancellationToken = default);
@@ -210,6 +219,12 @@ public sealed record ProcessEntry(
 
     /// <summary>Whether ending it is allowed: not critical, not the System process, not this app.</summary>
     public bool CanEnd => !Critical && Id > 4 && Id != Environment.ProcessId;
+
+    /// <summary>When the process started (FILETIME): with the ID it identifies the process, as IDs are reused.</summary>
+    public long CreateTime { get; init; }
+
+    /// <summary>Whether <see cref="CpuPercent"/> was measured (the process existed for the whole sample).</summary>
+    public bool CpuMeasured { get; init; }
 }
 
 public enum ServiceState
@@ -234,8 +249,14 @@ public sealed record ServiceEntry(
     bool CanStop,
     string? Description)
 {
-    /// <summary>Starting, stopping, pausing or continuing: stuck when it stays so.</summary>
+    /// <summary>Starting, stopping, pausing or continuing.</summary>
     public bool Pending => State is ServiceState.StartPending or ServiceState.StopPending or ServiceState.ContinuePending or ServiceState.PausePending;
+
+    /// <summary>
+    /// Pending without progress: the same state and checkpoint seen for longer than the service's own wait hint (and at
+    /// least 15 seconds). A service that has only just started or begun stopping is pending, not stuck.
+    /// </summary>
+    public bool Stuck { get; init; }
 }
 
 public sealed record ProcessActionResult(bool Succeeded, string Message, ulong FreedBytes = 0);
