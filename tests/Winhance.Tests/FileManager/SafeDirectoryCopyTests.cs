@@ -387,6 +387,37 @@ public class SafeDirectoryCopyTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_FailureWhileWritingACopy_LeavesNoPartialFile_AndCanBeRetried()
+    {
+        // Review fix: a copy that failed after its file was created was unknown to cleanup, so the partial file
+        // stayed and a retry refused the destination as already existing.
+        var dst = Path.Combine(_root, "dst");
+        SafeDirectoryCopy.WhileCopyOpenForTests = target =>
+        {
+            if (Path.GetFileName(target) == "a.txt")
+            {
+                throw new IOException("simulated failure after the copy was created");
+            }
+        };
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), dst);
+            act.Should().Throw<IOException>().WithMessage("*simulated*");
+        }
+        finally
+        {
+            SafeDirectoryCopy.WhileCopyOpenForTests = null;
+        }
+
+        Directory.Exists(dst).Should().BeFalse("the partial copy and the destination this move created are removed");
+        File.ReadAllText(Path.Combine(_root, "src", "a.txt")).Should().Be("aaaa");
+
+        SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), dst); // a retry works
+        File.ReadAllText(Path.Combine(dst, "a.txt")).Should().Be("aaaa");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public void MoveAcrossVolumes_RemovesReadOnlySourceFiles()
     {
         var ro = Path.Combine(_root, "src", "a.txt");

@@ -481,28 +481,48 @@ public static class SafeDirectoryCopy
     private static (FileIdentity Identity, byte[] Sha256) CopyFileOwned(FileInfo file, string target)
     {
         using var input = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
-        using var output = new FileStream(target, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16);
-        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-        var buffer = new byte[1 << 16];
-        int read;
-        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+
+        // Created with delete access and no sharing: if anything below fails, the partial copy is deleted through
+        // this same handle, so it can never be left behind (or confused with another program's file).
+        var handle = CreateFileW(target, GenericRead | GenericWrite | Delete, 0, IntPtr.Zero, CreateNew, FileAttributeNormal, IntPtr.Zero);
+        if (handle.IsInvalid)
         {
-            output.Write(buffer, 0, read);
-            hash.AppendData(buffer, 0, read);
+            var error = Marshal.GetLastWin32Error();
+            handle.Dispose();
+            throw error is ErrorAlreadyExists or ErrorFileExists
+                ? new IOException($"'{target}' already exists.")
+                : new IOException($"'{target}' could not be created (Windows error {error}).");
         }
 
-        output.Flush(flushToDisk: false);
-        var handle = output.SafeFileHandle;
-        File.SetCreationTimeUtc(handle, file.CreationTimeUtc);
-        File.SetLastWriteTimeUtc(handle, file.LastWriteTimeUtc);
-        File.SetAttributes(handle, file.Attributes & ~(FileAttributes.Compressed | FileAttributes.Encrypted | FileAttributes.SparseFile | FileAttributes.ReparsePoint));
-        WhileCopyOpenForTests?.Invoke(target);
-        if (!TryIdentity(handle, out var identity))
+        using var output = new FileStream(handle, FileAccess.ReadWrite, 1 << 16);
+        try
         {
-            throw new IOException($"File information for '{target}' could not be read (Windows error {Marshal.GetLastWin32Error()}).");
-        }
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            var buffer = new byte[1 << 16];
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                output.Write(buffer, 0, read);
+                hash.AppendData(buffer, 0, read);
+            }
 
-        return (identity, hash.GetHashAndReset());
+            output.Flush(flushToDisk: false);
+            File.SetCreationTimeUtc(handle, file.CreationTimeUtc);
+            File.SetLastWriteTimeUtc(handle, file.LastWriteTimeUtc);
+            File.SetAttributes(handle, file.Attributes & ~(FileAttributes.Compressed | FileAttributes.Encrypted | FileAttributes.SparseFile | FileAttributes.ReparsePoint));
+            WhileCopyOpenForTests?.Invoke(target);
+            if (!TryIdentity(handle, out var identity))
+            {
+                throw new IOException($"File information for '{target}' could not be read (Windows error {Marshal.GetLastWin32Error()}).");
+            }
+
+            return (identity, hash.GetHashAndReset());
+        }
+        catch
+        {
+            DeleteThroughHandle(handle, isDirectory: false); // the partial copy is this move's own
+            throw;
+        }
     }
 
     /// <summary>
@@ -568,6 +588,11 @@ public static class SafeDirectoryCopy
     private const uint FileFlagBackupSemantics = 0x02000000;
     private const uint FileFlagOpenReparsePoint = 0x00200000;
     private const uint FileReadData = 0x0001;
+    private const uint GenericRead = 0x80000000;
+    private const uint GenericWrite = 0x40000000;
+    private const uint CreateNew = 1;
+    private const uint FileAttributeNormal = 0x80;
+    private const int ErrorFileExists = 80;
     private const uint Synchronize = 0x00100000;
     private const uint FileListDirectory = 0x0001;
     private const uint ObjCaseInsensitive = 0x40;
