@@ -46,13 +46,24 @@ public static class SafeDirectoryCopy
     }
 
     /// <summary>Something this move created, so a failed move can remove exactly that and nothing else.</summary>
-    private readonly record struct Created(string Path, FileIdentity Identity, bool IsDirectory);
+    /// <remarks>
+    /// Identities come from the handle that created the item, so there is no moment in which another program could
+    /// swap something in and have it recorded as this move's. Folders keep that handle (denying delete and rename to
+    /// everyone else) until the move ends; a failed move deletes them through it.
+    /// </remarks>
+    private sealed record Created(string Path, FileIdentity Identity, bool IsDirectory, SafeFileHandle? Handle);
 
     /// <summary>Test hook: runs right after the destination is reserved (to simulate a concurrent writer).</summary>
     internal static Action<string>? AfterReserveForTests { get; set; }
 
-    /// <summary>Test hook: runs after each file of a move is copied, with the new file's path.</summary>
+    /// <summary>Test hook: runs after each file of a move is copied and closed, with the new file's path.</summary>
     internal static Action<string>? AfterFileCopiedForTests { get; set; }
+
+    /// <summary>Test hook: runs while a new copy is still open (created, written, identity not yet recorded).</summary>
+    internal static Action<string>? WhileCopyOpenForTests { get; set; }
+
+    /// <summary>Test hook: runs right after a subfolder of a move is created, while its creation handle is held.</summary>
+    internal static Action<string>? AfterFolderCreatedForTests { get; set; }
 
     /// <summary>Test hook: runs after the copy is verified, before the source is removed.</summary>
     internal static Action<string>? BeforeRemoveSourceForTests { get; set; }
@@ -105,14 +116,15 @@ public static class SafeDirectoryCopy
             Directory.CreateDirectory(parent);
         }
 
-        if (!TryCreateDirectory(destDir, out var error))
+        var root = CreateOwnedDirectory(destDir, out var error);
+        if (root == null)
         {
             throw error == ErrorAlreadyExists
                 ? new IOException($"{destDir} already exists; the folder was not moved.")
                 : new IOException($"{destDir} could not be created (Windows error {error}); the folder was not moved.");
         }
 
-        var created = new List<Created> { new(destDir, IdentifyPath(destDir, isDirectory: true), true) };
+        var created = new List<Created> { root };
         var copied = new Dictionary<string, FileIdentity>(StringComparer.OrdinalIgnoreCase);
         try
         {
@@ -130,6 +142,13 @@ public static class SafeDirectoryCopy
         {
             RemoveCreated(created); // only what this move created and nobody changed since
             throw;
+        }
+        finally
+        {
+            foreach (var c in created)
+            {
+                c.Handle?.Dispose();
+            }
         }
 
         BeforeRemoveSourceForTests?.Invoke(sourceDir);
@@ -206,9 +225,11 @@ public static class SafeDirectoryCopy
         {
             // Atomic: a folder only counts as this move's if this move created it. One that another program
             // created meanwhile is used but never removed.
-            if (TryCreateDirectory(destDir, out var error))
+            var folder = CreateOwnedDirectory(destDir, out var error);
+            if (folder != null)
             {
-                created.Add(new Created(destDir, IdentifyPath(destDir, isDirectory: true), true));
+                created.Add(folder);
+                AfterFolderCreatedForTests?.Invoke(destDir);
             }
             else if (error != ErrorAlreadyExists)
             {
@@ -236,8 +257,7 @@ public static class SafeDirectoryCopy
                 // Remember exactly which file was copied, so only that file is ever deleted from the source later;
                 // a file that changes while being copied fails the move.
                 var before = IdentifyPath(file.FullName, isDirectory: false);
-                file.CopyTo(target, overwrite: false);
-                created.Add(new Created(target, IdentifyPath(target, isDirectory: false), false));
+                created.Add(new Created(target, CopyFileOwned(file, target), false, null));
                 AfterFileCopiedForTests?.Invoke(target);
                 if (!IdentifyPath(file.FullName, isDirectory: false).Matches(before, isDirectory: false))
                 {
@@ -304,8 +324,16 @@ public static class SafeDirectoryCopy
     {
         for (var i = created.Count - 1; i >= 0; i--)
         {
-            // A folder that is not empty (another program added to it) is not deleted: deletion fails.
-            DeleteIfSame(created[i].Path, created[i].Identity, created[i].IsDirectory);
+            var c = created[i];
+            if (c.Handle != null)
+            {
+                // A folder that is not empty (another program added to it) is not deleted: deletion fails.
+                DeleteThroughHandle(c.Handle, isDirectory: true);
+            }
+            else
+            {
+                DeleteIfSame(c.Path, c.Identity, c.IsDirectory);
+            }
         }
     }
 
@@ -331,7 +359,12 @@ public static class SafeDirectoryCopy
         }
 
         AfterIdentityCheckForTests?.Invoke(path);
+        return DeleteThroughHandle(handle, isDirectory);
+    }
 
+    /// <summary>Marks the file or (empty) folder behind <paramref name="handle"/> for deletion.</summary>
+    private static bool DeleteThroughHandle(SafeFileHandle handle, bool isDirectory)
+    {
         // Delete through the handle (POSIX semantics: the name is gone immediately; read-only is ignored).
         var ex = new FileDispositionInfoEx { Flags = DispositionDelete | DispositionPosixSemantics | DispositionIgnoreReadOnly };
         if (SetFileInformationByHandle(handle, FileDispositionInfoExClass, ref ex, (uint)Marshal.SizeOf<FileDispositionInfoEx>()))
@@ -385,17 +418,80 @@ public static class SafeDirectoryCopy
         return true;
     }
 
-    /// <summary>Creates a folder that must not exist yet (atomic, unlike <see cref="Directory.CreateDirectory(string)"/>).</summary>
-    private static bool TryCreateDirectory(string path, out int error)
+    /// <summary>
+    /// Copies a file to a new path through a handle this move created exclusively (no sharing), copies its times and
+    /// attributes, and returns the identity read from that handle before it is closed.
+    /// </summary>
+    private static FileIdentity CopyFileOwned(FileInfo file, string target)
     {
-        if (CreateDirectoryW(path, IntPtr.Zero))
+        using var input = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        using var output = new FileStream(target, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16);
+        input.CopyTo(output);
+        output.Flush(flushToDisk: false);
+        var handle = output.SafeFileHandle;
+        File.SetCreationTimeUtc(handle, file.CreationTimeUtc);
+        File.SetLastWriteTimeUtc(handle, file.LastWriteTimeUtc);
+        File.SetAttributes(handle, file.Attributes & ~(FileAttributes.Compressed | FileAttributes.Encrypted | FileAttributes.SparseFile | FileAttributes.ReparsePoint));
+        WhileCopyOpenForTests?.Invoke(target);
+        if (!TryIdentity(handle, out var identity))
         {
-            error = 0;
-            return true;
+            throw new IOException($"File information for '{target}' could not be read (Windows error {Marshal.GetLastWin32Error()}).");
         }
 
-        error = Marshal.GetLastWin32Error();
-        return false;
+        return identity;
+    }
+
+    /// <summary>
+    /// Creates a folder that must not exist yet, atomically, and returns it with the handle it was created with
+    /// (delete access; others may read and write inside it but not delete or rename it). Null when it could not be
+    /// created; <paramref name="error"/> is <see cref="ErrorAlreadyExists"/> when the name was taken.
+    /// </summary>
+    private static Created? CreateOwnedDirectory(string path, out int error)
+    {
+        var full = Path.GetFullPath(path);
+        var ntPath = full.StartsWith(@"\\?\", StringComparison.Ordinal) ? @"\??\" + full[4..]
+            : full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\??\UNC\" + full[2..]
+            : @"\??\" + full;
+        var buffer = Marshal.StringToHGlobalUni(ntPath);
+        var name = Marshal.AllocHGlobal(Marshal.SizeOf<UnicodeString>());
+        try
+        {
+            Marshal.StructureToPtr(new UnicodeString { Length = (ushort)(ntPath.Length * 2), MaximumLength = (ushort)(ntPath.Length * 2), Buffer = buffer }, name, false);
+            var attributes = new ObjectAttributes { Length = Marshal.SizeOf<ObjectAttributes>(), ObjectName = name, Attributes = ObjCaseInsensitive };
+            var status = NtCreateFile(
+                out var handle,
+                Delete | FileReadAttributes | FileWriteAttributes | Synchronize | FileListDirectory,
+                ref attributes,
+                out _,
+                IntPtr.Zero,
+                0,
+                FileShareRead | FileShareWrite,
+                FileCreateDisposition,
+                FileDirectoryFile | FileSynchronousIoNonAlert | FileOpenReparsePointOption,
+                IntPtr.Zero,
+                0);
+            if (status != 0)
+            {
+                handle.Dispose();
+                error = status == StatusObjectNameCollision ? ErrorAlreadyExists : RtlNtStatusToDosError(status);
+                return null;
+            }
+
+            if (!TryIdentity(handle, out var identity))
+            {
+                handle.Dispose();
+                error = Marshal.GetLastWin32Error();
+                return null;
+            }
+
+            error = 0;
+            return new Created(path, identity, true, handle);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(name);
+            Marshal.FreeHGlobal(buffer);
+        }
     }
 
     private const uint Delete = 0x00010000;
@@ -407,6 +503,14 @@ public static class SafeDirectoryCopy
     private const uint OpenExisting = 3;
     private const uint FileFlagBackupSemantics = 0x02000000;
     private const uint FileFlagOpenReparsePoint = 0x00200000;
+    private const uint Synchronize = 0x00100000;
+    private const uint FileListDirectory = 0x0001;
+    private const uint ObjCaseInsensitive = 0x40;
+    private const uint FileCreateDisposition = 2;
+    private const uint FileDirectoryFile = 0x1;
+    private const uint FileSynchronousIoNonAlert = 0x20;
+    private const uint FileOpenReparsePointOption = 0x00200000;
+    private const int StatusObjectNameCollision = unchecked((int)0xC0000035);
     private const int FileBasicInfoClass = 0;
     private const int FileDispositionInfoClass = 4;
     private const int FileDispositionInfoExClass = 21;
@@ -427,6 +531,32 @@ public static class SafeDirectoryCopy
         public uint NumberOfLinks;
         public uint FileIndexHigh;
         public uint FileIndexLow;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UnicodeString
+    {
+        public ushort Length;
+        public ushort MaximumLength;
+        public IntPtr Buffer;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ObjectAttributes
+    {
+        public int Length;
+        public IntPtr RootDirectory;
+        public IntPtr ObjectName;
+        public uint Attributes;
+        public IntPtr SecurityDescriptor;
+        public IntPtr SecurityQualityOfService;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoStatusBlock
+    {
+        public IntPtr Status;
+        public IntPtr Information;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -474,7 +604,20 @@ public static class SafeDirectoryCopy
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref FileBasicInfo info, uint size);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateDirectoryW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CreateDirectoryW(string path, IntPtr securityAttributes);
+    [DllImport("ntdll.dll")]
+    private static extern int NtCreateFile(
+        out SafeFileHandle handle,
+        uint access,
+        ref ObjectAttributes objectAttributes,
+        out IoStatusBlock ioStatus,
+        IntPtr allocationSize,
+        uint fileAttributes,
+        uint shareAccess,
+        uint createDisposition,
+        uint createOptions,
+        IntPtr eaBuffer,
+        uint eaLength);
+
+    [DllImport("ntdll.dll")]
+    private static extern int RtlNtStatusToDosError(int status);
 }

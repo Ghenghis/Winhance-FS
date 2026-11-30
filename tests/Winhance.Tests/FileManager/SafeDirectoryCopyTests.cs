@@ -254,6 +254,66 @@ public class SafeDirectoryCopyTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public void MoveAcrossVolumes_NewCopiesAndFoldersCannotBeSwappedBeforeTheirIdentityIsRecorded()
+    {
+        // Review fix: there was a gap between creating a copy (or folder) and recording its identity, so a
+        // replacement made in that gap would be recorded as the move's own and deleted after a later failure.
+        // Identities now come from the creation handles, which deny delete/rename while they are held.
+        var dst = Path.Combine(_root, "dst");
+        Exception? fileSwap = null, folderSwap = null;
+        SafeDirectoryCopy.WhileCopyOpenForTests = target =>
+        {
+            if (fileSwap != null || Path.GetFileName(target) != "a.txt")
+            {
+                return;
+            }
+
+            try
+            {
+                File.Delete(target);
+                fileSwap = new InvalidOperationException("the open copy was deleted");
+            }
+            catch (IOException ex)
+            {
+                fileSwap = ex;
+            }
+        };
+        SafeDirectoryCopy.AfterFolderCreatedForTests = folder =>
+        {
+            try
+            {
+                Directory.Delete(folder);
+                Directory.CreateDirectory(folder);
+                folderSwap = new InvalidOperationException("the new folder was replaced");
+            }
+            catch (IOException ex)
+            {
+                folderSwap = ex;
+            }
+
+            // Make the move fail after this point, so its cleanup runs.
+            File.WriteAllText(Path.Combine(folder, "b.txt"), "blocks the copy of b.txt");
+        };
+        try
+        {
+            var act = () => SafeDirectoryCopy.MoveAcrossVolumes(Path.Combine(_root, "src"), dst);
+            act.Should().Throw<IOException>();
+        }
+        finally
+        {
+            SafeDirectoryCopy.WhileCopyOpenForTests = null;
+            SafeDirectoryCopy.AfterFolderCreatedForTests = null;
+        }
+
+        fileSwap.Should().BeOfType<IOException>("the new copy is held exclusively until its identity is recorded");
+        folderSwap.Should().BeOfType<IOException>("the new folder is held (no delete sharing) for the whole move");
+        File.Exists(Path.Combine(dst, "a.txt")).Should().BeFalse("the move's own, unchanged copy is cleaned up");
+        File.ReadAllText(Path.Combine(dst, "sub", "b.txt")).Should().Be("blocks the copy of b.txt", "another program's file stays");
+        File.ReadAllText(Path.Combine(_root, "src", "a.txt")).Should().Be("aaaa");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public void MoveAcrossVolumes_RemovesReadOnlySourceFiles()
     {
         var ro = Path.Combine(_root, "src", "a.txt");
