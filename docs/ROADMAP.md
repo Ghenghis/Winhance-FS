@@ -4,6 +4,9 @@ Based on the end-to-end review in `docs/REVIEW-2026-11-29-v1.6.0.md`. Each relea
 locally and in CI (`ci.yml`, `audit.yml`) and the release workflow's MCP smoke test passes on the built exe.
 A signed tag is never moved: changed bytes get a new version.
 
+This replaces the earlier phase plan from the alpha (see `git show 9e49315f:docs/ROADMAP.md`), which no longer
+matched what ships.
+
 ## Where users hit gaps today
 
 | Area | Gap | Release |

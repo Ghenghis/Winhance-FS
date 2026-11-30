@@ -48,6 +48,8 @@ filters and folder sizes. Roadmap for the next releases: `docs/ROADMAP.md`.
 - Search tab: a late progress update could overwrite the final "Indexed ..." message.
 - Indexes read with the Windows enumeration fallback (no sizes in the table) now filter and sort by size and date
   correctly; the values are read from disk when needed.
+- Rust dependencies with RustSec advisories updated in the lockfile: `zstd` 0.13.6 / `zstd-safe` 7.4.2 /
+  `zstd-sys` 2.2.0, `lz4_flex` 0.11.7 (optional full-text engine only), `time` 0.3.55, `crossbeam-epoch` 0.9.21.
 - Updated `Microsoft.Windows.Compatibility` and related System packages to 9.0.23, removing transitive
   `System.Security.Cryptography.Pkcs` / `.Xml` 9.0.0, which have High-severity advisories.
 
