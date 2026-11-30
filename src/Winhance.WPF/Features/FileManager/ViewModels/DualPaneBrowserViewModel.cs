@@ -800,6 +800,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 // Shown to the user instead of leaving an empty pane without explanation.
                 if (IsCurrent())
                 {
+                    // Never leave the previous folder's items under the new path.
+                    SetPaneContents(isLeftPane, new List<FileItemViewModel>());
                     StatusMessage = $"Could not open {path}: {ex.Message}";
                 }
             }

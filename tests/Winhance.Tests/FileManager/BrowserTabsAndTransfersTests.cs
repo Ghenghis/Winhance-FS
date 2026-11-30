@@ -161,6 +161,29 @@ public sealed class BrowserTabsAndTransfersTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Folder_That_Fails_To_Load_Does_Not_Keep_The_Previous_Folders_Items()
+    {
+        var fm = new Mock<IFileManagerService>();
+        fm.Setup(x => x.GetDrivesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<FileManagerDriveInfo>());
+        fm.Setup(x => x.GetDirectoryContentsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string path, CancellationToken _) => path == Dir("B")
+                ? Task.FromException<IEnumerable<FileSystemEntry>>(new UnauthorizedAccessException("denied"))
+                : Task.FromResult<IEnumerable<FileSystemEntry>>(new[] { new FileSystemEntry { Name = "fromA.txt", FullPath = Path.Combine(path, "fromA.txt") } }));
+        var services = new Dictionary<Type, object> { [typeof(FavoritesPanelViewModel)] = new FavoritesPanelViewModel() };
+        var sp = new Mock<IServiceProvider>();
+        sp.Setup(x => x.GetService(It.IsAny<Type>())).Returns((Type t) => services.TryGetValue(t, out var s) ? s : null);
+        var vm = new DualPaneBrowserViewModel(fm.Object, sp.Object);
+        await Until(() => vm.LeftTabs.Count == 1, "the pane has its tab");
+
+        await vm.NavigateLeftCommand.ExecuteAsync(Dir("A"));
+        vm.LeftPaneItems.Select(i => i.Name).Should().Contain("fromA.txt");
+        await vm.NavigateLeftCommand.ExecuteAsync(Dir("B"));
+
+        vm.LeftPaneItems.Select(i => i.Name).Should().NotContain("fromA.txt");
+        vm.StatusMessage.Should().Contain("denied");
+    }
+
+    [Fact]
     public void PathBar_SplitsDrivesAndShares()
     {
         DualPaneBrowserViewModel.BuildCrumbs(@"C:\Users\me\Documents", true)

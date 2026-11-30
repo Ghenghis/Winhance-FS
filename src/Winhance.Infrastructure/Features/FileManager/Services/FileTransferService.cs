@@ -158,17 +158,12 @@ public sealed class FileTransferService : IFileTransferService
     }
 
     /// <summary>
-    /// Undo for a file this transfer created: removed only while it still has the fingerprint taken right after it
-    /// was written. Without one (the file was replaced before it could be checked, or cannot be read), nothing is
-    /// recorded and the file is never removed.
+    /// Undo for a file this transfer copied from <paramref name="source"/>: removed only while it still has the
+    /// fingerprint taken after it was written and still holds the same content as the source. Without a fingerprint
+    /// (it could not be verified as this copy's) the step only reports that the file was kept.
     /// </summary>
-    private static void AddCreatedFile(List<UndoStep> steps, string path, string? fingerprint)
-    {
-        if (fingerprint != null)
-        {
-            steps.Add(new UndoStep(UndoStepKind.RemoveCreated, path, Fingerprint: fingerprint));
-        }
-    }
+    private static void AddCreatedFile(List<UndoStep> steps, string path, string? fingerprint, string source) =>
+        steps.Add(new UndoStep(UndoStepKind.RemoveCreated, path, OriginalPath: source, Fingerprint: fingerprint));
 
     private async Task<TransferResult> RunAsync(
         TransferRequest request,
@@ -320,14 +315,14 @@ public sealed class FileTransferService : IFileTransferService
                     }
                     else
                     {
-                        AddCreatedFile(steps, target, file.Fingerprint);
+                        AddCreatedFile(steps, target, file.Fingerprint, source);
                     }
                 }
                 else
                 {
                     // Windows copied the file to the other drive but could not remove the original (in use, or no
                     // permission): this is a copy, and Undo removes the copy (only while it is the file written).
-                    AddCreatedFile(steps, target, file.Fingerprint);
+                    AddCreatedFile(steps, target, file.Fingerprint, source);
                     meter.BytesDone = itemStart + sizes[source];
                     results.Add(new TransferItemResult(source, target, TransferOutcome.Failed, $"\"{name}\" was copied to {destination}, but the original could not be removed and is still in {parent}."));
                     meter.ItemDone(name);
@@ -390,11 +385,20 @@ public sealed class FileTransferService : IFileTransferService
     {
         for (var attempt = 0; ; attempt++)
         {
-            // What the prompt shows comes from the same read as the identity Replace is bound to.
-            var known = SafeDirectoryCopy.TryIdentify(target, out var shown);
+            // What the prompt shows (file or folder, size, time) comes from the same read as the identity Replace
+            // is bound to.
+            var known = SafeDirectoryCopy.TryIdentify(target, out var shown, out var shownIsFolder);
             AfterConflictIdentityForTests?.Invoke(target);
-            var choice = await resolveConflict(Conflict(source, target, isDirectory, known ? shown : null)).ConfigureAwait(false);
-            if (choice != ConflictChoice.Replace || isDirectory || !File.Exists(target))
+            var conflict = Conflict(source, target, isDirectory, known ? shown : null, known ? shownIsFolder : Directory.Exists(target));
+            var choice = await resolveConflict(conflict).ConfigureAwait(false);
+            if (choice == ConflictChoice.Replace && (!conflict.CanReplace || !known))
+            {
+                // Only a file shown as a file can be replaced; any other Replace (from a resolver that offers it
+                // anyway) leaves the item where it is.
+                return (ConflictChoice.Skip, null);
+            }
+
+            if (choice != ConflictChoice.Replace || !File.Exists(target))
             {
                 return (choice, known ? shown : null);
             }
@@ -411,10 +415,9 @@ public sealed class FileTransferService : IFileTransferService
         }
     }
 
-    private static TransferConflict Conflict(string source, string target, bool isDirectory, SafeDirectoryCopy.FileIdentity? existing)
+    private static TransferConflict Conflict(string source, string target, bool isDirectory, SafeDirectoryCopy.FileIdentity? existing, bool targetIsDirectory)
     {
         FileSystemInfo from = isDirectory ? new DirectoryInfo(source) : new FileInfo(source);
-        var targetIsDirectory = Directory.Exists(target);
         long size = 0;
         DateTime modified;
         if (existing is { } shown && !targetIsDirectory)
@@ -471,6 +474,10 @@ public sealed class FileTransferService : IFileTransferService
                     steps.Add(new UndoStep(UndoStepKind.RemoveCreated, folder, OnlyIfEmpty: true));
                 }
 
+                // Original folders the move emptied and removed come back (deepest were removed first, so they are
+                // recorded in that order and recreated parents first).
+                steps.AddRange(partial.RemovedFolders.Select(f => new UndoStep(UndoStepKind.RecreateFolder, f)));
+
                 // Recorded from what the move wrote, not read again now: a copy that is missing or was changed since
                 // is kept by undo, and the moved files are always recorded.
                 steps.AddRange(partial.CopiedOnly.Select(c => new UndoStep(
@@ -503,7 +510,7 @@ public sealed class FileTransferService : IFileTransferService
             // Also after a failure or cancel: whatever part was copied can be removed again with Undo.
             if (contents.Count > 0)
             {
-                steps.Add(new UndoStep(UndoStepKind.RemoveCreated, target, Contents: contents));
+                steps.Add(new UndoStep(UndoStepKind.RemoveCreated, target, OriginalPath: source, Contents: contents));
             }
         }
     }
@@ -523,8 +530,10 @@ public sealed class FileTransferService : IFileTransferService
             meter.WaitWhilePaused(); // throws when cancelled: the copy stops and Windows removes the partial file
         }
 
+        // Not by drive letter: a folder can be a junction to another drive. After a real move nothing with the
+        // original's identity is left at its path.
         SafeDirectoryCopy.FileIdentity original = default;
-        var crossDrive = isMove && !SameVolume(source, target) && SafeDirectoryCopy.TryIdentify(source, out original);
+        var crossDrive = isMove && SafeDirectoryCopy.TryIdentify(source, out original);
 
         // Same drive: a rename. Another drive: Windows copies, then deletes the original only after a full copy.
         var fingerprint = SafeDirectoryCopy.CopyFileWithProgress(source, target, ct, BytesCopied, move: isMove);
@@ -696,6 +705,12 @@ internal static class RecycleBin
         {
             // The shell recycles by name only, so the check could not be kept up to the move.
             return new RecycleOutcome("this drive has no Recycle Bin that can take it safely; it was kept", null);
+        }
+
+        if (!Environment.UserInteractive)
+        {
+            // Without a desktop session the shell deletes permanently instead of recycling.
+            return new RecycleOutcome("there is no Recycle Bin in this (non-interactive) session; it was kept", null);
         }
 
         return SendWithShell(path, folder);

@@ -43,12 +43,18 @@ public enum UndoStepKind
 
     /// <summary><see cref="UndoStep.OriginalPath"/> was sent to the Recycle Bin: restore it to where it was.</summary>
     RestoreRecycled,
+
+    /// <summary><see cref="UndoStep.Path"/> was an (emptied) folder that an operation removed: create it again.</summary>
+    RecreateFolder,
 }
 
 /// <summary>One reversible step.</summary>
 /// <param name="Kind">How the step is reversed.</param>
 /// <param name="Path">The item as it is after the operation (the copy, the new name); for a recycle, the original path.</param>
-/// <param name="OriginalPath">Where it was before (moves, renames and recycles).</param>
+/// <param name="OriginalPath">
+/// Where it was before (moves, renames and recycles). For copies: what was copied; a copy is only removed while it
+/// still holds the same content as that original.
+/// </param>
 /// <param name="Size">For created files: the size when created.</param>
 /// <param name="LastWriteUtc">For created files: the last write time when created.</param>
 /// <param name="AtUtc">For recycles: when the item was sent to the Recycle Bin.</param>
@@ -77,7 +83,7 @@ public sealed record UndoStep(
 /// <summary>An item a folder copy created.</summary>
 /// <param name="RelativePath">Its path below the copied folder ("" for the folder itself).</param>
 /// <param name="IsDirectory">A folder (removed only when empty).</param>
-/// <param name="Fingerprint">For files: see <see cref="UndoStep.Fingerprint"/>.</param>
+/// <param name="Fingerprint">For files: see <see cref="UndoStep.Fingerprint"/>; for folders: the folder's own identity.</param>
 public sealed record CreatedItem(string RelativePath, bool IsDirectory, string? Fingerprint);
 
 /// <summary>A reversible operation: a description for the UI and its steps in the order they were done.</summary>

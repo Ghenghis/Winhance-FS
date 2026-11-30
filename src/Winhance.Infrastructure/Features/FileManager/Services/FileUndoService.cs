@@ -124,7 +124,14 @@ public sealed class FileUndoService : IFileUndoService
                     }
                     else
                     {
-                        problem = await Task.Run(() => step.Kind == UndoStepKind.MoveBack ? MoveBack(step) : RemoveCreated(step), cancellationToken).ConfigureAwait(false);
+                        problem = await Task.Run(
+                            () => step.Kind switch
+                            {
+                                UndoStepKind.MoveBack => MoveBack(step),
+                                UndoStepKind.RecreateFolder => Recreate(step),
+                                _ => RemoveCreated(step),
+                            },
+                            cancellationToken).ConfigureAwait(false);
                     }
 
                     if (problem == null)
@@ -200,43 +207,80 @@ public sealed class FileUndoService : IFileUndoService
             return RemoveCopiedFolder(step);
         }
 
+        RecycleCheck? check = null;
         if (Directory.Exists(path))
         {
             if (step.OnlyIfEmpty && Directory.EnumerateFileSystemEntries(path).Any())
             {
                 return $"\"{name}\" is no longer empty, so it was kept.";
             }
+
+            // Checked again after the move into the Recycle Bin: a file added meanwhile sends the folder back.
+            if (step.OnlyIfEmpty)
+            {
+                BeforeFolderRecycleForTests?.Invoke(path);
+                check = new RecycleCheck(null, null) { Contents = moved => !Directory.EnumerateFileSystemEntries(moved).Any() };
+            }
         }
         else if (File.Exists(path))
         {
+            if (step.Fingerprint == null)
+            {
+                return $"\"{name}\" could not be verified as the file that was copied, so it was kept.";
+            }
+
             if (!Unchanged(path, step))
             {
                 return $"\"{name}\" was changed after it was copied, so it was kept.";
             }
+
+            // Checked again through the handle that moves it into the Recycle Bin.
+            check = new RecycleCheck(null, step.Fingerprint);
         }
         else
         {
             return null; // already gone
         }
 
-        // A file is checked again through the handle that moves it into the Recycle Bin.
-        var check = File.Exists(path) && step.Fingerprint != null ? new RecycleCheck(null, step.Fingerprint) : null;
         var error = RecycleBin.Send(path, check, Recycle).Error;
-        return error == null ? null : $"\"{name}\" could not be sent to the Recycle Bin: {error}";
+        return error == RecycleBin.ChangedMessage ? $"\"{name}\" changed meanwhile, so it was kept."
+            : error == null ? null
+            : $"\"{name}\" could not be sent to the Recycle Bin: {error}";
+    }
+
+    private static string? Recreate(UndoStep step)
+    {
+        if (File.Exists(step.Path))
+        {
+            return $"A file named \"{Path.GetFileName(step.Path)}\" is in {Path.GetDirectoryName(step.Path)} again; the folder was not recreated.";
+        }
+
+        Directory.CreateDirectory(step.Path);
+        return null;
     }
 
     /// <summary>
     /// A created file is still exactly as created, by the fingerprint taken when it was written. Without one there is
     /// no evidence of its content, so it counts as changed and is kept.
     /// </summary>
-    private static bool Unchanged(string path, UndoStep step) =>
-        step.Fingerprint != null && string.Equals(SafeDirectoryCopy.Fingerprint(path), step.Fingerprint, StringComparison.Ordinal);
+    /// <remarks>
+    /// For a copy (<see cref="UndoStep.OriginalPath"/> set) it must also hold the same data as what was copied, so
+    /// removing it never loses anything; that also catches an edit made right after the copy, before its fingerprint
+    /// was taken. When the original is gone or different, the copy is kept.
+    /// </remarks>
+    private static bool Unchanged(string path, UndoStep step) => Unchanged(path, step.Fingerprint, step.OriginalPath);
+
+    private static bool Unchanged(string path, string? fingerprint, string? copiedFrom) =>
+        fingerprint != null &&
+        string.Equals(SafeDirectoryCopy.Fingerprint(path), fingerprint, StringComparison.Ordinal) &&
+        (copiedFrom == null || SafeDirectoryCopy.SameContent(path, copiedFrom));
 
     /// <summary>
-    /// Undoes a folder copy: removes exactly what the copy created and nothing else. When the folder is the copy's
-    /// own and holds only the unchanged copied items, it goes to the Recycle Bin as one item; otherwise each unchanged
-    /// copied file goes there, then the copy's folders that are left empty, and everything added or changed since is
-    /// kept.
+    /// Undoes a folder copy: removes exactly what the copy created and nothing else. A folder counts only while it is
+    /// the folder the copy created (its identity), a file only while unchanged and holding the same data as the file
+    /// it was copied from. When the whole folder is the copy's own and holds only such items, it goes to the Recycle
+    /// Bin as one item (checked again where it lands); otherwise each such file goes there, then the copy's folders
+    /// left empty, and everything else is kept.
     /// </summary>
     private string? RemoveCopiedFolder(UndoStep step)
     {
@@ -248,12 +292,13 @@ public sealed class FileUndoService : IFileUndoService
         }
 
         var contents = step.Contents!;
-        if (contents.Any(c => c.IsDirectory && c.RelativePath.Length == 0) && HoldsExactly(root, contents))
+        var source = step.OriginalPath;
+        if (contents.Any(c => c.IsDirectory && c.RelativePath.Length == 0) && HoldsExactly(root, contents, source))
         {
             // Checked again where the folder lands, after the move: anything added meanwhile sends it back, and the
             // copy is then removed item by item below.
             BeforeFolderRecycleForTests?.Invoke(root);
-            var check = new RecycleCheck(null, null) { Contents = moved => HoldsExactly(moved, contents) };
+            var check = new RecycleCheck(null, null) { Contents = moved => HoldsExactly(moved, contents, source) };
             var error = RecycleBin.Send(root, check, Recycle).Error;
             if (error != RecycleBin.ChangedMessage)
             {
@@ -271,7 +316,7 @@ public sealed class FileUndoService : IFileUndoService
                 continue;
             }
 
-            if (file.Fingerprint == null || !string.Equals(SafeDirectoryCopy.Fingerprint(path), file.Fingerprint, StringComparison.Ordinal))
+            if (!Unchanged(path, file.Fingerprint, source == null ? null : Path.Combine(source, file.RelativePath)))
             {
                 kept++;
                 continue;
@@ -285,7 +330,8 @@ public sealed class FileUndoService : IFileUndoService
             }
         }
 
-        // Deepest first; a folder is only removed when empty (it has no data, so it is simply deleted).
+        // Deepest first; a folder is only removed when it is the copy's own and empty (it has no data, so it is
+        // simply deleted).
         foreach (var folder in contents.Where(c => c.IsDirectory).OrderByDescending(c => c.RelativePath.Length))
         {
             var path = folder.RelativePath.Length == 0 ? root : Path.Combine(root, folder.RelativePath);
@@ -294,7 +340,8 @@ public sealed class FileUndoService : IFileUndoService
                 continue;
             }
 
-            if (Directory.EnumerateFileSystemEntries(path).Any())
+            if (folder.Fingerprint == null || SafeDirectoryCopy.FolderId(path) != folder.Fingerprint ||
+                Directory.EnumerateFileSystemEntries(path).Any())
             {
                 kept++;
                 continue;
@@ -316,12 +363,21 @@ public sealed class FileUndoService : IFileUndoService
         }
 
         var detail = problems.Count > 0 ? $" ({problems[0]})" : string.Empty;
-        return $"Part of the copy \"{name}\" was kept: it was changed, or holds items added after the copy{detail}.";
+        return $"Part of the copy \"{name}\" was kept: it was changed, could not be verified, or holds items added after the copy{detail}.";
     }
 
-    /// <summary>The folder holds exactly the copied items (nothing added, removed, or changed).</summary>
-    private static bool HoldsExactly(string root, IReadOnlyList<CreatedItem> contents)
+    /// <summary>
+    /// The folder holds exactly the copied items: the copy's own folders (by identity) and its unchanged files with
+    /// the same data as their originals; nothing added, removed or replaced.
+    /// </summary>
+    private static bool HoldsExactly(string root, IReadOnlyList<CreatedItem> contents, string? source)
     {
+        var rootItem = contents.FirstOrDefault(c => c.IsDirectory && c.RelativePath.Length == 0);
+        if (rootItem?.Fingerprint == null || SafeDirectoryCopy.FolderId(root) != rootItem.Fingerprint)
+        {
+            return false;
+        }
+
         var expected = contents.Where(c => c.RelativePath.Length > 0)
             .ToDictionary(c => c.RelativePath, StringComparer.OrdinalIgnoreCase);
         var seen = 0;
@@ -344,11 +400,16 @@ public sealed class FileUndoService : IFileUndoService
 
                     if (isDirectory)
                     {
+                        if (item.Fingerprint == null || SafeDirectoryCopy.FolderId(entry.FullName) != item.Fingerprint)
+                        {
+                            return false; // not the folder the copy created
+                        }
+
                         pending.Push(entry.FullName);
                     }
-                    else if (item.Fingerprint == null || !string.Equals(SafeDirectoryCopy.Fingerprint(entry.FullName), item.Fingerprint, StringComparison.Ordinal))
+                    else if (!Unchanged(entry.FullName, item.Fingerprint, source == null ? null : Path.Combine(source, relative)))
                     {
-                        return false; // changed since
+                        return false; // changed, unverified, or no longer the same as its original
                     }
 
                     seen++;
