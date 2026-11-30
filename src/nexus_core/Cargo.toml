@@ -47,8 +47,8 @@ num_cpus = "1.16"
 once_cell = "1.19"
 regex = "1.12"
 # Content search: Office documents are zip files of XML; PDF text (pure Rust, so every target builds).
-zip = { version = "2", default-features = false, features = ["deflate"] }
-pdf-extract = "0.7"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+pdf-extract = "0.12"
 
 [features]
 # Tantivy full-text engine (search::SearchEngine). Off by default: the app uses the name index, and Tantivy

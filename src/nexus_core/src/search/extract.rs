@@ -572,7 +572,10 @@ pub fn office_text(path: &Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file))
         .map_err(|_| "not a valid Office file".to_string())?;
-    let mut names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+    let mut names: Vec<String> = zip
+        .file_names()
+        .filter_map(|n| n.ok().map(|n| n.into_owned()))
+        .collect();
     names.sort_by_key(|n| natural_key(n));
     let wanted = |n: &str| {
         let l = n.to_ascii_lowercase();
