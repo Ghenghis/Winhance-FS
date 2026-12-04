@@ -239,7 +239,11 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [ObservableProperty]
     private string _lastResult = string.Empty;
 
-    public ObservableCollection<string> LastSteps { get; } = new();
+    /// <summary>
+    /// The steps of the last clean. Each is its own object: equal strings (the same step with the same time in two
+    /// cleans) would share one UI Automation entry, and a screen reader would miss the new line.
+    /// </summary>
+    public ObservableCollection<StepLine> LastSteps { get; } = new();
 
     [RelayCommand]
     private Task QuickCleanAsync() => CleanAsync(QuickOperations, "Quick clean");
@@ -269,7 +273,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
             LastSteps.Clear();
             foreach (var step in result.Steps)
             {
-                LastSteps.Add(StepText(step));
+                LastSteps.Add(new StepLine(StepText(step)));
             }
 
             StatusMessage = LastResult;
@@ -1342,4 +1346,15 @@ public sealed class ServiceRow
     public string MemoryText => Entry.HostMemory == 0 ? string.Empty : MemoryCleanerViewModel.Size(Entry.HostMemory);
 
     public string Tooltip => Entry.Description ?? Entry.DisplayName;
+}
+
+/// <summary>
+/// One line of a clean's result. A class (not a record or a string), so two equal lines are still two items for UI
+/// Automation and screen readers.
+/// </summary>
+public sealed class StepLine(string text)
+{
+    public string Text { get; } = text;
+
+    public override string ToString() => Text;
 }

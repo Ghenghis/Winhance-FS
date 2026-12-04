@@ -70,7 +70,7 @@ public sealed class MemoryCleanerViewModelTests
 
         service.Verify(s => s.CleanAsync(It.Is<IReadOnlyCollection<MemoryOperation>>(o => o.Count == 7), It.IsAny<CancellationToken>()));
         vm.LastResult.Should().Be("Deep clean at 09:25: 1.0 GB more available, 2.8 GB emptied; now 4.9 GB available. 1 operation(s) failed (see below).");
-        vm.LastSteps.Should().Equal("✓ Trim all working sets (400 ms)", "✓ Combine identical pages (20 ms, 1,975 pages combined)", "✗ Flush the registry cache: access denied");
+        vm.LastSteps.Select(s => s.Text).Should().Equal("✓ Trim all working sets (400 ms)", "✓ Combine identical pages (20 ms, 1,975 pages combined)", "✗ Flush the registry cache: access denied");
         vm.Snapshot.Should().BeSameAs(after);
 
         await vm.QuickCleanCommand.ExecuteAsync(null);

@@ -9,6 +9,8 @@ usage: python e2e.py <sweep-name>
 import os, sys, time, shutil, subprocess, glob, re, ctypes
 
 SWEEP = sys.argv[1] if len(sys.argv) > 1 else 'sweep'
+# Results can quote app text (✓, accents): never let the console's code page stop a sweep.
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 W = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/')
 SB = r'C:\Temp\fmtest'
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

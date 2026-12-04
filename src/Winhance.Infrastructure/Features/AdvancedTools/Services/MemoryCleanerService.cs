@@ -1059,13 +1059,30 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         return string.Equals(Inspect(pid).Path, exe, StringComparison.OrdinalIgnoreCase) ? (pid, process.CreateTime) : null;
     }
 
-    /// <summary>The process of a service that is starting but has not reported its process ID, or 0 with a reason.</summary>
+    /// <summary>
+    /// The process of a service that is starting but has not reported its process ID, or 0 with a reason. Every child
+    /// of services.exe hosts a service, and hosts of services that report their ID are left out; so a remaining child
+    /// running this program belongs to a service that has not reported one. That is this service only when no other
+    /// service running the same program is also starting or stopping without an ID; otherwise nothing is chosen.
+    /// </summary>
     private static int StartingProcess(IntPtr scm, string name, out string why)
     {
         var exe = ServiceProgram(scm, name);
         if (exe == null)
         {
             why = "its program could not be read";
+            return 0;
+        }
+
+        var alsoWaiting = EnumServices(scm)
+            .Where(s => s.Name != name && s.Status.ProcessId == 0
+                && (ServiceState)s.Status.CurrentState is ServiceState.StartPending or ServiceState.StopPending)
+            .Where(s => string.Equals(ServiceProgram(scm, s.Name), exe, StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Name)
+            .ToList();
+        if (alsoWaiting.Count > 0)
+        {
+            why = $"{string.Join(", ", alsoWaiting.Take(3))} also runs {System.IO.Path.GetFileName(exe)} and is waiting without a process ID, so it is not clear which process is this service's";
             return 0;
         }
 

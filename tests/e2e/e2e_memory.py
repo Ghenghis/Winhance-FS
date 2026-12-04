@@ -54,14 +54,34 @@ def stop(procs: List[subprocess.Popen]) -> None:
 
 def end_test_service_host(exe: str) -> None:
     """Ends the sweep's own service host: the process running its uniquely named copy of PING, whatever the UI did.
-    Nothing else is matched, so another program's PING is never touched."""
+    Each candidate is opened once, its program path is read on that handle, and only then is it ended through the
+    same handle, so a process ID reused by another program in between is never touched."""
+    import ctypes
+    from ctypes import wintypes
     literal = exe.replace("'", "''")  # a PowerShell single-quoted string
-    script = (f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -eq '{literal}' }} | "
-              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+    script = f"Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -eq '{literal}' }} | ForEach-Object {{ $_.ProcessId }}"
     try:
-        subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, timeout=TIMEOUT)
+        out = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=TIMEOUT).stdout
     except subprocess.TimeoutExpired:
-        pass
+        return
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    terminate_and_query = 0x0001 | 0x1000  # PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+    for pid in (int(x) for x in out.split() if x.strip().isdigit()):
+        h = k32.OpenProcess(terminate_and_query, False, pid)
+        if not h:
+            continue
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = wintypes.DWORD(len(buf))
+            if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) and os.path.normcase(buf.value) == os.path.normcase(exe):
+                k32.TerminateProcess(h, 1)
+        finally:
+            k32.CloseHandle(h)
 
 
 def sc(*args: str) -> str:
@@ -126,6 +146,8 @@ def install(e2e: Any) -> List[Callable[[], None]]:
 
         ui('btnname', Value='Deep Clean')
         done = wait(lambda: bool(texts('^Deep clean at')), timeout=120, step=1)
+        # The summary line can show a moment before the list of steps is drawn: wait for the steps themselves.
+        wait(lambda: len(texts('^[✓✗] ')) >= 7, timeout=15, step=1)
         steps = texts('^[✓✗] ')
         check('Deep Clean runs all seven operations successfully', done and len(steps) == 7 and all(s.startswith('✓') for s in steps), steps)
         shot('memory-overview')

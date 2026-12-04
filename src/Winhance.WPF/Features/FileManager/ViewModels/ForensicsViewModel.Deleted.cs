@@ -17,7 +17,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         internal const string DeletedIntro =
             "Lists files deleted from a drive (including Shift+Delete and an emptied Recycle Bin) that the drive's file table still " +
             "describes. On SSDs the drive usually erases freed space within seconds (TRIM), so recovery works best on hard drives, " +
-            "USB sticks and memory cards, and right after a delete. Recovered files are saved to a different drive.";
+            "USB sticks and memory cards, and right after a delete. Recovered files are saved to a different drive. Recover while " +
+            "the drive is idle: on a drive in use, another program can briefly reuse freed space during the copy, and a copy that " +
+            "looks complete can then hold some of its data.";
 
         private string _deletedSummary = string.Empty;
 

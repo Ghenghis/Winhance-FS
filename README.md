@@ -399,6 +399,11 @@ seconds. Deleted Files says so instead of handing back a file of blank bytes. Re
 drives, USB sticks and memory cards, and right after the delete. Files with an earlier copy in Windows snapshots
 can also be found in **Previous Versions**.
 
+**Recover while the drive is idle.** Windows cannot lock a drive that is in use (such as the system drive), so while
+a file is copied another program can take freed space. Recovery checks the drive's allocation map before and after
+the copy and discards a copy whose space changed, but space taken and freed again in between cannot be seen: on a
+busy drive, a copy that looks complete can hold some of another file's data.
+
 ---
 
 ## Memory Cleaner ✅ Available

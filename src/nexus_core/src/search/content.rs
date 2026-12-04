@@ -906,10 +906,9 @@ fn process(path: &Path, kind: Kind, opts: &extract::Options) -> Processed {
                     *counts.entry(w.to_owned()).or_insert(0) += 1;
                 }
             });
-            let ocr = e
-                .note
-                .as_deref()
-                .is_some_and(|n| n.contains("OCR") && !n.contains("failed"));
+            let ocr = e.note.as_deref().is_some_and(|n| {
+                n.contains("OCR") && !n.contains("failed") && !n.contains("OCR is off")
+            });
             let note = if n == 0 && e.note.is_none() {
                 Some("no text".to_string())
             } else {
@@ -1848,7 +1847,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         pdf(&d.join("empty.pdf"), ""); // a page without text, as a scan looks to the text reader
-        let (idx, _) = build(d, None);
+        let (idx, report) = build(d, None);
+        assert_eq!(report.ocr_read, 0, "OCR was off: nothing was read with OCR");
         let doc = &idx.docs[0];
         assert!(
             doc.note.as_deref().unwrap().contains("OCR is off"),

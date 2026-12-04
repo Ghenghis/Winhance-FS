@@ -161,7 +161,7 @@
             <TextBlock Text="{Binding LastResult}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,2" Foreground="{DynamicResource PrimaryTextColor}" />
             <ItemsControl ItemsSource="{Binding LastSteps}">
               <ItemsControl.ItemTemplate>
-                <DataTemplate><TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource SubTextColor}" /></DataTemplate>
+                <DataTemplate><TextBlock Text="{Binding Text}" FontSize="12" Foreground="{DynamicResource SubTextColor}" /></DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
