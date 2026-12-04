@@ -265,7 +265,17 @@ public sealed class MemoryCleanerTests
             await Task.Delay(300);
             (await Find(p.Id))!.Suspended.Should().BeFalse();
             NtSuspendProcess(p.Handle).Should().Be(0);
-            (await Find(p.Id))!.Suspended.Should().BeTrue();
+
+            // A thread that is waiting (PING sleeps a second between pings) shows as suspended only once it next
+            // wakes, so the scan is repeated for a few seconds.
+            var suspended = false;
+            for (var i = 0; i < 15 && !suspended; i++)
+            {
+                await Task.Delay(200);
+                suspended = (await Find(p.Id))!.Suspended;
+            }
+
+            suspended.Should().BeTrue();
             (await _service.EndProcessAsync(p.Id)).Succeeded.Should().BeTrue();
         }
         finally
