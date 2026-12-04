@@ -308,6 +308,30 @@ public sealed class MemoryCleanerViewModelTests
     }
 
     [Fact]
+    public async Task A_Rebuilt_List_Asks_The_View_To_Keep_The_Selection()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { P(10, "a.exe", 100), P(11, "b.exe", 200) });
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { new ServiceEntry("Svc", "A Service", ServiceState.Running, "Manual", 50, false, 0, true, null) });
+        await vm.RefreshProcessesAsync();
+        await vm.RefreshServicesAsync();
+
+        IReadOnlySet<(int Id, long Created)>? processes = null;
+        IReadOnlySet<string>? services = null;
+        vm.ProcessSelectionRestore += keys => processes = keys;
+        vm.ServiceSelectionRestore += names => services = names;
+        vm.SelectedProcesses.Add(vm.Processes.Single(p => p.Id == 10));
+        vm.SelectedServices.Add(vm.Services.Single());
+
+        await vm.RefreshProcessesAsync(); // as the refresh after ending another process does
+        await vm.RefreshServicesAsync();
+        processes.Should().BeEquivalentTo(new[] { (10, 1010L) }, "the same process: ID and start time");
+        services.Should().BeEquivalentTo(new[] { "Svc" });
+    }
+
+    [Fact]
     public async Task A_Section_Filled_By_The_Scan_Is_Not_Read_Again()
     {
         var (vm, service, _) = Create();

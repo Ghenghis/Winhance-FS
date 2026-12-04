@@ -791,6 +791,13 @@ public partial class MemoryCleanerViewModel : ObservableObject
     /// <summary>Rows selected in the list (set by the view; the list allows many).</summary>
     public List<ProcessRow> SelectedProcesses { get; } = new();
 
+    /// <summary>
+    /// Raised after the process list is rebuilt with the processes (ID and start time) that were selected before, so the
+    /// view selects them again: a refresh that lands after the user picked a row (the one that follows ending a process,
+    /// for one) must not leave Trim or End with nothing selected.
+    /// </summary>
+    public event Action<IReadOnlySet<(int Id, long Created)>>? ProcessSelectionRestore;
+
     partial void OnProcessFilterChanged(string value) => ApplyProcessFilter();
 
     partial void OnProcessSearchChanged(string value) => ApplyProcessFilter();
@@ -849,10 +856,16 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
 
         var list = rows.OrderByDescending(p => p.PrivateBytes).ToList();
+        var selected = SelectedProcesses.Select(r => (r.Id, r.Entry.CreateTime)).ToHashSet();
         Processes.Clear();
         foreach (var p in list)
         {
             Processes.Add(new ProcessRow(p));
+        }
+
+        if (selected.Count > 0)
+        {
+            ProcessSelectionRestore?.Invoke(selected);
         }
 
         var total = list.Aggregate(0UL, (s, p) => s + p.PrivateBytes);
@@ -1085,6 +1098,9 @@ public partial class MemoryCleanerViewModel : ObservableObject
 
     public List<ServiceRow> SelectedServices { get; } = new();
 
+    /// <summary>Raised after the service list is rebuilt with the services selected before, so the view selects them again.</summary>
+    public event Action<IReadOnlySet<string>>? ServiceSelectionRestore;
+
     partial void OnServiceFilterChanged(string value) => ApplyServiceFilter();
 
     partial void OnServiceSearchChanged(string value) => ApplyServiceFilter();
@@ -1135,10 +1151,16 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
 
         var list = rows.ToList();
+        var selected = SelectedServices.Select(r => r.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Services.Clear();
         foreach (var s in list)
         {
             Services.Add(new ServiceRow(s));
+        }
+
+        if (selected.Count > 0)
+        {
+            ServiceSelectionRestore?.Invoke(selected);
         }
 
         var stuck = _services.Count(s => s.Stuck);

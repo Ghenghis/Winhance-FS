@@ -194,7 +194,8 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             ui('btnname', Value='Trim Memory')
             trimmed = wait(lambda: bool(texts('^Trimmed 1 of 1')), timeout=20, step=1)
             after = working_set_mb(hog.pid)
-            check('Trim Memory moves a 300 MB process out of RAM', trimmed and before > 250 and 0 <= after < 100, f'{before:.0f} MB -> {after:.0f} MB')
+            check('Trim Memory moves a 300 MB process out of RAM', trimmed and before > 250 and 0 <= after < 100,
+                  f'{before:.0f} MB -> {after:.0f} MB | rows: {rows()[:2]} | status: {texts("^(Trimmed|Select|Reading|Could)")[:2]}')
 
             ui('select', Index=0, Value='powershell.exe')
             ui('btnname', Value='End Process Tree'); time.sleep(1)
@@ -242,7 +243,7 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             check('Force Stop asks first', name in msg, msg[:200])
             # It never ran, so no process is tied to it with certainty: Force Stop ends nothing and says why.
             done = wait(lambda: bool(texts('^Force stop: 0 of 1 done')), timeout=40, step=1)
-            result = (texts('^Force stop') or [''])[0]
+            result = (texts('^Force stop: ') or [''])[0]  # the status line, not the button label
             state = sc('query', name)
             check('Force Stop leaves a service that never ran alone and says why',
                   done and 'cannot be tied to the service' in result and 'START_PENDING' in state and host_running(exe),
