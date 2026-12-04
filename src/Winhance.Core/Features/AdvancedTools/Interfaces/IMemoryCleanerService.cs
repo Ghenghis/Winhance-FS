@@ -280,6 +280,12 @@ public sealed record ServiceEntry(
     /// process, so only then does stopping it release that process's memory.
     /// </summary>
     public bool OwnProcess { get; init; }
+
+    /// <summary>
+    /// Its process was seen while it ran (Windows' process ID is reliable only then) and is still the same process:
+    /// the one association Force Stop accepts. A service stuck starting that never ran has none.
+    /// </summary>
+    public bool HostKnown { get; init; }
 }
 
 public sealed record ProcessActionResult(bool Succeeded, string Message, ulong FreedBytes = 0);

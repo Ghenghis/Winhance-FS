@@ -737,7 +737,9 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     public Task<IReadOnlyList<ServiceEntry>> GetServicesAsync(CancellationToken cancellationToken = default) => Task.Run(() =>
     {
         EnsurePrivileges();
-        var memory = ReadProcesses().GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First().PrivateBytes);
+        var processes = ReadProcesses();
+        var memory = processes.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First().PrivateBytes);
+        var started = processes.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First().CreateTime);
         var scm = OpenSCManager(null, null, ScManagerConnect | ScManagerEnumerate);
         if (scm == IntPtr.Zero)
         {
@@ -751,6 +753,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             foreach (var gone in Progress.Keys.Where(k => raw.All(r => r.Name != k || !IsPending(r.Status))).ToList())
             {
                 Progress.TryRemove(gone, out _);
+            }
+
+            foreach (var s in raw)
+            {
+                Observe(s.Name, s.Status, started);
             }
 
             var perProcess = raw.Where(s => s.Status.ProcessId != 0).GroupBy(s => s.Status.ProcessId).ToDictionary(g => g.Key, g => g.Count());
@@ -774,6 +781,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 {
                     Stuck = IsPending(s.Status) && StuckFor(s.Name, s.Status, now),
                     OwnProcess = (s.Status.ServiceType & 0x10) != 0 && (s.Status.ServiceType & 0x20) == 0,
+                    HostKnown = KnownHost(s.Name, s.Status, started) != null,
                 });
             }
 
@@ -784,6 +792,50 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             CloseServiceHandle(scm);
         }
     }, cancellationToken);
+
+    /// <summary>
+    /// The process each service ran in, as Windows reported it while the service was running (the process ID is reliable
+    /// only then), with that process's start time. Force Stop ends a service's process only through this association.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, (int Pid, long Created)> RunningHosts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Records the host of a running service; forgets it once the service has stopped.</summary>
+    private static void Observe(string name, ServiceStatusProcess status, IReadOnlyDictionary<int, long> started)
+    {
+        var state = (ServiceState)status.CurrentState;
+        if (state == ServiceState.Stopped)
+        {
+            RunningHosts.TryRemove(name, out _);
+        }
+        else if (state is ServiceState.Running or ServiceState.Paused && status.ProcessId != 0
+            && started.TryGetValue((int)status.ProcessId, out var created) && created != 0)
+        {
+            RunningHosts[name] = ((int)status.ProcessId, created);
+        }
+    }
+
+    /// <summary>
+    /// The host recorded while the service ran, when it is still consistent: Windows reports no process or the same one,
+    /// and that process still has the recorded start time. Null otherwise: no host can be tied to the service.
+    /// </summary>
+    private static (int Pid, long Created)? KnownHost(string name, ServiceStatusProcess status, IReadOnlyDictionary<int, long> started)
+    {
+        if (!RunningHosts.TryGetValue(name, out var host))
+        {
+            return null;
+        }
+
+        var reported = (int)status.ProcessId;
+        if (reported != 0 && reported != host.Pid)
+        {
+            return null;
+        }
+
+        return started.TryGetValue(host.Pid, out var created) && created == host.Created ? host : null;
+    }
+
+    private static IReadOnlyDictionary<int, long> StartTimes() =>
+        ReadProcesses().GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First().CreateTime);
 
     /// <summary>Last state and checkpoint seen for each pending service, and since when (to tell stuck from slow).</summary>
     private static readonly ConcurrentDictionary<string, (uint State, uint CheckPoint, DateTime Since)> Progress = new(StringComparer.OrdinalIgnoreCase);
@@ -923,12 +975,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"{name} is no longer stuck ({(ServiceState)status.CurrentState}); nothing was sent to it");
             }
 
-            // Bind the host now, before the stop request, while the service runs and Windows' process ID is reliable
-            // (it is not while starting or stopping). Force stop later ends only this verified process.
-            (int Pid, long Created)? host = null;
-            if (force && !pending && status.ProcessId != 0)
+            // Record the host now, before the stop request, while the service runs and Windows' process ID is reliable
+            // (it is not while starting or stopping). Force stop later ends only a host recorded that way.
+            if (force)
             {
-                host = VerifiedHost(scm, name, (int)status.ProcessId);
+                Observe(name, status, StartTimes());
             }
 
             if ((ServiceState)status.CurrentState != ServiceState.StopPending)
@@ -988,36 +1039,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"{name} runs in a process that can host other services; ending it could stop those too, so nothing was ended");
             }
 
-            var reported = (int)status.ProcessId;
-            if (host is { } bound && reported != 0 && reported != bound.Pid)
+            // Only a host recorded while the service ran counts: a process ID reported while it starts or stops may not
+            // be valid, and nothing else ties a process to a service with certainty. A service stuck starting that never
+            // ran is left to Windows, whose service manager gives up on a service that does not start in time.
+            if (KnownHost(name, status, StartTimes()) is not { } target)
             {
-                return new ProcessActionResult(false, $"{name}: Windows now reports another process for it; nothing was ended");
-            }
-
-            if (host == null)
-            {
-                // Not bound while running (it was already starting or stopping): the reported ID is not reliable, so it
-                // counts only when the process provably is this service's host.
-                if (reported != 0)
-                {
-                    host = VerifiedHost(scm, name, reported);
-                }
-                else if ((ServiceState)status.CurrentState == ServiceState.StartPending)
-                {
-                    // Stuck starting, no ID yet (it never checked in): the one child of services.exe running its program.
-                    var starting = StartingProcess(scm, name, out var why);
-                    if (starting == 0)
-                    {
-                        return new ProcessActionResult(false, $"{name}: {why}; nothing was ended");
-                    }
-
-                    host = VerifiedHost(scm, name, starting);
-                }
-            }
-
-            if (host is not { } target)
-            {
-                return new ProcessActionResult(false, $"{name}: its process could not be verified as this service's own, so nothing was ended (Stop still asks it to stop)");
+                return new ProcessActionResult(false, $"{name}: its process was not seen while the service ran, so it cannot be tied to the service with certainty; nothing was ended (Stop still asks it to stop)");
             }
 
             var pid = target.Pid;
@@ -1042,138 +1069,6 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             CloseServiceHandle(svc);
             CloseServiceHandle(scm);
         }
-    }
-
-    /// <summary>
-    /// A process verified as a service's own host: started by the service manager (a child of services.exe) and running
-    /// the service's own program. Returns its ID and start time (which ending it checks again), or null.
-    /// </summary>
-    private static (int Pid, long Created)? VerifiedHost(IntPtr scm, string name, int pid)
-    {
-        var exe = ServiceProgram(scm, name);
-        if (exe == null || pid <= 4)
-        {
-            return null;
-        }
-
-        var all = ReadProcesses();
-        var manager = all.FirstOrDefault(p => p.Name.Equals("services.exe", StringComparison.OrdinalIgnoreCase));
-        var process = all.FirstOrDefault(p => p.Id == pid);
-        if (manager == null || process == null || process.ParentId != manager.Id || process.CreateTime < manager.CreateTime)
-        {
-            return null;
-        }
-
-        return string.Equals(Inspect(pid).Path, exe, StringComparison.OrdinalIgnoreCase) ? (pid, process.CreateTime) : null;
-    }
-
-    /// <summary>
-    /// The process of a service that is starting but has not reported its process ID, or 0 with a reason. Every child
-    /// of services.exe hosts a service, and hosts of services that report their ID are left out; so a remaining child
-    /// running this program belongs to a service that has not reported one. That is this service only when no other
-    /// service running the same program is also starting or stopping without an ID; otherwise nothing is chosen.
-    /// </summary>
-    private static int StartingProcess(IntPtr scm, string name, out string why)
-    {
-        var exe = ServiceProgram(scm, name);
-        if (exe == null)
-        {
-            why = "its program could not be read";
-            return 0;
-        }
-
-        var alsoWaiting = EnumServices(scm)
-            .Where(s => s.Name != name && s.Status.ProcessId == 0
-                && (ServiceState)s.Status.CurrentState is ServiceState.StartPending or ServiceState.StopPending)
-            .Where(s => string.Equals(ServiceProgram(scm, s.Name), exe, StringComparison.OrdinalIgnoreCase))
-            .Select(s => s.Name)
-            .ToList();
-        if (alsoWaiting.Count > 0)
-        {
-            why = $"{string.Join(", ", alsoWaiting.Take(3))} also runs {System.IO.Path.GetFileName(exe)} and is waiting without a process ID, so it is not clear which process is this service's";
-            return 0;
-        }
-
-        var all = ReadProcesses();
-        var manager = all.FirstOrDefault(p => p.Name.Equals("services.exe", StringComparison.OrdinalIgnoreCase));
-        var hosting = ServicesByProcess();
-        var candidates = all
-            .Where(p => manager != null && p.ParentId == manager.Id && !hosting.ContainsKey(p.Id))
-            .Where(p => string.Equals(Inspect(p.Id).Path, exe, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        if (candidates.Count == 1)
-        {
-            why = string.Empty;
-            return candidates[0].Id;
-        }
-
-        why = candidates.Count == 0
-            ? "no process of it is running"
-            : $"{candidates.Count} processes run {System.IO.Path.GetFileName(exe)}; it is not clear which one is stuck";
-        return 0;
-    }
-
-    /// <summary>The program file of a service (from its command line).</summary>
-    private static string? ServiceProgram(IntPtr scm, string name)
-    {
-        var svc = OpenService(scm, name, ServiceQueryConfig);
-        if (svc == IntPtr.Zero)
-        {
-            return null;
-        }
-
-        try
-        {
-            QueryServiceConfig(svc, IntPtr.Zero, 0, out var needed);
-            if (needed <= 0)
-            {
-                return null;
-            }
-
-            var buffer = Marshal.AllocHGlobal(needed);
-            try
-            {
-                if (!QueryServiceConfig(svc, buffer, needed, out _))
-                {
-                    return null;
-                }
-
-                // QUERY_SERVICE_CONFIG: three DWORDs, then the command line pointer (aligned on 64-bit).
-                var line = Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, IntPtr.Size == 8 ? 16 : 12));
-                return line == null ? null : ProgramOf(line);
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
-        }
-        finally
-        {
-            CloseServiceHandle(svc);
-        }
-    }
-
-    /// <summary>The program of a service command line, quoted or not, with environment variables expanded.</summary>
-    public static string? ProgramOf(string commandLine)
-    {
-        var line = Environment.ExpandEnvironmentVariables(commandLine.Trim());
-        if (line.StartsWith('"'))
-        {
-            var end = line.IndexOf('"', 1);
-            return end > 1 ? line[1..end] : null;
-        }
-
-        // Unquoted: the first ".exe" that ends a token, so a folder named "Tools.exe.d" does not cut the path short.
-        var match = System.Text.RegularExpressions.Regex.Match(line, @"^.*?\.exe(?=\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        var path = match.Success ? match.Value : line.Split(' ')[0];
-        if (path.StartsWith(@"\??\", StringComparison.Ordinal))
-        {
-            path = path[4..];
-        }
-
-        return path.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase)
-            ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), path[12..])
-            : path;
     }
 
     public Task<ProcessActionResult> RestartServiceAsync(string serviceName, CancellationToken cancellationToken = default) => Task.Run(() =>
@@ -1308,9 +1203,9 @@ public static class MemoryAdvisor
             }
         }
 
-        // Force Stop can end only an own-process service's host; a stuck shared-host service is not suggested, since
-        // its host's memory would not be released.
-        foreach (var s in services.Where(s => s.Stuck && s.OwnProcess && !s.SharedProcess))
+        // Force Stop can end only an own-process service's host, recorded while it ran; any other stuck service is not
+        // suggested, since no memory would be released.
+        foreach (var s in services.Where(s => s.Stuck && s.OwnProcess && !s.SharedProcess && s.HostKnown))
         {
             list.Add(new MemorySuggestion(SuggestionKind.ForceStopService, $"Force stop {s.DisplayName} ({StateText(s.State)})",
                 s.SharedProcess ? "It shares its process with other services, so only a normal stop is tried." : $"Its process holds {Format(s.HostMemory)}.",

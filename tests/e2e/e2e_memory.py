@@ -52,6 +52,17 @@ def stop(procs: List[subprocess.Popen]) -> None:
             p.kill()
 
 
+def host_running(exe: str) -> bool:
+    """Whether a process runs the sweep's uniquely named copy of PING (its service's host)."""
+    literal = exe.replace("'", "''")
+    script = f"@(Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -eq '{literal}' }}).Count"
+    try:
+        out = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
+        return out.isdigit() and int(out) > 0
+    except subprocess.TimeoutExpired:
+        return True  # unknown: treated as still running, so cleanup is not reported as complete
+
+
 def end_test_service_host(exe: str) -> None:
     """Ends the sweep's own service host: the process running its uniquely named copy of PING, whatever the UI did.
     Each candidate is opened once, its program path is read on that handle, and only then is it ended through the
@@ -210,7 +221,7 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         folder = tempfile.mkdtemp(prefix=name + '-')
         exe = os.path.join(folder, name + '.exe')
         shutil.copyfile(PING, exe)
-        sc('create', name, 'binPath=', f'{exe} -n 300 127.0.0.1', 'start=', 'demand')
+        sc('create', name, 'binPath=', f'"{exe}" -n 300 127.0.0.1', 'start=', 'demand')  # program path quoted
         starter = None
         try:
             starter = subprocess.Popen([SC, 'start', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -229,9 +240,13 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             ui('btnname', Value='Force Stop'); time.sleep(1)
             msg = confirm_if('Force stop services', name)
             check('Force Stop asks first', name in msg, msg[:200])
-            done = wait(lambda: bool(texts('^Force stop: 1 of 1 done')), timeout=40, step=1)
+            # It never ran, so no process is tied to it with certainty: Force Stop ends nothing and says why.
+            done = wait(lambda: bool(texts('^Force stop: 0 of 1 done')), timeout=40, step=1)
+            result = (texts('^Force stop') or [''])[0]
             state = sc('query', name)
-            check('Force Stop ends the stuck service', done and 'STOPPED' in state, (texts('^Force stop') or [''])[0] + ' | ' + state.replace('\n', ' ')[:160])
+            check('Force Stop leaves a service that never ran alone and says why',
+                  done and 'cannot be tied to the service' in result and 'START_PENDING' in state and host_running(exe),
+                  result[:200] + ' | ' + state.replace('\n', ' ')[:120])
             combo('Service filter', 'Running')
         finally:
             try:
@@ -239,8 +254,11 @@ def install(e2e: Any) -> List[Callable[[], None]]:
                     stop([starter])
                 end_test_service_host(exe)
             finally:
-                deleted = sc('delete', name)
-                check('the test service is removed afterwards', 'SUCCESS' in deleted or 'marked for deletion' in deleted, deleted.strip()[:160])
+                sc('delete', name)
+                # Cleanup is confirmed, not assumed: the host has exited and the service is gone, within a deadline.
+                gone = wait(lambda: not host_running(exe) and 'FAILED 1060' in sc('query', name), timeout=30, step=1)
+                check('the test service and its process are removed afterwards', gone,
+                      f"host running: {host_running(exe)} | {sc('query', name).strip()[:160]}")
                 shutil.rmtree(folder, ignore_errors=True)
 
     def memory_suggestions() -> None:

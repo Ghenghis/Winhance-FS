@@ -10,6 +10,7 @@ using FluentAssertions;
 using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Winhance.Tests.AdvancedTools;
 
@@ -23,6 +24,9 @@ public sealed class MemoryCleanerTests
 {
     private const ulong MB = 1024 * 1024;
     private readonly MemoryCleanerService _service = new();
+    private readonly ITestOutputHelper _output;
+
+    public MemoryCleanerTests(ITestOutputHelper output) => _output = output;
 
     [Fact]
     public void A_Shell_Whose_Process_Id_Was_Reused_Counts_As_Exited_For_A_Restart()
@@ -334,7 +338,8 @@ public sealed class MemoryCleanerTests
         processes.AddRange(Enumerable.Range(0, 10).Select(i => P(200 + i, "msedgewebview2.exe", 80 * MB, cpu: 1)));
         var services = new[]
         {
-            new ServiceEntry("Stuck", "Stuck Service", ServiceState.StopPending, "Manual", 300, false, 50 * MB, false, null) { Stuck = true, OwnProcess = true },
+            new ServiceEntry("Stuck", "Stuck Service", ServiceState.StopPending, "Manual", 300, false, 50 * MB, false, null) { Stuck = true, OwnProcess = true, HostKnown = true },
+            new ServiceEntry("NeverRan", "Stuck Starting", ServiceState.StartPending, "Manual", 0, false, 0, false, null) { Stuck = true, OwnProcess = true },
             new ServiceEntry("StuckShared", "Stuck In A Shared Host", ServiceState.StopPending, "Manual", 303, true, 900 * MB, false, null) { Stuck = true },
             new ServiceEntry("Slow", "Just Starting", ServiceState.StartPending, "Manual", 302, false, 50 * MB, false, null),
             new ServiceEntry("Fine", "Fine Service", ServiceState.Running, "Automatic", 301, false, 50 * MB, true, null),
@@ -351,19 +356,10 @@ public sealed class MemoryCleanerTests
         s.Take(2).Select(x => x.Kind).Should().BeEquivalentTo(new[] { SuggestionKind.EndNotResponding, SuggestionKind.ForceStopService }); // urgent first
         s.Single(x => x.Kind == SuggestionKind.TrimIdle).ProcessIds.Should().Equal(102); // not busy, unmeasured, critical, session 0 or small
         s.Single(x => x.Kind == SuggestionKind.TrimGroup).ProcessIds.Should().HaveCount(10);
-        s.Single(x => x.Kind == SuggestionKind.ForceStopService).ServiceName.Should().Be("Stuck"); // not the one only starting, nor a shared host
+        s.Single(x => x.Kind == SuggestionKind.ForceStopService).ServiceName.Should().Be("Stuck"); // not one only starting, a shared host, or one never seen running
         s.Single(x => x.Kind == SuggestionKind.PurgeStandby).Bytes.Should().Be(1524 * MB); // priorities 0-4
         s.Should().NotContain(x => x.ProcessIds.Contains(105));
     }
-
-    [Theory]
-    [InlineData("\"C:\\Program Files\\App\\svc.exe\" -run", @"C:\Program Files\App\svc.exe")]
-    [InlineData(@"C:\Windows\system32\svchost.exe -k netsvcs -p", @"C:\Windows\system32\svchost.exe")]
-    [InlineData(@"C:\Tools\agent.EXE", @"C:\Tools\agent.EXE")]
-    [InlineData(@"C:\Tools.exe.d\agent.exe -k", @"C:\Tools.exe.d\agent.exe")]
-    [InlineData(@"\SystemRoot\System32\drivers\x.exe", null)]
-    public void A_Service_Command_Line_Gives_Its_Program(string line, string? program) =>
-        MemoryCleanerService.ProgramOf(line).Should().Be(program ?? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"System32\drivers\x.exe"));
 
     [Fact]
     public void Freed_Memory_Is_Reported_As_Available_And_As_Empty()
@@ -429,7 +425,7 @@ public sealed class MemoryCleanerTests
     }
 
     [Fact]
-    public async Task Real_A_Service_Stuck_Starting_Is_Force_Stopped()
+    public async Task Real_A_Service_Stuck_Starting_That_Never_Ran_Is_Not_Force_Stopped()
     {
         if (!RealSystemTests)
         {
@@ -444,9 +440,11 @@ public sealed class MemoryCleanerTests
         System.IO.Directory.CreateDirectory(folder);
         var host = System.IO.Path.Combine(folder, name + ".exe");
         System.IO.File.Copy(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE"), host);
-        Run(sc, $"create {name} binPath= \"{host} -n 300 127.0.0.1\" start= demand").Should().Be(0);
+        // The program path is quoted inside the command line (temp folders can contain spaces).
+        Run(sc, $"create {name} binPath= \"\\\"{host}\\\" -n 300 127.0.0.1\" start= demand").Should().Be(0);
         Process? starter = null;
-        var deleted = -1;
+        var problems = new List<string>();
+        var completed = false;
         try
         {
             starter = Start(sc, $"start {name}");
@@ -460,6 +458,7 @@ public sealed class MemoryCleanerTests
             stuck.OwnProcess.Should().BeTrue();
             stuck.Stuck.Should().BeFalse("it has only just started; stuck means no progress for a while");
             stuck.ProcessId.Should().Be(0, "the service manager learns the process ID only when the service checks in");
+            stuck.HostKnown.Should().BeFalse("it never ran, so no process is tied to it");
 
             // A suggestion's force stop sends nothing to a service that is not (or no longer) stuck.
             var early = await _service.ForceStopIfStuckAsync(name);
@@ -470,11 +469,13 @@ public sealed class MemoryCleanerTests
             var plain = await _service.StopServiceAsync(name, force: false);
             plain.Succeeded.Should().BeFalse("a service that is starting does not accept a stop");
 
+            // Force stop ends only a process tied to the service while it ran; this one never ran, so nothing is ended.
             var forced = await _service.StopServiceAsync(name, force: true);
-            forced.Succeeded.Should().BeTrue(forced.Message);
-            forced.Message.Should().Contain("ended its process");
-            (await _service.GetProcessesAsync(TimeSpan.Zero)).Should().NotContain(p => string.Equals(p.Path, host, StringComparison.OrdinalIgnoreCase));
-            (await _service.GetServicesAsync()).Single(s => s.Name == name).State.Should().Be(ServiceState.Stopped);
+            forced.Succeeded.Should().BeFalse(forced.Message);
+            forced.Message.Should().Contain("cannot be tied to the service");
+            (await _service.GetProcessesAsync(TimeSpan.Zero)).Should().Contain(p => string.Equals(p.Path, host, StringComparison.OrdinalIgnoreCase), "its process was left alone");
+            (await _service.GetServicesAsync()).Single(s => s.Name == name).State.Should().Be(ServiceState.StartPending);
+            completed = true;
         }
         finally
         {
@@ -484,12 +485,25 @@ public sealed class MemoryCleanerTests
                 // The service's own process (this test's copy of PING) never outlives the test.
                 foreach (var own in (await _service.GetProcessesAsync(TimeSpan.Zero)).Where(p => string.Equals(p.Path, host, StringComparison.OrdinalIgnoreCase)))
                 {
-                    await _service.EndProcessAsync(own.Id, createTime: own.CreateTime);
+                    var ended = await _service.EndProcessAsync(own.Id, createTime: own.CreateTime);
+                    if (!ended.Succeeded)
+                    {
+                        problems.Add($"its process {own.Id} was not ended: {ended.Message}");
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                problems.Add($"its process could not be ended: {ex.Message}");
             }
             finally
             {
-                deleted = Run(sc, $"delete {name}");
+                var deleted = Run(sc, $"delete {name}");
+                if (deleted != 0)
+                {
+                    problems.Add($"sc delete {name} returned {deleted}");
+                }
+
                 try
                 {
                     System.IO.Directory.Delete(folder, true);
@@ -498,10 +512,19 @@ public sealed class MemoryCleanerTests
                 {
                     // Removed with the temp folder later; the service registration is what matters.
                 }
+
+                // Reported even when the test already failed (then it cannot fail again without hiding the cause).
+                foreach (var problem in problems)
+                {
+                    _output.WriteLine($"Cleanup of {name}: {problem}");
+                }
             }
         }
 
-        deleted.Should().Be(0, $"the test service {name} must be removed (sc delete)");
+        if (completed)
+        {
+            problems.Should().BeEmpty($"the test service {name} and its process must be removed");
+        }
     }
 
     private static int Run(string file, string arguments)
