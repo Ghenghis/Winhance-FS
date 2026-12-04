@@ -54,6 +54,13 @@ public interface IMemoryCleanerService
     /// </summary>
     Task<ProcessActionResult> StopServiceAsync(string serviceName, bool force = false, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Force stop for a suggestion made earlier: sends nothing unless the service is still stuck (same pending state
+    /// with no progress), checked on the service handle right before the stop request. A service that recovered since
+    /// is left running.
+    /// </summary>
+    Task<ProcessActionResult> ForceStopIfStuckAsync(string serviceName, CancellationToken cancellationToken = default);
+
     Task<ProcessActionResult> RestartServiceAsync(string serviceName, CancellationToken cancellationToken = default);
 
     /// <summary>What is worth cleaning now, biggest first: hung or suspended apps, idle background processes holding

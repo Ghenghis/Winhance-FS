@@ -881,10 +881,13 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         }
     }
 
+    public Task<ProcessActionResult> ForceStopIfStuckAsync(string serviceName, CancellationToken cancellationToken = default) =>
+        Task.Run(() => StopService(serviceName, force: true, cancellationToken, onlyIfStuck: true), cancellationToken);
+
     public Task<ProcessActionResult> StopServiceAsync(string serviceName, bool force = false, CancellationToken cancellationToken = default) =>
         Task.Run(() => StopService(serviceName, force, cancellationToken), cancellationToken);
 
-    private static ProcessActionResult StopService(string name, bool force, CancellationToken ct)
+    private static ProcessActionResult StopService(string name, bool force, CancellationToken ct, bool onlyIfStuck = false)
     {
         EnsurePrivileges();
         var scm = OpenSCManager(null, null, ScManagerConnect | ScManagerEnumerate);
@@ -914,6 +917,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             }
 
             var pending = (ServiceState)status.CurrentState is ServiceState.StartPending or ServiceState.StopPending or ServiceState.ContinuePending or ServiceState.PausePending;
+            if (onlyIfStuck && !(pending && StuckFor(name, status, DateTime.UtcNow)))
+            {
+                // Checked on this handle right before anything is sent: a service that recovered keeps running.
+                return new ProcessActionResult(false, $"{name} is no longer stuck ({(ServiceState)status.CurrentState}); nothing was sent to it");
+            }
 
             // Bind the host now, before the stop request, while the service runs and Windows' process ID is reliable
             // (it is not while starting or stopping). Force stop later ends only this verified process.

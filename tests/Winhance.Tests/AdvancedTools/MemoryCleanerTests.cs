@@ -461,6 +461,12 @@ public sealed class MemoryCleanerTests
             stuck.Stuck.Should().BeFalse("it has only just started; stuck means no progress for a while");
             stuck.ProcessId.Should().Be(0, "the service manager learns the process ID only when the service checks in");
 
+            // A suggestion's force stop sends nothing to a service that is not (or no longer) stuck.
+            var early = await _service.ForceStopIfStuckAsync(name);
+            early.Succeeded.Should().BeFalse();
+            early.Message.Should().Contain("no longer stuck");
+            (await _service.GetServicesAsync()).Single(s => s.Name == name).State.Should().Be(ServiceState.StartPending, "nothing was sent to it");
+
             var plain = await _service.StopServiceAsync(name, force: false);
             plain.Succeeded.Should().BeFalse("a service that is starting does not accept a stop");
 
