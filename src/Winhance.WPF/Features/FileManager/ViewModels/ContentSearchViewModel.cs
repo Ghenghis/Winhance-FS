@@ -406,7 +406,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     await Task.Delay(SearchDelay, cts.Token).ConfigureAwait(false);
                 }
 
-                await SearchCoreAsync(generation, text, kinds, cts.Token).ConfigureAwait(false);
+                await SearchCoreAsync(generation, text, kinds, replacesPending: true, cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -417,19 +417,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         public async Task SearchNowAsync()
         {
+            // A manual search replaces a pending search-as-you-type one, and the engine never drops it for a later one.
+            _searchCts?.Cancel();
             var generation = Interlocked.Increment(ref _searchGeneration);
-            try
-            {
-                await SearchCoreAsync(generation, Query.Trim(), Kinds(), CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // the engine dropped it for a newer search
-            }
+            await SearchCoreAsync(generation, Query.Trim(), Kinds(), replacesPending: false, CancellationToken.None).ConfigureAwait(false);
         }
 
         /// <summary>Only the newest request (<paramref name="generation"/>) may show its results.</summary>
-        private async Task SearchCoreAsync(int generation, string text, IReadOnlyList<ContentKind>? kinds, CancellationToken ct)
+        private async Task SearchCoreAsync(int generation, string text, IReadOnlyList<ContentKind>? kinds, bool replacesPending, CancellationToken ct)
         {
             if (_service == null)
             {
@@ -451,7 +446,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
-            var result = await _service.SearchAsync(new ContentSearchQuery(text) { Kinds = kinds, Limit = 200, ReplacesPending = true }, ct).ConfigureAwait(false);
+            var result = await _service.SearchAsync(new ContentSearchQuery(text) { Kinds = kinds, Limit = 200, ReplacesPending = replacesPending }, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             Dispatch(() =>
             {

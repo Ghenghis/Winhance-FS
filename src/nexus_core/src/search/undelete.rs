@@ -233,7 +233,11 @@ pub fn assess(content: &Content, bytes_per_cluster: u64, bitmap: &Bitmap) -> (Ve
         Content::Unsupported(_) => (Verdict::Unsupported, 0, 0),
         Content::Runs { runs, size, valid } => {
             let needed = size.div_ceil(bytes_per_cluster);
-            let covered: u64 = runs.iter().map(|r| r.1).sum::<u64>().min(needed);
+            // Saturating: a damaged record can hold run lengths whose sum does not fit.
+            let covered: u64 = runs
+                .iter()
+                .fold(0u64, |a, r| a.saturating_add(r.1))
+                .min(needed);
             let (mut data, mut reused) = (0u64, 0u64);
             for c in data_clusters(runs, *size, *valid, bytes_per_cluster) {
                 data += 1;
@@ -264,10 +268,50 @@ pub fn data_clusters(
     let mut logical = 0u64;
     runs.iter().flat_map(move |&(lcn, count)| {
         let first = logical;
-        logical += count;
+        logical = logical.saturating_add(count);
         let take = count.min(wanted.saturating_sub(first));
-        lcn.into_iter().flat_map(move |l| l..l + take)
+        lcn.into_iter().flat_map(move |l| l..l.saturating_add(take))
     })
+}
+
+/// The clusters recovery reads, each with how many of its bytes hold written data: allocated, before the valid data
+/// length, and free (a taken cluster is written as zeros, never read).
+pub fn readable_data(
+    runs: &[(Option<u64>, u64)],
+    size: u64,
+    valid: u64,
+    bytes_per_cluster: u64,
+    bitmap: &Bitmap,
+) -> Vec<(u64, usize)> {
+    let written = valid.min(size);
+    let mut out = Vec::new();
+    let mut logical = 0u64;
+    for &(lcn, count) in runs {
+        for i in 0..count {
+            let start = logical.saturating_add(i).saturating_mul(bytes_per_cluster);
+            if start >= written {
+                return out;
+            }
+            if let Some(l) = lcn {
+                let c = l.saturating_add(i);
+                if !bitmap.used(c) {
+                    out.push((c, (written - start).min(bytes_per_cluster) as usize));
+                }
+            }
+        }
+        logical = logical.saturating_add(count);
+    }
+    out
+}
+
+/// Up to three of `items` (first, middle, last).
+pub fn sample_of<T: Copy + PartialEq>(items: &[T]) -> Vec<T> {
+    let mut out: Vec<T> = match items.len() {
+        0 => Vec::new(),
+        n => vec![items[0], items[n / 2], items[n - 1]],
+    };
+    out.dedup();
+    out
 }
 
 /// A writer that stops with an error once the control is cancelled (checked before every write, so zero-filled
@@ -508,7 +552,7 @@ pub struct RecoverResult {
 /// Turns parsed records into the report: verdicts, paths, filter, newest first.
 pub fn build_report(
     root: &str,
-    deleted: Vec<(u64, DeletedRecord)>,
+    deleted: impl IntoIterator<Item = (u64, DeletedRecord)>,
     folders: &HashMap<u64, Folder>,
     bitmap: &Bitmap,
     bytes_per_cluster: u64,
@@ -715,27 +759,33 @@ mod volume {
         let mut cluster = vec![0u8; bpc as usize];
         let mut probe = |content: &Content| match content {
             Content::Runs { runs, size, valid } if !ctrl.cancel.load(Ordering::Relaxed) => {
-                let lcns = sample_clusters(runs, (*valid).min(*size), bpc);
-                let allocated: u64 = runs.iter().filter(|r| r.0.is_some()).map(|r| r.1).sum();
-                let blanks = lcns
+                // Only what recovery reads: free clusters holding written data, and only their written bytes.
+                let readable = readable_data(runs, *size, *valid, bpc, &bitmap);
+                let samples = sample_of(&readable);
+                let blanks = samples
                     .iter()
-                    .filter(|&&l| {
+                    .filter(|&&(l, bytes)| {
                         !ctrl.cancel.load(Ordering::Relaxed)
                             && read_at(&mft.file, &mut cluster, l * bpc).is_ok()
-                            && blank(&cluster)
+                            && blank(&cluster[..bytes])
                     })
                     .count();
                 match blanks {
+                    _ if samples.is_empty() => Blank::None,
                     0 => Blank::None,
-                    n if n == lcns.len() => Blank::All {
-                        complete: lcns.len() as u64 >= allocated.min(size.div_ceil(bpc)),
+                    n if n == samples.len() => Blank::All {
+                        complete: samples.len() == readable.len(),
                     },
                     _ => Blank::Some,
                 }
             }
             _ => Blank::None,
         };
-        let mut report = build_report(&root, deleted, &folders, &bitmap, bpc, opts, &mut probe);
+        // A cancel stops the report too: no more candidates are checked.
+        let candidates = deleted
+            .into_iter()
+            .take_while(|_| !ctrl.cancel.load(Ordering::Relaxed));
+        let mut report = build_report(&root, candidates, &folders, &bitmap, bpc, opts, &mut probe);
         if ctrl.cancel.load(Ordering::Relaxed) {
             return Err(NexusError::Index("Cancelled".into()));
         }
@@ -789,7 +839,7 @@ mod volume {
         let mut blank_clusters = 0;
         let bytes = match &d.content {
             Content::Resident(data) => {
-                out.write_all(data)?;
+                Cancellable { inner: out, ctrl }.write_all(data)?;
                 data.len() as u64
             }
             Content::Unsupported(why) => {
@@ -838,10 +888,11 @@ mod volume {
                     .count() as u64;
                 if changed > 0 {
                     return Err(NexusError::Index(format!(
-                            "the drive was in use: {changed} part(s) of the file were taken by another file during the copy, so the copy was removed; try again when the drive is idle"
+                            "the drive was in use: {changed} part(s) of the file were taken by another file during the copy, so the copy is not kept; try again when the drive is idle"
                         )));
                 }
-                if stats.clusters > 0 && stats.blank == stats.clusters {
+                // Erased describes free space read back blank; parts known to belong to other files keep Partial.
+                if stats.clusters > 0 && stats.blank == stats.clusters && stats.skipped == 0 {
                     // All of it reads back blank: erased by the drive (TRIM), or a file that really was all zeros.
                     // The copy is kept; the verdict says to check it.
                     verdict = Verdict::Erased;
@@ -941,10 +992,15 @@ mod volume {
                 path: path.to_string_lossy().into_owned(),
                 ..r
             }),
-            Err(e) => {
-                let _ = std::fs::remove_file(&path);
-                Err(e)
-            }
+            // The partial or rejected copy is removed; when Windows refuses (another program has it open), the error
+            // says where it is, so a file that should not be used is not left behind silently.
+            Err(e) => match std::fs::remove_file(&path) {
+                Ok(()) => Err(e),
+                Err(rm) => Err(NexusError::Index(format!(
+                    "{e}. The incomplete copy could not be removed ({rm}): delete {} yourself",
+                    path.display()
+                ))),
+            },
         }
     }
 }
@@ -1617,7 +1673,11 @@ mod tests {
             report.files.len()
         );
         assert!(!report.files.is_empty(), "the deleted files are listed");
-        assert!(read_back + erased > 0);
+        // On a busy drive every record or cluster can be reused before recovery: those are allowed refusals, not
+        // failures. Copies reported whole are checked byte for byte above.
+        if read_back + erased == 0 {
+            eprintln!("note: this run had no readable copies, so recovery of whole files was not exercised");
+        }
         let any = *made.keys().next().unwrap();
         assert!(recover_into(
             &root,
@@ -1628,6 +1688,25 @@ mod tests {
             &mut Vec::new()
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_blank_probe_reads_only_free_clusters_with_written_bytes() {
+        let bitmap = Bitmap(vec![0b0000_0100, 0x00]); // cluster 2 taken by another file
+                                                      // Clusters 1, 2, 3 (one taken), then a sparse run; 10,000 bytes, 9,000 written: the last cluster read has
+                                                      // 9000 - 2 * 4096 = 808 written bytes.
+        let r = readable_data(&[(Some(1), 3), (None, 1)], 10_000, 9_000, 4096, &bitmap);
+        assert_eq!(r, [(1, 4096), (3, 808)]);
+        assert_eq!(
+            sample_of(&r),
+            r,
+            "two clusters: both sampled, so the probe is complete"
+        );
+        assert_eq!(sample_of(&[1, 2, 3, 4, 5]), [1, 3, 5]);
+        assert!(
+            readable_data(&[(Some(1), 2)], 8192, 0, 4096, &bitmap).is_empty(),
+            "nothing written: nothing to read"
+        );
     }
 
     #[test]

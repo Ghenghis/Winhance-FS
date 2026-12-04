@@ -437,6 +437,11 @@ pub fn html_to_text(html: &str) -> String {
 
 /// Text of an RTF document: control words, groups of fonts, colors, pictures and other destinations are dropped;
 /// `\'e9` and `\u233?` become characters.
+/// Whether the two bytes at `at` are hex digits (the `hh` of an RTF `\'hh` escape).
+fn hex2(b: &[u8], at: usize) -> bool {
+    at + 1 < b.len() && b[at].is_ascii_hexdigit() && b[at + 1].is_ascii_hexdigit()
+}
+
 pub fn rtf_to_text(rtf: &str) -> String {
     let b = rtf.as_bytes();
     let mut out = String::new();
@@ -507,13 +512,14 @@ pub fn rtf_to_text(rtf: &str) -> String {
                                 let mut left = uc_skip;
                                 while left > 0 && i < b.len() && b[i] != b'{' && b[i] != b'}' {
                                     if b[i] == b'\\' {
-                                        if i + 3 < b.len() && b[i + 1] == b'\'' {
+                                        if i + 3 < b.len() && b[i + 1] == b'\'' && hex2(b, i + 2) {
                                             i += 4;
                                         } else {
                                             break; // a control word ends the fallback text
                                         }
                                     } else {
-                                        i += 1;
+                                        // A whole character, never part of one (the text can hold non-ASCII).
+                                        i += rtf[i..].chars().next().map_or(1, char::len_utf8);
                                     }
                                     left -= 1;
                                 }
@@ -521,7 +527,7 @@ pub fn rtf_to_text(rtf: &str) -> String {
                         }
                         _ => {}
                     }
-                } else if c == b'\'' && i + 3 < b.len() + 1 && i + 4 <= b.len() {
+                } else if c == b'\'' && i + 4 <= b.len() && hex2(b, i + 2) {
                     if skip.is_none() {
                         if let Ok(v) = u8::from_str_radix(&rtf[i + 2..i + 4], 16) {
                             out.push(cp1252(v));
@@ -537,7 +543,8 @@ pub fn rtf_to_text(rtf: &str) -> String {
                     } else if skip.is_none() && (c == b'\n' || c == b'\r') {
                         out.push('\n');
                     }
-                    i += 2;
+                    // The backslash and the whole character after it (which can be non-ASCII).
+                    i += 1 + rtf[i + 1..].chars().next().map_or(1, char::len_utf8);
                 }
             }
             b'\r' | b'\n' => i += 1,
@@ -944,6 +951,21 @@ mod tests {
         // An escaped fallback (\'e9) is skipped as one character, not shown twice.
         let t = rtf_to_text(r"{\rtf1\uc1\u233\'e9clair}");
         assert_eq!(t.split_whitespace().collect::<Vec<_>>(), ["éclair"]);
+    }
+
+    #[test]
+    fn rtf_with_non_ascii_text_never_panics() {
+        // A fallback that is a two-byte character (what a Windows-1252 0xE9 decodes to), a \' with non-hex bytes, a
+        // backslash before a non-ASCII character, and a two-character fallback.
+        for rtf in [
+            r"{\rtf1\uc1\u233é and more}",
+            r"{\rtf1 x\'éé y}",
+            r"{\rtf1 a\é é}", // an unknown control symbol is dropped; the text after it stays
+            r"{\rtf1\uc2\u233ée}",
+        ] {
+            let t = rtf_to_text(rtf);
+            assert!(t.contains('é'), "{rtf}: {t}");
+        }
     }
 
     #[test]

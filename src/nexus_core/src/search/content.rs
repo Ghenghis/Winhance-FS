@@ -457,7 +457,8 @@ impl ContentIndex {
 
         // Exact phrases: every candidate is checked against its text. The text (and where the phrase is) is kept
         // only for the hits that will be returned, for their previews.
-        let mut texts: HashMap<u32, (String, Option<usize>)> = HashMap::new();
+        // Only the short preview of each phrase hit is kept, never its whole text.
+        let mut previews: HashMap<u32, String> = HashMap::new();
         if !parsed.phrases.is_empty() {
             let mut kept = 0usize;
             ranked.retain(|(d, _)| {
@@ -469,7 +470,7 @@ impl ContentIndex {
                 if ok && kept < limit {
                     kept += 1;
                     let at = find_phrase(&text, &parsed.phrases[0]);
-                    texts.insert(*d, (text, at));
+                    previews.insert(*d, snippet_at(&text, &parsed, at));
                 }
                 ok
             });
@@ -481,10 +482,11 @@ impl ContentIndex {
             .take(limit)
             .map(|(d, score)| {
                 let doc = &self.docs[d as usize];
-                let (text, at) = match texts.remove(&d) {
-                    Some((t, at)) => (Some(t), at),
-                    None => (self.text_of(d as usize), None),
-                };
+                let preview = previews.remove(&d).unwrap_or_else(|| {
+                    self.text_of(d as usize)
+                        .map(|t| snippet(&t, &parsed))
+                        .unwrap_or_default()
+                });
                 ContentHit {
                     path: doc.path.clone(),
                     name: doc.name().to_owned(),
@@ -492,9 +494,7 @@ impl ContentIndex {
                     modified: doc.modified(),
                     kind: doc.kind().as_str(),
                     score: (score * 1000.0).round() / 1000.0,
-                    snippet: text
-                        .map(|t| snippet_at(&t, &parsed, at))
-                        .unwrap_or_default(),
+                    snippet: preview,
                     note: doc.note.clone(),
                 }
             })

@@ -16,7 +16,11 @@ namespace Winhance.Infrastructure.Features.FileManager.Services;
 /// <summary>Deleted-file listing and recovery through the Rust engine (<c>nexus_undelete_*</c>).</summary>
 public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileService
 {
-    private static readonly SemaphoreSlim OneScan = new(1, 1);
+    /// <summary>
+    /// One scan or recovery at a time. The engine has one cancel switch for both (<c>nexus_undelete_cancel</c>), so a
+    /// cancel registered by one operation must never be able to reach another one.
+    /// </summary>
+    private static readonly SemaphoreSlim OneOperation = new(1, 1);
 
     public IReadOnlyList<string> ScannableDrives()
     {
@@ -59,14 +63,15 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             includeOverwritten = options.IncludeOverwritten,
         });
 
-        await OneScan.WaitAsync(ct).ConfigureAwait(false);
+        await OneOperation.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            ct.ThrowIfCancellationRequested();
             using var cancel = ct.Register(Native.nexus_undelete_cancel);
-            // DisposeAsync waits for running callbacks, so none reads the counter after OneScan is released
+            // DisposeAsync waits for running callbacks, so none reads the counter after OneOperation is released
             await using var poll = recordsRead == null
                 ? null
-                : new Timer(_ => recordsRead.Report((long)Native.nexus_undelete_progress()), null, 250, 250);
+                : new Timer(_ => ReportProgress(recordsRead), null, 250, 250);
             var json = await Task.Run(() => Call(Native.nexus_undelete_scan(request)), CancellationToken.None).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             return ParseScan(root, json);
@@ -83,7 +88,21 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         }
         finally
         {
-            OneScan.Release();
+            OneOperation.Release();
+        }
+    }
+
+    /// <summary>Timer callback: runs on a thread-pool thread, so a missing or old engine must not escape from it.</summary>
+    private void ReportProgress(IProgress<long> recordsRead)
+    {
+        try
+        {
+            recordsRead.Report((long)Native.nexus_undelete_progress());
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            // the scan itself reports the missing or out-of-date engine
+            log?.Log(LogLevel.Warning, "Deleted-file scan progress is unavailable", ex);
         }
     }
 
@@ -102,6 +121,7 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         }
 
         var request = JsonSerializer.Serialize(new { root, record = file.Record, seq = file.Seq, name = file.Name, destination = destinationFolder });
+        await OneOperation.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -127,6 +147,10 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         catch (EntryPointNotFoundException)
         {
             return Failed(file, "The search engine (nexus_core.dll) is out of date");
+        }
+        finally
+        {
+            OneOperation.Release();
         }
     }
 

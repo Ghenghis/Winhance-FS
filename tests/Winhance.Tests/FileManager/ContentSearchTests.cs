@@ -414,6 +414,29 @@ public sealed class ContentSearchTests : IDisposable
     }
 
     [Fact]
+    public async Task Only_Search_As_You_Type_May_Be_Dropped_For_A_Newer_Search()
+    {
+        var (vm, service) = Panel();
+        var asked = new List<ContentSearchQuery>();
+        service.Setup(s => s.SearchAsync(It.IsAny<ContentSearchQuery>(), It.IsAny<CancellationToken>()))
+            .Callback<ContentSearchQuery, CancellationToken>((q, _) => asked.Add(q))
+            .ReturnsAsync(new ContentSearchResult(new[] { Hit(@"C:\Docs\a.txt", ContentKind.Text) }, 1, new[] { "budget" }, true, null));
+
+        vm.Query = "budget"; // typed: replaceable
+        await Task.Delay(50);
+        await vm.SearchNowAsync(); // clicked: never dropped
+        asked.Select(q => q.ReplacesPending).Should().Equal(true, false);
+        vm.Results.Should().ContainSingle();
+
+        // a manual search cancels a typed search still waiting out its delay
+        vm.SearchDelay = TimeSpan.FromMinutes(5);
+        vm.Query = "budget plan";
+        await vm.SearchNowAsync();
+        asked.Should().HaveCount(3);
+        asked[2].ReplacesPending.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task An_Older_Search_Finishing_Last_Does_Not_Replace_Newer_Results()
     {
         var (vm, service) = Panel();
