@@ -308,6 +308,134 @@ public sealed class MemoryCleanerViewModelTests
     }
 
     [Fact]
+    public async Task A_Section_Filled_By_The_Scan_Is_Not_Read_Again()
+    {
+        var (vm, service, _) = Create();
+        var gate = new TaskCompletionSource<IReadOnlyList<ProcessEntry>>();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).Returns(gate.Task);
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
+        service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>())).Returns(Array.Empty<MemorySuggestion>());
+
+        var scan = vm.FindWhatToCleanCommand.ExecuteAsync(null);
+        vm.IsProcessesSection = true; // opened during the scan
+        gate.SetResult(new[] { P(10, "a.exe", 100) });
+        await scan;
+        await Task.Delay(50);
+        service.Verify(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()), Times.Once, "the scan already read the processes");
+        vm.Processes.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_Section_Left_Empty_Loads_When_The_Page_Comes_Back()
+    {
+        var (vm, service, _) = Create();
+        var gate = new TaskCompletionSource<MemoryCleanResult>();
+        service.Setup(s => s.CleanAsync(It.IsAny<IReadOnlyCollection<MemoryOperation>>(), It.IsAny<CancellationToken>())).Returns(gate.Task);
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "a.exe", 100) });
+
+        var clean = vm.DeepCleanCommand.ExecuteAsync(null);
+        vm.IsProcessesSection = true; // deferred: the clean runs
+        vm.IsActive = true;
+        vm.IsActive = false; // page left: the deferred load is dropped
+        gate.SetResult(new MemoryCleanResult(Snap(4000), Snap(4000), Array.Empty<MemoryOperationResult>()));
+        await clean;
+        service.Verify(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        vm.IsActive = true; // back on the page
+        await Task.Delay(50);
+        vm.IsActive = false; // stop the page timer
+        service.Verify(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()), Times.Once);
+        vm.Processes.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task The_Busy_Flag_Is_Held_While_A_Confirmation_Is_Open()
+    {
+        var (vm, service, _) = Create();
+        var busyWhileAsked = new List<bool>();
+        var answer = false;
+        vm.Confirm = (_, _) =>
+        {
+            busyWhileAsked.Add(vm.IsBusy);
+            return answer;
+        };
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "frozen.exe", 400, hung: true) });
+        service.Setup(s => s.EndProcessAsync(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ProcessActionResult(true, "ended"));
+        await vm.RefreshProcessesAsync();
+
+        await vm.EndAllNotRespondingCommand.ExecuteAsync(null);
+        vm.IsBusy.Should().BeFalse("No releases it");
+        (await vm.CleanAsync(MemoryCleanerViewModel.QuickOperations, "Quick clean")).Should().BeNull("nothing ran, so nothing was cleaned here either");
+
+        answer = true;
+        await vm.EndAllNotRespondingCommand.ExecuteAsync(null);
+        await vm.RestartExplorerCommand.ExecuteAsync(null);
+        busyWhileAsked.Should().OnlyContain(b => b, "every confirmation is asked with the busy flag held");
+        busyWhileAsked.Should().HaveCount(3);
+        vm.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_Group_Member_Without_An_Identity_Keeps_The_Suggestion_Open()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(20, "w.exe", 80), P(21, "w.exe", 80) });
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
+        service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>())).Returns(new[]
+        {
+            new MemorySuggestion(SuggestionKind.TrimGroup, "Trim all 2 copies of w.exe", "y", 160 * MB, new[] { 20, 21 }) { ProcessCreateTimes = new[] { 1020L, 0L } },
+        });
+        service.Setup(s => s.TrimProcess(20, 1020)).Returns(new ProcessActionResult(true, "ok", 70 * MB));
+
+        await vm.FindWhatToCleanCommand.ExecuteAsync(null);
+        await vm.ApplyAllSuggestionsCommand.ExecuteAsync(null);
+        vm.Suggestions[0].Done.Should().BeFalse();
+        vm.Suggestions[0].Result.Should().Be("Trimmed 1 of 2 process(es): 70 MB moved out of RAM; 1 could not be checked and were left alone (Find What to Clean again)");
+        service.Verify(s => s.TrimProcess(21, It.IsAny<long>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_Stuck_Service_Suggestion_Stops_It_Only_If_It_Is_Still_Stuck()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ProcessEntry>());
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
+        service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>())).Returns(new[]
+        {
+            new MemorySuggestion(SuggestionKind.ForceStopService, "Force stop Stuck Service (stuck stopping)", "z", 50 * MB, new[] { 300 }, "Stuck"),
+        });
+        service.Setup(s => s.ForceStopIfStuckAsync("Stuck", It.IsAny<CancellationToken>())).ReturnsAsync(new ProcessActionResult(false, "Stuck is no longer stuck (Running); nothing was sent to it"));
+
+        await vm.FindWhatToCleanCommand.ExecuteAsync(null);
+        await vm.ApplySuggestionCommand.ExecuteAsync(vm.Suggestions[0]);
+        service.Verify(s => s.ForceStopIfStuckAsync("Stuck", It.IsAny<CancellationToken>()));
+        service.Verify(s => s.StopServiceAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never, "a suggestion never sends an unconditional stop");
+        vm.Suggestions[0].Done.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Refresh_During_Another_Operation_Does_Not_Take_Its_Busy_Flag()
+    {
+        var (vm, service, _) = Create();
+        var gate = new TaskCompletionSource<MemoryCleanResult>();
+        service.Setup(s => s.CleanAsync(It.IsAny<IReadOnlyCollection<MemoryOperation>>(), It.IsAny<CancellationToken>())).Returns(gate.Task);
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "a.exe", 100) });
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
+
+        var clean = vm.DeepCleanCommand.ExecuteAsync(null);
+        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        await vm.RefreshServicesCommand.ExecuteAsync(null);
+        vm.IsBusy.Should().BeTrue("the clean still runs");
+        service.Verify(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()), Times.Never);
+        service.Verify(s => s.GetServicesAsync(It.IsAny<CancellationToken>()), Times.Never);
+
+        gate.SetResult(new MemoryCleanResult(Snap(4000), Snap(4000), Array.Empty<MemoryOperationResult>()));
+        await clean;
+        await vm.RefreshProcessesCommand.ExecuteAsync(null);
+        service.Verify(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>()), Times.Once, "idle again: Refresh works");
+    }
+
+    [Fact]
     public async Task A_Section_Opened_While_Busy_Loads_Once_Even_When_The_Load_Fails()
     {
         var (vm, service, _) = Create();

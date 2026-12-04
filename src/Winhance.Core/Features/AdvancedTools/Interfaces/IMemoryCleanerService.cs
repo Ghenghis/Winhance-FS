@@ -54,6 +54,13 @@ public interface IMemoryCleanerService
     /// </summary>
     Task<ProcessActionResult> StopServiceAsync(string serviceName, bool force = false, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Force stop for a suggestion made earlier: sends nothing unless the service is still stuck (same pending state
+    /// with no progress), checked on the service handle right before the stop request. A service that recovered since
+    /// is left running.
+    /// </summary>
+    Task<ProcessActionResult> ForceStopIfStuckAsync(string serviceName, CancellationToken cancellationToken = default);
+
     Task<ProcessActionResult> RestartServiceAsync(string serviceName, CancellationToken cancellationToken = default);
 
     /// <summary>What is worth cleaning now, biggest first: hung or suspended apps, idle background processes holding
@@ -273,6 +280,12 @@ public sealed record ServiceEntry(
     /// process, so only then does stopping it release that process's memory.
     /// </summary>
     public bool OwnProcess { get; init; }
+
+    /// <summary>
+    /// Its process was seen while it ran (Windows' process ID is reliable only then) and is still the same process:
+    /// the one association Force Stop accepts. A service stuck starting that never ran has none.
+    /// </summary>
+    public bool HostKnown { get; init; }
 }
 
 public sealed record ProcessActionResult(bool Succeeded, string Message, ulong FreedBytes = 0);

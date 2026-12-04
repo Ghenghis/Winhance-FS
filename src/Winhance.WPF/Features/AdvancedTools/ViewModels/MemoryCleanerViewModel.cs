@@ -146,14 +146,43 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
 
         _deferredLoad = null;
-        if ((section == "Processes" && IsProcessesSection) || (section == "Services" && IsServicesSection))
+        // A scan that just filled the section (Find What to Clean) already did the load.
+        if (section == "Processes" && IsProcessesSection && _processes.Count == 0)
         {
-            _ = section == "Processes" ? RefreshProcessesAsync() : RefreshServicesAsync();
+            _ = RefreshProcessesAsync();
+        }
+        else if (section == "Services" && IsServicesSection && _services.Count == 0)
+        {
+            _ = RefreshServicesAsync();
         }
     }
 
     [ObservableProperty]
     private string _statusMessage = "Ready";
+
+    /// <summary>
+    /// Takes the busy flag, then asks. A confirmation is a modal dialog with its own message loop, so timers (auto-clean)
+    /// run while it is open; holding the flag first keeps them out. Released when the answer is No or the dialog fails.
+    /// </summary>
+    private bool ClaimAndConfirm(string title, string message)
+    {
+        IsBusy = true;
+        try
+        {
+            if (Confirm(title, message))
+            {
+                return true;
+            }
+        }
+        catch
+        {
+            IsBusy = false;
+            throw;
+        }
+
+        IsBusy = false;
+        return false;
+    }
 
     // ---- Memory map ----
 
@@ -438,10 +467,23 @@ public partial class MemoryCleanerViewModel : ObservableObject
             _pageCts.Cancel();
             _deferredLoad = null;
         }
-        else if (_pageCts.IsCancellationRequested)
+        else
         {
-            _pageCts.Dispose();
-            _pageCts = new CancellationTokenSource();
+            if (_pageCts.IsCancellationRequested)
+            {
+                _pageCts.Dispose();
+                _pageCts = new CancellationTokenSource();
+            }
+
+            // A section left empty (its load was deferred, then dropped when the page closed) loads on return.
+            if (IsProcessesSection && _processes.Count == 0)
+            {
+                LoadSection("Processes");
+            }
+            else if (IsServicesSection && _services.Count == 0)
+            {
+                LoadSection("Services");
+            }
         }
 
         if (value && _service != null)
@@ -556,12 +598,18 @@ public partial class MemoryCleanerViewModel : ObservableObject
             return;
         }
 
-        if (Ends(row.Suggestion) && !Confirm("Memory Cleaner", $"{row.Title}?\n\n{row.Detail}\n\nUnsaved work in it is lost."))
+        if (Ends(row.Suggestion))
         {
-            return;
+            if (!ClaimAndConfirm("Memory Cleaner", $"{row.Title}?\n\n{row.Detail}\n\nUnsaved work in it is lost."))
+            {
+                return;
+            }
+        }
+        else
+        {
+            IsBusy = true;
         }
 
-        IsBusy = true;
         try
         {
             await ApplyRowAsync(row);
@@ -584,14 +632,20 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
 
         var ending = pending.Where(s => Ends(s.Suggestion)).ToList();
-        if (ending.Count > 0 && !Confirm("Memory Cleaner",
-                $"Apply {pending.Count} suggestion(s)? These end programs or services (unsaved work in them is lost):\n\n" +
-                string.Join("\n", ending.Take(15).Select(s => "• " + s.Title)) + (ending.Count > 15 ? $"\n• ... and {ending.Count - 15} more" : string.Empty)))
+        if (ending.Count > 0)
         {
-            return;
+            if (!ClaimAndConfirm("Memory Cleaner",
+                    $"Apply {pending.Count} suggestion(s)? These end programs or services (unsaved work in them is lost):\n\n" +
+                    string.Join("\n", ending.Take(15).Select(s => "• " + s.Title)) + (ending.Count > 15 ? $"\n• ... and {ending.Count - 15} more" : string.Empty)))
+            {
+                return;
+            }
+        }
+        else
+        {
+            IsBusy = true;
         }
 
-        IsBusy = true;
         try
         {
             var n = 0;
@@ -661,12 +715,14 @@ public partial class MemoryCleanerViewModel : ObservableObject
             case SuggestionKind.TrimGroup:
                 // Processes already trimmed by an earlier try are skipped; the suggestion is done when none is left.
                 var known = 0;
+                var unknown = 0;
                 for (var i = 0; i < s.ProcessIds.Count; i++)
                 {
                     var id = s.ProcessIds[i];
                     if (CreateTimeOf(s, i) is not { } time)
                     {
-                        continue; // no recorded identity: left alone
+                        unknown++; // no recorded identity: left alone, and the suggestion is not done
+                        continue;
                     }
 
                     known++;
@@ -688,11 +744,23 @@ public partial class MemoryCleanerViewModel : ObservableObject
                     return (false, StaleSuggestion);
                 }
 
-                return (row.Trimmed.Count == known, row.Trimmed.Count == known
-                    ? $"Trimmed {known} process(es): {Size(row.TrimmedBytes)} moved out of RAM"
-                    : $"Trimmed {row.Trimmed.Count} of {known} process(es): {Size(row.TrimmedBytes)} moved out of RAM; try again for the rest");
+                var all = known + unknown;
+                var trimmedText = row.Trimmed.Count == all
+                    ? $"Trimmed {all} process(es): {Size(row.TrimmedBytes)} moved out of RAM"
+                    : $"Trimmed {row.Trimmed.Count} of {all} process(es): {Size(row.TrimmedBytes)} moved out of RAM";
+                if (row.Trimmed.Count < known)
+                {
+                    trimmedText += "; try again for the rest";
+                }
+
+                if (unknown > 0)
+                {
+                    trimmedText += $"; {unknown} could not be checked and were left alone (Find What to Clean again)";
+                }
+
+                return (row.Trimmed.Count == all, trimmedText);
             case SuggestionKind.ForceStopService:
-                var stop = await _service.StopServiceAsync(s.ServiceName!, force: true);
+                var stop = await _service.ForceStopIfStuckAsync(s.ServiceName!);
                 return (stop.Succeeded, stop.Message);
             case SuggestionKind.FlushModified:
                 var flush = (await _service.CleanAsync(new[] { MemoryOperation.FlushModifiedList })).Steps[0];
@@ -730,7 +798,8 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [RelayCommand]
     public async Task RefreshProcessesAsync()
     {
-        if (_service == null)
+        // While another operation runs, Refresh waits for the user to try again; it never takes over that busy flag.
+        if (_service == null || IsBusy)
         {
             return;
         }
@@ -877,12 +946,11 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
 
         var list = string.Join("\n", ending.Take(15).Select(p => $"• {p.Name} ({p.Id}) {Size(p.PrivateBytes)}")) + (ending.Count > 15 ? $"\n• ... and {ending.Count - 15} more" : string.Empty);
-        if (!Confirm("End processes", $"End {ending.Count} process(es){(tree ? " and their child processes" : string.Empty)}? Unsaved work in them is lost.\n\n{list}"))
+        if (!ClaimAndConfirm("End processes", $"End {ending.Count} process(es){(tree ? " and their child processes" : string.Empty)}? Unsaved work in them is lost.\n\n{list}"))
         {
             return;
         }
 
-        IsBusy = true;
         ulong freed = 0;
         var ok = 0;
         var failures = new List<string>();
@@ -953,12 +1021,11 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [RelayCommand]
     public async Task RestartExplorerAsync()
     {
-        if (_service == null || IsBusy || !Confirm("Restart Explorer", "Restart Windows Explorer? The taskbar and folder windows close and come back in a few seconds."))
+        if (_service == null || IsBusy || !ClaimAndConfirm("Restart Explorer", "Restart Windows Explorer? The taskbar and folder windows close and come back in a few seconds."))
         {
             return;
         }
 
-        IsBusy = true;
         try
         {
             StatusMessage = (await _service.RestartExplorerAsync()).Message;
@@ -1025,7 +1092,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [RelayCommand]
     public async Task RefreshServicesAsync()
     {
-        if (_service == null)
+        if (_service == null || IsBusy)
         {
             return;
         }
@@ -1106,12 +1173,11 @@ public partial class MemoryCleanerViewModel : ObservableObject
         var verb = restart ? "Restart" : force ? "Force stop" : "Stop";
         var list = string.Join("\n", targets.Take(15).Select(s => $"• {s.DisplayName} ({s.Name})")) + (targets.Count > 15 ? $"\n• ... and {targets.Count - 15} more" : string.Empty);
         var warning = force ? "\n\nForce stop ends the process of a service that does not stop in time (only when it hosts no other service)." : string.Empty;
-        if (!Confirm($"{verb} services", $"{verb} {targets.Count} service(s)? Programs that use them may stop working until they start again.\n\n{list}{warning}"))
+        if (!ClaimAndConfirm($"{verb} services", $"{verb} {targets.Count} service(s)? Programs that use them may stop working until they start again.\n\n{list}{warning}"))
         {
             return;
         }
 
-        IsBusy = true;
         var results = new List<ProcessActionResult>();
         try
         {
