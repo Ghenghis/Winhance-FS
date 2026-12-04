@@ -235,6 +235,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private void Cancel() => _cts?.Cancel();
 
+        /// <summary>Shows a section's new summary only while that section is on screen; returns it for its cache.</summary>
+        private string ShowSummaryIf(bool sectionVisible, string summary)
+        {
+            if (sectionVisible)
+            {
+                Summary = summary;
+            }
+
+            return summary;
+        }
+
         // ---------------------------------------------------------------- Hidden streams
 
         [RelayCommand]
@@ -273,7 +284,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 var exe = result.Streams.Count(s => s.Kind == StreamKind.HiddenExecutable);
                 var hidden = result.Streams.Count(s => s.Kind == StreamKind.HiddenData);
                 var motw = result.Streams.Count(s => s.Kind == StreamKind.MarkOfTheWeb);
-                _streamsSummary = Summary = $"{Plural(result.Streams.Count, "stream")} · {Plural(exe, "hidden program")} · {hidden} hidden data · {Plural(motw, "download")}";
+                _streamsSummary = ShowSummaryIf(IsStreamsSection, $"{Plural(result.Streams.Count, "stream")} · {Plural(exe, "hidden program")} · {hidden} hidden data · {Plural(motw, "download")}");
                 StatusMessage = result.Error
                     ?? (result.Streams.Count == 0
                         ? $"Checked {result.ItemsScanned:N0} items: no hidden streams."
@@ -447,7 +458,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 var disguised = result.Files.Count(f => f.Verdict == FileVerdict.DisguisedExecutable);
                 var encrypted = result.Files.Count(f => f.Verdict == FileVerdict.LikelyEncrypted);
                 var mismatch = result.Files.Count(f => f.Verdict == FileVerdict.ExtensionMismatch);
-                _contentSummary = Summary = $"{Plural(result.FilesScanned, "file")} · {Plural(disguised, "disguised program")} · {encrypted} likely encrypted · {mismatch} wrong extension";
+                _contentSummary = ShowSummaryIf(IsContentSection, $"{Plural(result.FilesScanned, "file")} · {Plural(disguised, "disguised program")} · {encrypted} likely encrypted · {mismatch} wrong extension");
                 StatusMessage = result.Error
                     ?? (disguised + encrypted > 0
                         ? "WARNING: some files look encrypted or disguised. If many of your documents are listed as encrypted, disconnect from the network and check for ransomware."
@@ -532,7 +543,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     Versions.Add(new VersionRow(v));
                 }
 
-                _versionsSummary = Summary = Plural(versions.Count, "earlier version");
+                _versionsSummary = ShowSummaryIf(IsVersionsSection, Plural(versions.Count, "earlier version"));
                 var snapshots = Protection.Where(p => path.StartsWith(p.VolumeRoot, StringComparison.OrdinalIgnoreCase)).Sum(p => p.SnapshotCount);
                 VersionsNote = versions.Count > 0
                     ? $"{versions.Count} earlier version(s). Restore a Copy saves it next to the original; nothing is overwritten unless you choose Replace."
@@ -700,18 +711,19 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var ct = Begin("Reading the Recycle Bin...");
             try
             {
+                var items = await _forensics.ListRecycleBinAsync(ct);
+                if (!IsCurrent(ct))
+                {
+                    return; // superseded: the newer operation owns the list and the status
+                }
+
                 RecycleItems.Clear();
-                foreach (var item in await _forensics.ListRecycleBinAsync(ct))
+                foreach (var item in items)
                 {
                     RecycleItems.Add(new RecycleRow(item));
                 }
 
-                if (!IsCurrent(ct))
-                {
-                    return; // superseded: the newer operation owns the status
-                }
-
-                _recycleSummary = Summary = $"{Plural(RecycleItems.Count, "deleted item")} · {FormatBytes(RecycleItems.Sum(r => r.Item.Size))}";
+                _recycleSummary = ShowSummaryIf(IsRecycleSection, $"{Plural(RecycleItems.Count, "deleted item")} · {FormatBytes(RecycleItems.Sum(r => r.Item.Size))}");
                 StatusMessage = RecycleItems.Count == 0
                     ? "Your Recycle Bin is empty. Files deleted with Shift+Delete or emptied from the bin may still be in Previous Versions."
                     : $"{RecycleItems.Count:N0} item(s), {FormatBytes(RecycleItems.Sum(r => r.Item.Size))}. Tick items and click Restore, or Restore To... to choose a folder.";

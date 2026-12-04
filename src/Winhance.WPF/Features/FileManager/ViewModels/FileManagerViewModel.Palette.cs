@@ -215,10 +215,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
+        /// <summary>Counts browser navigations (either pane's folder, or which pane is active).</summary>
+        internal int BrowserMoves { get; private set; }
+
         /// <summary>Checks a network path off the UI thread (giving up after a few seconds), then opens it.</summary>
         private async Task OpenNetworkPathAsync(string path)
         {
             var action = CommandPalette.ActionsRun;
+            var moves = BrowserMoves;
             var opening = StatusMessage = $"Opening {path}...";
             try
             {
@@ -231,6 +235,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         StatusMessage = $"Did not open {path}: another action was chosen meanwhile";
                     }
 
+                    return;
+                }
+
+                if (moves != BrowserMoves)
+                {
+                    // The user went somewhere else in the File Browser while the network answered: stay there.
+                    StatusMessage = $"Did not open {path}: the File Browser was moved meanwhile";
                     return;
                 }
 

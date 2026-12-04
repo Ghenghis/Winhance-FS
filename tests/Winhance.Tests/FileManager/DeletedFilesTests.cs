@@ -409,4 +409,22 @@ public sealed class DeletedFilesTests
         vm.StatusMessage.Should().Contain("No deleted files");
         vm.IsBusy.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task A_Stream_Scan_Finishing_In_Another_Section_Keeps_That_Sections_Summary()
+    {
+        var forensics = new Mock<IForensicsService>();
+        var streams = new TaskCompletionSource<StreamScanResult>();
+        forensics.Setup(f => f.ScanStreamsAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<IProgress<string>?>(), It.IsAny<CancellationToken>()))
+            .Returns(streams.Task);
+        var vm = new ForensicsViewModel(forensics.Object, ViewModel().Service.Object) { TargetPath = Path.GetTempPath() };
+
+        var scan = vm.ScanStreamsCommand.ExecuteAsync(null);
+        vm.ShowSection("Deleted");
+        streams.SetResult(new StreamScanResult(Array.Empty<AlternateStream>(), 10, 0, true));
+        await scan;
+        vm.Summary.Should().BeEmpty("Deleted Files is on screen");
+        vm.ShowSection("Streams");
+        vm.Summary.Should().StartWith("0 streams");
+    }
 }

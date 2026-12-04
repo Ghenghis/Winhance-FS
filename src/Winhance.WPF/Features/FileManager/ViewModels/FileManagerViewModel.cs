@@ -109,6 +109,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private void InitializeViewModels()
         {
             BrowserViewModel = new DualPaneBrowserViewModel(_fileManagerService, _serviceProvider);
+            BrowserViewModel.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(DualPaneBrowserViewModel.LeftPanePath) or nameof(DualPaneBrowserViewModel.RightPanePath)
+                    or nameof(DualPaneBrowserViewModel.IsLeftPaneActive))
+                {
+                    BrowserMoves++;
+                }
+            };
             BatchRenameViewModel = new BatchRenameViewModel(_batchRenameService);
             OrganizerViewModel = new OrganizerViewModel(_organizerService);
             SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService)
