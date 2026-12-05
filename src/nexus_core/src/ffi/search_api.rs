@@ -1461,6 +1461,35 @@ mod tests {
     }
 
     #[test]
+    fn an_undelete_cancel_before_the_engine_starts_is_kept() {
+        // No drive Q: here: the call fails either way; what is checked is which control it used.
+        let scan = |begun: bool| json!({"root": "Q:\\", "begun": begun}).to_string();
+        let recover = |begun: bool| {
+            json!({"root": "Q:\\", "record": 5, "name": "a.txt", "destination": "R:\\out", "begun": begun})
+                .to_string()
+        };
+        nexus_undelete_begin();
+        nexus_undelete_cancel();
+        let stopped = call(nexus_undelete_scan, &scan(true));
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+        assert!(UNDELETE.read().cancel.load(Ordering::Relaxed));
+        // A recovery that began before the cancel runs on the cancelled control too.
+        assert_eq!(call(nexus_undelete_recover, &recover(true))["ok"], false);
+        assert!(undelete_control(true).cancel.load(Ordering::Relaxed));
+
+        // The next operation begins clean; an earlier cancel cannot reach it.
+        nexus_undelete_begin();
+        assert!(!undelete_control(true).cancel.load(Ordering::Relaxed));
+        let fresh = call(nexus_undelete_scan, &scan(true));
+        assert_eq!(fresh["ok"], false);
+        assert_ne!(fresh["cancelled"], true, "{fresh}");
+        // And a call that did not begin gets a control of its own.
+        nexus_undelete_cancel();
+        let own = call(nexus_undelete_scan, &scan(false));
+        assert_ne!(own["cancelled"], true, "{own}");
+    }
+
+    #[test]
     fn content_index_is_built_searched_and_described() {
         let dir = tempfile::tempdir().unwrap();
         let docs = dir.path().join("docs");

@@ -327,13 +327,13 @@ pub fn probe_samples(
     bitmap: &Bitmap,
     stop: &dyn Fn() -> bool,
 ) -> (Vec<(u64, usize)>, u64) {
-    // `stop` is asked every million clusters; a stopped walk gives no samples.
+    // `stop` is asked every million clusters examined (reused ones too); a stopped walk gives no samples.
     let mut count = 0u64;
-    for _ in readable_data(runs, size, valid, bytes_per_cluster, bitmap) {
-        count += 1;
-        if count.is_multiple_of(1 << 20) && stop() {
-            return (Vec::new(), 0);
-        }
+    if !walk_data(runs, size, valid, bytes_per_cluster, stop, |c, _| {
+        count += !bitmap.used(c) as u64;
+        true
+    }) {
+        return (Vec::new(), 0);
     }
     if count == 0 {
         return (Vec::new(), 0);
@@ -341,15 +341,56 @@ pub fn probe_samples(
     let mut wanted = vec![0, count / 2, count - 1];
     wanted.dedup();
     let mut out = Vec::with_capacity(3);
-    for (i, item) in readable_data(runs, size, valid, bytes_per_cluster, bitmap).enumerate() {
-        if wanted.contains(&(i as u64)) {
-            out.push(item);
-            if out.len() == wanted.len() {
-                break;
+    let mut i = 0u64;
+    if !walk_data(runs, size, valid, bytes_per_cluster, stop, |c, bytes| {
+        if bitmap.used(c) {
+            return true;
+        }
+        if wanted.contains(&i) {
+            out.push((c, bytes));
+        }
+        i += 1;
+        out.len() < wanted.len()
+    }) {
+        return (Vec::new(), 0);
+    }
+    (out, count)
+}
+
+/// Visits every cluster that holds written data, in file order, with the bytes of it that are written, until
+/// `visit` returns false. `stop` is asked every million clusters; returns false when it stopped the walk.
+fn walk_data(
+    runs: &[(Option<u64>, u64)],
+    size: u64,
+    valid: u64,
+    bytes_per_cluster: u64,
+    stop: &dyn Fn() -> bool,
+    mut visit: impl FnMut(u64, usize) -> bool,
+) -> bool {
+    let written = valid.min(size);
+    let mut logical = 0u64;
+    let mut seen = 0u64;
+    for &(lcn, count) in runs {
+        let first = logical;
+        logical = logical.saturating_add(count);
+        let Some(l) = lcn else { continue };
+        let in_data = written
+            .div_ceil(bytes_per_cluster)
+            .saturating_sub(first)
+            .min(count);
+        for i in 0..in_data {
+            seen += 1;
+            if seen.is_multiple_of(1 << 20) && stop() {
+                return false;
+            }
+            let start = first.saturating_add(i).saturating_mul(bytes_per_cluster);
+            let bytes = (written - start).min(bytes_per_cluster) as usize;
+            if !visit(l.saturating_add(i), bytes) {
+                return true;
             }
         }
     }
-    (out, count)
+    true
 }
 
 /// A writer that stops with an error once the control is cancelled (checked before every write, so zero-filled
@@ -1772,6 +1813,43 @@ mod tests {
             &mut Vec::new()
         )
         .is_err());
+    }
+
+    #[test]
+    fn the_probe_walks_stop_at_a_cancel_even_in_reused_space_and_in_the_second_walk() {
+        use std::cell::Cell;
+        let bpc = 4096u64;
+        // Three million clusters, all taken by other files (past the end of the bitmap counts as taken).
+        let reused = [(Some(100u64), 3_000_000u64)];
+        let size = 3_000_000 * bpc;
+        let none = Bitmap(Vec::new());
+        assert_eq!(
+            probe_samples(&reused, size, size, bpc, &none, &|| true),
+            (Vec::new(), 0)
+        );
+        let asked = Cell::new(0u32);
+        let count = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        assert_eq!(probe_samples(&reused, size, size, bpc, &none, &count).1, 0);
+        assert!(asked.get() >= 2, "stop is asked inside a long reused run");
+
+        // All free: a cancel that arrives during the second walk gives no samples either.
+        let free = Bitmap(vec![0u8; 3_000_200 / 8 + 1]);
+        let (samples, readable) = probe_samples(&reused, size, size, bpc, &free, &|| false);
+        assert_eq!((samples.len(), readable), (3, 3_000_000));
+        assert_eq!(samples[0], (100, 4096));
+        assert_eq!(samples[2], (100 + 2_999_999, 4096));
+        asked.set(0);
+        let second = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 2 // the first walk asks twice
+        };
+        assert_eq!(
+            probe_samples(&reused, size, size, bpc, &free, &second),
+            (Vec::new(), 0)
+        );
     }
 
     #[test]

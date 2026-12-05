@@ -220,6 +220,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             return ticked.Count > 0 || SelectedDeletedItem is not { RecoveredTo: null } focused ? ticked : new List<DeletedRow> { focused };
         }
 
+        /// <summary>An error that says an incomplete copy is still in the destination (it names the file to delete).</summary>
+        internal static bool LeftACopy(string error) => error.Contains("could not be removed", StringComparison.Ordinal);
+
+        /// <summary>The error the status shows: a copy left behind comes before any other failure.</summary>
+        internal static string FirstToShow(IReadOnlyList<string> errors) => errors.FirstOrDefault(LeftACopy) ?? errors[0];
+
         [RelayCommand]
         private async Task RecoverDeletedAsync()
         {
@@ -290,13 +296,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 StatusMessage = $"Recovered {recovered.Count} of {chosen.Count} file(s) to {folder}"
                     + (damaged > 0 ? $"; {damaged} may be damaged (parts were reused or erased)" : string.Empty)
                     + (skipped > 0 ? $"; {skipped} could not be recovered" : string.Empty)
-                    + (errors.Count > 0 ? $"; {errors.Count} failed - {errors[0]}" : ".");
+                    + (errors.Count > 0 ? $"; {errors.Count} failed - {FirstToShow(errors)}" : ".");
             }
             catch (OperationCanceledException)
             {
                 if (IsCurrent(ct))
                 {
-                    StatusMessage = $"Cancelled after recovering {recovered.Count} file(s)";
+                    // A copy the engine could not remove is named, so the user can delete it.
+                    StatusMessage = $"Cancelled after recovering {recovered.Count} file(s)"
+                        + (errors.Any(LeftACopy) ? $". {FirstToShow(errors)}" : string.Empty);
                 }
             }
             catch (Exception ex)
