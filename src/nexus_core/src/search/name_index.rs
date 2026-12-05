@@ -37,6 +37,9 @@ const UNKNOWN_TIME: i64 = i64::MIN;
 const MAGIC_V1: &[u8; 8] = b"WFSIDX01";
 /// Format 2 (1.9.0): also each entry's file reference number and each root's change-journal position.
 const MAGIC: &[u8; 8] = b"WFSIDX02";
+/// 2.0: after the last entry, this marker and a checksum of everything before it. Files saved before it have
+/// no footer and are still read; older readers stop after the last entry and never see it.
+const FOOTER: &[u8; 8] = b"WFSEND02";
 
 const ATTR_HIDDEN: u32 = 0x2;
 const ATTR_SYSTEM: u32 = 0x4;
@@ -1598,7 +1601,7 @@ impl NameIndex {
         // writing into each other's half-finished file.
         let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
         {
-            let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?);
+            let mut w = Summed::new(BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?));
             w.write_all(MAGIC)?;
             w.write_all(&compact.built.to_le_bytes())?;
             w.write_all(&compact.build_ms.to_le_bytes())?;
@@ -1622,7 +1625,13 @@ impl NameIndex {
                 w.write_all(&compact.keys[i].to_le_bytes())?;
                 write_str(&mut w, compact.name(i as u32))?;
             }
+            let sum = w.sum.digest();
+            let mut w = w.inner;
+            w.write_all(FOOTER)?;
+            w.write_all(&sum.to_le_bytes())?;
             w.flush()?;
+            // On disk before it replaces the old file, so a power cut leaves the old index or the new one.
+            w.get_ref().sync_all()?;
         }
         fs::rename(&tmp, file)?;
         Ok(())
@@ -1698,9 +1707,20 @@ impl NameIndex {
         rows.max(text)
     }
 
-    /// Loads an index saved by [`NameIndex::save`].
+    /// Loads an index saved by [`NameIndex::save`]. A file that ends early, holds something else or fails its
+    /// checksum gives a [`NexusError::Index`] error that says it is damaged (see [`is_damage`]).
     pub fn load(file: &Path) -> Result<NameIndex> {
-        let mut r = BufReader::with_capacity(1 << 20, fs::File::open(file)?);
+        let mut r = Summed::new(BufReader::with_capacity(1 << 20, fs::File::open(file)?));
+        Self::read_from(&mut r).map_err(|e| match e {
+            NexusError::Io(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => {
+                NexusError::Index(format!("{DAMAGED} (it ends too early)"))
+            }
+            other => other,
+        })
+    }
+
+    /// The header of a saved index: build details and roots, no entries. Returns whether it is format 2.
+    fn read_head<R: Read>(r: &mut R) -> Result<(NameIndex, bool)> {
         let mut magic = [0u8; 8];
         r.read_exact(&mut magic)?;
         let v2 = &magic == MAGIC;
@@ -1710,24 +1730,24 @@ impl NameIndex {
             ));
         }
         let mut index = NameIndex {
-            built: read_i64(&mut r)?,
-            build_ms: read_u64(&mut r)?,
+            built: read_i64(r)?,
+            build_ms: read_u64(r)?,
             ..Default::default()
         };
         index.build_id = if v2 {
-            read_u64(&mut r)?
+            read_u64(r)?
         } else {
             index.built as u64 // format 1: the build time is all there is
         };
-        let roots = read_u32(&mut r)?;
+        let roots = read_u32(r)?;
         for _ in 0..roots {
-            let path = read_str(&mut r)?;
-            let method = read_str(&mut r)?;
-            let entries = read_u64(&mut r)?;
-            let error = read_str(&mut r)?;
+            let path = read_str(r)?;
+            let method = read_str(r)?;
+            let entries = read_u64(r)?;
+            let error = read_str(r)?;
             let journal = if v2 {
-                let id = read_u64(&mut r)?;
-                let next = read_i64(&mut r)?;
+                let id = read_u64(r)?;
+                let next = read_i64(r)?;
                 (next >= 0).then_some(Journal { id, next_usn: next })
             } else {
                 None // format 1 has no file numbers: rebuild for live updates
@@ -1741,22 +1761,45 @@ impl NameIndex {
                 journal_error: None,
             });
         }
-        let count = read_u32(&mut r)? as usize;
+        Ok((index, v2))
+    }
+
+    fn read_from<R: Read>(r: &mut Summed<R>) -> Result<NameIndex> {
+        let (mut index, v2) = Self::read_head(r)?;
+        let count = read_u32(r)? as usize;
         if count > 200_000_000 {
-            return Err(NexusError::Index("Index file is damaged".into()));
+            return Err(NexusError::Index(DAMAGED.into()));
         }
         for i in 0..count {
-            let parent = read_u32(&mut r)?;
+            let parent = read_u32(r)?;
             let mut flags = [0u8; 1];
             r.read_exact(&mut flags)?;
-            let size = read_u64(&mut r)?;
-            let mtime = read_i64(&mut r)?;
-            let key = if v2 { read_u64(&mut r)? } else { 0 };
-            let name = read_str(&mut r)?;
+            let size = read_u64(r)?;
+            let mtime = read_i64(r)?;
+            let key = if v2 { read_u64(r)? } else { 0 };
+            let name = read_str(r)?;
             if parent != NONE && parent as usize >= i {
-                return Err(NexusError::Index("Index file is damaged".into()));
+                return Err(NexusError::Index(DAMAGED.into()));
             }
             index.push(&name, parent, flags[0], size, mtime, key);
+        }
+        // Format 2 files saved since the self-check end with a checksum; earlier ones end here.
+        let sum = r.sum.digest();
+        let mut tail = Vec::with_capacity(17);
+        (&mut r.inner).take(17).read_to_end(&mut tail)?;
+        match tail.len() {
+            0 => {}
+            16 if &tail[..8] == FOOTER && tail[8..16] == sum.to_le_bytes() => {}
+            16 if &tail[..8] == FOOTER => {
+                return Err(NexusError::Index(format!(
+                    "{DAMAGED} (its checksum does not match)"
+                )))
+            }
+            _ => {
+                return Err(NexusError::Index(format!(
+                    "{DAMAGED} (unexpected data at the end)"
+                )))
+            }
         }
         Ok(index)
     }
@@ -2344,6 +2387,134 @@ impl SaveLock {
                 }
             }
         }
+    }
+}
+
+/// The start of every "damaged" message (the app repairs such files).
+const DAMAGED: &str = "Index file is damaged";
+
+/// Whether a [`NameIndex::load`] error means the file is damaged (as opposed to missing or in use).
+pub fn is_damage(e: &NexusError) -> bool {
+    match e {
+        NexusError::Index(m) => {
+            m.starts_with(DAMAGED) || m.starts_with("Not a Winhance-FS search index")
+        }
+        NexusError::Io(io) => matches!(
+            io.kind(),
+            std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::InvalidData
+        ),
+        _ => false,
+    }
+}
+
+/// The folders a saved index covers, read from its header (works on a file whose entries are damaged).
+pub fn saved_roots(file: &Path) -> Vec<String> {
+    fs::File::open(file)
+        .ok()
+        .and_then(|f| NameIndex::read_head(&mut BufReader::new(f)).ok())
+        .map(|(index, _)| index.roots.into_iter().map(|r| r.path).collect())
+        .unwrap_or_default()
+}
+
+/// What [`set_aside`] and [`clean_temps`] did.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Repair {
+    /// The folders the damaged index covered (build them again).
+    pub roots: Vec<String>,
+    /// Where the damaged file was moved.
+    pub moved_to: Option<String>,
+    /// Half-written files left by a save that never finished, removed.
+    pub temps_removed: usize,
+    pub temp_bytes_removed: u64,
+}
+
+/// Removes half-written files left next to `file` by saves that never finished (the program was closed or
+/// crashed mid-save). Done under the save lock, so a save in progress is never touched.
+pub fn clean_temps(file: &Path) -> Result<Repair> {
+    let mut out = Repair::default();
+    let (Some(dir), Some(stem)) = (file.parent(), file.file_stem().and_then(|s| s.to_str())) else {
+        return Ok(out);
+    };
+    if !dir.exists() {
+        return Ok(out);
+    }
+    let _lock = SaveLock::acquire(file)?;
+    for entry in fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !is_temp_name(name, stem) {
+            continue;
+        }
+        let bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if fs::remove_file(entry.path()).is_ok() {
+            out.temps_removed += 1;
+            out.temp_bytes_removed += bytes;
+        }
+    }
+    Ok(out)
+}
+
+/// `<stem>.<process id>.tmp`, the name [`NameIndex::save`] writes to before moving the file into place.
+fn is_temp_name(name: &str, stem: &str) -> bool {
+    name.strip_prefix(stem)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Moves a damaged index out of the way (to `<file>.damaged`, replacing an older one) so the next build saves
+/// a fresh one, and returns the folders it covered. Half-written files are removed too.
+pub fn set_aside(file: &Path) -> Result<Repair> {
+    let mut out = clean_temps(file)?;
+    if !file.exists() {
+        return Ok(out);
+    }
+    out.roots = saved_roots(file);
+    let _lock = SaveLock::acquire(file)?;
+    if file.exists() {
+        let mut name = file.as_os_str().to_owned();
+        name.push(".damaged");
+        let to = PathBuf::from(name);
+        let _ = fs::remove_file(&to);
+        fs::rename(file, &to)?;
+        out.moved_to = Some(to.to_string_lossy().into_owned());
+    }
+    Ok(out)
+}
+
+/// A reader or writer that keeps a checksum of the bytes passing through.
+struct Summed<T> {
+    inner: T,
+    sum: xxhash_rust::xxh3::Xxh3,
+}
+
+impl<T> Summed<T> {
+    fn new(inner: T) -> Self {
+        Summed {
+            inner,
+            sum: xxhash_rust::xxh3::Xxh3::new(),
+        }
+    }
+}
+
+impl<W: Write> Write for Summed<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.sum.update(&buf[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl<R: Read> Read for Summed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.sum.update(&buf[..n]);
+        Ok(n)
     }
 }
 
@@ -3541,6 +3712,95 @@ mod tests {
 
         fs::write(&file, b"garbage!").unwrap();
         assert!(NameIndex::load(&file).is_err());
+    }
+
+    #[test]
+    fn a_damaged_index_file_is_caught_whatever_part_is_hit() {
+        let dir = sandbox();
+        let index = build(dir.path());
+        let file = dir.path().join("index.bin");
+        index.save(&file).unwrap();
+        let good = fs::read(&file).unwrap();
+        assert_eq!(
+            &good[good.len() - 16..good.len() - 8],
+            FOOTER,
+            "saved files end with the checksum"
+        );
+
+        // A changed byte in a name (the file still reads, only the checksum knows).
+        let mut flipped = good.clone();
+        let at = flipped.windows(3).rposition(|w| w == b"Tax").unwrap();
+        flipped[at] = b'M';
+        fs::write(&file, &flipped).unwrap();
+        let e = NameIndex::load(&file)
+            .err()
+            .expect("a changed byte is caught");
+        assert!(is_damage(&e) && e.to_string().contains("checksum"), "{e}");
+
+        // Cut short (a save that never finished writing), with junk after it, or not an index at all.
+        for bad in [
+            &good[..good.len() / 2],
+            &[&good[..], b"extra"].concat()[..],
+            b"garbage!",
+        ] {
+            fs::write(&file, bad).unwrap();
+            let e = NameIndex::load(&file).err().expect("damage is caught");
+            assert!(is_damage(&e), "{e}");
+        }
+
+        // A file saved before the checksum (no footer) still loads.
+        fs::write(&file, &good[..good.len() - 16]).unwrap();
+        assert_eq!(NameIndex::load(&file).unwrap().len(), index.len());
+
+        // Missing is not damaged.
+        let gone = NameIndex::load(&dir.path().join("none.bin")).err().unwrap();
+        assert!(!is_damage(&gone));
+    }
+
+    #[test]
+    fn a_damaged_index_is_set_aside_with_its_folders_and_half_written_files_are_removed() {
+        let dir = sandbox();
+        let index = build(dir.path());
+        let file = dir.path().join("search-index.bin");
+        index.save(&file).unwrap();
+        let mut bytes = fs::read(&file).unwrap();
+        bytes.truncate(bytes.len() - 40);
+        fs::write(&file, &bytes).unwrap();
+        fs::write(dir.path().join("search-index.4242.tmp"), vec![0u8; 1000]).unwrap();
+        fs::write(dir.path().join("search-index.keep.tmp"), b"not ours").unwrap();
+        fs::write(dir.path().join("search-index.bin.damaged"), b"older").unwrap();
+
+        let r = set_aside(&file).unwrap();
+
+        assert_eq!(
+            r.roots,
+            vec![index.roots[0].path.clone()],
+            "the folders to build again"
+        );
+        assert_eq!((r.temps_removed, r.temp_bytes_removed), (1, 1000));
+        assert!(!file.exists());
+        let moved = dir.path().join("search-index.bin.damaged");
+        assert_eq!(r.moved_to.as_deref(), Some(moved.to_str().unwrap()));
+        assert_eq!(
+            fs::read(&moved).unwrap(),
+            bytes,
+            "the newest damaged file replaces the older one"
+        );
+        assert!(
+            dir.path().join("search-index.keep.tmp").exists(),
+            "only half-written index files go"
+        );
+
+        // Nothing to do: still fine.
+        let again = clean_temps(&file).unwrap();
+        assert_eq!(again.temps_removed, 0);
+        assert!(set_aside(&dir.path().join("missing").join("x.bin"))
+            .unwrap()
+            .roots
+            .is_empty());
+        assert!(is_temp_name("search-index.12.tmp", "search-index"));
+        assert!(!is_temp_name("search-index..tmp", "search-index"));
+        assert!(!is_temp_name("search-index.bin", "search-index"));
     }
 
     #[test]

@@ -62,6 +62,12 @@ public interface INexusIndexerService
     /// </summary>
     Task<NexusActivityReport> GetActivityAsync(NexusActivityQuery query, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// What the last self-check of the saved index found and did, when it found the file damaged (2.0, plan B8):
+    /// for example that the index is being built again in the background. Null when nothing was wrong.
+    /// </summary>
+    string? RepairNote => null;
+
     /// <summary>Loads the saved index, if one exists. Returns null when there is none or it cannot be read.</summary>
     Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default);
 

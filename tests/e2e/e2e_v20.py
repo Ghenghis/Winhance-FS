@@ -260,4 +260,51 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         check('a section slides into place when shown (animation)', slid, out.split()[:8])
         ui('radio', Name='Analyze drive'); time.sleep(0.5)
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20]
+    def selfcheck_v20() -> None:
+        """The saved index checks and repairs itself at start (plan B8, Z4). Runs on a sandbox index file
+        (WINHANCE_FS_INDEX) whose entries are cut short; the user's index is never touched."""
+        import struct
+        folder = os.path.join(SB, 'selfcheck')
+        os.makedirs(folder, exist_ok=True)
+        for name in ('budget-2025.xlsx', 'holiday.jpg', 'selfcheck-marker.txt'):
+            with open(os.path.join(folder, name), 'w', encoding='utf-8') as fh:
+                fh.write(name)
+        idx_dir = os.path.join(SB, 'selfcheck-index')
+        os.makedirs(idx_dir, exist_ok=True)
+        idx = os.path.join(idx_dir, 'search-index.bin')
+        for old in os.listdir(idx_dir):
+            os.remove(os.path.join(idx_dir, old))
+
+        def text(t: str) -> bytes:
+            b = t.encode('utf-8')
+            return struct.pack('<I', len(b)) + b
+        # A real header naming the sandbox folder, then entries that stop part-way (a damaged file).
+        head = b'WFSIDX02' + struct.pack('<qQQ', int(time.time()), 10, 12345) + struct.pack('<I', 1)
+        head += text(folder) + text('walk') + struct.pack('<Q', 4) + text('') + struct.pack('<Qq', 0, -1)
+        with open(idx, 'wb') as fh:
+            fh.write(head + struct.pack('<I', 4) + b'\xff\xff\xff\xff\x08')
+        leftover = os.path.join(idx_dir, 'search-index.31337.tmp')
+        with open(leftover, 'wb') as fh:
+            fh.write(b'\0' * 4096)
+
+        os.environ['WINHANCE_FS_INDEX'] = idx
+        try:
+            e2e.restart_app()
+            # No question, no window: some seconds after start the index is set aside and built again.
+            repaired = wait(lambda: os.path.exists(idx + '.damaged') and os.path.exists(idx), timeout=60, step=1)
+            check('a damaged index is set aside and built again by itself at start', repaired, sorted(os.listdir(idx_dir)))
+            check('half-written index files are removed at start', not os.path.exists(leftover))
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+            ui('tab', Value='Search'); time.sleep(1.5)
+            shown = wait(lambda: ui('texts', Value=r'items · .*selfcheck').strip() != '', timeout=30, step=1)
+            check('the Search tab shows the rebuilt index without a click', shown, ui('texts', Value=r'items · ').strip()[:200])
+            ui('setnamed', Name='Search files', Value='selfcheck-marker')
+            found = wait(lambda: 'selfcheck-marker.txt' in ui('listrows', Name='Search results'), timeout=15, step=1)
+            check('the rebuilt index finds files', found)
+            shot('index-self-check')
+            ui('setnamed', Name='Search files', Value='')
+        finally:
+            del os.environ['WINHANCE_FS_INDEX']
+            e2e.restart_app()
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20]

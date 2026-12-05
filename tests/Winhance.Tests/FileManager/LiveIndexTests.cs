@@ -125,7 +125,8 @@ public sealed class LiveIndexTests : IDisposable
             Array.Copy(own, 8, other, 8, 8); // same "built" seconds
             BitConverter.ToInt64(other, 8).Should().Be(BitConverter.ToInt64(own, 8));
             BitConverter.ToUInt64(other, 24).Should().NotBe(BitConverter.ToUInt64(own, 24));
-            File.WriteAllBytes(IndexFile, other);
+            // Edited by hand, so without its checksum footer (a file saved before 2.0's self-check, still read).
+            File.WriteAllBytes(IndexFile, other[..^16]);
 
             for (var n = 0; n < 50 && Volatile.Read(ref reloads) == 0; n++)
             {

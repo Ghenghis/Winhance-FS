@@ -66,6 +66,22 @@ public sealed class NexusIndexerService : INexusIndexerService
     /// </summary>
     public bool StartLiveUpdatesAutomatically { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether this process repairs the saved index (2.0, plan B8): removes
+    /// half-written files left by saves that never finished, and when the file is damaged, moves it aside and
+    /// builds the same folders again in the background. The app turns this on; the MCP server only reads.
+    /// </summary>
+    public bool RepairDamagedIndex { get; set; }
+
+    /// <inheritdoc />
+    public string? RepairNote { get; private set; }
+
+    /// <summary>Gets the background rebuild started by a repair, if any (tests wait on it).</summary>
+    internal Task? RepairBuild { get; private set; }
+
+    private readonly object _loadGate = new();
+    private Task<NexusIndexInfo?>? _loading;
+
     /// <inheritdoc />
     public event EventHandler? LiveStatusChanged;
 
@@ -291,9 +307,33 @@ public sealed class NexusIndexerService : INexusIndexerService
             ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(custom))
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "search-index.bin");
 
-    public async Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default)
+    public Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default)
     {
-        if (!IsAvailable || !File.Exists(IndexFilePath))
+        // One load at a time: callers that ask while a load runs (the start-up check, the Search tab) share it.
+        lock (_loadGate)
+        {
+            if (_loading is { IsCompleted: false } running)
+            {
+                return running.WaitAsync(cancellationToken);
+            }
+
+            return _loading = LoadOnceAsync(cancellationToken);
+        }
+    }
+
+    private async Task<NexusIndexInfo?> LoadOnceAsync(CancellationToken cancellationToken)
+    {
+        if (!IsAvailable)
+        {
+            return null;
+        }
+
+        if (RepairDamagedIndex)
+        {
+            CleanHalfWrittenFiles();
+        }
+
+        if (!File.Exists(IndexFilePath))
         {
             return null;
         }
@@ -302,12 +342,78 @@ public sealed class NexusIndexerService : INexusIndexerService
         using var doc = JsonDocument.Parse(reply);
         if (!Ok(doc, out var error))
         {
+            var damaged = doc.RootElement.TryGetProperty("damaged", out var d) && d.ValueKind == JsonValueKind.True;
             _log?.Log(LogLevel.Warning, $"Saved search index not loaded: {error}");
+            if (damaged && RepairDamagedIndex)
+            {
+                Repair(error);
+            }
+
             return null;
         }
 
         SetCurrent(ParseInfo(doc.RootElement), BuildIdOf(doc.RootElement));
         return _current;
+    }
+
+    /// <summary>Removes half-written index files left by saves that never finished (a crash, a forced close).</summary>
+    private void CleanHalfWrittenFiles()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(Call(Native.nexus_index_clean_temps(IndexFilePath)));
+            var removed = doc.RootElement.TryGetProperty("tempsRemoved", out var n) ? n.GetInt32() : 0;
+            if (removed > 0)
+            {
+                var bytes = doc.RootElement.GetProperty("tempBytesRemoved").GetInt64();
+                _log?.Log(LogLevel.Info, $"Search index self-check: removed {removed} half-written file(s), {bytes:N0} bytes, left by a save that never finished.");
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            _log?.Log(LogLevel.Warning, $"Search index self-check could not clean up: {ex.Message}");
+        }
+    }
+
+    /// <summary>Moves the damaged index aside and builds the same folders again, quietly in the background.</summary>
+    private void Repair(string error)
+    {
+        using var doc = JsonDocument.Parse(Call(Native.nexus_index_set_aside(IndexFilePath)));
+        if (!Ok(doc, out var asideError))
+        {
+            RepairNote = $"The saved search index is damaged ({error}) and could not be moved aside: {asideError}";
+            _log?.Log(LogLevel.Warning, RepairNote);
+            return;
+        }
+
+        var roots = doc.RootElement.TryGetProperty("roots", out var r)
+            ? r.EnumerateArray().Select(x => x.GetString()).OfType<string>().Where(x => x.Length > 0).ToList()
+            : new List<string>();
+        var movedTo = doc.RootElement.TryGetProperty("movedTo", out var m) ? m.GetString() : null;
+        if (roots.Count == 0)
+        {
+            RepairNote = "The saved search index was damaged and has been set aside. Choose drives and build the index again.";
+            _log?.Log(LogLevel.Warning, $"Search index self-check: {error}; moved to {movedTo}; its folders could not be read.");
+            return;
+        }
+
+        RepairNote = $"The saved search index was damaged; it is being built again in the background ({string.Join(", ", roots)}).";
+        _log?.Log(LogLevel.Warning, $"Search index self-check: {error}; moved to {movedTo}; building {string.Join(", ", roots)} again.");
+        RepairBuild = Task.Run(async () =>
+        {
+            try
+            {
+                var info = await BuildIndexAsync(roots).ConfigureAwait(false);
+                RepairNote = null;
+                _log?.Log(LogLevel.Info, $"Search index self-check: rebuilt {info.Entries:N0} items after the damaged file.");
+                IndexChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or IOException or ArgumentException)
+            {
+                RepairNote = $"The saved search index was damaged and could not be built again: {ex.Message}";
+                _log?.Log(LogLevel.Warning, RepairNote);
+            }
+        });
     }
 
     public async Task<NexusIndexInfo> BuildIndexAsync(IReadOnlyList<string> roots, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
@@ -655,6 +761,12 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_set_aside([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_clean_temps([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_search([MarshalAs(UnmanagedType.LPUTF8Str)] string request);

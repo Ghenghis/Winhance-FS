@@ -5,7 +5,7 @@
 
 use crate::search::activity;
 use crate::search::content::{self, ContentIndex, ContentQuery};
-use crate::search::name_index::{BuildControl, NameIndex, Query, SortBy};
+use crate::search::name_index::{self, BuildControl, NameIndex, Query, SortBy};
 use crate::search::ocr;
 use crate::search::undelete;
 use crate::search::usn;
@@ -145,8 +145,52 @@ pub unsafe extern "C" fn nexus_index_load(path: *const c_char) -> *mut c_char {
             *INDEX.write() = Some(Arc::new(index));
             out
         }
+        // "damaged": the file itself is bad (the app sets it aside and builds again), not missing or in use.
+        Err(e) => {
+            json!({ "ok": false, "error": e.to_string(), "damaged": name_index::is_damage(&e) })
+        }
+    })
+}
+
+/// Moves a damaged index file aside (to `<path>.damaged`) and removes half-written files next to it. Request:
+/// the index file path (plain string). Reply: `{"ok":true,"roots":[...],"movedTo":...,"tempsRemoved":n,
+/// "tempBytesRemoved":n}`; `roots` are the folders it covered, to build again.
+///
+/// # Safety
+/// `path` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_set_aside(path: *const c_char) -> *mut c_char {
+    let path = match input(path) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || match name_index::set_aside(Path::new(&path)) {
+        Ok(r) => with_ok(&r),
         Err(e) => failure(e.to_string()),
     })
+}
+
+/// Removes half-written files left next to the index file by saves that never finished. Request: the index
+/// file path (plain string). Reply: `{"ok":true,"tempsRemoved":n,"tempBytesRemoved":n,...}`.
+///
+/// # Safety
+/// `path` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_clean_temps(path: *const c_char) -> *mut c_char {
+    let path = match input(path) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || match name_index::clean_temps(Path::new(&path)) {
+        Ok(r) => with_ok(&r),
+        Err(e) => failure(e.to_string()),
+    })
+}
+
+fn with_ok(value: &impl serde::Serialize) -> Value {
+    let mut v = serde_json::to_value(value).unwrap_or_else(|_| json!({}));
+    v["ok"] = json!(true);
+    v
 }
 
 /// Information about the loaded index, or `{"ok":false}` when none is loaded.
