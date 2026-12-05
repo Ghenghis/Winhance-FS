@@ -1,12 +1,17 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-11-23, v1.5.0)
+## PROJECT STATUS (2026-12-04, v2.0.0 held for polish)
 
-- **Rust engine shipped:** `nexus_core.dll` (name index + raw MFT reader, `src/nexus_core/src/search/`) powers the
-  File Manager **Search** tab through `INexusIndexerService` (JSON FFI, `ffi/search_api.rs`). Build it with
+- **2.0.0 is on PR #5** (`claude/v2.0.0-content-search`) and is held until `docs/FINAL_RELEASE_PLAN.md` is done.
+- **Rust engine:** `nexus_core.dll` (`src/nexus_core/src/search/`): `name_index` + `mft_raw` (file-name search),
+  `usn` (live updates), `activity` (what changed), `undelete` (deleted files), `content` + `extract` + `ocr` (search
+  inside files; own index, no Tantivy). JSON FFI in `ffi/search_api.rs`. Build it with
   `cargo build --release --manifest-path src/Cargo.toml` before `dotnet build`/`dotnet test` (tests load it).
-- **MCP server:** `src/Winhance.Mcp` → `Winhance-FS-MCP.exe` (read-only, 10 tools). Protocol smoke test:
+- **MCP server:** `src/Winhance.Mcp` → `Winhance-FS-MCP.exe` (read-only, 14 tools). Protocol smoke test:
   `python tests/e2e/mcp_smoke.py`. Docs: `docs/MCP.md`.
+- **Memory Cleaner** (Advanced Tools): `IMemoryCleanerService` / `MemoryCleanerService` (C#, no Rust).
+- **UI sweeps:** `python tests/e2e/e2e.py <mode>` (`sweep`, `v20`, `memory`, ...). They take over the desktop and
+  close every Winhance window: one at a time. Rerun a check only when its code changed.
 
 ### Earlier status (2026-11-14)
 
@@ -122,11 +127,9 @@ NEVER edit files in:
 
 ## Remaining Claude Tasks
 
-### Rust Backend (Optional Enhancements)
-1. ~~MFT reading for fast indexing~~ done in v1.5.0 (`search/mft_raw.rs`)
-2. `usn_journal.rs` - live index updates from the USN journal (index is rebuilt on demand today)
-3. Raw-disk undelete: list MFT records that are no longer in use (the raw reader already reads them)
-4. Tantivy full-text: optional `fulltext` Cargo feature, not used by the app
+### Next work
+See `docs/FINAL_RELEASE_PLAN.md` (phases A-F). Done since 1.5: MFT reading, live updates from the USN journal,
+deleted-file listing and recovery, search inside files (replaces the planned Tantivy feature).
 
 ### Maintenance
 - Monitor for interface change requests from Windsurf
