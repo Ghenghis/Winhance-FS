@@ -190,5 +190,14 @@ WPF edits, please pull before editing these files:
   `WIMUtil_Msg_DeleteWimConfirm`, `WIMUtil_Msg_DeleteEsdConfirm`, `WIMUtil_Msg_ReplaceWorkingFolderConfirm`;
   the two `WIMUtil_Msg_ConvertConfirm_*` texts say the source image is deleted. Other languages fall back to English.
 
+### 2026-12-05: Drive Atlas (Claude Code, user-authorized edits in WPF)
+- New `ViewModels/DriveAtlasViewModel.cs` (`AtlasDrive`, `AtlasKind`, `AtlasType`), `Views/DriveAtlasView.xaml(.cs)`,
+  `Controls/ProportionPanel.cs` (bar segments sized by an attached `Weight`).
+- `SpaceRecoveryViewModel.cs`: fourth section `ShowAtlas` / `Atlas`; `SpaceRecoveryView.xaml`: its radio button and view.
+- `FileManagerViewModel.cs`: creates the atlas and lets it open a name search (`ShowInSearch`).
+- `INexusIndexerService.GetKindsAsync` and the `NexusKind*` records are new (Core interface change).
+- `Common/Extensions/DI/FileManagerServicesExtensions.cs`: `ContentAutoUpdater` hosted service (content index
+  updates itself).
+
 ### Previous Messages:
 [Keep older messages below for reference]

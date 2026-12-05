@@ -202,4 +202,26 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         ui('setnamed', Name='Words to find inside files', Value='')
         ui('radio', Name='Search file names'); time.sleep(0.5)
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20]
+    def atlas_v20() -> None:
+        ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+        ui('radio', Name='Drive Atlas'); time.sleep(1)
+        said = r'read from the index|no search index|search engine|has no drives'
+        shown = wait(lambda: ui('texts', Value=said).strip() != '', timeout=120, step=2)
+        line = ui('texts', Value=said).replace('\n', ' | ')[:200]
+        check('the Drive Atlas shows the indexed drives or says what it needs', shown, line)
+        if 'read from the index' in line:
+            kinds = [n for n in names('') if '%' in n and ' on ' in n and ' file' in n]
+            check('each drive has kinds with a size, a share and a file count', len(kinds) > 0, kinds[:4])
+            types = rows('File types')
+            check('the file types of the largest drive are listed', len(types) > 0, types[:3])
+            if kinds:
+                kind = kinds[0].split(':')[0]
+                ui('btnname', Value=kinds[0]); time.sleep(1)
+                title = ui('texts', Value=r' on [A-Za-z]:').strip().splitlines()
+                check('clicking a kind lists that kind\'s file types', any(t.startswith(kind + ' on ') for t in title), title[:3])
+                only = rows('File types')
+                check('the list then holds only that kind', len(only) > 0 and all(kind in r for r in only[:20]), only[:3])
+        shot('drive-atlas')
+        ui('radio', Name='Analyze drive'); time.sleep(0.5)
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20]

@@ -48,9 +48,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private ObservableCollection<TreeMapItem> _treeMapItems = new();
 
-        /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup" or "Map".</summary>
+        /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup", "Map" or "Atlas".</summary>
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap))]
+        [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap), nameof(ShowAtlas))]
         private string _mode = "Analyze";
 
         // The section buttons are RadioButtons bound TwoWay to these, so keyboard, screen readers and UI Automation
@@ -73,6 +73,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             set => SetModeIf(value, "Map");
         }
 
+        public bool ShowAtlas
+        {
+            get => Mode == "Atlas";
+            set => SetModeIf(value, "Atlas");
+        }
+
         private void SetModeIf(bool selected, string mode)
         {
             if (selected)
@@ -87,8 +93,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Gets or sets the space map (1.9.0).</summary>
         public SpaceMapViewModel? SpaceMap { get; set; }
 
+        /// <summary>Gets or sets the Drive Atlas (2.0.0): kinds and file types of every indexed drive.</summary>
+        public DriveAtlasViewModel? Atlas { get; set; }
+
         [RelayCommand]
-        private void SetMode(string? mode) => Mode = mode is "Cleanup" or "Map" ? mode : "Analyze";
+        private void SetMode(string? mode) => Mode = mode is "Cleanup" or "Map" or "Atlas" ? mode : "Analyze";
 
         partial void OnModeChanged(string value)
         {
@@ -96,6 +105,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (value == "Map" && SpaceMap is { Items.Count: 0, IsBusy: false })
             {
                 _ = SpaceMap.ShowTopCommand.ExecuteAsync(null);
+            }
+
+            // The atlas reads the index each time it is shown (65 ms for six million files), so it is always current.
+            if (value == "Atlas" && Atlas is { IsBusy: false })
+            {
+                _ = Atlas.RefreshCommand.ExecuteAsync(null);
             }
         }
 

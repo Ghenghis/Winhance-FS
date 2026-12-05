@@ -34,7 +34,7 @@ Automatic features, and the release each one lands in. "Auto" items are on by de
 | ID | Automatic feature | What Windows lacks | Release |
 |----|-------------------|--------------------|---------|
 | Z1 | **Done 2026-12-05.** Search inside files stays current: saved documents are findable within a minute, no Build click (B7) | Windows Search indexes slowly, skips many folders and formats, and gives no reason when a file is missing | 2.0.0 |
-| Z2 | Drive Atlas is always ready: kinds and types of every drive from the live index, no scan (H1, H2) | Storage settings rescans for minutes and shows a few fixed categories | 2.0.0 |
+| Z2 | **Done 2026-12-05.** Drive Atlas is always ready: kinds and types of every drive from the live index, no scan (H1, H2) | Storage settings rescans for minutes and shows a few fixed categories | 2.0.0 |
 | Z3 | Memory history and leak detection run by themselves (G3, G4) | Task Manager shows now, never "this has grown for six hours" | 2.0.0 |
 | Z4 | Index files check and repair themselves at start (B8, B13) | - | 2.0.0 |
 | Z5 | Space watch: a quiet note when a folder grows fast or a drive will fill within days, naming the files (H11, H7) | Windows warns only when the drive is already full | 2.1.0 |
@@ -203,8 +203,8 @@ colour, the way the Memory Cleaner shows memory, and makes the catalog smaller a
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| H1 | **Engine done 2026-12-05** (`search/kinds.rs`, `nexus_index_kinds`: 12 kinds and every file type per drive or folder; 65 ms for 6.16 million entries on the owner PC). The app view is still to do. Drive bar by kind: one coloured bar per drive (documents, pictures, video, music, archives, code, apps, games, system, other, free) with size and count; click a colour to list those files | Answered from the index in under a second for 1M files, no disk scan |
-| H2 | Type breakdown: every file type with count, total size, largest and newest; about 30 kinds with their own colours; one click to search, map or export | Totals equal the drive's used space within 1 % |
+| H1 | **Done 2026-12-05** (`search/kinds.rs`, `nexus_index_kinds`: 12 kinds and every file type per drive or folder; 65 ms for 6.16 million entries on the owner PC). App view: Space Recovery, Drive Atlas; UI check `e2e.py atlas` 7/7. Drive bar by kind: one coloured bar per drive (documents, pictures, video, music, archives, code, apps, games, system, other, free) with size and count; click a colour to list those files | Answered from the index in under a second for 1M files, no disk scan |
+| H2 | **Done 2026-12-05** (type table with search and CSV; "map" link still to do with H3). Type breakdown: every file type with count, total size, largest and newest; about 30 kinds with their own colours; one click to search, map or export | Totals equal the drive's used space within 1 % |
 | H3 | Space map coloured by kind, age, duplicates or "safe to clean"; a sunburst view beside the treemap | Switching colouring does not rebuild the map |
 | H4 | All-drives dashboard: every drive side by side, fullest first, with growth since last week | One screen answers "where is my space" |
 | H5 | Offline drive catalog: keep the catalog of USB drives, SD cards and external disks after they are unplugged; search says "on drive Backup-2 (not connected)" | A file on an unplugged disk is found with its drive's name and last-seen date |

@@ -27,10 +27,12 @@
     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
       <RadioButton Content="Analyze drive" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowAnalyze, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Analyze drive" />
       <RadioButton Content="Cleanup suggestions" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowCleanup, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Cleanup suggestions" />
-      <RadioButton Content="Space map" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowSpaceMap, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Space map" />
+      <RadioButton Content="Space map" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowSpaceMap, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Space map" />
+      <RadioButton Content="Drive Atlas" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowAtlas, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Drive Atlas" />
     </StackPanel>
 
     <views:CleanupView Grid.Row="1" DataContext="{Binding Cleanup}" Visibility="{Binding DataContext.ShowCleanup, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:DriveAtlasView Grid.Row="1" DataContext="{Binding Atlas}" Visibility="{Binding DataContext.ShowAtlas, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
     <views:SpaceMapView Grid.Row="1" DataContext="{Binding SpaceMap}" Visibility="{Binding DataContext.ShowSpaceMap, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
   <Grid Grid.Row="1" Visibility="{Binding ShowAnalyze, Converter={StaticResource BooleanToVisibilityConverter}}">
