@@ -12,6 +12,7 @@
 //! re-appends the moved subtree, so a parent always comes before its children in the table.
 
 use super::activity;
+use super::kinds;
 use super::usn::{self, Journal, UsnChange};
 use crate::{NexusError, Result};
 use rayon::prelude::*;
@@ -613,6 +614,67 @@ pub struct SizeGroupReport {
     pub ms: u64,
 }
 
+/// Size and file count of one kind of file (see [`kinds::KINDS`]).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindTotal {
+    pub kind: &'static str,
+    pub size: u64,
+    pub files: u64,
+}
+
+/// One file type (extension) in a kind report.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TypeTotal {
+    /// Lower-case extension without the dot; empty for files without one.
+    pub ext: String,
+    pub kind: &'static str,
+    pub size: u64,
+    pub files: u64,
+    /// The largest file of this type.
+    pub largest: u64,
+    pub largest_path: String,
+    /// Unix seconds of the newest file of this type (0 when unknown).
+    pub newest: i64,
+}
+
+/// The kinds and types of one drive (indexed root) or folder.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindScope {
+    pub path: String,
+    /// Bytes of all files in it (the sizes the index knows).
+    pub size: u64,
+    pub files: u64,
+    /// Every kind in display order, including kinds with no files.
+    pub kinds: Vec<KindTotal>,
+    /// The file types that take the most space, at most the number asked for.
+    pub types: Vec<TypeTotal>,
+    /// How many different file types there are (can be more than `types`).
+    pub type_count: u64,
+}
+
+/// What kinds of file take the space: per indexed root, or for one folder.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KindReport {
+    pub scopes: Vec<KindScope>,
+    /// False when some sizes were not in the index (they count as 0).
+    pub complete: bool,
+    pub ms: u64,
+}
+
+#[derive(Clone, Copy, Default)]
+struct TypeAgg {
+    size: u64,
+    files: u64,
+    largest: u64,
+    largest_at: u32,
+    newest: i64,
+    system_only: bool,
+}
+
 /// Raw record before parents are resolved.
 pub(crate) struct Raw {
     pub key: u64,
@@ -1144,6 +1206,159 @@ impl NameIndex {
             total_files,
             complete: !incomplete,
             missing,
+            ms: start.elapsed().as_millis() as u64,
+        })
+    }
+
+    /// What kinds of file (documents, pictures, video, ...) and which file types take the space: one scope per
+    /// indexed root, or one scope for `folder`. At most `max_types` types per scope, largest first. Answered from
+    /// the index alone; nothing is read from the disk.
+    pub fn kind_report(&self, folder: Option<&str>, max_types: usize) -> Result<KindReport> {
+        let start = Instant::now();
+        let n = self.len();
+        let targets: Vec<u32> = match folder.filter(|f| !f.trim().is_empty()) {
+            Some(f) => vec![self.find_folder(f).ok_or_else(|| {
+                NexusError::InvalidPath(format!("{f} is not a folder in the search index"))
+            })?],
+            None => (0..n as u32)
+                .filter(|&i| self.flags[i as usize] & FLAG_ROOT != 0 && !self.deleted(i))
+                .collect(),
+        };
+        // The scope of every entry (which target it is under), found once by walking up and remembering.
+        const UNKNOWN: u32 = u32::MAX - 1;
+        let mut scope = vec![UNKNOWN; n];
+        for (s, &t) in targets.iter().enumerate() {
+            scope[t as usize] = s as u32;
+        }
+        let mut trail: Vec<u32> = Vec::new();
+        for i in 0..n as u32 {
+            let mut at = i;
+            let mut found = NONE;
+            trail.clear();
+            while trail.len() < 4096 {
+                if at == NONE {
+                    break;
+                }
+                let known = scope[at as usize];
+                if known != UNKNOWN {
+                    found = known;
+                    break;
+                }
+                trail.push(at);
+                at = self.parent[at as usize];
+            }
+            for &t in &trail {
+                scope[t as usize] = found;
+            }
+        }
+
+        type Aggs = HashMap<(u32, [u8; 12]), TypeAgg>;
+        let merge = |mut a: Aggs, b: Aggs| {
+            for (k, v) in b {
+                let e = a.entry(k).or_insert(TypeAgg {
+                    system_only: true,
+                    ..Default::default()
+                });
+                e.size += v.size;
+                e.files += v.files;
+                if v.largest > e.largest || e.files == v.files {
+                    e.largest = v.largest;
+                    e.largest_at = v.largest_at;
+                }
+                e.newest = e.newest.max(v.newest);
+                e.system_only &= v.system_only;
+            }
+            a
+        };
+        let incomplete = AtomicBool::new(false);
+        let aggs: Aggs = (0..n as u32)
+            .into_par_iter()
+            .fold(Aggs::new, |mut m, i| {
+                let flags = self.flags[i as usize];
+                let s = scope[i as usize];
+                if flags & (FLAG_DIR | FLAG_DELETED) != 0 || s == NONE || s == UNKNOWN {
+                    return m;
+                }
+                let known = flags & FLAG_NO_STAT == 0;
+                if !known {
+                    incomplete.store(true, Ordering::Relaxed);
+                }
+                let size = if known { self.size[i as usize] } else { 0 };
+                let e = m
+                    .entry((s, kinds::ext_key(self.name(i))))
+                    .or_insert(TypeAgg {
+                        system_only: true,
+                        largest_at: i,
+                        ..Default::default()
+                    });
+                e.size += size;
+                e.files += 1;
+                if size > e.largest {
+                    e.largest = size;
+                    e.largest_at = i;
+                }
+                if known {
+                    e.newest = e.newest.max(self.mtime[i as usize]);
+                }
+                e.system_only &= flags & FLAG_SYSTEM != 0;
+                m
+            })
+            .reduce(Aggs::new, merge);
+
+        let max_types = max_types.clamp(1, 10_000);
+        let mut scopes: Vec<KindScope> = targets
+            .iter()
+            .map(|&t| KindScope {
+                path: self.full_path(t),
+                size: 0,
+                files: 0,
+                kinds: kinds::KINDS
+                    .iter()
+                    .map(|k| KindTotal {
+                        kind: k,
+                        size: 0,
+                        files: 0,
+                    })
+                    .collect(),
+                types: Vec::new(),
+                type_count: 0,
+            })
+            .collect();
+        let mut per_scope: Vec<Vec<([u8; 12], TypeAgg)>> = vec![Vec::new(); scopes.len()];
+        for ((s, key), agg) in aggs {
+            per_scope[s as usize].push((key, agg));
+        }
+        for (scope, mut types) in scopes.iter_mut().zip(per_scope) {
+            types.sort_unstable_by(|a, b| {
+                b.1.size
+                    .cmp(&a.1.size)
+                    .then(b.1.files.cmp(&a.1.files))
+                    .then(a.0.cmp(&b.0))
+            });
+            scope.type_count = types.len() as u64;
+            for (key, agg) in &types {
+                let ext = kinds::key_str(key);
+                let kind = kinds::kind_of(ext, agg.system_only) as usize;
+                scope.size += agg.size;
+                scope.files += agg.files;
+                scope.kinds[kind].size += agg.size;
+                scope.kinds[kind].files += agg.files;
+                if scope.types.len() < max_types {
+                    scope.types.push(TypeTotal {
+                        ext: ext.to_owned(),
+                        kind: kinds::KINDS[kind],
+                        size: agg.size,
+                        files: agg.files,
+                        largest: agg.largest,
+                        largest_path: self.full_path(agg.largest_at),
+                        newest: agg.newest,
+                    });
+                }
+            }
+        }
+        Ok(KindReport {
+            scopes,
+            complete: !incomplete.load(Ordering::Relaxed),
             ms: start.elapsed().as_millis() as u64,
         })
     }
@@ -3425,6 +3640,83 @@ mod tests {
         assert!(index
             .size_groups(&[r"Z:\no\such".to_string()], 1, 10, 10)
             .is_err());
+    }
+
+    #[test]
+    fn kinds_and_types_are_summed_per_root_and_per_folder() {
+        let dir = sandbox();
+        let index = build(dir.path());
+        let all = index.kind_report(None, 100).unwrap();
+        assert!(all.complete);
+        assert_eq!(all.scopes.len(), 1, "one root");
+        let root = &all.scopes[0];
+        assert_eq!((root.size, root.files), (2080, 6));
+        let kind = |name: &str| {
+            let k = root.kinds.iter().find(|k| k.kind == name).unwrap();
+            (k.size, k.files)
+        };
+        assert_eq!(kind("pictures"), (2058, 2));
+        assert_eq!(kind("documents"), (10, 3));
+        assert_eq!(kind("code"), (12, 1));
+        assert_eq!(kind("video"), (0, 0));
+        assert_eq!(
+            root.kinds.iter().map(|k| k.size).sum::<u64>(),
+            root.size,
+            "every byte is in exactly one kind"
+        );
+        assert_eq!(root.type_count, 5);
+        let jpg = &root.types[0];
+        assert_eq!(
+            (jpg.ext.as_str(), jpg.kind, jpg.size, jpg.files),
+            ("jpg", "pictures", 2058, 2)
+        );
+        assert_eq!(jpg.largest, 2048);
+        assert!(
+            jpg.largest_path.ends_with("IMG_0001.jpg"),
+            "{}",
+            jpg.largest_path
+        );
+        assert!(jpg.newest > 0);
+
+        // One folder, and only the largest types when fewer are asked for.
+        let photos = dir.path().join("Photos").to_string_lossy().into_owned();
+        let inside = index.kind_report(Some(&photos), 1).unwrap();
+        assert_eq!(inside.scopes.len(), 1);
+        assert_eq!((inside.scopes[0].size, inside.scopes[0].files), (2061, 3));
+        assert_eq!(inside.scopes[0].types.len(), 1);
+        assert_eq!(inside.scopes[0].type_count, 2);
+        assert!(index.kind_report(Some(r"Z:\nowhere"), 10).is_err());
+    }
+
+    /// Timing on a real index: `WINHANCE_INDEX_FILE=... cargo test --release kind_report_timing -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs WINHANCE_INDEX_FILE (a saved search index)"]
+    fn kind_report_timing_on_a_saved_index() {
+        let file = std::env::var("WINHANCE_INDEX_FILE").expect("WINHANCE_INDEX_FILE");
+        let index = NameIndex::load(Path::new(&file)).unwrap();
+        let report = index.kind_report(None, 30).unwrap();
+        for s in &report.scopes {
+            let top: Vec<String> = s
+                .kinds
+                .iter()
+                .filter(|k| k.files > 0)
+                .map(|k| format!("{} {} GB", k.kind, k.size >> 30))
+                .collect();
+            println!(
+                "{}: {} files, {} types: {}",
+                s.path,
+                s.files,
+                s.type_count,
+                top.join(", ")
+            );
+        }
+        println!(
+            "{} entries in {} ms (complete: {})",
+            index.len(),
+            report.ms,
+            report.complete
+        );
+        assert!(report.ms < 1000, "a kind report must take under a second");
     }
 
     #[test]

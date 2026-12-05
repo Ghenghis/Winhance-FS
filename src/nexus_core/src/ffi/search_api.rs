@@ -314,6 +314,56 @@ pub unsafe extern "C" fn nexus_index_size_groups(request: *const c_char) -> *mut
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct KindsRequest {
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    max_types: usize,
+}
+
+/// What kinds of file and which file types take the space, from the loaded index (Drive Atlas).
+/// Request: `{"path":"D:\\Photos","maxTypes":200}`; without `path`, one scope per indexed root.
+/// Reply: `{"ok":true,"scopes":[{path,size,files,kinds:[{kind,size,files}],types:[{ext,kind,size,files,largest,
+/// largestPath,newest}],typeCount}],"complete":true,"ms":..}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_kinds(request: *const c_char) -> *mut c_char {
+    let text = if request.is_null() {
+        "{}".to_owned()
+    } else {
+        match input(request) {
+            Ok(t) => t.to_owned(),
+            Err(e) => return reply(e),
+        }
+    };
+    guarded(move || {
+        let req: KindsRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(index) = INDEX.read().clone() else {
+            return failure("No index yet");
+        };
+        let max = if req.max_types == 0 {
+            200
+        } else {
+            req.max_types
+        };
+        match index.kind_report(req.path.as_deref(), max) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
 // ------------------------------------------------------------------ live updates (1.9.0)
 
 /// How live updates are doing, per root.
@@ -1379,6 +1429,14 @@ mod tests {
             "the two files have different sizes"
         );
         assert_eq!(call(nexus_index_size_groups, "nope")["ok"], false);
+        let kinds = call(nexus_index_kinds, "{}");
+        assert_eq!(kinds["ok"], true, "{kinds}");
+        assert_eq!(
+            kinds["scopes"][0]["kinds"].as_array().map(Vec::len),
+            Some(12)
+        );
+        assert!(kinds["scopes"][0]["files"].as_u64().unwrap() > 0);
+        assert_eq!(call(nexus_index_kinds, "nope")["ok"], false);
         assert_eq!(call(nexus_undelete_scan, "nope")["ok"], false);
         let activity = call(nexus_activity, r#"{"kinds":["created"],"limit":5}"#);
         assert_eq!(activity["ok"], true, "{activity}");

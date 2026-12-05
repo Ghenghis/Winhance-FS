@@ -5,6 +5,7 @@ pub mod content;
 pub mod extract;
 #[cfg(test)]
 mod fuzz_readers;
+pub mod kinds;
 pub(crate) mod mft_raw;
 pub mod name_index;
 pub mod ocr;

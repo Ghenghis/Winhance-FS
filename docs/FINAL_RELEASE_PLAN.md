@@ -168,7 +168,7 @@ colour, the way the Memory Cleaner shows memory, and makes the catalog smaller a
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| H1 | Drive bar by kind: one coloured bar per drive (documents, pictures, video, music, archives, code, apps, games, system, other, free) with size and count; click a colour to list those files | Answered from the index in under a second for 1M files, no disk scan |
+| H1 | **Engine done 2026-12-05** (`search/kinds.rs`, `nexus_index_kinds`: 12 kinds and every file type per drive or folder; 65 ms for 6.16 million entries on the owner PC). The app view is still to do. Drive bar by kind: one coloured bar per drive (documents, pictures, video, music, archives, code, apps, games, system, other, free) with size and count; click a colour to list those files | Answered from the index in under a second for 1M files, no disk scan |
 | H2 | Type breakdown: every file type with count, total size, largest and newest; about 30 kinds with their own colours; one click to search, map or export | Totals equal the drive's used space within 1 % |
 | H3 | Space map coloured by kind, age, duplicates or "safe to clean"; a sunburst view beside the treemap | Switching colouring does not rebuild the map |
 | H4 | All-drives dashboard: every drive side by side, fullest first, with growth since last week | One screen answers "where is my space" |
