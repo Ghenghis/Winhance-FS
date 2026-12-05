@@ -62,6 +62,9 @@ Restart the assistant after editing its configuration.
 | Tool | What it does | Try asking |
 |------|--------------|------------|
 | `search_files` | Finds files and folders by name on every indexed drive in milliseconds. Words must all appear; `"quoted text"`, `*.iso` / `IMG_????.jpg` wildcards, path terms with `\`, `!exclude`, `ext:pdf;docx`, `file:` / `folder:`, `size:>1gb`, `dm:7d` / `dm:2024-03`, `regex:`. Sort by relevance, size or date. | "Find my 2024 tax return PDF" |
+| `search_file_contents` | Finds files by the words inside them (documents, PDFs, text and code, and pictures or scans read with on-device OCR) in the folders indexed in the app (Search → Inside files). All words must match; `"exact phrases"`; kinds `text`, `html`, `rtf`, `office`, `pdf`, `image`; a folder filter. Returns paths with the text around the match. Never builds the index. | "Which PDF mentions the Acme warranty?" |
+| `memory_status` | How memory is used, the programs using the most, hung or suspended programs, stuck services and what the Memory Cleaner suggests (changes nothing). | "Why is my PC slow? What is eating my RAM?" |
+| `recent_changes` | Files created, changed, renamed, moved or deleted recently on drives the app keeps live, newest first (Windows and program churn hidden). | "Where did the PDF I just downloaded go?" |
 | `folder_sizes` | What takes the space in a folder or drive (subfolders and files with totals, largest first), or the largest folders anywhere below it. From the index, no disk scan. | "What is using the space on C:?" |
 | `largest_files` | Largest files on all indexed drives or under one folder, optionally by type. | "What are the 20 biggest videos in my Downloads?" |
 | `search_index_status` | Which drives and folders are indexed, how many items, when. | "Is my D: drive in the search index?" |
@@ -71,9 +74,10 @@ Restart the assistant after editing its configuration.
 | `check_file_contents` | Programs disguised as documents, files that look encrypted (ransomware sign), wrong extensions. | "Check Documents for encrypted or disguised files" |
 | `previous_versions` | Earlier copies of a file or folder in Windows snapshots (System Restore, backups). | "Are there older versions of report.docx?" |
 | `recycle_bin` | Deleted items on every drive with original location, date and size. | "What did I delete yesterday?" |
+| `deleted_files` | Files deleted for good (Shift+Delete, emptied bin) still in an NTFS drive's file table, with their old path and whether they can be recovered (`recoverable`, `partial`, `erased` by an SSD, `overwritten`, `unsupported`). Needs Administrator rights. | "Can I still get back the report I Shift+Deleted from E: this morning?" |
 
-To delete duplicates, remove hidden streams or restore files, use the Winhance-FS app (Duplicates and Forensics
-tabs). It previews, asks first and uses the Recycle Bin.
+To delete duplicates, remove hidden streams, restore or recover files, use the Winhance-FS app (Duplicates and
+Forensics tabs). It previews, asks first and uses the Recycle Bin.
 
 ## The search index
 

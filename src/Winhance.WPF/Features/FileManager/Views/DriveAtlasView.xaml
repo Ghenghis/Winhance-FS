@@ -1,0 +1,179 @@
+<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.DriveAtlasView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
+  xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
+  d:DataContext="{d:DesignInstance Type=viewModels:DriveAtlasViewModel}" mc:Ignorable="d">
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
+        <ResourceDictionary Source="/Features/Common/Resources/Styles/TableViewStyles.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+
+      <!-- A bar segment or legend swatch: a plain coloured button. -->
+      <ControlTemplate x:Key="SegmentTemplate" TargetType="Button">
+        <Border x:Name="Seg" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource PrimaryTextColor}" BorderThickness="0" SnapsToDevicePixels="True" />
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True">
+            <Setter TargetName="Seg" Property="Opacity" Value="0.8" />
+          </Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True">
+            <Setter TargetName="Seg" Property="BorderThickness" Value="2" />
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+
+      <ControlTemplate x:Key="ChipTemplate" TargetType="Button">
+        <Border x:Name="Chip" Background="Transparent" BorderBrush="{DynamicResource SubTextColor}" BorderThickness="1" CornerRadius="4" Padding="6,3">
+          <ContentPresenter />
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True">
+            <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+          </Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True">
+            <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter TargetName="Chip" Property="BorderThickness" Value="2" />
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" MaxHeight="330" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+      <Button DockPanel.Dock="Left" Width="32" Height="30" Margin="0,0,8,0" Command="{Binding RefreshCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Read the drives again from the search index" AutomationProperties.Name="Refresh Drive Atlas">
+        <iconPacks:PackIconMaterial Kind="Refresh" Width="14" Height="14" />
+      </Button>
+      <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="Each bar is one indexed drive, coloured by kind of file. Click a colour to see its file types." />
+    </DockPanel>
+
+    <!-- One coloured bar and legend per drive -->
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ItemsControl x:Name="DriveList" ItemsSource="{Binding Drives}" AutomationProperties.Name="Indexed drives" Focusable="False">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Margin="0,0,0,14">
+              <DockPanel Margin="0,0,0,4">
+                <Button DockPanel.Dock="Left" Content="{Binding Path}" Padding="8,2" FontWeight="SemiBold" Command="{Binding DataContext.SelectDriveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Show all file types on this drive" AutomationProperties.Name="{Binding Path, StringFormat='All file types on {0}'}" />
+                <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Summary}" Foreground="{DynamicResource PrimaryTextColor}" />
+              </DockPanel>
+              <!-- 2.0: how full the drive is; grows in, coloured by how full (plan C15). -->
+              <StackPanel Margin="0,0,0,6" Visibility="{Binding HasMeter, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border Height="10" CornerRadius="5" Background="#33808080" ClipToBounds="True" ToolTip="{Binding MeterText}">
+                  <ItemsControl ItemsSource="{Binding Meter}" Focusable="False" AutomationProperties.Name="{Binding MeterName}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <controls:ProportionPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemContainerStyle>
+                      <Style TargetType="ContentPresenter">
+                        <Setter Property="controls:ProportionPanel.Weight" Value="{Binding Share}" />
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                      </Style>
+                    </ItemsControl.ItemContainerStyle>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border CornerRadius="5" Background="{Binding Brush}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Border>
+                <TextBlock Margin="0,3,0,0" FontSize="12" Text="{Binding MeterText}" Foreground="{DynamicResource SubTextColor}" />
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding Bar}" Height="26" Focusable="False" AutomationProperties.Name="{Binding Path, StringFormat='Kinds of file on {0}'}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <controls:ProportionPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemContainerStyle>
+                  <Style TargetType="ContentPresenter">
+                    <Setter Property="controls:ProportionPanel.Weight" Value="{Binding Share}" />
+                  </Style>
+                </ItemsControl.ItemContainerStyle>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Template="{StaticResource SegmentTemplate}" Background="{Binding Brush}" Cursor="Hand" ToolTip="{Binding Tip}" Command="{Binding DataContext.SelectKindCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Tip}" IsTabStop="False" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ItemsControl ItemsSource="{Binding Legend}" Margin="0,6,0,0" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Template="{StaticResource ChipTemplate}" Margin="0,0,6,6" Cursor="Hand" ToolTip="{Binding Tip}" Command="{Binding DataContext.SelectKindCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Tip}">
+                      <StackPanel Orientation="Horizontal">
+                        <Border Width="12" Height="12" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
+                        <TextBlock Margin="6,0,0,0" Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                        <TextBlock Margin="6,0,0,0" Text="{Binding SizeText}" Foreground="{DynamicResource PrimaryTextColor}" />
+                        <TextBlock Margin="6,0,0,0" Text="{Binding PercentText}" Foreground="{DynamicResource SubTextColor}" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <DockPanel Grid.Row="2" Margin="0,4,0,6">
+      <Button DockPanel.Dock="Right" Content="Copy as CSV" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding CopyCsvCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Copy the listed file types as CSV" AutomationProperties.Name="Copy file types as CSV" />
+      <Button DockPanel.Dock="Right" Content="Show largest" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding ShowLargestCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Show the largest file of the selected type in Explorer" AutomationProperties.Name="Show the largest file of the selected type in Explorer" />
+      <Button DockPanel.Dock="Right" Content="List files in Search" Height="28" Padding="10,0" Command="{Binding SearchFilesCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="List the files of the selected type (or of every listed type) in the Search tab" AutomationProperties.Name="List these files in Search" />
+      <TextBlock x:Name="TypesTitle" VerticalAlignment="Center" Text="{Binding TypesTitle}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="{Binding TypesTitle}" />
+    </DockPanel>
+
+    <ListView Grid.Row="3" x:Name="TypeList" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="TypeList_MouseDoubleClick" AutomationProperties.Name="File types">
+      <ListView.ContextMenu>
+        <ContextMenu>
+          <MenuItem Header="List files in Search" Command="{Binding PlacementTarget.DataContext.SearchFilesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+          <MenuItem Header="Show largest in Explorer" Command="{Binding PlacementTarget.DataContext.ShowLargestCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+        </ContextMenu>
+      </ListView.ContextMenu>
+      <ListView.View>
+        <GridView>
+          <GridViewColumn Header="Type" Width="130">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <StackPanel Orientation="Horizontal">
+                  <Border Width="10" Height="10" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
+                  <TextBlock Margin="6,0,0,0" Text="{Binding ExtensionText}" />
+                </StackPanel>
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header="Kind" Width="110" DisplayMemberBinding="{Binding KindTitle}" />
+          <GridViewColumn Header="Size" Width="100" DisplayMemberBinding="{Binding SizeText}" />
+          <GridViewColumn Header="Share" Width="70" DisplayMemberBinding="{Binding PercentText}" />
+          <GridViewColumn Header="Files" Width="90" DisplayMemberBinding="{Binding FilesText}" />
+          <GridViewColumn Header="Largest" Width="100" DisplayMemberBinding="{Binding LargestText}" />
+          <GridViewColumn Header="Newest" Width="100" DisplayMemberBinding="{Binding NewestText}" />
+          <GridViewColumn Header="Largest file" Width="420" DisplayMemberBinding="{Binding LargestPath}" />
+        </GridView>
+      </ListView.View>
+    </ListView>
+
+    <TextBlock Grid.Row="4" x:Name="AtlasStatus" Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
+  </Grid>
+</UserControl>

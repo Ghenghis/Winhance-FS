@@ -7,6 +7,109 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0] - 2026-11-30
+
+2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use).
+
+### Safety (2026-12-05)
+- Deleting on a network or removable drive is no longer called "to the Recycle Bin": those drives have none and
+  Windows deletes there for good. The File Browser asks for a permanent delete by name; Cleanup, Space Map and
+  Duplicate Finder keep the files and say why.
+- Delete questions name what they delete (File Browser, Cleanup, Duplicate Finder).
+- WIM Util: the questions before deleting `install.wim` / `install.esd` showed a placeholder instead of text;
+  converting now says that the source image is deleted; extracting an ISO asks before it empties a working folder
+  that has files in it.
+- Search inside files: stopping a build or a search can no longer be lost when it comes early, and a file that
+  crashes a reader fails only that file. The readers are tested nightly with damaged files.
+- All actions that delete, overwrite or end something are listed in `docs/DESTRUCTIVE_ACTIONS.md`.
+- Search inside files keeps itself current: a saved or deleted file in an indexed folder is reflected within about
+  a minute, without clicking Build. It runs silently, reads only changed files, and waits while on battery.
+- Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
+
+### Added
+- **Memory Cleaner guard rails**: Windows services, Defender and Windows Security, protected processes and the
+  services Windows needs can no longer be ended, stopped or restarted from Memory Cleaner; each refusal says why.
+- **Background work strip**: a strip under every page says what the app is doing by itself (rebuilding or
+  updating an index, with how far it got) and has one Pause button that stops it until you resume. It is
+  hidden when nothing runs. Background jobs now start once the main window is up, so start-up stays quick.
+- **Settings files that survive a power cut**: settings and state files are saved in one step, with the
+  previous copy kept as `.bak`. A damaged file no longer resets your settings: it is moved to `.damaged`
+  and the last good copy is used, silently (a line in the log).
+- **Search index self-check**: shortly after start the saved file-name index and the search-inside-files index
+  are checked (a checksum now ends every saved file), half-written files from an interrupted save are removed,
+  and a damaged index is set aside and built again in the background from the folders it named, with no window
+  or question. Search is ready before the tab is opened. `WINHANCE_INDEX_GUARD=0` turns it off.
+- **Drive Atlas** (Space Recovery): one coloured bar per indexed drive by kind of file (12 kinds), a legend with
+  size, share and file count, and every file type with its size, count, largest and newest file. Click a colour
+  to see its types, list the files in Search, copy the table as CSV. Read from the search index (engine
+  `nexus_index_kinds`), no disk scan.
+- Motion: every progress bar has a colour gradient with a moving light sweep (a flowing bar when progress is
+  unknown); Drive Atlas bars grow in, Space map boxes fade in,
+  progress grows smoothly, and pages, tabs and sections fade and slide into place. Nothing moves when Windows' animation effects
+  are off.
+- Drive Atlas: each drive shows how full it is, as a meter that turns amber from 75% and red from 90%, with
+  the used and free space.
+- Motion: rows fade in and settle one after another when a list fills (search results, activity, duplicates,
+  cleanup, deleted files and more); rows that only scroll into view stay still.
+- Space map boxes are coloured by what most of each item is (pictures, video, ...), with a legend and a "Mostly" column.
+- **Deleted files** (Forensics → Deleted Files): files deleted for good whose entries are still in an NTFS
+  drive's file table, newest first, with the folder they were in (rebuilt through deleted folders too), size,
+  date and an honest verdict: recoverable, partly recoverable (space reused by other files or reading back
+  blank), erased by the drive (SSD TRIM, detected by sampling the space), overwritten, or cannot recover
+  (compressed, encrypted or split records). **Recover To...** copies files to a folder on another drive only,
+  re-checks that the entry still describes the same file, never overwrites, and refuses a copy that would be
+  all blank. Engine: `undelete.rs` (`nexus_undelete_scan` / `_recover` / `_cancel` / `_progress`); the raw MFT
+  reader is shared through `Mft`.
+- MCP tool `deleted_files` (read-only).
+- **Activity tab ("What changed")**: files created, changed, renamed, moved or deleted on live drives, newest first,
+  with time, folder, size and the old name or folder of renames and moves; filters for period, kind and name; open,
+  show in folder, open in the File Browser, copy path. "Only my files" hides Windows, program, app-data and temporary
+  churn. One event per file close (a download written in pieces is one "new" event). Changes made while the app was
+  closed are replayed with their real times; 30 days are kept next to the index. Engine: `activity.rs`,
+  `apply_changes_logged`, journal timestamps, `nexus_activity`.
+- MCP tool `recent_changes` (read-only): reads the activity the app recorded.
+- **Command palette (Ctrl+K or Ctrl+Shift+P)** on every File Manager tab: type part of a name and press Enter. Over 50
+  File Browser actions with their shortcuts, every tab and Forensics section, Quick Access folders, typed paths
+  (environment variables work; a file opens its folder selected) and "Search all files for ..." for anything else.
+  Matches word starts, initials ("nf"), other words for an action ("trash") and letters in order; recently used
+  actions come first and are remembered in `%LOCALAPPDATA%\Winhance-FS\command-palette.json`. It replaces the old
+  message box that only listed shortcuts.
+
+- **Search inside files** (Search → Inside files): a word index of folders you choose. Text and code, HTML, RTF,
+  Word, Excel, PowerPoint, OpenDocument, EPUB and PDF, plus pictures and scanned PDFs read with Windows' on-device
+  OCR (Windows.Media.Ocr; PDF pages drawn with Windows.Data.Pdf). All words must match, "exact phrases", word
+  prefixes, kind filters, ranked results with the text around the match; open, show in folder, open in the File
+  Browser. Updates read only new and changed files; online-only cloud files are never downloaded. Engine:
+  `search/content.rs` (own index, BM25 ranking; Tantivy was not used because its C code breaks the x86 and ARM64
+  builds), `search/extract.rs`, `search/ocr.rs`, `nexus_content_*`. Command palette: "Search Inside Files".
+- MCP tool `search_file_contents` (read-only): searches the content index the app built; it never builds it, and
+  never runs the PDF reader (PDF and OCR text is stored in the index), so nothing can write to the MCP console.
+- **Memory Cleaner** (Advanced Tools): the live memory map (in use, modified, standby by priority, free,
+  compressed, commit, file cache, kernel pools); Quick Clean, Deep Clean and custom cleaning with seven operations
+  (trim working sets, flush file cache, flush modified list, purge low-priority or all standby, combine identical
+  pages, flush registry cache) reporting memory made available and emptied; automatic cleaning below a threshold;
+  "Find What to Clean" (hung and suspended apps, idle background memory, groups of helpers, stuck services, large
+  lists) with Apply and Apply All; every process (one kernel snapshot) with trim, end, end tree, Efficiency mode, end
+  all not responding, trim all background, restart Explorer; every service with stop, restart and force stop (ends
+  the process of a stuck service only when it runs that service alone and was seen as its process while it ran). Processes
+  Windows needs are never ended. Engine: `IMemoryCleanerService`, `MemoryCleanerService`, `MemoryAdvisor`.
+- MCP tool `memory_status` (read-only): memory map, top programs, hung or suspended programs, stuck services, leak
+  suspects from the recorded history, and the Memory Cleaner's suggestions.
+- **Memory history and leak detection** (plan G3, G4, Z3): every 30 seconds, hidden and silent, the memory, CPU,
+  handles, threads and GPU memory of the programs that hold memory or are growing (growing ones first, so a leak in
+  a small program is caught), plus system memory and kernel pools; 7 days in daily files (about 11 MB a week), held
+  in memory on battery. Leaks are found by measurement: steady straight-line growth with almost no drops for 25
+  minutes or more (memory, handles, or kernel pools for driver leaks); a program in normal use is not flagged.
+  Memory Cleaner > History and Leaks charts any program; the Overview names a leak; one switch turns it off.
+  Engine: `IMemoryHistoryService`, `MemoryHistoryService`, `MemoryHistoryStore`, `LeakDetector`, `GpuMemoryReader`.
+  Growth is judged only on continuous recording (a gap of more than 5 minutes starts a new run).
+- **Memory Cleaner in motion** (plan C15): a live, colourful memory bar whose parts glide to new sizes and grow in
+  when the map is redrawn (Refresh Memory Map), a gradient progress bar for long operations and batches, sections
+  that slide in, memory bars in the process and history lists; nothing moves when Windows' animations are off.
+
+### Changed
+- File Manager tabs are a little narrower so the ninth tab (Activity) fits.
+
 ## [1.9.0] - 2026-11-30
 
 Live index and space: the search index keeps itself up to date, and finding what to clean up gets a space map,

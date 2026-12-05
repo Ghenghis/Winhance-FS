@@ -65,6 +65,21 @@
             MaxWidth="300"
             Effect="{StaticResource LightShadowEffect}">
         <StackPanel>
+            <!-- Memory Cleaner -->
+            <Button Command="{Binding NavigateToMemoryCleanerCommand}"
+                    Style="{StaticResource MenuButtonStyle}"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Left"
+                    Padding="8,8"
+                    Height="40"
+                    Margin="0,1"
+                    AutomationProperties.Name="{loc:Localize AdvancedTools_MenuItem_MemoryCleaner}">
+                <StackPanel Orientation="Horizontal">
+                    <iconPacks:PackIconMaterial Kind="Memory" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <TextBlock Text="{loc:Localize AdvancedTools_MenuItem_MemoryCleaner}" VerticalAlignment="Center" FontSize="14"/>
+                </StackPanel>
+            </Button>
+
             <!-- WIMUtil -->
             <Button Command="{Binding NavigateToWimUtilCommand}"
                     Style="{StaticResource MenuButtonStyle}"

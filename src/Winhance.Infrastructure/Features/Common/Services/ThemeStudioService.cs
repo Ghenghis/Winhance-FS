@@ -108,7 +108,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
                 };
 
                 var json = JsonSerializer.Serialize(settings, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_settingsPath, json);
+                SettingsFile.Save(_settingsPath, json);
             }
             catch (Exception ex)
             {
@@ -126,8 +126,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
                     return;
                 }
 
-                var json = File.ReadAllText(_settingsPath);
-                var settings = JsonSerializer.Deserialize<ThemeStudioSettings>(json);
+                var settings = SettingsFile.Load(_settingsPath, j => JsonSerializer.Deserialize<ThemeStudioSettings>(j), _logService);
 
                 if (settings != null)
                 {

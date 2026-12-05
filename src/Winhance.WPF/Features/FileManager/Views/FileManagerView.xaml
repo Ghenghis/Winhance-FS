@@ -6,20 +6,21 @@
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:views="clr-namespace:Winhance.WPF.Features.FileManager.Views"
   xmlns:commonControls="clr-namespace:Winhance.WPF.Features.Common.Controls"
-  xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:FileManagerViewModel}" mc:Ignorable="d">
+  xmlns:behaviors="clr-namespace:Winhance.WPF.Features.Common.Behaviors"
+  xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:FileManagerViewModel}" mc:Ignorable="d" Loaded="View_Loaded" Unloaded="View_Unloaded">
 
   <UserControl.Resources>
     <Style x:Key="FileManagerTabStyle" TargetType="RadioButton">
       <Setter Property="GroupName" Value="FileManagerTabs" />
       <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Margin" Value="5,0" />
+      <Setter Property="Margin" Value="2,0" />
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
             <Grid>
                 <Border x:Name="Hover" Background="{DynamicResource ButtonHoverBackground}" CornerRadius="5" Opacity="0" />
-                <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2" CornerRadius="5" Padding="15,8">
+                <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2" CornerRadius="5" Padding="10,8">
                   <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
               </Grid>
@@ -123,13 +124,15 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <!-- Tabs are RadioButtons so they are reachable with Tab/arrow keys and announced by screen readers. -->
             <RadioButton Grid.Column="0" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectBrowserTabCommand}" IsChecked="{Binding IsBrowserTabSelected, Mode=TwoWay}" AutomationProperties.Name="File Browser" ToolTip="Dual-pane file browser">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="FolderOpen" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                <TextBlock Text="File Browser" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <iconPacks:PackIconMaterial Kind="FolderOpen" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="File Browser" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
               </StackPanel>
             </RadioButton>
 
@@ -138,68 +141,78 @@
 
             <RadioButton Grid.Column="2" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectSearchTabCommand}" IsChecked="{Binding IsSearchTabSelected, Mode=TwoWay}" AutomationProperties.Name="Search" ToolTip="Find any file or folder by name on whole drives, instantly">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="Magnify" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                <TextBlock Text="Search" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <iconPacks:PackIconMaterial Kind="Magnify" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="Search" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
             <Border Grid.Column="3" Width="1" Height="30" Background="#404040" />
 
-            <RadioButton Grid.Column="4" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectBatchRenameTabCommand}" IsChecked="{Binding IsBatchRenameTabSelected, Mode=TwoWay}" AutomationProperties.Name="Batch Rename" ToolTip="Rename many files with a live preview">
+            <RadioButton Grid.Column="4" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectActivityTabCommand}" IsChecked="{Binding IsActivityTabSelected, Mode=TwoWay}" AutomationProperties.Name="Activity" ToolTip="What changed: files created, changed, renamed, moved or deleted on your drives">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="RenameBox" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                <TextBlock Text="Batch Rename" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <iconPacks:PackIconMaterial Kind="History" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="Activity" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
             <Border Grid.Column="5" Width="1" Height="30" Background="#404040" />
 
-            <RadioButton Grid.Column="6" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectOrganizerTabCommand}" IsChecked="{Binding IsOrganizerTabSelected, Mode=TwoWay}" AutomationProperties.Name="Smart Organizer" ToolTip="Sort a folder's files into category subfolders">
+            <RadioButton Grid.Column="6" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectBatchRenameTabCommand}" IsChecked="{Binding IsBatchRenameTabSelected, Mode=TwoWay}" AutomationProperties.Name="Batch Rename" ToolTip="Rename many files with a live preview">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="FolderStar" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                <TextBlock Text="Smart Organizer" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <iconPacks:PackIconMaterial Kind="RenameBox" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="Batch Rename" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
             <Border Grid.Column="7" Width="1" Height="30" Background="#404040" />
 
-            <RadioButton Grid.Column="8" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectSpaceRecoveryTabCommand}" IsChecked="{Binding IsSpaceRecoveryTabSelected, Mode=TwoWay}" AutomationProperties.Name="Space Recovery" ToolTip="Find temp files, model folders and caches using space">
+            <RadioButton Grid.Column="8" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectOrganizerTabCommand}" IsChecked="{Binding IsOrganizerTabSelected, Mode=TwoWay}" AutomationProperties.Name="Smart Organizer" ToolTip="Sort a folder's files into category subfolders">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="HarddiskPlus" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                <TextBlock Text="Space Recovery" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <iconPacks:PackIconMaterial Kind="FolderStar" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="Smart Organizer" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
             <Border Grid.Column="9" Width="1" Height="30" Background="#404040" />
 
-            <RadioButton Grid.Column="10" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectEnvironmentTabCommand}" IsChecked="{Binding IsEnvironmentTabSelected, Mode=TwoWay}" AutomationProperties.Name="Environment" ToolTip="Diagnose and repair environment variables and PATH">
+            <RadioButton Grid.Column="10" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectSpaceRecoveryTabCommand}" IsChecked="{Binding IsSpaceRecoveryTabSelected, Mode=TwoWay}" AutomationProperties.Name="Space Recovery" ToolTip="Find temp files, model folders and caches using space">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="Stethoscope" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                <TextBlock Text="Environment" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <iconPacks:PackIconMaterial Kind="HarddiskPlus" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="Space Recovery" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
             <Border Grid.Column="11" Width="1" Height="30" Background="#404040" />
 
-            <RadioButton Grid.Column="12" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectDuplicatesTabCommand}" IsChecked="{Binding IsDuplicatesTabSelected, Mode=TwoWay}" AutomationProperties.Name="Duplicates" ToolTip="Find files with identical content and reclaim the space">
+            <RadioButton Grid.Column="12" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectEnvironmentTabCommand}" IsChecked="{Binding IsEnvironmentTabSelected, Mode=TwoWay}" AutomationProperties.Name="Environment" ToolTip="Diagnose and repair environment variables and PATH">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="ContentDuplicate" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                <TextBlock Text="Duplicates" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <iconPacks:PackIconMaterial Kind="Stethoscope" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="Environment" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
             <Border Grid.Column="13" Width="1" Height="30" Background="#404040" />
 
-            <RadioButton Grid.Column="14" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectForensicsTabCommand}" IsChecked="{Binding IsForensicsTabSelected, Mode=TwoWay}" AutomationProperties.Name="Forensics" ToolTip="Hidden streams, encrypted or disguised files, previous versions and Recycle Bin recovery">
+            <RadioButton Grid.Column="14" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectDuplicatesTabCommand}" IsChecked="{Binding IsDuplicatesTabSelected, Mode=TwoWay}" AutomationProperties.Name="Duplicates" ToolTip="Find files with identical content and reclaim the space">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="ShieldSearch" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                <TextBlock Text="Forensics" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <iconPacks:PackIconMaterial Kind="ContentDuplicate" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="Duplicates" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+              </StackPanel>
+            </RadioButton>
+
+            <!-- Separator -->
+            <Border Grid.Column="15" Width="1" Height="30" Background="#404040" />
+
+            <RadioButton Grid.Column="16" Style="{StaticResource FileManagerTabStyle}" Command="{Binding SelectForensicsTabCommand}" IsChecked="{Binding IsForensicsTabSelected, Mode=TwoWay}" AutomationProperties.Name="Forensics" ToolTip="Hidden streams, encrypted or disguised files, previous versions and Recycle Bin recovery">
+              <StackPanel Orientation="Horizontal">
+                <iconPacks:PackIconMaterial Kind="ShieldSearch" Width="18" Height="18" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="Forensics" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
               </StackPanel>
             </RadioButton>
           </Grid>
@@ -207,7 +220,7 @@
 
         <!-- Content Area -->
         <Border Margin="10,65,10,10" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="10">
-          <ContentControl Content="{Binding CurrentView}">
+          <ContentControl Content="{Binding CurrentView}" behaviors:MotionBehaviors.SlideInOnChange="True">
             <ContentControl.Resources>
               <DataTemplate DataType="{x:Type viewModels:DualPaneBrowserViewModel}">
                 <views:DualPaneBrowserView />
@@ -233,6 +246,9 @@
               <DataTemplate DataType="{x:Type viewModels:FastSearchViewModel}">
                 <views:FastSearchView />
               </DataTemplate>
+              <DataTemplate DataType="{x:Type viewModels:ActivityViewModel}">
+                <views:ActivityView />
+              </DataTemplate>
             </ContentControl.Resources>
           </ContentControl>
         </Border>
@@ -246,5 +262,77 @@
         </Border>
       </Grid>
     </Border>
+
+    <!-- Command palette (Ctrl+K): type part of any action, folder or path; Enter runs it, Esc closes. -->
+    <Grid x:Name="PaletteOverlay" DataContext="{Binding CommandPalette}" Panel.ZIndex="1000" Visibility="{Binding IsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+      <Border Background="#99000000" CornerRadius="10" MouseLeftButtonDown="PaletteBackdrop_MouseLeftButtonDown" />
+      <Border Width="680" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,60,0,0" Padding="12" CornerRadius="10" Background="{DynamicResource MainContainerBorderBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5" />
+        </Border.Effect>
+        <StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <iconPacks:PackIconMaterial Kind="Magnify" Width="20" Height="20" VerticalAlignment="Center" Margin="4,0,8,0" Foreground="{DynamicResource SubTextColor}" />
+            <TextBox x:Name="PaletteBox" Grid.Column="1" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" FontSize="16" Height="36" VerticalContentAlignment="Center" AutomationProperties.Name="Command palette" AutomationProperties.HelpText="Type an action, a folder or a path" PreviewKeyDown="PaletteBox_PreviewKeyDown" />
+          </Grid>
+          <ListView x:Name="PaletteList" Margin="0,10,0,0" MaxHeight="440" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Focusable="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Matching actions" SelectionChanged="PaletteList_SelectionChanged" PreviewMouseLeftButtonUp="PaletteList_PreviewMouseLeftButtonUp">
+            <ListView.ItemContainerStyle>
+              <Style TargetType="ListViewItem">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListViewItem">
+                      <Grid>
+                        <Border x:Name="Hover" Background="{DynamicResource ButtonHoverBackground}" CornerRadius="6" Opacity="0" />
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" CornerRadius="6" Padding="8,4">
+                          <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                        </Border>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                          <Setter TargetName="Hover" Property="Opacity" Value="0.4" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                          <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                          <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                          <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                        </Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
+              </Style>
+            </ListView.ItemContainerStyle>
+            <ListView.ItemTemplate>
+              <DataTemplate>
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" FontSize="14" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Detail}" FontSize="11" TextTrimming="CharacterEllipsis" Opacity="0.75" Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding Group}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.75" />
+                  <Border Grid.Column="2" Margin="10,0,0,0" Padding="6,1" CornerRadius="4" BorderThickness="1" Opacity="0.75" BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListViewItem}}" VerticalAlignment="Center" Visibility="{Binding HasShortcut, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="{Binding Shortcut}" FontSize="11" />
+                  </Border>
+                </Grid>
+              </DataTemplate>
+            </ListView.ItemTemplate>
+          </ListView>
+          <TextBlock Margin="4,8,0,0" Text="{Binding Hint}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
+        </StackPanel>
+      </Border>
+    </Grid>
   </Grid>
 </UserControl>

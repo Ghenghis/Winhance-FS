@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.Common.Models;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.WPF.Features.Common.Services
 {
@@ -69,14 +70,6 @@ namespace Winhance.WPF.Features.Common.Services
                     return new Dictionary<string, object>();
                 }
 
-                string json = await File.ReadAllTextAsync(filePath);
-
-                if (string.IsNullOrEmpty(json))
-                {
-                    _logService.Log(LogLevel.Warning, "Preferences file exists but is empty");
-                    return new Dictionary<string, object>();
-                }
-
                 var settings = new JsonSerializerSettings
                 {
                     NullValueHandling = NullValueHandling.Include,
@@ -84,7 +77,8 @@ namespace Winhance.WPF.Features.Common.Services
                     ReferenceLoopHandling = ReferenceLoopHandling.Ignore
                 };
 
-                var preferences = JsonConvert.DeserializeObject<Dictionary<string, object>>(json, settings);
+                // A damaged file is set aside and the last good copy used (plan B13).
+                var preferences = SettingsFile.Load(filePath, j => JsonConvert.DeserializeObject<Dictionary<string, object>>(j, settings), _logService);
 
                 if (preferences != null)
                 {
@@ -131,7 +125,7 @@ namespace Winhance.WPF.Features.Common.Services
                     Directory.CreateDirectory(directory);
                 }
 
-                await File.WriteAllTextAsync(filePath, json);
+                await SettingsFile.SaveAsync(filePath, json);
 
                 if (File.Exists(filePath))
                 {

@@ -48,6 +48,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private bool _isSearchTabSelected;
 
         [ObservableProperty]
+        private bool _isActivityTabSelected;
+
+        [ObservableProperty]
         private string _searchText = string.Empty;
 
         [ObservableProperty]
@@ -74,6 +77,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public ForensicsViewModel? ForensicsViewModel { get; private set; }
 
         public FastSearchViewModel? FastSearchViewModel { get; private set; }
+
+        public ActivityViewModel? ActivityViewModel { get; private set; }
 
         public TabContainerViewModel? TabContainerViewModel { get; private set; }
 
@@ -104,6 +109,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private void InitializeViewModels()
         {
             BrowserViewModel = new DualPaneBrowserViewModel(_fileManagerService, _serviceProvider);
+            BrowserViewModel.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(DualPaneBrowserViewModel.LeftPanePath) or nameof(DualPaneBrowserViewModel.RightPanePath)
+                    or nameof(DualPaneBrowserViewModel.IsLeftPaneActive))
+                {
+                    BrowserMoves++;
+                }
+            };
             BatchRenameViewModel = new BatchRenameViewModel(_batchRenameService);
             OrganizerViewModel = new OrganizerViewModel(_organizerService);
             SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService)
@@ -116,16 +129,45 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     _nexusIndexer,
                     _serviceProvider?.GetService<IFileTransferService>(),
                     _serviceProvider?.GetService<IFileUndoService>()),
+                Atlas = new DriveAtlasViewModel(_nexusIndexer)
+                {
+                    ShowInSearch = query =>
+                    {
+                        if (FastSearchViewModel != null)
+                        {
+                            ShowTab(FastSearchViewModel);
+                            FastSearchViewModel.IsContentMode = false;
+                            FastSearchViewModel.Query = query;
+                        }
+                    },
+                },
             };
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
             DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>());
-            ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>());
-            FastSearchViewModel = new FastSearchViewModel(_nexusIndexer);
+            ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>());
+            FastSearchViewModel = new FastSearchViewModel(_nexusIndexer)
+            {
+                Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>()),
+            };
+            FastSearchViewModel.Content.OpenInBrowser = folder =>
+            {
+                ShowTab(BrowserViewModel);
+                OnTabNavigationRequested(this, folder);
+            };
+            ActivityViewModel = new ActivityViewModel(_nexusIndexer, autoRefresh: true)
+            {
+                OpenInBrowser = folder =>
+                {
+                    ShowTab(BrowserViewModel);
+                    OnTabNavigationRequested(this, folder);
+                },
+            };
             TabContainerViewModel = _serviceProvider?.GetRequiredService<TabContainerViewModel>() ?? new TabContainerViewModel();
             SearchResultsViewModel = _serviceProvider?.GetRequiredService<SearchResultsViewModel>() ?? new SearchResultsViewModel();
 
             // Wire up tab navigation to browser
             TabContainerViewModel.TabNavigationRequested += OnTabNavigationRequested;
+            BrowserViewModel.CommandPaletteRequested += (_, _) => CommandPalette.Open();
 
             CurrentView = BrowserViewModel;
         }
@@ -151,6 +193,26 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             IsDuplicatesTabSelected = ReferenceEquals(view, DuplicateFinderViewModel);
             IsForensicsTabSelected = ReferenceEquals(view, ForensicsViewModel);
             IsSearchTabSelected = ReferenceEquals(view, FastSearchViewModel);
+            IsActivityTabSelected = ReferenceEquals(view, ActivityViewModel);
+            if (ActivityViewModel != null)
+            {
+                ActivityViewModel.IsActive = _onScreen && ReferenceEquals(view, ActivityViewModel);
+            }
+        }
+
+        private bool _onScreen = true;
+
+        /// <summary>
+        /// The File Manager view was shown or hidden (set by the view). Activity refreshes itself only while its tab
+        /// is on screen; this view model lives for the whole session, so leaving the File Manager must stop it.
+        /// </summary>
+        public void SetOnScreen(bool onScreen)
+        {
+            _onScreen = onScreen;
+            if (ActivityViewModel != null)
+            {
+                ActivityViewModel.IsActive = onScreen && IsActivityTabSelected;
+            }
         }
 
         [RelayCommand]
@@ -177,6 +239,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private void SelectSearchTab() => ShowTab(FastSearchViewModel);
 
+        [RelayCommand]
+        private void SelectActivityTab() => ShowTab(ActivityViewModel);
+
         // The tab headers are RadioButtons bound TwoWay to these flags, so selecting a tab by keyboard,
         // screen reader or UI Automation (which sets IsChecked without a click) also switches the view.
         partial void OnIsBrowserTabSelectedChanged(bool value) => ShowIfSelected(value, BrowserViewModel);
@@ -194,6 +259,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         partial void OnIsForensicsTabSelectedChanged(bool value) => ShowIfSelected(value, ForensicsViewModel);
 
         partial void OnIsSearchTabSelectedChanged(bool value) => ShowIfSelected(value, FastSearchViewModel);
+
+        partial void OnIsActivityTabSelectedChanged(bool value) => ShowIfSelected(value, ActivityViewModel);
 
         private void ShowIfSelected(bool selected, object? view)
         {
@@ -241,7 +308,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
                 else if (IsSearchTabSelected && FastSearchViewModel != null)
                 {
-                    await FastSearchViewModel.SearchNowCommand.ExecuteAsync(null);
+                    if (FastSearchViewModel.IsContentMode && FastSearchViewModel.Content != null)
+                    {
+                        await FastSearchViewModel.Content.SearchNowCommand.ExecuteAsync(null);
+                    }
+                    else
+                    {
+                        await FastSearchViewModel.SearchNowCommand.ExecuteAsync(null);
+                    }
+                }
+                else if (IsActivityTabSelected && ActivityViewModel != null)
+                {
+                    await ActivityViewModel.RefreshAsync(force: true);
                 }
 
                 StatusMessage = "Ready";
@@ -272,7 +350,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                           "Ctrl+F - Search\n" +
                           "Ctrl+T - New Tab\n" +
                           "Ctrl+W - Close Tab\n" +
-                          "Tab - Switch Panel";
+                          "Tab - Switch Panel\n" +
+                          "Ctrl+K - Command palette: type any action, folder or path";
 
             System.Windows.MessageBox.Show(
                 helpText,

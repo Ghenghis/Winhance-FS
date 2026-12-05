@@ -229,6 +229,8 @@ namespace Winhance.WPF
                 try
                 {
                     _host?.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>()?.StopLiveUpdates();
+                    // Writes memory history samples held in memory (on battery) before the app closes.
+                    _host?.Services.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>()?.Stop();
                 }
                 catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
                 {
@@ -513,6 +515,9 @@ namespace Winhance.WPF
             mainWindow.Show();
             LogStartupMessage("Main window shown");
 
+            // Background jobs (index checks and updates) start now, where the status strip can show them (plan C11).
+            _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>()?.MarkAppShown();
+
             // A global hotkey (Ctrl+Alt+Space, or a fallback) opens quick file-name search from any app.
             _quickSearchHotkey = Features.FileManager.Services.QuickSearchHotkey.Register(
                 mainWindow,
@@ -521,6 +526,16 @@ namespace Winhance.WPF
                         _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>(),
                         _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.ISavedSearchStore>())),
                 _host.Services.GetService<ILogService>());
+
+            // Automatic memory cleaning (when the user turned it on) runs while the app is open, page or not.
+            try
+            {
+                _host.Services.GetService<Features.AdvancedTools.ViewModels.MemoryCleanerViewModel>()?.StartBackground();
+            }
+            catch (Exception ex)
+            {
+                LogStartupMessage($"Memory Cleaner background start failed: {ex.Message}");
+            }
         }
 
         private static void CloseLoadingWindow(LoadingWindow? loadingWindow)

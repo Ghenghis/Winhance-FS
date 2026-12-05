@@ -10,11 +10,11 @@ use crate::{NexusError, Result};
 use rayon::prelude::*;
 use std::sync::atomic::Ordering;
 
-const MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
-const FIRST_USER_RECORD: u64 = 16;
+pub(crate) const MASK: u64 = 0x0000_FFFF_FFFF_FFFF;
+pub(crate) const FIRST_USER_RECORD: u64 = 16;
 const ATTR_DIRECTORY: u32 = 0x10;
 const CHUNK: usize = 16 * 1024 * 1024;
-const FILETIME_UNIX_DIFF: i64 = 11_644_473_600;
+pub(crate) const FILETIME_UNIX_DIFF: i64 = 11_644_473_600;
 
 /// Geometry from the NTFS boot sector.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,26 +93,34 @@ pub struct Parsed {
     pub runs: Vec<(u64, u64)>,
 }
 
-fn u16_at(b: &[u8], o: usize) -> Option<u16> {
+pub(crate) fn u16_at(b: &[u8], o: usize) -> Option<u16> {
     b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]))
 }
 
-fn u32_at(b: &[u8], o: usize) -> Option<u32> {
+pub(crate) fn u32_at(b: &[u8], o: usize) -> Option<u32> {
     b.get(o..o + 4)
         .map(|s| u32::from_le_bytes(s.try_into().unwrap()))
 }
 
-fn u64_at(b: &[u8], o: usize) -> Option<u64> {
+pub(crate) fn u64_at(b: &[u8], o: usize) -> Option<u64> {
     b.get(o..o + 8)
         .map(|s| u64::from_le_bytes(s.try_into().unwrap()))
 }
 
-fn filetime_to_unix(ft: u64) -> i64 {
+pub(crate) fn filetime_to_unix(ft: u64) -> i64 {
     (ft / 10_000_000) as i64 - FILETIME_UNIX_DIFF
 }
 
 /// Decodes a non-resident attribute's run list into (lcn, cluster count) extents. Sparse runs are skipped.
-pub fn decode_runs(mut data: &[u8]) -> Vec<(u64, u64)> {
+pub fn decode_runs(data: &[u8]) -> Vec<(u64, u64)> {
+    decode_runs_sparse(data)
+        .into_iter()
+        .filter_map(|(lcn, n)| lcn.map(|l| (l, n)))
+        .collect()
+}
+
+/// Decodes a run list keeping sparse runs as `(None, cluster count)`, so positions in the file are preserved.
+pub fn decode_runs_sparse(mut data: &[u8]) -> Vec<(Option<u64>, u64)> {
     let mut runs = Vec::new();
     let mut lcn: i64 = 0;
     while let Some(&header) = data.first() {
@@ -139,7 +147,9 @@ pub fn decode_runs(mut data: &[u8]) -> Vec<(u64, u64)> {
             if lcn < 0 {
                 break;
             }
-            runs.push((lcn as u64, length));
+            runs.push((Some(lcn as u64), length));
+        } else {
+            runs.push((None, length));
         }
         data = &data[1 + len_size + off_size..];
     }
@@ -211,7 +221,7 @@ pub fn parse_record(rec: &[u8], keep_runs: bool) -> Option<Parsed> {
 }
 
 #[cfg(windows)]
-fn open_volume(root: &str) -> Result<std::fs::File> {
+pub(crate) fn open_volume(root: &str) -> Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
         .read(true)
@@ -225,7 +235,7 @@ fn open_volume(root: &str) -> Result<std::fs::File> {
 }
 
 #[cfg(windows)]
-fn read_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> Result<()> {
+pub(crate) fn read_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> Result<()> {
     use std::os::windows::fs::FileExt;
     let mut done = 0;
     while done < buf.len() {
@@ -238,99 +248,165 @@ fn read_at(file: &std::fs::File, buf: &mut [u8], offset: u64) -> Result<()> {
     Ok(())
 }
 
+/// An open volume and the location of its Master File Table.
+#[cfg(windows)]
+pub(crate) struct Mft {
+    pub file: std::fs::File,
+    pub geo: Geometry,
+    /// Extents of the MFT: (lcn, clusters).
+    pub runs: Vec<(u64, u64)>,
+    pub total_bytes: u64,
+}
+
+#[cfg(windows)]
+impl Mft {
+    /// Opens the volume `root` (e.g. `C:\`) and locates its MFT from record 0.
+    pub fn open(root: &str) -> Result<Mft> {
+        let file = open_volume(root)?;
+        let mut boot = vec![0u8; 4096];
+        read_at(&file, &mut boot, 0)?;
+        let geo = parse_boot(&boot)?;
+        let rs = geo.record_size;
+        // Record 0 describes the MFT's own extents. Read a whole cluster so the read stays aligned.
+        let mut first = vec![0u8; (rs as u64).max(geo.bytes_per_cluster) as usize];
+        read_at(&file, &mut first, geo.mft_lcn * geo.bytes_per_cluster)?;
+        let mut rec0 = first[..rs].to_vec();
+        if !apply_fixups(&mut rec0) {
+            return Err(NexusError::Windows(
+                "the drive table header is damaged".into(),
+            ));
+        }
+        let mft = parse_record(&rec0, true)
+            .ok_or_else(|| NexusError::Windows("$MFT record not in use".into()))?;
+        let total_bytes = mft.size.unwrap_or(0);
+        let run_bytes: u64 = mft.runs.iter().map(|r| r.1 * geo.bytes_per_cluster).sum();
+        if total_bytes == 0 || run_bytes < total_bytes {
+            return Err(NexusError::Windows(
+                "the drive table is split across an attribute list".into(),
+            ));
+        }
+        Ok(Mft {
+            file,
+            geo,
+            runs: mft.runs,
+            total_bytes,
+        })
+    }
+
+    pub fn total_records(&self) -> u64 {
+        self.total_bytes / self.geo.record_size as u64
+    }
+
+    /// Reads one record with its fixups applied. None when it is past the end, torn, or not a FILE record.
+    pub fn read_record(&self, number: u64) -> Result<Option<Vec<u8>>> {
+        let rs = self.geo.record_size as u64;
+        let bpc = self.geo.bytes_per_cluster;
+        if number >= self.total_records() {
+            return Ok(None);
+        }
+        let mut offset = number * rs;
+        for &(lcn, clusters) in &self.runs {
+            let len = clusters * bpc;
+            if offset < len {
+                // Volume reads must be sector aligned: read the whole cluster(s) holding the record.
+                let start = lcn * bpc + offset;
+                let aligned = start - start % bpc;
+                let span = (start + rs - aligned).div_ceil(bpc) * bpc;
+                let mut buf = vec![0u8; span as usize];
+                read_at(&self.file, &mut buf, aligned)?;
+                let from = (start - aligned) as usize;
+                let mut rec = buf[from..from + rs as usize].to_vec();
+                return Ok(apply_fixups(&mut rec).then_some(rec));
+            }
+            offset -= len;
+        }
+        Ok(None)
+    }
+
+    /// Streams the whole MFT in large chunks: `f(first record number, raw records)`. Fixups are not applied.
+    pub fn for_each_chunk(
+        &self,
+        ctrl: &BuildControl,
+        mut f: impl FnMut(u64, &mut [u8]),
+    ) -> Result<()> {
+        let rs = self.geo.record_size;
+        let bpc = self.geo.bytes_per_cluster;
+        let mut buf = vec![0u8; CHUNK];
+        let mut frn: u64 = 0;
+        let mut remaining = self.total_bytes;
+        'runs: for &(lcn, clusters) in &self.runs {
+            let mut pos = lcn * bpc;
+            let mut left = (clusters * bpc).min(remaining);
+            while left > 0 {
+                if ctrl.cancel.load(Ordering::Relaxed) {
+                    return Err(NexusError::Index("Cancelled".into()));
+                }
+                let n = left.min(CHUNK as u64) as usize; // capped first: on 32-bit, 4 GiB as usize is 0
+                let n = n - n % rs;
+                if n == 0 {
+                    break;
+                }
+                read_at(&self.file, &mut buf[..n], pos)?;
+                f(frn, &mut buf[..n]);
+                frn += (n / rs) as u64;
+                pos += n as u64;
+                left -= n as u64;
+                remaining -= n as u64;
+                if remaining == 0 {
+                    break 'runs;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Reads every in-use record of the volume `root` (e.g. `C:\`).
 #[cfg(windows)]
 pub fn read_volume(root: &str, ctrl: &BuildControl) -> Result<Vec<Raw>> {
-    let file = open_volume(root)?;
-    let mut boot = vec![0u8; 4096];
-    read_at(&file, &mut boot, 0)?;
-    let geo = parse_boot(&boot)?;
-    let rs = geo.record_size;
-
-    // Record 0 describes the MFT's own extents. Read a whole cluster so the read stays aligned.
-    let mut first = vec![0u8; (rs as u64).max(geo.bytes_per_cluster) as usize];
-    read_at(&file, &mut first, geo.mft_lcn * geo.bytes_per_cluster)?;
-    let mut rec0 = first[..rs].to_vec();
-    if !apply_fixups(&mut rec0) {
-        return Err(NexusError::Windows(
-            "the drive table header is damaged".into(),
-        ));
-    }
-    let mft = parse_record(&rec0, true)
-        .ok_or_else(|| NexusError::Windows("$MFT record not in use".into()))?;
-    let total_bytes = mft.size.unwrap_or(0);
-    let run_bytes: u64 = mft.runs.iter().map(|r| r.1 * geo.bytes_per_cluster).sum();
-    if total_bytes == 0 || run_bytes < total_bytes {
-        return Err(NexusError::Windows(
-            "the drive table is split across an attribute list".into(),
-        ));
-    }
-
-    let total_records = (total_bytes / rs as u64) as usize;
+    let mft = Mft::open(root)?;
+    let total_records = mft.total_records() as usize;
+    let rs = mft.geo.record_size;
     let mut info: Vec<(u32, i64)> = vec![(0, i64::MIN); total_records];
     let mut sizes: Vec<u64> = vec![0; total_records];
     let mut dirs: Vec<bool> = vec![false; total_records];
     let mut names: Vec<(u64, u64, String)> = Vec::with_capacity(total_records);
 
-    let mut buf = vec![0u8; CHUNK];
-    let mut frn: u64 = 0;
-    let mut remaining = total_bytes;
-    'runs: for &(lcn, clusters) in &mft.runs {
-        let mut pos = lcn * geo.bytes_per_cluster;
-        let mut left = (clusters * geo.bytes_per_cluster).min(remaining);
-        while left > 0 {
-            if ctrl.cancel.load(Ordering::Relaxed) {
-                return Err(NexusError::Index("Cancelled".into()));
+    mft.for_each_chunk(ctrl, |start, buf| {
+        let parsed: Vec<(u64, Parsed)> = buf
+            .par_chunks_mut(rs)
+            .enumerate()
+            .filter_map(|(i, rec)| {
+                let id = start + i as u64;
+                if id < FIRST_USER_RECORD && id != 5 {
+                    return None;
+                }
+                if !apply_fixups(rec) {
+                    return None;
+                }
+                parse_record(rec, false).map(|p| (id, p))
+            })
+            .collect();
+        for (id, p) in parsed {
+            let owner = if p.base != 0 { p.base } else { id } as usize;
+            if owner >= total_records {
+                continue;
             }
-            let n = (left as usize).min(CHUNK);
-            let n = n - n % rs;
-            if n == 0 {
-                break;
-            }
-            read_at(&file, &mut buf[..n], pos)?;
-            let start = frn;
-            let parsed: Vec<(u64, Parsed)> = buf[..n]
-                .par_chunks_mut(rs)
-                .enumerate()
-                .filter_map(|(i, rec)| {
-                    let id = start + i as u64;
-                    if id < FIRST_USER_RECORD && id != 5 {
-                        return None;
-                    }
-                    if !apply_fixups(rec) {
-                        return None;
-                    }
-                    parse_record(rec, false).map(|p| (id, p))
-                })
-                .collect();
-            for (id, p) in parsed {
-                let owner = if p.base != 0 { p.base } else { id } as usize;
-                if owner >= total_records {
-                    continue;
-                }
-                if p.base == 0 {
-                    dirs[owner] = p.is_dir;
-                    if let Some(i) = p.info {
-                        info[owner] = i;
-                    }
-                }
-                if let Some(s) = p.size {
-                    sizes[owner] = s;
-                }
-                for (parent, name) in p.names {
-                    names.push((owner as u64, parent, name));
+            if p.base == 0 {
+                dirs[owner] = p.is_dir;
+                if let Some(i) = p.info {
+                    info[owner] = i;
                 }
             }
-            frn += (n / rs) as u64;
-            pos += n as u64;
-            left -= n as u64;
-            remaining -= n as u64;
-            ctrl.progress.store(names.len() as u64, Ordering::Relaxed);
-            if remaining == 0 {
-                break 'runs;
+            if let Some(s) = p.size {
+                sizes[owner] = s;
+            }
+            for (parent, name) in p.names {
+                names.push((owner as u64, parent, name));
             }
         }
-    }
+        ctrl.progress.store(names.len() as u64, Ordering::Relaxed);
+    })?;
 
     Ok(names
         .into_iter()

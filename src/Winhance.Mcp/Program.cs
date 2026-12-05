@@ -4,7 +4,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using Winhance.Core.Features.Common.Interfaces;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.AdvancedTools.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.Mcp;
 
@@ -32,8 +34,9 @@ if (args.Any(a => a is "--help" or "-h" or "/?" or "--config") || !Console.IsInp
         Windsurf, Cursor...) search your drives instantly and inspect files with Winhance-FS's tools. It never
         changes, moves or deletes your files.
 
-        Tools: search_files, largest_files, search_index_status, build_search_index, find_duplicates,
-               hidden_streams, check_file_contents, previous_versions, recycle_bin
+        Tools: search_files, search_file_contents, recent_changes, largest_files, folder_sizes,
+               search_index_status, build_search_index, find_duplicates, hidden_streams, check_file_contents,
+               previous_versions, recycle_bin, deleted_files, memory_status
 
         Add it to your client's MCP configuration (for Claude Desktop: Settings > Developer > Edit Config):
 
@@ -56,7 +59,10 @@ builder.Services.AddSingleton<ILogService, StderrLog>();
 builder.Services.AddSingleton<INexusIndexerService>(sp => new NexusIndexerService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<IDuplicateFinderService>(sp => new DuplicateFinderService(sp.GetRequiredService<ILogService>()));
 builder.Services.AddSingleton<IForensicsService>(sp => new ForensicsService(sp.GetService<ILogService>()));
+builder.Services.AddSingleton<IDeletedFileService>(sp => new DeletedFileService(sp.GetService<ILogService>()));
+builder.Services.AddSingleton<IContentSearchService>(sp => new ContentSearchService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<SearchIndexHolder>();
+builder.Services.AddSingleton<IMemoryCleanerService, MemoryCleanerService>();
 
 builder.Services
     .AddMcpServer(o =>
@@ -68,14 +74,21 @@ builder.Services
             "Results can include file names, paths, hashes, original paths of deleted items and download source URLs " +
             "(from Zone.Identifier markers). " +
             "Use search_files to find files or folders by name on whole drives in milliseconds (it uses the index built by the " +
-            "Winhance-FS app). Use largest_files to see what uses disk space. find_duplicates compares content (SHA-256). " +
-            "hidden_streams, check_file_contents, previous_versions and recycle_bin are forensic checks: hidden NTFS data and " +
-            "download markers, disguised or encrypted (ransomware-like) files, Windows snapshot copies, and deleted items. " +
+            "Winhance-FS app). search_file_contents finds files by the words inside them (documents, PDFs, code, and pictures or scans read " +
+            "with on-device OCR) in the folders the user indexed in the app. recent_changes lists files created, changed, renamed, moved or deleted recently on live drives. " +
+            "Use largest_files to see what uses disk space. find_duplicates compares content (SHA-256). " +
+            "hidden_streams, check_file_contents, previous_versions, recycle_bin and deleted_files are forensic checks: hidden NTFS data and " +
+            "download markers, disguised or encrypted (ransomware-like) files, Windows snapshot copies, the Recycle Bin, and " +
+            "deleted files still in a drive's file table. " +
+            "memory_status shows how memory is used, the programs using the most, hung or suspended programs, stuck services and " +
+            "what the Memory Cleaner in Winhance-FS suggests cleaning (it changes nothing; the user cleans in the app). " +
             "Paths are Windows paths such as C:\\Users\\Name\\Documents.";
     })
     .WithStdioServerTransport()
     .WithTools<SearchTools>()
-    .WithTools<InspectionTools>();
+    .WithTools<InspectionTools>()
+    .WithTools<ContentTools>()
+    .WithTools<SystemTools>();
 
 await builder.Build().RunAsync();
 return 0;

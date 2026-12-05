@@ -29,6 +29,28 @@ public partial class FastSearchViewModel : ObservableObject
     [ObservableProperty]
     private string _query = string.Empty;
 
+    /// <summary>"Inside files" is shown instead of the file-name search.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNameMode))]
+    private bool _isContentMode;
+
+    /// <summary>Search inside files (set by the File Manager).</summary>
+    public ContentSearchViewModel? Content { get; set; }
+
+    public bool IsNameMode
+    {
+        get => !IsContentMode;
+        set => IsContentMode = !value;
+    }
+
+    partial void OnIsContentModeChanged(bool value)
+    {
+        if (value)
+        {
+            _ = Content?.LoadAsync();
+        }
+    }
+
     [ObservableProperty]
     private FastSearchRow? _selectedResult;
 
@@ -79,6 +101,19 @@ public partial class FastSearchViewModel : ObservableObject
         else
         {
             _engine.LiveStatusChanged += (_, _) => OnUi(() => LiveSummary = DescribeLive(_engine.GetLiveStatus()));
+
+            // 2.0: an index loaded or rebuilt in the background (start-up check, repair) shows up here by itself.
+            _engine.IndexChanged += (_, _) => OnUi(() =>
+            {
+                if (_loadStarted && !IsBuilding && _engine.Current is { } current)
+                {
+                    ShowIndex(current);
+                    if (StatusMessage.StartsWith("The saved", StringComparison.Ordinal))
+                    {
+                        StatusMessage = "Ready. Type to search.";
+                    }
+                }
+            });
         }
     }
 
@@ -167,7 +202,7 @@ public partial class FastSearchViewModel : ObservableObject
             }
             else
             {
-                StatusMessage = "The saved index could not be read. Click Build Index to make a new one.";
+                StatusMessage = _engine.RepairNote ?? "The saved index could not be read. Click Build Index to make a new one.";
             }
         }
         catch (Exception ex)

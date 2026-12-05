@@ -142,6 +142,29 @@ Review follow-up (PR #3, user-authorized): `DualPaneBrowserViewModel.cs` only fi
 (overlapping tab switches), `DualPaneBrowserViewModel.Browsing.cs` saves the session when the active pane changes,
 and `Services/QuickSearchHotkey.cs` drops the quick-search window after Alt+F4 so the hotkey opens a new one.
 
+### 2026-11-30 — Claude Code: 2.0.0 deleted files (user-authorized, branch `claude/v2.0.0`)
+
+WPF edits, please pull before editing these files:
+- New `ViewModels/ForensicsViewModel.Deleted.cs` (Deleted Files section, `DeletedRow`); `ForensicsViewModel.cs`
+  takes an optional `IDeletedFileService` (wired in `FileManagerViewModel.cs`).
+- `Views/ForensicsView.xaml`: fifth section tab "Deleted Files" and its panel.
+- New `ViewModels/ActivityViewModel.cs` and `Views/ActivityView.xaml(.cs)` (Activity tab). `FileManagerViewModel.cs`:
+  `ActivityViewModel`, `IsActivityTabSelected`, `SelectActivityTabCommand`; the tab's `IsActive` drives its refresh.
+- `Views/FileManagerView.xaml`: Activity tab after Search (header columns renumbered); `FileManagerTabStyle` margin
+  2 and padding 10,8, tab labels 13 px and icons 18 px so nine tabs fit.
+- Command palette: new `ViewModels/CommandPaletteViewModel.cs` and `ViewModels/FileManagerViewModel.Palette.cs`;
+  `FileManagerView.xaml(.cs)` gains the palette overlay and a window-level Ctrl+K / Ctrl+Shift+P handler (Loaded /
+  Unloaded). `DualPaneBrowserViewModel.ShowCommandPalette` now raises `CommandPaletteRequested` instead of showing a
+  message box. `ForensicsViewModel.ShowSection(name)` selects one section. Help text lists Ctrl+K.
+- Search inside files: new `ViewModels/ContentSearchViewModel.cs` and `Views/ContentSearchView.xaml(.cs)`.
+  `FastSearchViewModel.cs`: `IsContentMode` / `IsNameMode` and `Content`; `FastSearchView.xaml`: "File names | Inside
+  files" switch (`ModeStyle`) above the existing panel, which is now inside a Grid shown in name mode.
+  `FileManagerViewModel.cs` creates `Content` (with `IContentSearchService`); `FileManagerViewModel.Palette.cs` adds
+  "Search Inside Files".
+- Memory Cleaner (outside the File Manager): new `Features/AdvancedTools/ViewModels/MemoryCleanerViewModel.cs` and
+  `Views/MemoryCleanerView.xaml(.cs)`; Advanced Tools menu item and `NavigateToMemoryCleanerCommand`; route
+  "MemoryCleaner" and DI in `Features/Common/Extensions/DI`; `AdvancedTools_MenuItem_MemoryCleaner` in en.json.
+
 ### 2026-11-30 — Claude Code: 1.9.0 (user-authorized, branch `claude/v1.9.0`)
 
 WPF edits, please pull before editing these files:
@@ -156,6 +179,63 @@ WPF edits, please pull before editing these files:
 - Duplicates: `UseIndex` option (`DuplicateFinderViewModel.cs`, `DuplicateFinderView.xaml`).
 - Search tab: `LiveSummary` line (`FastSearchViewModel.cs`, `FastSearchView.xaml`).
 - `Winhance.WPF.csproj` exposes internals to `Winhance.Tests`.
+
+### 2026-12-05: destructive-action audit (Claude Code, user-authorized edits in WPF)
+- `DualPaneBrowserViewModel.cs`: `DeleteAsync` names the items, and asks for a permanent delete on drives without
+  a Recycle Bin (`DeleteQuestion`, `DeletePermanently`, uses `RecycleBinInfo.Available`).
+- `CleanupViewModel.cs`, `DuplicateFinderViewModel.cs`: the confirmation lists the first eight paths.
+- `ForensicsViewModel.Deleted.cs`: the scan status mentions erased files only when there are some.
+- `WIMUtilViewModel.cs`: `StartIsoExtraction` asks before emptying a working folder that has files.
+- `Localization/en.json`: new keys `Dialog_DeleteWim`, `Dialog_DeleteEsd`, `Dialog_ReplaceWorkingFolder`,
+  `WIMUtil_Msg_DeleteWimConfirm`, `WIMUtil_Msg_DeleteEsdConfirm`, `WIMUtil_Msg_ReplaceWorkingFolderConfirm`;
+  the two `WIMUtil_Msg_ConvertConfirm_*` texts say the source image is deleted. Other languages fall back to English.
+
+### 2026-12-05: Drive Atlas (Claude Code, user-authorized edits in WPF)
+- New `ViewModels/DriveAtlasViewModel.cs` (`AtlasDrive`, `AtlasKind`, `AtlasType`), `Views/DriveAtlasView.xaml(.cs)`,
+  `Controls/ProportionPanel.cs` (bar segments sized by an attached `Weight`).
+- `SpaceRecoveryViewModel.cs`: fourth section `ShowAtlas` / `Atlas`; `SpaceRecoveryView.xaml`: its radio button and view.
+- `FileManagerViewModel.cs`: creates the atlas and lets it open a name search (`ShowInSearch`).
+- `INexusIndexerService.GetKindsAsync` and the `NexusKind*` records are new (Core interface change).
+- `Common/Extensions/DI/FileManagerServicesExtensions.cs`: `ContentAutoUpdater` hosted service (content index
+  updates itself).
+
+### 2026-12-05: motion (Claude Code, user-authorized)
+- New `Features/Common/Resources/Styles/MotionStyles.xaml` (implicit ProgressBar style), merged in `App.xaml`;
+  `StandardProgressBar` is now BasedOn it. New `FileManager/Controls/Motion.cs` (grow-in, fade-in, respects
+  `SystemParameters.ClientAreaAnimation`); `ProportionPanel.Reveal`; treemap boxes fade in.
+
+### 2026-12-05: list rows arrive (Claude Code, user-authorized)
+- `Common/Behaviors/MotionBehaviors.cs`: new `ArriveWithList` attached property for list rows.
+- `Common/Resources/Styles/TableViewStyles.xaml`: `ThemedListViewItem` sets it, so every list using that style
+  gets it. `FileManager/Views/ContentSearchView.xaml`: its own row style sets it too.
+
+### 2026-12-05: drive fullness meter (Claude Code, user-authorized)
+- `DriveAtlasViewModel.cs`: `AtlasDrive` takes a `DriveSpace` (size, free) and exposes `HasMeter`, `UsedShare`,
+  `MeterBrush`, `MeterText`, `Meter`; `SpaceOf` reads it with `DriveInfo`; `FullnessBrush` picks the colour.
+- `DriveAtlasView.xaml`: a meter above each drive's kind bar (an `ItemsControl` on `ProportionPanel`, so it grows in).
+
+### 2026-12-05: background work strip (Claude Code)
+- New `IBackgroundWork` (Core FileManager interfaces) and `BackgroundWork`; `NexusIndexerService.Work`,
+  `ContentAutoUpdater` and `SearchIndexGuard` report to it. New WPF Common pieces (user-authorized):
+  `BackgroundStatusViewModel`, `Controls/BackgroundStatusStrip.xaml`, a row in `MainWindow.xaml` under the page,
+  `MainViewModel.BackgroundStatus`, and `App.ShowMainWindow` calls `MarkAppShown()`.
+
+### 2026-12-05: settings files saved safely (Claude Code)
+- New `Infrastructure/Features/Common/Services/SettingsFile` (`Load`, `Save`, `SaveAsync`). File Manager stores,
+  `ConfigurationService`, `ThemeStudioService` and `UserPreferencesService` (WPF Common, user-authorized) use it.
+  No interface or ViewModel change.
+
+### 2026-12-05: content index self-check (Claude Code)
+- `IContentSearchService.CheckIndexAsync(setAside)` (default member: returns `ContentIndexCheck.Unchecked`) and the
+  record `ContentIndexCheck`. While a damaged content index is being built again, `GetStatusAsync` reports a note
+  in `Error`; no ViewModel change.
+
+### 2026-12-05: search index self-check (Claude Code)
+- `INexusIndexerService.RepairNote` (default member, null): what the self-check found. `NexusIndexerService` has
+  `RepairDamagedIndex` (set by the app registration) and loads share one read. New hosted service
+  `SearchIndexGuard`, registered in `FileManagerServicesExtensions`.
+- `FastSearchViewModel.cs` (user-authorized): shows `RepairNote`, and an index loaded or rebuilt in the background
+  appears by itself (`IndexChanged`).
 
 ### Previous Messages:
 [Keep older messages below for reference]

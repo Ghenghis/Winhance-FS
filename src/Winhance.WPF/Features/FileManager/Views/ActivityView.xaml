@@ -1,0 +1,99 @@
+<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.ActivityView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:ActivityViewModel}" mc:Ignorable="d">
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
+        <ResourceDictionary Source="/Features/Common/Resources/Styles/TableViewStyles.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid Margin="10">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Header -->
+    <Grid Grid.Row="0" Margin="0,0,0,10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal">
+        <iconPacks:PackIconMaterial Kind="History" Width="26" Height="26" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+        <TextBlock Text="What changed" FontSize="20" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+      </StackPanel>
+      <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+    </Grid>
+
+    <!-- Filters -->
+    <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+      <TextBlock Text="Show:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+      <ComboBox ItemsSource="{Binding PeriodChoices}" SelectedItem="{Binding Period}" Width="120" Height="28" Margin="0,0,8,0" AutomationProperties.Name="Time period" />
+      <ComboBox ItemsSource="{Binding KindChoices}" SelectedItem="{Binding KindFilter}" Width="150" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Kind of change" />
+      <TextBlock Text="Name or folder:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+      <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged, Delay=300}" Width="220" Height="28" VerticalContentAlignment="Center" Margin="0,0,12,0" AutomationProperties.Name="Filter activity" />
+      <CheckBox Content="Only my files" IsChecked="{Binding MyFilesOnly}" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="Hide Windows, program, app-data and temporary files" />
+      <Button Margin="0,0,6,0" Content="Refresh" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding RefreshCommand}" />
+      <Button Margin="0,0,6,0" Content="Open" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenCommand}" />
+      <Button Margin="0,0,6,0" Content="Show in Folder" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding ShowInFolderCommand}" />
+      <Button Margin="0,0,6,0" Content="Open in File Browser" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenFolderInBrowserCommand}" />
+    </WrapPanel>
+
+    <!-- Changes -->
+    <ListView x:Name="List" Grid.Row="2" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Recent changes" MouseDoubleClick="List_MouseDoubleClick" KeyDown="List_KeyDown">
+      <ListView.ContextMenu>
+        <ContextMenu>
+          <MenuItem Header="Open" Command="{Binding OpenCommand}" />
+          <MenuItem Header="Show in Folder" Command="{Binding ShowInFolderCommand}" />
+          <MenuItem Header="Open Folder in File Browser" Command="{Binding OpenFolderInBrowserCommand}" />
+          <MenuItem Header="Copy Path" Command="{Binding CopyPathCommand}" />
+        </ContextMenu>
+      </ListView.ContextMenu>
+      <ListView.View>
+        <GridView>
+          <GridViewColumn Header="When" Width="130" DisplayMemberBinding="{Binding When}" />
+          <GridViewColumn Header="What" Width="90" DisplayMemberBinding="{Binding What}" />
+          <GridViewColumn Header="Name" Width="260">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Event.Path}" AutomationProperties.Name="{Binding Event.Path}" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header="Folder" Width="380">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding FolderPath}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderPath}" Foreground="{DynamicResource SubTextColor}" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" />
+          <GridViewColumn Header="Details" Width="300">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Details}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Event.OldPath}" Foreground="{DynamicResource SubTextColor}" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+        </GridView>
+      </ListView.View>
+    </ListView>
+    <StackPanel Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding Items.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
+      <iconPacks:PackIconMaterial Kind="History" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
+      <TextBlock Text="No changes to show yet" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
+    </StackPanel>
+
+    <TextBlock Grid.Row="3" Margin="0,8,0,0" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource SubTextColor}" />
+  </Grid>
+</UserControl>

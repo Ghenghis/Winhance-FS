@@ -3,7 +3,9 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModelContextProtocol.Server;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.AdvancedTools.Services;
 
 namespace Winhance.Mcp;
 
@@ -210,6 +212,70 @@ public sealed class SearchTools(SearchIndexHolder index)
         });
     }
 
+    [McpServerTool(Name = "recent_changes", Title = "What changed recently", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Lists files created, changed, renamed, moved or deleted recently on the drives the Winhance-FS app keeps " +
+                 "live (whole NTFS drives indexed as Administrator), newest first, from the activity the app records. " +
+                 "Windows, program, app-data and temporary files are hidden unless myFilesOnly is false. Answers questions " +
+                 "like 'where did the file I just downloaded go?' or 'what did I change today?'. Kept for 30 days.")]
+    public async Task<string> RecentChanges(
+        [Description("How far back: 'hour', 'today' (default), 'week' or 'month', or a number of hours such as '6'.")] string period = "today",
+        [Description("Only these kinds, comma-separated: created, modified, renamed, moved, deleted (default: all).")] string? kinds = null,
+        [Description("Only changes whose path (or old path) contains this text (optional).")] string? filter = null,
+        [Description("Hide Windows, program and temporary files (default true).")] bool myFilesOnly = true,
+        [Description("Maximum changes to list, 1-500 (default 50).")] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var now = DateTime.Now;
+        DateTime? since = period?.Trim().ToLowerInvariant() switch
+        {
+            "hour" or "last hour" => now.AddHours(-1),
+            "week" or "7d" or "last 7 days" => now.Date.AddDays(-6),
+            "month" or "30d" or "last 30 days" => now.Date.AddDays(-29),
+            "all" => null,
+            // bounded to the 30 days of history that is kept, so a huge number (or "Infinity") cannot overflow the date
+            var h when double.TryParse(h, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hours) && hours > 0
+                => now.AddHours(-Math.Min(hours, 30 * 24)),
+            _ => now.Date,
+        };
+        var wanted = new List<NexusActivityKind>();
+        foreach (var k in (kinds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!Enum.TryParse<NexusActivityKind>(k, true, out var kind))
+            {
+                return Out.Error($"Unknown kind '{k}'.", "Use created, modified, renamed, moved or deleted.");
+            }
+
+            wanted.Add(kind);
+        }
+
+        if (!index.Engine.IsAvailable)
+        {
+            return index.NoIndex();
+        }
+
+        var report = await index.Engine.GetActivityAsync(
+            new NexusActivityQuery { Since = since, Kinds = wanted, Text = filter?.Trim() ?? string.Empty, MyFilesOnly = myFilesOnly, Limit = Math.Clamp(limit, 1, 500) },
+            cancellationToken);
+        return Out.Json(new
+        {
+            total = report.Total,
+            shown = report.Events.Count,
+            recordedSince = report.Oldest?.ToString("yyyy-MM-dd HH:mm"),
+            note = report.Oldest == null
+                ? "No activity recorded yet: the Winhance-FS app records it while it keeps a whole NTFS drive's search index live (Search tab, as Administrator)."
+                : null,
+            changes = report.Events.Select(e => new
+            {
+                when = e.Time.ToString("yyyy-MM-dd HH:mm:ss"),
+                what = e.Kind.ToString().ToLowerInvariant(),
+                e.Path,
+                was = e.OldPath,
+                type = e.IsFolder ? "folder" : "file",
+                size = e.IsFolder || e.Kind == NexusActivityKind.Deleted && e.Size == 0 ? null : Out.Size(e.Size),
+            }),
+        });
+    }
+
     [McpServerTool(Name = "largest_files", Title = "Largest files", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the largest files on all indexed drives, or under one folder, to see what uses disk space. " +
                  "Optionally only some file types. Uses the search index, so it answers in milliseconds.")]
@@ -405,7 +471,7 @@ public sealed class SearchTools(SearchIndexHolder index)
 }
 
 [McpServerToolType]
-public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensicsService forensics)
+public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensicsService forensics, IDeletedFileService deletedFiles)
 {
     [McpServerTool(Name = "find_duplicates", Title = "Find duplicate files", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Finds files with identical content (size, quick hash, then SHA-256) in one or more folders and reports the space " +
@@ -604,6 +670,197 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
                 size = Out.Size(i.Size),
                 type = i.IsFolder ? "folder" : "file",
             }),
+        });
+    }
+
+    [McpServerTool(Name = "deleted_files", Title = "Deleted files still on a drive", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Lists files deleted from an NTFS drive (also emptied from the Recycle Bin or Shift+Deleted) whose entries are " +
+                 "still in the drive's file table, newest first, with their old path, size, date and whether they can be " +
+                 "recovered: 'recoverable', 'partial' (some space reused or blank), 'erased' (an SSD wiped the freed space, " +
+                 "common within seconds on SSDs), 'overwritten' or 'unsupported'. Reads the drive directly: needs " +
+                 "Administrator rights. Read-only: to recover, use Forensics > Deleted files in Winhance-FS, which saves to " +
+                 "another drive.")]
+    public async Task<string> DeletedFiles(
+        [Description("Drive to read, e.g. \"C:\\\\\" or \"E:\".")] string drive,
+        [Description("Only files whose name or old path contains this text (optional).")] string? filter = null,
+        [Description("Also list files whose space was entirely reused (default false).")] bool includeOverwritten = false,
+        [Description("Maximum files (default 50).")] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var scan = await deletedFiles.ScanAsync(
+            drive,
+            new DeletedFileScanOptions { Query = filter?.Trim() ?? string.Empty, Limit = Math.Clamp(limit, 1, 1000), IncludeOverwritten = includeOverwritten },
+            null,
+            cancellationToken);
+        if (!scan.Success)
+        {
+            return Out.Error(scan.Error!, "Reading a drive's file table needs Administrator rights and an NTFS drive.");
+        }
+
+        return Out.Json(new
+        {
+            drive = scan.Drive,
+            matching = scan.Total,
+            shown = scan.Files.Count,
+            recordsRead = scan.RecordsScanned,
+            files = scan.Files.Select(f => new
+            {
+                f.Name,
+                f.Path,
+                deleted = f.FolderDeleted ? "with its folder" : null,
+                modified = f.Modified?.ToString("yyyy-MM-dd HH:mm"),
+                size = Out.Size(f.Size),
+                recovery = f.Verdict.ToString().ToLowerInvariant(),
+                why = f.Reason,
+            }),
+        });
+    }
+}
+
+/// <summary>Search inside files: reads the content index the Winhance-FS app builds. Never builds it.</summary>
+[McpServerToolType]
+public sealed class ContentTools(IContentSearchService content)
+{
+    [McpServerTool(Name = "search_file_contents", Title = "Search inside files", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Finds files by the words inside them: documents (Word, Excel, PowerPoint, OpenDocument, PDF, RTF, HTML, " +
+                 "EPUB), text, notes and code, and pictures or scanned PDFs read with Windows' on-device OCR. Searches the " +
+                 "folders the user indexed in the Winhance-FS app (File Manager > Search > Inside files); it does not build " +
+                 "or change the index. All words must appear (in the file or its name); put \"exact phrases\" in quotes; a word " +
+                 "of 3+ letters also matches longer words starting with it. Returns paths with a snippet around the match.")]
+    public async Task<string> SearchFileContents(
+        [Description("Words to find, e.g. 'invoice acme' or '\"rental agreement\" 2026'.")] string query,
+        [Description("Only these kinds, comma-separated: text, html, rtf, office, pdf, image (default: all).")] string? kinds = null,
+        [Description("Only files below this folder (optional).")] string? folder = null,
+        [Description("Maximum files to list, 1-200 (default 25).")] int limit = 25,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return Out.Error("Give some words to look for.");
+        }
+
+        var wanted = new List<ContentKind>();
+        foreach (var k in (kinds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!Enum.TryParse<ContentKind>(k, true, out var kind))
+            {
+                return Out.Error($"Unknown kind '{k}'.", "Use text, html, rtf, office, pdf or image.");
+            }
+
+            wanted.Add(kind);
+        }
+
+        var result = await content.SearchAsync(
+            new ContentSearchQuery(query) { Kinds = wanted, Folder = folder, Limit = Math.Clamp(limit, 1, 200) },
+            cancellationToken);
+        if (result.EngineUnavailable)
+        {
+            return Out.Error(result.Error ?? "The search engine (nexus_core.dll) could not be loaded.");
+        }
+
+        if (!result.HasIndex)
+        {
+            return Out.Error(
+                "There is no index of file contents yet.",
+                "In the Winhance-FS app, open File Manager > Search > Inside files, add folders and click Build.");
+        }
+
+        if (result.Error != null)
+        {
+            return Out.Error(result.Error);
+        }
+
+        var status = await content.GetStatusAsync(false, cancellationToken);
+        return Out.Json(new
+        {
+            total = result.Total,
+            shown = result.Hits.Count,
+            indexedFolders = status.Folders,
+            indexedFiles = status.Files,
+            indexBuilt = status.Built?.ToString("yyyy-MM-dd HH:mm"),
+            files = result.Hits.Select(h => new
+            {
+                h.Path,
+                kind = h.Kind.ToString().ToLowerInvariant(),
+                size = Out.Size(h.Size),
+                modified = h.Modified.ToString("yyyy-MM-dd HH:mm"),
+                snippet = h.Snippet,
+                note = h.Note,
+            }),
+        });
+    }
+}
+
+[McpServerToolType]
+public sealed class SystemTools(IMemoryCleanerService memory)
+{
+    [McpServerTool(Name = "memory_status", Title = "Memory use, hung programs and stuck services", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("How the PC's memory is used (in use, modified, standby cache, free, compressed, committed), the programs " +
+                 "using the most memory, programs that are not responding or suspended, services stuck starting or stopping, " +
+                 "programs, handle counts or kernel pools that grew steadily over the last 6 hours (leaks found by measurement " +
+                 "in the history the app records), " +
+                 "and what the Winhance-FS Memory Cleaner suggests cleaning with the memory each would release. Read-only: " +
+                 "nothing is ended, trimmed or purged; the user does that in Advanced Tools > Memory Cleaner.")]
+    public async Task<string> MemoryStatus(
+        [Description("How many of the programs using the most memory to list (default 15).")] int top = 15,
+        CancellationToken cancellationToken = default)
+    {
+        var processesTask = memory.GetProcessesAsync(TimeSpan.FromSeconds(1), cancellationToken);
+        var servicesTask = memory.GetServicesAsync(cancellationToken);
+        var processes = await processesTask;
+        var services = await servicesTask;
+        var s = memory.GetSnapshot();
+        var suggestions = memory.Suggest(s, processes, services);
+        // Leaks are judged from the history the app records (read only here; the MCP server records nothing).
+        var to = DateTime.Now;
+        var history = MemoryHistoryStore.Read(MemoryHistoryStore.DefaultFolder, to.AddHours(-6), to);
+        var leaks = LeakDetector.Find(history);
+        string Size(ulong b) => MemoryAdvisor.Format(b);
+        return Out.Json(new
+        {
+            memory = new
+            {
+                total = Size(s.TotalPhysical),
+                inUse = Size(s.InUse),
+                loadPercent = Math.Round(s.LoadPercent),
+                available = Size(s.AvailablePhysical),
+                modified = s.Lists == null ? null : Size(s.Lists.Modified),
+                standbyCache = s.Lists == null ? null : Size(s.Lists.Standby),
+                free = s.Lists == null ? null : Size(s.Lists.Free + s.Lists.Zero),
+                compressed = s.Compressed == 0 ? "off" : Size(s.Compressed),
+                committed = $"{Size(s.CommitTotal)} of {Size(s.CommitLimit)}",
+                fileCache = Size(s.SystemCache),
+                processes = s.ProcessCount,
+                pageListsReadable = s.Lists != null,
+            },
+            topByMemory = processes.OrderByDescending(p => p.PrivateBytes).Take(Math.Clamp(top, 1, 100)).Select(p => new
+            {
+                name = p.Name,
+                pid = p.Id,
+                description = p.Description,
+                memory = Size(p.PrivateBytes),
+                inRam = Size(p.WorkingSet),
+                cpuPercent = p.CpuPercent,
+                window = p.WindowTitle,
+                services = p.Services.Count == 0 ? null : p.Services,
+            }),
+            notResponding = processes.Where(p => p.NotResponding).Select(p => new { name = p.Name, pid = p.Id, window = p.WindowTitle, memory = Size(p.PrivateBytes) }),
+            suspended = processes.Where(p => p.Suspended && p.SessionId > 0).Select(p => new { name = p.Name, pid = p.Id, memory = Size(p.PrivateBytes) }),
+            stuckServices = services.Where(x => x.Stuck).Select(x => new { x.Name, x.DisplayName, state = x.State.ToString() }),
+            startingOrStopping = services.Where(x => x.Pending && !x.Stuck).Select(x => new { x.Name, x.DisplayName, state = x.State.ToString() }),
+            suggestions = suggestions.Select(x => new { kind = x.Kind.ToString(), x.Title, x.Detail, releases = Size(x.Bytes) }),
+            leakSuspects = leaks.Select(l => new
+            {
+                kind = l.Kind.ToString(),
+                l.Title,
+                l.Detail,
+                growthPerHour = l.Kind == LeakKind.Handles ? $"{l.GrowthPerHour:N0} handles" : Size((ulong)Math.Max(0, l.GrowthPerHour)),
+                since = l.Since.ToString("yyyy-MM-dd HH:mm"),
+                steadiness = l.Steadiness,
+            }),
+            history = history.System.Count == 0
+                ? "No memory history recorded yet (the Winhance-FS app records it in the background while it is open)."
+                : $"{history.System.Count} samples over the last 6 hours were checked for leaks.",
         });
     }
 }

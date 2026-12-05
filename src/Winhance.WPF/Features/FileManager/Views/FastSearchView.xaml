@@ -4,6 +4,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:views="clr-namespace:Winhance.WPF.Features.FileManager.Views"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:FastSearchViewModel}" mc:Ignorable="d"
   Loaded="OnLoaded">
 
@@ -13,10 +14,64 @@
         <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
         <ResourceDictionary Source="/Features/Common/Resources/Styles/TableViewStyles.xaml"/>
       </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="ModeStyle" TargetType="RadioButton">
+        <Setter Property="GroupName" Value="SearchMode" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="RadioButton">
+              <Border x:Name="Bd" Background="Transparent" BorderBrush="{DynamicResource SubTextColor}" BorderThickness="1" CornerRadius="6" Padding="14,6" Margin="0,0,6,0">
+                <ContentPresenter VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                  <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                  <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                  <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource ButtonHoverBackground}" />
+                  <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                  <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
 
   <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+
+    <!-- What to search: file names (instant, whole drives) or the words inside files -->
+    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
+      <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsNameMode, Mode=TwoWay}" AutomationProperties.Name="Search file names" ToolTip="Find files and folders by name on whole drives, instantly">
+        <StackPanel Orientation="Horizontal">
+          <iconPacks:PackIconMaterial Kind="FileSearchOutline" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
+          <TextBlock Text="File names" FontSize="13" FontWeight="SemiBold" />
+        </StackPanel>
+      </RadioButton>
+      <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsContentMode, Mode=TwoWay}" AutomationProperties.Name="Search inside files" ToolTip="Find documents, PDFs, notes and pictures by the words in them">
+        <StackPanel Orientation="Horizontal">
+          <iconPacks:PackIconMaterial Kind="TextBoxSearchOutline" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
+          <TextBlock Text="Inside files" FontSize="13" FontWeight="SemiBold" />
+        </StackPanel>
+      </RadioButton>
+    </StackPanel>
+
+    <Border Grid.Row="1" Visibility="{Binding IsContentMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+      <views:ContentSearchView DataContext="{Binding Content}" />
+    </Border>
+
+  <Grid Grid.Row="1" Visibility="{Binding IsContentMode, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -174,5 +229,6 @@
         </StackPanel>
       </Grid>
     </Border>
+  </Grid>
   </Grid>
 </UserControl>

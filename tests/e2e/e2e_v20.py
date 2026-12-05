@@ -1,0 +1,413 @@
+"""2.0.0 checks: Forensics > Deleted Files lists files deleted for good; the Activity tab shows what changed
+(imported by e2e.py)."""
+import os
+import subprocess
+import time
+import uuid
+from types import ModuleType
+from typing import Callable, List, Protocol
+
+
+class Harness(Protocol):
+    """What this sweep uses from e2e.py (passed in as the e2e module)."""
+    SB: str
+
+    def ui(self, action: str, **kw: object) -> str: ...
+
+    def check(self, name: str, ok: object, detail: object = '') -> None: ...
+
+    def wait(self, pred: Callable[[], object], timeout: float = 10, step: float = 0.3) -> bool: ...
+
+    def shot(self, name: str) -> None: ...
+
+
+Sweep = Callable[[], None]
+
+
+def ocr_available() -> bool:
+    """True when Windows has an OCR language installed (as the unit test checks through the engine)."""
+    ps = ("[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime] | Out-Null; "
+          "[Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages.Count")
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True, timeout=60)
+        return r.stdout.strip().isdigit() and int(r.stdout.strip()) > 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
+    ui, check, wait, shot, SB = e2e.ui, e2e.check, e2e.wait, e2e.shot, e2e.SB
+
+    def names(prefix: str) -> List[str]:
+        return [n for n in ui('names', Value=prefix).splitlines() if n.strip()]
+
+    def names_under(folder: str) -> List[str]:
+        """Names that are paths below `folder`, compared without case (the app shows the folder's real case)."""
+        f = folder.lower().rstrip('\\') + '\\'
+        return [n for n in names(folder[:2]) if n.lower().startswith(f)]
+
+    def rows(list_name: str) -> List[List[str]]:
+        """The cells of each row of a named list, in display order."""
+        out = ui('listrows', Name=list_name)
+        if out.startswith('NOT FOUND'):
+            return []
+        return [[c.strip() for c in line.split(' | ')] for line in out.splitlines() if line.strip()]
+
+    def status() -> str:
+        return ui('texts', Value=r'deleted file|No deleted files|Could not read|Reading the file table').strip()
+
+    def forensics_v20() -> None:
+        out = ui('tab', Value='Forensics'); time.sleep(1.5)
+        check('Forensics tab selectable', 'selected' in out, out)
+        ui('radio', Name='Deleted files'); time.sleep(1)
+        check('the Deleted Files section has its drive list, filter and Recover To',
+              'Drive to scan for deleted files' in names('Drive to scan')
+              and 'Deleted file name contains' in names('Deleted file')
+              and 'Recover To...' in names('Recover To'))
+        note = ui('texts', Value='TRIM')
+        check('the section explains what SSDs do to deleted files', 'TRIM' in note, note[:200])
+
+        # Files deleted for good (not through the Recycle Bin) are listed by name. Other programs reuse freed
+        # drive-table entries within seconds on a busy system drive, so 40 are deleted and some must be listed.
+        prefix = f'wfs-e2e-deleted-{uuid.uuid4().hex[:10]}-'
+        for n in range(40):
+            path = os.path.join(SB, f'{prefix}{n}.txt')
+            with open(path, 'wb') as fh:
+                fh.write(os.urandom(64 * 1024))
+                fh.flush()
+                os.fsync(fh.fileno())
+        for n in range(40):
+            os.remove(os.path.join(SB, f'{prefix}{n}.txt'))
+
+        ui('setnamed', Name='Deleted file name contains', Value=prefix)
+        ui('btnname', Value='Find Deleted Files')
+        # The scan's own result text (the section tab "Deleted Files (N)" matches status() before any scan).
+        finished = ('deleted file(s)', 'No deleted files', 'Could not read')
+        done = wait(lambda: any(t in status() for t in finished), timeout=120, step=2)
+        msg = status()
+        listed = [n for n in names(SB[:3]) if prefix in n]
+        check('files deleted for good are found in the drive table with their folder',
+              done and 'deleted file(s)' in msg and len(listed) > 0 and all(n.lower().startswith(SB.lower()) for n in listed),
+              f'{len(listed)} listed; ' + msg.replace('\n', ' | ')[:240])
+        shot('forensics-deleted-files')
+
+    def activity_v20() -> None:
+        out = ui('tab', Value='Activity'); time.sleep(1.5)
+        check('Activity tab selectable', 'selected' in out, out)
+        check('the Activity tab has its period, kind and name filters and the list',
+              all(n in names('') for n in ('Time period', 'Kind of change', 'Filter activity', 'Recent changes')))
+        state = ui('texts', Value=r'^Watching |^Live updates are off')
+        if 'Watching' not in state:
+            check('without live updates the tab says why', 'Live updates are off' in state, state[:200])
+            return
+        name = f'wfs-e2e-activity-{uuid.uuid4().hex[:10]}.txt'
+        path = os.path.join(SB, name)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write('hello')
+        ui('setnamed', Name='Filter activity', Value=name)
+        seen = wait(lambda: any(name in n for n in names(SB[:3])), timeout=30, step=1)
+        check('a new file shows up in the feed within seconds', seen, state[:200])
+        os.remove(path)
+        # the Deleted row must be this file's own row (path and kind in the same row), not any deletion
+        gone = wait(lambda: any(path.lower() in [c.lower() for c in r] and 'Deleted' in r for r in rows('Recent changes')), timeout=30, step=1)
+        check('deleting it shows up too', gone, rows('Recent changes')[:3])
+        shot('activity')
+        ui('setnamed', Name='Filter activity', Value='')
+
+    def palette(text: str) -> None:
+        """Open the palette with Ctrl+K and type into it."""
+        ui('keys', Value='^k'); time.sleep(0.8)
+        ui('setnamed', Name='Command palette', Value=text); time.sleep(0.6)
+
+    def palette_v20() -> None:
+        ui('tab', Value='File Browser'); time.sleep(1)
+        ui('keys', Value='^k'); time.sleep(0.8)
+        check('Ctrl+K opens the command palette', 'Command palette' in names('Command palette'))
+        ui('keys', Value='{ESC}'); time.sleep(0.6)
+        check('Esc closes it', 'Command palette' not in names('Command palette'))
+
+        palette('deleted files')
+        check('typing finds the action', 'Find Deleted Files' in names('Find Deleted'))
+        shot('command-palette')
+        ui('keys', Value='{ENTER}'); time.sleep(1.5)
+        check('Enter runs it: Forensics > Deleted Files is shown',
+              'Drive to scan for deleted files' in names('Drive to scan') and 'Command palette' not in names('Command palette'))
+
+        palette('acti')
+        ui('keys', Value='{ENTER}'); time.sleep(1.5)
+        check('a few letters are enough: "acti" opens the Activity tab', 'Time period' in names('Time period'))
+
+        palette(SB)
+        first = rows('Matching actions')[:1]
+        check('a typed folder path is offered first', bool(first) and first[0][0] == f'Open {SB}', first)
+        ui('keys', Value='{ENTER}'); time.sleep(2)
+        edits = ui('edits')
+        check('Enter opens it in the File Browser', any(line.endswith(' ' + SB) for line in edits.splitlines()), edits[:300])
+
+        palette('nf')
+        check('initials work: "nf" offers New Folder', 'New Folder' in names('New Folder'))
+        ui('keys', Value='{ESC}'); time.sleep(0.5)
+        palette('copy')
+        copy = [r for r in rows('Matching actions') if r and r[0] == 'Copy Path']
+        check('the palette shows the keyboard shortcut of an action', bool(copy) and copy[0][-1] == 'Ctrl+Shift+C', copy)
+        shot('command-palette-shortcuts')
+        ui('keys', Value='{ESC}'); time.sleep(0.5)
+
+    def content_v20() -> None:
+        # Files with a word nobody else has: a note, and a picture of text (read with OCR).
+        word = 'zq' + uuid.uuid4().hex[:8]
+        folder = os.path.join(SB, 'inside-files')
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, 'meeting-notes.txt'), 'w', encoding='utf-8') as fh:
+            fh.write(f'Minutes: the {word} project starts on Monday.')
+        png = os.path.join(folder, 'whiteboard.png')
+        ps = ("Add-Type -AssemblyName System.Drawing; $b=New-Object System.Drawing.Bitmap 1000,200; "
+              "$g=[System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::White); "
+              "$f=New-Object System.Drawing.Font('Segoe UI',40); "
+              "$g.DrawString('Quarterly Pelican Roadmap',$f,[System.Drawing.Brushes]::Black,20,50); "
+              f"$b.Save('{png}',[System.Drawing.Imaging.ImageFormat]::Png)")
+        subprocess.run(['powershell', '-NoProfile', '-Command', ps], check=True)
+
+        out = ui('tab', Value='Search'); time.sleep(1.5)
+        check('Search tab selectable', 'selected' in out, out)
+        ui('radio', Name='Search inside files'); time.sleep(1.5)
+        check('the Inside files panel has its search box, folder list and Build Index',
+              all(n in names('') for n in ('Words to find inside files', 'Folders to search inside', 'Folder to add', 'Build content index')))
+
+        ui('setnamed', Name='Folder to add', Value=folder)
+        ui('btnname', Value='Add Folder...'); time.sleep(0.5)
+        ui('btnname', Value='Build content index')
+        done = wait(lambda: 'Indexed ' in ui('texts', Value='^Indexed |could not be built'), timeout=120, step=2)
+        msg = ui('texts', Value='^Indexed |could not be built')
+        # OCR needs a Windows OCR language. Without one the picture checks are skipped, as in the unit test, unless
+        # WINHANCE_REQUIRE_OCR=1 says this machine must have it. The plain-text checks always run.
+        ocr = ocr_available() or os.environ.get('WINHANCE_REQUIRE_OCR') == '1'
+        if ocr:
+            check('Build Index reads the folder (the picture with OCR)', done and 'with OCR' in msg, msg[:240])
+        else:
+            print('SKIP  OCR checks: no OCR language is installed in Windows (set WINHANCE_REQUIRE_OCR=1 to require it)', flush=True)
+            check('Build Index reads the folder', done, msg[:240])
+
+        ui('setnamed', Name='Words to find inside files', Value=word)
+        found = wait(lambda: any(n.endswith('meeting-notes.txt') for n in names_under(folder)), timeout=20, step=1)
+        check('a word inside a text file finds it', found, names_under(folder)[:5])
+        snippet = ui('texts', Value=word)
+        check('the result shows the text around the word', 'project starts on Monday' in snippet, snippet[:200])
+        shot('search-inside-files')
+
+        if ocr:
+            ui('setnamed', Name='Words to find inside files', Value='pelican roadmap')
+            found = wait(lambda: any(n.endswith('whiteboard.png') for n in names_under(folder)), timeout=20, step=1)
+            check('words in a picture are found (on-device OCR)', found, names_under(folder)[:5])
+        ui('setnamed', Name='Words to find inside files', Value='')
+        ui('radio', Name='Search file names'); time.sleep(0.5)
+
+    def atlas_v20() -> None:
+        ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+        ui('radio', Name='Drive Atlas'); time.sleep(1)
+        said = r'read from the index|no search index|search engine|has no drives'
+        shown = wait(lambda: ui('texts', Value=said).strip() != '', timeout=120, step=2)
+        line = ui('texts', Value=said).replace('\n', ' | ')[:200]
+        check('the Drive Atlas shows the indexed drives or says what it needs', shown, line)
+        if 'read from the index' in line:
+            kinds = [n for n in names('') if '%' in n and ' on ' in n and ' file' in n]
+            check('each drive has kinds with a size, a share and a file count', len(kinds) > 0, kinds[:4])
+            meters = [n for n in names('') if ' used of ' in n and ' free' in n and n.endswith(' free')]
+            check('each drive shows how full it is', len(meters) > 0, meters[:2])
+            types = rows('File types')
+            check('the file types of the largest drive are listed', len(types) > 0, types[:3])
+            if kinds:
+                kind = kinds[0].split(':')[0]
+                ui('btnname', Value=kinds[0]); time.sleep(1)
+                title = ui('texts', Value=r' on [A-Za-z]:').strip().splitlines()
+                check('clicking a kind lists that kind\'s file types', any(t.startswith(kind + ' on ') for t in title), title[:3])
+                only = rows('File types')
+                check('the list then holds only that kind', len(only) > 0 and all(kind in r for r in only[:20]), only[:3])
+            if len(kinds) > 1:
+                # Real motion: when the list is filled again, a row waits its turn lower down and then settles.
+                other = next((k for k in kinds if k != kinds[0]), kinds[0])
+                out = ui('rowdrop', Name=other, Value='File types', Index=4)
+                tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+                settled = len(tops) > 3 and tops[-1] == tops[-2] and max(tops) >= tops[-1] + 4 \
+                    and all(t >= tops[-1] - 0.5 for t in tops)
+                check('list rows drop into place when the list fills (animation)', settled, out.split()[:12])
+            # Real motion: right after Refresh the fullness meter is drawn shorter and grows to its level.
+            out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Space used on ')
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            drawn = [w for w, _ in samples if w > 0]
+            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            check('the fullness meter grows to its level (animation)', len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn), samples[:14])
+            # Real motion: right after Refresh the drive bar is drawn narrower and grows to full width.
+            out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Kinds of file on ')
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            drawn = [w for w, _ in samples if w > 0]
+            # Growing: once the bar is there, some samples are part-width before it reaches full width and stays.
+            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            grew = len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn)
+            check('the drive bar grows in when it is drawn (animation)', grew, samples[:14])
+        shot('drive-atlas')
+        ui('radio', Name='Space map'); time.sleep(1)
+        def legend_names():
+            return [n for n in ui('names', Value='').splitlines() if n.endswith('%)') and ': ' in n]
+        coloured = wait(lambda: len(legend_names()) > 0, timeout=60, step=2)
+        legend = legend_names()
+        check('the space map is coloured by kind and shows what the colours mean', coloured, legend[:4])
+        shot('space-map-kinds')
+        # Real motion: a section slides up into place when it is shown.
+        out = ui('slide', Name='Drive Atlas', Value='Refresh Drive Atlas')
+        tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+        slid = len(tops) > 2 and tops[0] > tops[-1] + 2 and all(b <= a + 0.5 for a, b in zip(tops, tops[1:]))
+        check('a section slides into place when shown (animation)', slid, out.split()[:8])
+        ui('radio', Name='Analyze drive'); time.sleep(0.5)
+
+    def content_index_file(folder: str, file: str) -> bytes:
+        """Builds a content index of `folder` into `file` with the engine the app uses, and returns its bytes."""
+        import ctypes
+        import json
+        dll = ctypes.CDLL(os.path.join(os.path.dirname(e2e.EXE), 'nexus_core.dll'))
+        dll.nexus_content_build.restype = ctypes.c_void_p
+        dll.nexus_content_build.argtypes = [ctypes.c_char_p]
+        dll.nexus_free_string.argtypes = [ctypes.c_void_p]
+        p = dll.nexus_content_build(json.dumps({'indexFile': file, 'folders': [folder], 'ocr': False}).encode('utf-8'))
+        reply = json.loads(ctypes.string_at(p).decode('utf-8'))
+        dll.nexus_free_string(p)
+        assert reply.get('ok'), reply
+        with open(file, 'rb') as fh:
+            return fh.read()
+
+    def selfcheck_v20() -> None:
+        """The saved indexes check and repair themselves at start (plan B8, Z4). Runs on sandbox index files
+        (WINHANCE_FS_INDEX, WINHANCE_CONTENT_INDEX) that are damaged on purpose; the user's indexes are never
+        touched."""
+        import struct
+        folder = os.path.join(SB, 'selfcheck')
+        os.makedirs(folder, exist_ok=True)
+        for name in ('budget-2025.xlsx', 'holiday.jpg', 'selfcheck-marker.txt'):
+            with open(os.path.join(folder, name), 'w', encoding='utf-8') as fh:
+                fh.write(name)
+        with open(os.path.join(folder, 'harbour-minutes.txt'), 'w', encoding='utf-8') as fh:
+            fh.write('The committee approved the harbour budget on Thursday.')
+        idx_dir = os.path.join(SB, 'selfcheck-index')
+        os.makedirs(idx_dir, exist_ok=True)
+        idx = os.path.join(idx_dir, 'search-index.bin')
+        for old in os.listdir(idx_dir):
+            os.remove(os.path.join(idx_dir, old))
+
+        def text(t: str) -> bytes:
+            b = t.encode('utf-8')
+            return struct.pack('<I', len(b)) + b
+        # A real header naming the sandbox folder, then entries that stop part-way (a damaged file).
+        head = b'WFSIDX02' + struct.pack('<qQQ', int(time.time()), 10, 12345) + struct.pack('<I', 1)
+        head += text(folder) + text('walk') + struct.pack('<Q', 4) + text('') + struct.pack('<Qq', 0, -1)
+        with open(idx, 'wb') as fh:
+            fh.write(head + struct.pack('<I', 4) + b'\xff\xff\xff\xff\x08')
+        leftover = os.path.join(idx_dir, 'search-index.31337.tmp')
+        with open(leftover, 'wb') as fh:
+            fh.write(b'\0' * 4096)
+        # The search-inside-files index: a real one with one byte changed (only its checksum shows it), and a
+        # file left by a save that never finished.
+        cidx = os.path.join(idx_dir, 'content-index.bin')
+        bad = bytearray(content_index_file(folder, cidx))
+        bad[-24] ^= 0x10
+        with open(cidx, 'wb') as fh:
+            fh.write(bad)
+        cleftover = os.path.join(idx_dir, 'content-index.tmp')
+        with open(cleftover, 'wb') as fh:
+            fh.write(b'\0' * 2048)
+
+        old_content = os.environ.get('WINHANCE_CONTENT_INDEX')
+        os.environ['WINHANCE_FS_INDEX'] = idx
+        os.environ['WINHANCE_CONTENT_INDEX'] = cidx
+        try:
+            e2e.restart_app()
+            # No question, no window: some seconds after start the index is set aside and built again.
+            repaired = wait(lambda: os.path.exists(idx + '.damaged') and os.path.exists(idx), timeout=60, step=1)
+            check('a damaged index is set aside and built again by itself at start', repaired, sorted(os.listdir(idx_dir)))
+            check('half-written index files are removed at start', not os.path.exists(leftover))
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+            ui('tab', Value='Search'); time.sleep(1.5)
+            shown = wait(lambda: ui('texts', Value=r'items · .*selfcheck').strip() != '', timeout=30, step=1)
+            check('the Search tab shows the rebuilt index without a click', shown, ui('texts', Value=r'items · ').strip()[:200])
+            ui('setnamed', Name='Search files', Value='selfcheck-marker')
+            found = wait(lambda: 'selfcheck-marker.txt' in ui('listrows', Name='Search results'), timeout=15, step=1)
+            check('the rebuilt index finds files', found)
+            shot('index-self-check')
+            ui('setnamed', Name='Search files', Value='')
+
+            crepaired = wait(lambda: os.path.exists(cidx + '.damaged') and os.path.exists(cidx), timeout=60, step=1)
+            check('a damaged content index is set aside and built again from its folders', crepaired, sorted(os.listdir(idx_dir)))
+            check('a half-written content index file is removed at start', not os.path.exists(cleftover))
+            ui('radio', Name='Search inside files'); time.sleep(1.5)
+            ui('setnamed', Name='Words to find inside files', Value='harbour')
+            found = wait(lambda: any(n.endswith('harbour-minutes.txt') for n in names_under(folder)), timeout=20, step=1)
+            check('the rebuilt content index finds words inside files', found, names_under(folder)[:5])
+            shot('content-index-self-check')
+            ui('setnamed', Name='Words to find inside files', Value='')
+            ui('radio', Name='Search file names'); time.sleep(0.5)
+        finally:
+            del os.environ['WINHANCE_FS_INDEX']
+            if old_content is None:
+                os.environ.pop('WINHANCE_CONTENT_INDEX', None)
+            else:
+                os.environ['WINHANCE_CONTENT_INDEX'] = old_content
+            e2e.restart_app()
+
+    def background_v20() -> None:
+        """The background strip says what runs by itself and Pause stops it (plan C11). A damaged sandbox search
+        index naming drive C is rebuilt at start (about 7 s for 6 million names), long enough to see and pause; the
+        user's own index files are never touched."""
+        import struct
+        idx_dir = os.path.join(SB, 'bgwork-index')
+        os.makedirs(idx_dir, exist_ok=True)
+        for old in os.listdir(idx_dir):
+            os.remove(os.path.join(idx_dir, old))
+        idx = os.path.join(idx_dir, 'search-index.bin')
+
+        def text(t: str) -> bytes:
+            b = t.encode('utf-8')
+            return struct.pack('<I', len(b)) + b
+        # A real header naming drive C, then entries that stop part-way (a damaged file).
+        head = b'WFSIDX02' + struct.pack('<qQQ', int(time.time()), 10, 12345) + struct.pack('<I', 1)
+        head += text('C:\\') + text('mft') + struct.pack('<Q', 4) + text('') + struct.pack('<Qq', 0, -1)
+        with open(idx, 'wb') as fh:
+            fh.write(head + struct.pack('<I', 4) + b'\xff\xff\xff\xff\x08')
+
+        old_content = os.environ.get('WINHANCE_CONTENT_INDEX')
+        os.environ['WINHANCE_FS_INDEX'] = idx
+        os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(idx_dir, 'no-content-index.bin')
+        try:
+            # restart_app waits for the app to settle (about 25 s); the rebuild starts 8 s after launch, so watch
+            # for it while the restart is still waiting.
+            import threading
+            restart = threading.Thread(target=e2e.restart_app)
+            restart.start()
+            # The rebuild takes about 6 s: one call watches for it and presses Pause at once (each call is ~1 s).
+            pressed = ''
+            for _ in range(3):  # the window may not be up yet when the first call starts
+                pressed = ui('whenpress', Value='Rebuilding the search index.*items so far', Name='Pause background work')
+                if 'pressed' in pressed:
+                    break
+                time.sleep(1)
+            seen = pressed.split('after: ', 1)[1] if pressed.startswith('pressed') else ''
+            check('the background strip says what runs by itself, with how far it got', 'Rebuilding the search index' in seen and 'items so far' in seen, pressed[:200])
+            check('the strip has a Pause button', pressed.startswith('pressed'), pressed[:160])
+            paused = wait(lambda: 'Background work paused' in ui('texts', Value='Background work paused'), timeout=15, step=0.5)
+            check('Pause stops it and the strip says so', paused and not os.path.exists(idx), sorted(os.listdir(idx_dir)))
+            restart.join()
+            shot('background-strip-paused')
+            time.sleep(3)
+            check('nothing is built while paused', not os.path.exists(idx))
+            ui('btnname', Value='Resume background work')
+            built = wait(lambda: os.path.exists(idx), timeout=180, step=1)
+            check('Resume finishes the work', built)
+            gone = wait(lambda: ui('texts', Value='Rebuilding the search index|Background work paused').strip() == '', timeout=15, step=1)
+            check('the strip goes away when nothing runs', gone)
+        finally:
+            del os.environ['WINHANCE_FS_INDEX']
+            if old_content is None:
+                os.environ.pop('WINHANCE_CONTENT_INDEX', None)
+            else:
+                os.environ['WINHANCE_CONTENT_INDEX'] = old_content
+            e2e.restart_app()
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20]

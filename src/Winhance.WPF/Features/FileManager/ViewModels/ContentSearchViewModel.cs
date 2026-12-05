@@ -1,0 +1,577 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Winhance.Core.Features.FileManager.Interfaces;
+
+namespace Winhance.WPF.Features.FileManager.ViewModels
+{
+    /// <summary>
+    /// Search tab, "Inside files": find documents, notes, code, PDFs and (with on-device OCR) pictures and scans by the
+    /// words in them, in folders the user chooses. The index is updated on request and only reads changed files.
+    /// </summary>
+    public partial class ContentSearchViewModel : ObservableObject
+    {
+        public static readonly string[] KindFilters =
+        {
+            "All kinds", "Documents (Office, PDF, RTF)", "PDF", "Pictures and scans (OCR)", "Text and code", "Web pages",
+        };
+
+        public const string Help =
+            "All words must appear (in the file or its name). \"Quotes\" find an exact phrase. A word of 3+ letters also finds " +
+            "longer words that start with it. Pictures and scanned PDFs are read with Windows' own OCR, on this PC.";
+
+        private readonly IContentSearchService? _service;
+        private CancellationTokenSource? _searchCts;
+        private CancellationTokenSource? _buildCts;
+        private int _searchGeneration;
+        private bool _loaded;
+
+        public ContentSearchViewModel()
+            : this(null)
+        {
+        }
+
+        public ContentSearchViewModel(IContentSearchService? service)
+        {
+            _service = service;
+        }
+
+        public ObservableCollection<ContentRow> Results { get; } = new();
+
+        /// <summary>Folders whose files are indexed (saved with the index when it is built).</summary>
+        public ObservableCollection<string> Folders { get; } = new();
+
+        public IReadOnlyList<string> KindChoices => KindFilters;
+
+        /// <summary>Opens a folder in the File Browser (set by the File Manager).</summary>
+        public Action<string>? OpenInBrowser { get; set; }
+
+        /// <summary>Asks for a folder (set by the view); null when cancelled.</summary>
+        public Func<string?>? ChooseFolder { get; set; }
+
+        internal Action<Action> Dispatch { get; set; } = a => a();
+
+        internal Func<DateTime> Now { get; set; } = () => DateTime.Now;
+
+        internal TimeSpan SearchDelay { get; set; } = TimeSpan.FromMilliseconds(250);
+
+        internal Action<string> StartShell { get; set; } = target =>
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+
+        internal Action<string> ShowInExplorer { get; set; } = path =>
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+
+        internal Action<string> SetClipboard { get; set; } = text => System.Windows.Clipboard.SetText(text);
+
+        [ObservableProperty]
+        private string _query = string.Empty;
+
+        [ObservableProperty]
+        private string _kindFilter = KindFilters[0];
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(OpenCommand), nameof(ShowInFolderCommand), nameof(OpenFolderInBrowserCommand), nameof(CopyPathCommand))]
+        private ContentRow? _selected;
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(RemoveFolderCommand))]
+        private string? _selectedFolder;
+
+        [ObservableProperty]
+        private string _newFolder = string.Empty;
+
+        [ObservableProperty]
+        private bool _useOcr = true;
+
+        [ObservableProperty]
+        [NotifyCanExecuteChangedFor(nameof(BuildCommand), nameof(CancelBuildCommand))]
+        private bool _isBuilding;
+
+        [ObservableProperty]
+        private double _progress;
+
+        [ObservableProperty]
+        private string _summary = string.Empty;
+
+        [ObservableProperty]
+        private string _indexSummary = "No index yet";
+
+        [ObservableProperty]
+        private string _ocrInfo = string.Empty;
+
+        [ObservableProperty]
+        private string _statusMessage = "Add folders, then click Build Index. Only those folders are read.";
+
+        /// <summary>The folder list differs from what the index holds: Build to read it.</summary>
+        [ObservableProperty]
+        private bool _foldersChanged;
+
+        private IReadOnlyList<string> _indexedFolders = Array.Empty<string>();
+
+        partial void OnQueryChanged(string value) => _ = SearchSoonAsync();
+
+        partial void OnKindFilterChanged(string value) => _ = SearchSoonAsync(immediately: true);
+
+        /// <summary>Reads the index status (once, when the panel is first shown).</summary>
+        public async Task LoadAsync(bool force = false)
+        {
+            if (_service == null || (_loaded && !force))
+            {
+                return;
+            }
+
+            _loaded = true;
+            var status = await _service.GetStatusAsync(checkOcr: true).ConfigureAwait(false);
+            Dispatch(() => ApplyStatus(status, replaceFolders: true));
+        }
+
+        private void ApplyStatus(ContentIndexStatus status, bool replaceFolders)
+        {
+            _indexedFolders = status.Folders;
+            if (replaceFolders && Folders.Count == 0)
+            {
+                foreach (var f in status.Folders)
+                {
+                    Folders.Add(f);
+                }
+
+                SelectedFolder = Folders.FirstOrDefault();
+                UseOcr = status.Ocr;
+            }
+
+            UpdateFoldersChanged();
+            if (status.Error != null)
+            {
+                StatusMessage = status.Error;
+            }
+
+            IndexSummary = !status.Exists
+                ? "No index yet"
+                : $"{status.Files:N0} files in {status.Folders.Count} folder{(status.Folders.Count == 1 ? string.Empty : "s")}" +
+                  (status.ReadWithOcr > 0 ? $", {status.ReadWithOcr:N0} read with OCR" : string.Empty) +
+                  (status.Built is { } built ? $", updated {Ago(built)}" : string.Empty);
+            if (status.OcrAvailable is { } ocr)
+            {
+                OcrInfo = ocr
+                    ? $"OCR languages on this PC: {string.Join(", ", status.OcrLanguages)}"
+                    : "Windows has no OCR language for your languages: pictures are skipped (Settings > Time & language > Language > add a language with OCR).";
+            }
+
+            if (replaceFolders && status.Exists && Results.Count == 0 && string.IsNullOrWhiteSpace(Query))
+            {
+                StatusMessage = "Type words to find files that contain them.";
+            }
+        }
+
+        internal string Ago(DateTime when)
+        {
+            var span = Now() - when;
+            return span.TotalMinutes < 1 ? "just now"
+                : span.TotalHours < 1 ? $"{(int)span.TotalMinutes} min ago"
+                : span.TotalDays < 1 ? $"{(int)span.TotalHours} h ago"
+                : span.TotalDays < 2 ? "yesterday"
+                : $"{(int)span.TotalDays} days ago";
+        }
+
+        private void UpdateFoldersChanged() =>
+            FoldersChanged = !Folders.OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                .SequenceEqual(_indexedFolders.OrderBy(f => f, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+
+        // ----- folders -----
+
+        [RelayCommand]
+        private void AddFolder()
+        {
+            var folder = string.IsNullOrWhiteSpace(NewFolder) ? ChooseFolder?.Invoke() : NewFolder;
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                return;
+            }
+
+            folder = Environment.ExpandEnvironmentVariables(folder.Trim().Trim('"'));
+            if (!Directory.Exists(folder))
+            {
+                StatusMessage = $"Folder not found: {folder}";
+                return;
+            }
+
+            folder = Path.GetFullPath(folder);
+            if (folder.Length > 3)
+            {
+                folder = folder.TrimEnd('\\', '/');
+            }
+
+            if (Folders.Any(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase)))
+            {
+                StatusMessage = $"{folder} is already in the list";
+                return;
+            }
+
+            if (Folders.FirstOrDefault(f => IsInside(folder, f)) is { } parent)
+            {
+                StatusMessage = $"{folder} is already included: it is inside {parent}";
+                return;
+            }
+
+            Folders.Add(folder);
+            SelectedFolder = folder;
+            NewFolder = string.Empty;
+            UpdateFoldersChanged();
+            StatusMessage = $"Added {folder}. Click Build Index to read it.";
+        }
+
+        /// <summary>Documents, Desktop, Downloads and Pictures of the current user (those that exist).</summary>
+        [RelayCommand]
+        private void AddMyFolders()
+        {
+            var added = 0;
+            foreach (var special in new[] { Environment.SpecialFolder.MyDocuments, Environment.SpecialFolder.Desktop, Environment.SpecialFolder.MyPictures })
+            {
+                added += TryAdd(Environment.GetFolderPath(special)) ? 1 : 0;
+            }
+
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            added += TryAdd(downloads) ? 1 : 0;
+            SelectedFolder ??= Folders.FirstOrDefault();
+            UpdateFoldersChanged();
+            StatusMessage = added == 0
+                ? "Your Documents, Desktop, Downloads and Pictures folders are already in the list."
+                : $"Added {added} folder{(added == 1 ? string.Empty : "s")}. Click Build Index to read them.";
+        }
+
+        private bool TryAdd(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)
+                || Folders.Any(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase) || IsInside(folder, f)))
+            {
+                return false;
+            }
+
+            Folders.Add(folder);
+            return true;
+        }
+
+        internal static bool IsInside(string folder, string parent)
+        {
+            var p = parent.TrimEnd('\\', '/') + "\\";
+            return folder.StartsWith(p, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRemoveFolder))]
+        private void RemoveFolder()
+        {
+            if (SelectedFolder is { } folder)
+            {
+                Folders.Remove(folder);
+                SelectedFolder = Folders.FirstOrDefault();
+                UpdateFoldersChanged();
+                StatusMessage = $"Removed {folder}. Click Build Index to drop its files from the index.";
+            }
+        }
+
+        private bool CanRemoveFolder() => SelectedFolder != null;
+
+        // ----- build -----
+
+        [RelayCommand(CanExecute = nameof(CanBuild))]
+        public async Task BuildAsync()
+        {
+            if (_service == null)
+            {
+                return;
+            }
+
+            if (Folders.Count == 0)
+            {
+                StatusMessage = "Add at least one folder first (or click Add My Folders).";
+                return;
+            }
+
+            _buildCts = new CancellationTokenSource();
+            IsBuilding = true;
+            Progress = 0;
+            StatusMessage = "Finding files...";
+            var progress = new Progress<ContentBuildProgress>(p => Dispatch(() =>
+            {
+                Progress = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
+                StatusMessage = p.Phase switch
+                {
+                    0 => $"Finding files... {p.Total:N0} so far",
+                    1 => $"Reading files: {p.Done:N0} of {p.Total:N0}{(UseOcr ? " (pictures and scans with OCR take longer)" : string.Empty)}",
+                    _ => "Saving the index...",
+                };
+            }));
+            try
+            {
+                var result = await _service.BuildAsync(Folders.ToList(), UseOcr, progress, _buildCts.Token).ConfigureAwait(false);
+                var status = await _service.GetStatusAsync(checkOcr: false).ConfigureAwait(false);
+                Dispatch(() =>
+                {
+                    StatusMessage = Describe(result);
+                    if (result.Ok)
+                    {
+                        ApplyStatus(status, replaceFolders: false);
+                    }
+                });
+                if (result.Ok && !string.IsNullOrWhiteSpace(Query))
+                {
+                    await SearchNowAsync().ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                Dispatch(() =>
+                {
+                    IsBuilding = false;
+                    Progress = 0;
+                });
+                _buildCts.Dispose();
+                _buildCts = null;
+            }
+        }
+
+        private bool CanBuild() => !IsBuilding;
+
+        [RelayCommand(CanExecute = nameof(IsBuilding))]
+        private void CancelBuild()
+        {
+            _buildCts?.Cancel();
+            StatusMessage = "Stopping...";
+        }
+
+        internal static string Describe(ContentBuildResult r)
+        {
+            if (r.Cancelled)
+            {
+                return "Stopped. The index is as it was before.";
+            }
+
+            if (!r.Ok)
+            {
+                return $"The index could not be built: {r.Error}";
+            }
+
+            var parts = new List<string> { $"Indexed {r.Files:N0} files in {r.Seconds:0.#} s" };
+            if (r.Read > 0 || r.Reused > 0)
+            {
+                parts.Add(r.Reused > 0 ? $"{r.Read:N0} read, {r.Reused:N0} unchanged" : $"{r.Read:N0} read");
+            }
+
+            if (r.OcrRead > 0)
+            {
+                parts.Add($"{r.OcrRead:N0} with OCR");
+            }
+
+            if (r.Removed > 0)
+            {
+                parts.Add($"{r.Removed:N0} gone");
+            }
+
+            if (r.Failed > 0)
+            {
+                parts.Add($"{r.Failed:N0} could not be read");
+            }
+
+            if (r.OnlineOnly > 0)
+            {
+                parts.Add($"{r.OnlineOnly:N0} online-only cloud files skipped (not downloaded)");
+            }
+
+            return string.Join("; ", parts) + ".";
+        }
+
+        // ----- search -----
+
+        private async Task SearchSoonAsync(bool immediately = false)
+        {
+            _searchCts?.Cancel();
+            var cts = _searchCts = new CancellationTokenSource();
+
+            // The request is numbered and its input captured now, before the delay: an earlier search finishing
+            // during the delay must not show its rows under the new query.
+            var generation = Interlocked.Increment(ref _searchGeneration);
+            var text = Query.Trim();
+            var kinds = Kinds();
+            try
+            {
+                if (!immediately && SearchDelay > TimeSpan.Zero)
+                {
+                    await Task.Delay(SearchDelay, cts.Token).ConfigureAwait(false);
+                }
+
+                await SearchCoreAsync(generation, text, kinds, replacesPending: true, cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // a newer search replaced this one
+            }
+        }
+
+        [RelayCommand]
+        public async Task SearchNowAsync()
+        {
+            // A manual search replaces a pending search-as-you-type one, and the engine never drops it for a later one.
+            _searchCts?.Cancel();
+            var generation = Interlocked.Increment(ref _searchGeneration);
+            await SearchCoreAsync(generation, Query.Trim(), Kinds(), replacesPending: false, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>Only the newest request (<paramref name="generation"/>) may show its results.</summary>
+        private async Task SearchCoreAsync(int generation, string text, IReadOnlyList<ContentKind>? kinds, bool replacesPending, CancellationToken ct)
+        {
+            if (_service == null)
+            {
+                return;
+            }
+
+            if (text.Length == 0)
+            {
+                Dispatch(() =>
+                {
+                    if (generation != Volatile.Read(ref _searchGeneration))
+                    {
+                        return;
+                    }
+
+                    Results.Clear();
+                    Summary = string.Empty;
+                });
+                return;
+            }
+
+            var result = await _service.SearchAsync(new ContentSearchQuery(text) { Kinds = kinds, Limit = 200, ReplacesPending = replacesPending }, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            Dispatch(() =>
+            {
+                if (generation != Volatile.Read(ref _searchGeneration))
+                {
+                    return;
+                }
+
+                Results.Clear();
+                if (!result.HasIndex && !result.EngineUnavailable)
+                {
+                    Summary = string.Empty;
+                    StatusMessage = "There is no index yet: add folders and click Build Index.";
+                    return;
+                }
+
+                if (result.Error != null)
+                {
+                    Summary = string.Empty;
+                    StatusMessage = result.Error;
+                    return;
+                }
+
+                foreach (var hit in result.Hits)
+                {
+                    Results.Add(new ContentRow(hit));
+                }
+
+                Selected = Results.FirstOrDefault();
+                Summary = result.Total == 0 ? "No files" : result.Total > Results.Count
+                    ? $"{Results.Count} of {result.Total:N0} files"
+                    : $"{result.Total:N0} file{(result.Total == 1 ? string.Empty : "s")}";
+                StatusMessage = result.Total == 0
+                    ? $"No indexed file contains {string.Join(" and ", result.Words.Select(w => $"\"{w}\""))}. " +
+                      (FoldersChanged ? "The folder list changed: Build Index to read the new folders." : "Files changed since the last build? Click Build Index to update.")
+                    : "Double-click a file to open it.";
+            });
+        }
+
+        internal IReadOnlyList<ContentKind> Kinds() => Array.IndexOf(KindFilters, KindFilter) switch
+        {
+            1 => new[] { ContentKind.Office, ContentKind.Pdf, ContentKind.Rtf },
+            2 => new[] { ContentKind.Pdf },
+            3 => new[] { ContentKind.Image },
+            4 => new[] { ContentKind.Text },
+            5 => new[] { ContentKind.Html },
+            _ => Array.Empty<ContentKind>(),
+        };
+
+        // ----- results -----
+
+        private bool HasSelection() => Selected != null;
+
+        [RelayCommand(CanExecute = nameof(HasSelection))]
+        private void Open() => Try(() => StartShell(Selected!.Hit.Path), "open it");
+
+        [RelayCommand(CanExecute = nameof(HasSelection))]
+        private void ShowInFolder() => Try(() => ShowInExplorer(Selected!.Hit.Path), "show it in its folder");
+
+        [RelayCommand(CanExecute = nameof(HasSelection))]
+        private void OpenFolderInBrowser()
+        {
+            var folder = Selected?.Hit.Folder;
+            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+            {
+                StatusMessage = "That folder no longer exists";
+                return;
+            }
+
+            OpenInBrowser?.Invoke(folder);
+        }
+
+        [RelayCommand(CanExecute = nameof(HasSelection))]
+        private void CopyPath() => Try(() => SetClipboard(Selected!.Hit.Path), "copy the path");
+
+        private void Try(Action action, string what)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Could not {what}: {ex.Message}";
+            }
+        }
+    }
+
+    /// <summary>A file in the results.</summary>
+    public sealed class ContentRow(ContentHit hit)
+    {
+        public ContentHit Hit { get; } = hit;
+
+        public string Name => Hit.Name;
+
+        public string Folder => Hit.Folder;
+
+        public string Snippet => Hit.Snippet;
+
+        public string KindText => Hit.Kind switch
+        {
+            ContentKind.Office => Path.GetExtension(Hit.Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 } ext ? ext : "Office",
+            ContentKind.Pdf => Hit.Note?.Contains("OCR", StringComparison.Ordinal) == true ? "PDF (scan)" : "PDF",
+            ContentKind.Image => "Picture",
+            ContentKind.Html => "Web page",
+            ContentKind.Rtf => "RTF",
+            _ => "Text",
+        };
+
+        public string ModifiedText => Hit.Modified == DateTime.MinValue ? string.Empty : Hit.Modified.ToString("yyyy-MM-dd HH:mm");
+
+        public string SizeText => FormatSize(Hit.Size);
+
+        internal static string FormatSize(long bytes)
+        {
+            string[] units = { "B", "KB", "MB", "GB" };
+            double size = bytes;
+            var unit = 0;
+            while (size >= 1024 && unit < units.Length - 1)
+            {
+                size /= 1024;
+                unit++;
+            }
+
+            return unit == 0 ? $"{bytes} B" : $"{size:0.#} {units[unit]}";
+        }
+    }
+}

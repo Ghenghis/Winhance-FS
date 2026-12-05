@@ -9,6 +9,8 @@ usage: python e2e.py <sweep-name>
 import os, sys, time, shutil, subprocess, glob, re, ctypes
 
 SWEEP = sys.argv[1] if len(sys.argv) > 1 else 'sweep'
+# Results can quote app text (✓, accents): never let the console's code page stop a sweep.
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 W = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/')
 SB = r'C:\Temp\fmtest'
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -16,6 +18,9 @@ EXE = os.path.join(REPO, 'src', 'Winhance.WPF', 'bin', 'Debug', 'net9.0-windows'
 SHOTS = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', SWEEP)
 LOGDIR = r'C:\ProgramData\Winhance\Logs'
 os.makedirs(SHOTS, exist_ok=True)
+# The app under test keeps its own content index (Search > Inside files), never the user's.
+os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.bin')
+os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
 results = []
 
 
@@ -323,8 +328,17 @@ if __name__ == '__main__':
         sections += e2e_v18.install(sys.modules[__name__])
         import e2e_v19
         sections += e2e_v19.install(sys.modules[__name__])
+        import e2e_v20
+        sections += e2e_v20.install(sys.modules[__name__])
+        import e2e_memory
+        sections += e2e_memory.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
-            'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19')}.get(SWEEP)
+            'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
+            'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20'),
+            'atlas': ('atlas_v20',),
+            'selfcheck': ('selfcheck_v20',),
+            'background': ('background_v20',),
+            'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         sections = [s for s in sections if s.__name__ in only]

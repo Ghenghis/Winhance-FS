@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -497,7 +498,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 };
 
                 var json = JsonSerializer.Serialize(prefs, new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(_preferencesPath, json);
+                await SettingsFile.SaveAsync(_preferencesPath, json);
             }
             catch (Exception ex)
             {
@@ -512,8 +513,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 if (File.Exists(_preferencesPath))
                 {
-                    var json = await File.ReadAllTextAsync(_preferencesPath);
-                    var prefs = JsonSerializer.Deserialize<PreviewPreferences>(json);
+                    var prefs = SettingsFile.Load(_preferencesPath, j => JsonSerializer.Deserialize<PreviewPreferences>(j), null);
                     if (prefs != null)
                     {
                         _isPreviewVisible = prefs.IsVisible;

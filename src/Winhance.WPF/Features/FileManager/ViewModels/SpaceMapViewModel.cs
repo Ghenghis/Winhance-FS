@@ -52,6 +52,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Gets what is directly inside <see cref="CurrentFolder"/> (the indexed drives at the top).</summary>
         public ObservableCollection<TreeMapItem> Items { get; } = new();
 
+        /// <summary>Gets the kinds the map shows, largest first, for its legend.</summary>
+        public ObservableCollection<AtlasKind> Legend { get; } = new();
+
         /// <summary>Gets the path from the top to <see cref="CurrentFolder"/>.</summary>
         public ObservableCollection<TreeMapItem> Crumbs { get; } = new();
 
@@ -184,6 +187,54 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         private int _load;
 
+        /// <summary>
+        /// Colours each box by what most of it is (pictures, video, ...), from one pass over the index. The map is
+        /// already shown; a failure here only leaves the default colours.
+        /// </summary>
+        private async Task ColourByKindAsync(string? folder, int load)
+        {
+            try
+            {
+                var kinds = await _index!.GetChildKindsAsync(folder);
+                if (load != _load || kinds?.Scopes == null)
+                {
+                    return;
+                }
+
+                var byPath = kinds.Scopes.ToDictionary(s => s.Path.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase);
+                var items = Items.ToList();
+                Items.Clear();
+                var totals = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+                foreach (var item in items)
+                {
+                    if (byPath.TryGetValue(item.Path.TrimEnd('\\'), out var scope) && scope.Kinds.Count > 0)
+                    {
+                        var top = scope.Kinds.MaxBy(k => k.Size)!;
+                        item.Fill = DriveAtlasViewModel.BrushOf(top.Kind);
+                        item.KindTitle = DriveAtlasViewModel.TitleOf(top.Kind);
+                        foreach (var k in scope.Kinds.Where(k => k.Size > 0))
+                        {
+                            totals[k.Kind] = totals.GetValueOrDefault(k.Kind) + k.Size;
+                        }
+                    }
+
+                    Items.Add(item); // re-added so the map draws the new colours
+                }
+
+                Legend.Clear();
+                var sum = totals.Values.Sum();
+                var holder = new AtlasDrive(new NexusKindScope(CurrentFolder ?? string.Empty, sum, 0, Array.Empty<NexusKindTotal>(), Array.Empty<NexusTypeTotal>(), 0));
+                foreach (var (kind, size) in totals.OrderByDescending(t => t.Value))
+                {
+                    Legend.Add(new AtlasKind(holder, kind, size, 0, sum > 0 ? (double)size / sum : 0));
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                Legend.Clear();
+            }
+        }
+
         private async Task LoadAsync(string? folder)
         {
             var load = ++_load; // only the newest navigation may fill the map
@@ -237,6 +288,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 CurrentFolder = report.Folder ?? folder;
                 Selected = null;
                 BuildCrumbs();
+                await ColourByKindAsync(folder, load);
                 Total = $"{FileItemViewModel.FormatBytes(report.Size)} in {report.Files:N0} files";
                 Status = (report.Complete ? string.Empty : "Some sizes are not in the index (it was read without administrator rights), so totals can be low. ") +
                          (CurrentFolder == null ? "Double-click a drive or folder to go in." : "Double-click a folder to go in; select an item to send it to the Recycle Bin.");

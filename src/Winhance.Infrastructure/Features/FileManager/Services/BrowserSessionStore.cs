@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -39,11 +40,10 @@ public sealed class BrowserSessionStore : IBrowserSessionStore
                 return null;
             }
 
-            await using var stream = File.OpenRead(_path);
-            var session = await JsonSerializer.DeserializeAsync<BrowserSession>(stream, Json, cancellationToken).ConfigureAwait(false);
+            var session = SettingsFile.Load(_path, j => JsonSerializer.Deserialize<BrowserSession>(j, Json));
             return session == null ? null : Clean(session);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return null; // unreadable or from another version: start fresh
         }
@@ -60,14 +60,7 @@ public sealed class BrowserSessionStore : IBrowserSessionStore
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var temp = _path + ".tmp";
-            await using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                await JsonSerializer.SerializeAsync(stream, Clean(session), Json, cancellationToken).ConfigureAwait(false);
-            }
-
-            File.Move(temp, _path, overwrite: true);
+            await SettingsFile.SaveAsync(_path, JsonSerializer.Serialize(Clean(session), Json), cancellationToken).ConfigureAwait(false);
         }
         finally
         {

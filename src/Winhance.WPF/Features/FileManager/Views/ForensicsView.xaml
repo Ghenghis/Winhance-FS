@@ -110,6 +110,9 @@
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsRecycleSection, Mode=TwoWay}" AutomationProperties.Name="Recycle bin">
         <TextBlock Text="{Binding RecycleItems.Count, StringFormat='Recycle Bin ({0})'}" FontWeight="SemiBold" />
       </RadioButton>
+      <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsDeletedSection, Mode=TwoWay}" AutomationProperties.Name="Deleted files">
+        <TextBlock Text="{Binding DeletedItems.Count, StringFormat='Deleted Files ({0})'}" FontWeight="SemiBold" />
+      </RadioButton>
     </StackPanel>
 
     <Border Grid.Row="2" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="12">
@@ -334,7 +337,71 @@
             <iconPacks:PackIconMaterial Kind="DeleteRestore" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
             <TextBlock Text="Nothing to restore: the Recycle Bin is empty (or click 'Recycle Bin' to read it)" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
           </StackPanel>
-          <TextBlock Grid.Row="2" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="Files removed with Shift+Delete, or after emptying the bin, are not listed here; look for them in Previous Versions. Raw disk recovery of overwritten space is not included." />
+          <TextBlock Grid.Row="2" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="Files removed with Shift+Delete, or after emptying the bin, are not listed here; look for them in Deleted Files or Previous Versions." />
+        </Grid>
+        <!-- Deleted files (from the drive's file table) -->
+        <Grid Visibility="{Binding IsDeletedSection, Converter={StaticResource BooleanToVisibilityConverter}}">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <WrapPanel Grid.Row="0" Margin="0,0,0,8">
+            <TextBlock Text="Drive:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+            <ComboBox ItemsSource="{Binding DeletedDrives}" SelectedItem="{Binding SelectedDeletedDrive}" Width="80" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Drive to scan for deleted files" />
+            <TextBlock Text="Name contains:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBox Text="{Binding DeletedQuery, UpdateSourceTrigger=PropertyChanged}" Width="200" Height="28" VerticalContentAlignment="Center" Margin="0,0,12,0" AutomationProperties.Name="Deleted file name contains">
+              <TextBox.InputBindings>
+                <KeyBinding Key="Enter" Command="{Binding ScanDeletedCommand}" />
+              </TextBox.InputBindings>
+            </TextBox>
+            <CheckBox Content="Include overwritten" IsChecked="{Binding IncludeOverwritten}" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="Also list files whose space now holds other files (they cannot be recovered)" />
+            <Button Margin="0,0,6,0" Content="Find Deleted Files" Style="{DynamicResource PrimaryButtonStyle}" Width="Auto" MinWidth="150" Height="28" Padding="12,0" Command="{Binding ScanDeletedCommand}" ToolTip="Read the drive's file table (read-only)" />
+            <Button Margin="0,0,6,0" Content="Recover To..." Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding RecoverDeletedCommand}" ToolTip="Copy the ticked files into a folder on another drive (never overwrites)" />
+            <Button Margin="0,0,6,0" Content="Open Recovery Folder" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenRecoveryFolderCommand}" />
+          </WrapPanel>
+          <ListView Grid.Row="1" ItemsSource="{Binding DeletedItems}" SelectedItem="{Binding SelectedDeletedItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Deleted files">
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="" Width="36">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding File.CanRecover}" VerticalAlignment="Center" AutomationProperties.Name="{Binding File.Path}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="Name" Width="230">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding File.Path}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="Was in" Width="330">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding WasIn}" TextTrimming="CharacterEllipsis" ToolTip="{Binding WasIn}" Foreground="{DynamicResource SubTextColor}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="Modified" Width="140" DisplayMemberBinding="{Binding Modified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+                <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" />
+                <GridViewColumn Header="Can it come back?" Width="150" DisplayMemberBinding="{Binding StatusText}" />
+                <GridViewColumn Header="Why" Width="360">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Foreground="{DynamicResource SubTextColor}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+              </GridView>
+            </ListView.View>
+          </ListView>
+          <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding DeletedItems.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
+            <iconPacks:PackIconMaterial Kind="FileRestore" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
+            <TextBlock Text="Choose a drive and click Find Deleted Files" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
+          </StackPanel>
+          <TextBlock Grid.Row="2" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding DeletedNote}" />
         </Grid>
       </Grid>
     </Border>

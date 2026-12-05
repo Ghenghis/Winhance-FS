@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -258,7 +259,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 };
 
                 var json = JsonSerializer.Serialize(preferences, new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(_preferencesPath, json);
+                await SettingsFile.SaveAsync(_preferencesPath, json);
             }
             catch
             {
@@ -274,8 +275,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 if (!File.Exists(_preferencesPath))
                     return;
 
-                var json = await File.ReadAllTextAsync(_preferencesPath);
-                var preferences = JsonSerializer.Deserialize<ViewModePreferences>(json);
+                var preferences = SettingsFile.Load(_preferencesPath, j => JsonSerializer.Deserialize<ViewModePreferences>(j), null);
 
                 if (preferences != null)
                 {

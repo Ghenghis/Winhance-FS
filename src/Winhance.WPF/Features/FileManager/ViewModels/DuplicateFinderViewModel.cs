@@ -347,6 +347,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var allMarkedSets = Files.GroupBy(f => f.Group).Count(g => g.All(r => r.IsMarked));
             var bytes = marked.Sum(r => r.Group.FileSize);
             var message = $"Move {marked.Count:N0} duplicate file(s) ({FormatBytes(bytes)}) to the Recycle Bin?\n\n" +
+                          string.Join("\n", marked.Take(8).Select(r => "  " + System.IO.Path.Combine(r.Folder, r.Name))) +
+                          (marked.Count > 8 ? $"\n  and {marked.Count - 8:N0} more" : string.Empty) + "\n\n" +
                           "Every file is re-checked right before it is removed: it must still match the copy being kept byte for byte.\n" +
                           (allMarkedSets > 0 ? $"\n{allMarkedSets} set(s) have every copy marked; those are skipped so one copy always remains.\n" : string.Empty) +
                           "\nYou can restore them from the Recycle Bin.";
