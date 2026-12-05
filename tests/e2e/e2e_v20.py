@@ -237,6 +237,11 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         legend = legend_names()
         check('the space map is coloured by kind and shows what the colours mean', coloured, legend[:4])
         shot('space-map-kinds')
+        # Real motion: a section slides up into place when it is shown.
+        out = ui('slide', Name='Drive Atlas', Value='Refresh Drive Atlas')
+        tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+        slid = len(tops) > 2 and tops[0] > tops[-1] + 2 and all(b <= a + 0.5 for a, b in zip(tops, tops[1:]))
+        check('a section slides into place when shown (animation)', slid, out.split()[:8])
         ui('radio', Name='Analyze drive'); time.sleep(0.5)
 
     return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20]

@@ -6,6 +6,7 @@
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:views="clr-namespace:Winhance.WPF.Features.FileManager.Views"
+  xmlns:behaviors="clr-namespace:Winhance.WPF.Features.Common.Behaviors"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:SpaceRecoveryViewModel}" mc:Ignorable="d">
 
   <UserControl.Resources>
@@ -31,9 +32,9 @@
       <RadioButton Content="Drive Atlas" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowAtlas, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Drive Atlas" />
     </StackPanel>
 
-    <views:CleanupView Grid.Row="1" DataContext="{Binding Cleanup}" Visibility="{Binding DataContext.ShowCleanup, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
-    <views:DriveAtlasView Grid.Row="1" DataContext="{Binding Atlas}" Visibility="{Binding DataContext.ShowAtlas, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
-    <views:SpaceMapView Grid.Row="1" DataContext="{Binding SpaceMap}" Visibility="{Binding DataContext.ShowSpaceMap, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:CleanupView Grid.Row="1" behaviors:MotionBehaviors.SlideInWhenShown="True" DataContext="{Binding Cleanup}" Visibility="{Binding DataContext.ShowCleanup, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:DriveAtlasView Grid.Row="1" behaviors:MotionBehaviors.SlideInWhenShown="True" DataContext="{Binding Atlas}" Visibility="{Binding DataContext.ShowAtlas, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:SpaceMapView Grid.Row="1" behaviors:MotionBehaviors.SlideInWhenShown="True" DataContext="{Binding SpaceMap}" Visibility="{Binding DataContext.ShowSpaceMap, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
   <Grid Grid.Row="1" Visibility="{Binding ShowAnalyze, Converter={StaticResource BooleanToVisibilityConverter}}">
     <Grid.RowDefinitions>

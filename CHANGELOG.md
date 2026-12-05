@@ -32,7 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to see its types, list the files in Search, copy the table as CSV. Read from the search index (engine
   `nexus_index_kinds`), no disk scan.
 - Motion: every progress bar has a colour gradient with a moving light sweep (a flowing bar when progress is
-  unknown); Drive Atlas bars grow in and Space map boxes fade in. Nothing moves when Windows' animation effects
+  unknown); Drive Atlas bars grow in, Space map boxes fade in,
+  progress grows smoothly, and pages, tabs and sections fade and slide into place. Nothing moves when Windows' animation effects
   are off.
 - Space map boxes are coloured by what most of each item is (pictures, video, ...), with a legend and a "Mostly" column.
 - **Deleted files** (Forensics → Deleted Files): files deleted for good whose entries are still in an NTFS

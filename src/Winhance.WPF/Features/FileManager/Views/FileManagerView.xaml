@@ -6,6 +6,7 @@
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:views="clr-namespace:Winhance.WPF.Features.FileManager.Views"
   xmlns:commonControls="clr-namespace:Winhance.WPF.Features.Common.Controls"
+  xmlns:behaviors="clr-namespace:Winhance.WPF.Features.Common.Behaviors"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:FileManagerViewModel}" mc:Ignorable="d" Loaded="View_Loaded" Unloaded="View_Unloaded">
 
   <UserControl.Resources>
@@ -219,7 +220,7 @@
 
         <!-- Content Area -->
         <Border Margin="10,65,10,10" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="10">
-          <ContentControl Content="{Binding CurrentView}">
+          <ContentControl Content="{Binding CurrentView}" behaviors:MotionBehaviors.SlideInOnChange="True">
             <ContentControl.Resources>
               <DataTemplate DataType="{x:Type viewModels:DualPaneBrowserViewModel}">
                 <views:DualPaneBrowserView />
