@@ -263,10 +263,13 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         name = 'WfsE2eStuck' + uuid.uuid4().hex[:6]
         folder = tempfile.mkdtemp(prefix=name + '-')
         exe = os.path.join(folder, name + '.exe')
-        shutil.copyfile(PING, exe)
-        sc('create', name, 'binPath=', f'"{exe}" -n 300 127.0.0.1', 'start=', 'demand')  # program path quoted
         starter = None
+        attempted = False  # once sc create was called, cleanup deletes the service and checks it is gone
         try:
+            # Setup is inside the cleanup scope: a failure while copying or creating still removes what was made.
+            shutil.copyfile(PING, exe)
+            attempted = True
+            sc('create', name, 'binPath=', f'"{exe}" -n 300 127.0.0.1', 'start=', 'demand')  # program path quoted
             ui('radio', Name='Services section'); time.sleep(2)
             wait(lambda: len(rows()) > 0, timeout=30, step=1)
             summary = texts(r'^\d+ of \d+ services; \d+ running')
@@ -299,22 +302,27 @@ def install(e2e: Any) -> List[Callable[[], None]]:
                     stop([starter])
                 end_test_service_host(exe)
             finally:
-                sc('delete', name)
-                # Cleanup is confirmed, not assumed: the host has exited and the service is gone, within a deadline.
-                # Every probe gets only the time left of 30 seconds; the last answers are what is reported.
-                deadline = time.time() + 30
-                last_host, last_query = 'unknown', ''
-                while time.time() < deadline:
-                    last_host = host_state(exe, timeout=deadline - time.time())
-                    if time.time() < deadline:
-                        last_query = sc('query', name, timeout=deadline - time.time())
-                    if last_host == 'absent' and 'FAILED 1060' in last_query:
-                        break
-                    time.sleep(max(0.0, min(1.0, deadline - time.time())))
-                gone = last_host == 'absent' and 'FAILED 1060' in last_query
-                check('the test service and its process are removed afterwards', gone,
-                      f"host: {last_host} | {last_query.strip()[:160]}")
-                shutil.rmtree(folder, ignore_errors=True)
+                try:
+                    if attempted:
+                        cleanup_service(name, exe)
+                finally:
+                    shutil.rmtree(folder, ignore_errors=True)
+
+    def cleanup_service(name: str, exe: str) -> None:
+        """Deletes the test service and confirms, within 30 seconds, that its host exited and the service is gone.
+        Every probe gets only the time left; the last answers are what is reported."""
+        sc('delete', name)
+        deadline = time.time() + 30
+        last_host, last_query = 'unknown', ''
+        while time.time() < deadline:
+            last_host = host_state(exe, timeout=deadline - time.time())
+            if time.time() < deadline:
+                last_query = sc('query', name, timeout=deadline - time.time())
+            if last_host == 'absent' and 'FAILED 1060' in last_query:
+                break
+            time.sleep(max(0.0, min(1.0, deadline - time.time())))
+        gone = last_host == 'absent' and 'FAILED 1060' in last_query
+        check('the test service and its process are removed afterwards', gone, f"host: {last_host} | {last_query.strip()[:160]}")
 
     def memory_suggestions() -> None:
         title = 'wfs-e2e-suggest-' + uuid.uuid4().hex[:8]
