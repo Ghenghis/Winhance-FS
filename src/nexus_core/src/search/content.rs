@@ -376,13 +376,21 @@ impl ContentIndex {
     }
 
     pub fn search(&self, q: &ContentQuery) -> ContentAnswer {
+        self.search_until(q, &AtomicBool::new(false))
+            .unwrap_or_default()
+    }
+
+    /// [`Self::search`] that gives up (`None`) once `stop` is set. It is checked between words and before each
+    /// file whose text is read, which is where a search spends its time.
+    pub fn search_until(&self, q: &ContentQuery, stop: &AtomicBool) -> Option<ContentAnswer> {
+        let stopped = || stop.load(Ordering::Relaxed);
         let parsed = parse_query(&q.query);
         let words_searched: Vec<String> = parsed.terms.iter().map(|(t, _)| t.clone()).collect();
         if (parsed.terms.is_empty() && parsed.phrases.is_empty()) || self.docs.is_empty() {
-            return ContentAnswer {
+            return Some(ContentAnswer {
                 words: words_searched,
                 ..Default::default()
-            };
+            });
         }
         let n = self.docs.len() as f64;
         let kinds: Vec<&str> = q.kinds.iter().map(|k| k.as_str()).collect();
@@ -410,6 +418,9 @@ impl ContentIndex {
         // Every word must be in the file or its name.
         let mut scores: Option<HashMap<u32, f64>> = None;
         for (term, prefix) in &parsed.terms {
+            if stopped() {
+                return None;
+            }
             let mut this: HashMap<u32, f64> = HashMap::new();
             for (id, weight) in self.matching_terms(term, *prefix) {
                 let list = &self.postings[id as usize];
@@ -462,6 +473,9 @@ impl ContentIndex {
         if !parsed.phrases.is_empty() {
             let mut kept = 0usize;
             ranked.retain(|(d, _)| {
+                if stopped() {
+                    return false;
+                }
                 let Some(text) = self.text_of(*d as usize) else {
                     return false;
                 };
@@ -477,17 +491,20 @@ impl ContentIndex {
         }
 
         let total = ranked.len();
-        let hits = ranked
+        let hits: Vec<ContentHit> = ranked
             .into_iter()
             .take(limit)
-            .map(|(d, score)| {
+            .map_while(|(d, score)| {
+                if stopped() {
+                    return None;
+                }
                 let doc = &self.docs[d as usize];
                 let preview = previews.remove(&d).unwrap_or_else(|| {
                     self.text_of(d as usize)
                         .map(|t| snippet(&t, &parsed))
                         .unwrap_or_default()
                 });
-                ContentHit {
+                Some(ContentHit {
                     path: doc.path.clone(),
                     name: doc.name().to_owned(),
                     size: doc.size,
@@ -496,14 +513,17 @@ impl ContentIndex {
                     score: (score * 1000.0).round() / 1000.0,
                     snippet: preview,
                     note: doc.note.clone(),
-                }
+                })
             })
             .collect();
-        ContentAnswer {
+        if stopped() {
+            return None;
+        }
+        Some(ContentAnswer {
             hits,
             total,
             words: words_searched,
-        }
+        })
     }
 
     /// The text of a document for previews and phrases: stored for PDFs and pictures, read again for the rest (never
@@ -636,7 +656,13 @@ impl ContentIndex {
                     return None;
                 }
                 let f = &found[i];
-                let p = process(&f.path, f.kind, &ex_opts);
+                // A reader that panics on one file fails that file only, never the build.
+                let p = std::panic::catch_unwind(|| process(&f.path, f.kind, &ex_opts))
+                    .unwrap_or_else(|_| Processed {
+                        note: Some("the reader crashed on this file".into()),
+                        state: ReadState::Failed,
+                        ..Default::default()
+                    });
                 ctrl.done.fetch_add(1, Ordering::Relaxed);
                 Some((i, p))
             })
@@ -889,6 +915,10 @@ struct Processed {
 }
 
 fn process(path: &Path, kind: Kind, opts: &extract::Options) -> Processed {
+    #[cfg(test)]
+    if path.to_string_lossy().contains("panic-in-reader") {
+        panic!("test: reader panic");
+    }
     match extract::extract(path, kind, opts) {
         Ok(e) => {
             // Stored text is cut at STORED_TEXT; its words are counted from the same text, so exact phrases and
@@ -1321,6 +1351,35 @@ mod tests {
             ocr: false,
         };
         ContentIndex::build(prev, &opts, &BuildControl::default()).unwrap()
+    }
+
+    #[test]
+    fn a_reader_that_panics_fails_its_file_only() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("good.txt"), "the harbour ledger").unwrap();
+        fs::write(dir.path().join("panic-in-reader.txt"), "the harbour ledger").unwrap();
+        let (idx, report) = build(dir.path(), None);
+        assert_eq!(names(&idx, "harbour"), vec!["good.txt"]);
+        assert_eq!(report.failed, 1, "{:?}", report.problems);
+        // The crashed file is not read again while it is unchanged.
+        let (_, again) = build(dir.path(), Some(&idx));
+        assert_eq!(again.read, 0);
+    }
+
+    #[test]
+    fn a_stopped_search_gives_no_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), "the harbour ledger").unwrap();
+        let (idx, _) = build(dir.path(), None);
+        let q = ContentQuery {
+            query: "harbour".into(),
+            ..Default::default()
+        };
+        assert!(idx.search_until(&q, &AtomicBool::new(true)).is_none());
+        assert_eq!(
+            idx.search_until(&q, &AtomicBool::new(false)).unwrap().total,
+            1
+        );
     }
 
     fn names(idx: &ContentIndex, q: &str) -> Vec<String> {

@@ -939,6 +939,9 @@ fn content_index(file: &Path) -> Result<Option<Arc<ContentIndex>>, String> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ContentBuildRequest {
+    /// `nexus_content_begin` was called for this build.
+    #[serde(default)]
+    begun: bool,
     index_file: String,
     folders: Vec<String>,
     #[serde(default = "yes")]
@@ -964,14 +967,22 @@ pub unsafe extern "C" fn nexus_content_build(request: *const c_char) -> *mut c_c
     if CONTENT_BUILDING.swap(true, Ordering::SeqCst) {
         return reply(failure("The content index is already being built"));
     }
-    // The build's control is in place before any work, so a cancel from now on reaches it.
-    let ctrl = Arc::new(content::BuildControl::default());
-    *CONTENT_CONTROL.write() = ctrl.clone();
     let result = guarded(move || {
         let req: ContentBuildRequest = match read_json(&text) {
             Ok(r) => r,
             Err(e) => return e,
         };
+        // The control `nexus_content_begin` installed (it may already hold a cancel), or a fresh one.
+        let ctrl = if req.begun {
+            CONTENT_CONTROL.read().clone()
+        } else {
+            let fresh = Arc::new(content::BuildControl::default());
+            *CONTENT_CONTROL.write() = fresh.clone();
+            fresh
+        };
+        if ctrl.cancel.load(Ordering::Relaxed) {
+            return json!({"ok": false, "cancelled": true, "error": "cancelled"});
+        }
         let folders: Vec<String> = req
             .folders
             .iter()
@@ -1045,9 +1056,39 @@ pub extern "C" fn nexus_content_cancel() {
     CONTENT_CONTROL.read().cancel.store(true, Ordering::Relaxed);
 }
 
+/// Starts a content build: installs a fresh cancel control unless a build is running. Call it before registering
+/// a cancel callback and pass `"begun":true` to `nexus_content_build`, so a cancel that arrives before the engine
+/// starts is kept.
+#[no_mangle]
+pub extern "C" fn nexus_content_begin() {
+    if !CONTENT_BUILDING.load(Ordering::SeqCst) {
+        *CONTENT_CONTROL.write() = Arc::new(content::BuildControl::default());
+    }
+}
+
+/// The stop flag of the content search that called `nexus_content_search_begin` last.
+static CONTENT_SEARCH_STOP: Lazy<RwLock<Arc<AtomicBool>>> =
+    Lazy::new(|| RwLock::new(Arc::new(AtomicBool::new(false))));
+
+/// Starts a content search that can be stopped: installs a fresh stop flag. The caller runs one such search at a
+/// time, calls this, registers its cancel callback, then searches with `"begun":true`.
+#[no_mangle]
+pub extern "C" fn nexus_content_search_begin() {
+    *CONTENT_SEARCH_STOP.write() = Arc::new(AtomicBool::new(false));
+}
+
+/// Stops the content search started with `nexus_content_search_begin`; it replies `"cancelled":true`.
+#[no_mangle]
+pub extern "C" fn nexus_content_search_cancel() {
+    CONTENT_SEARCH_STOP.read().store(true, Ordering::Relaxed);
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ContentSearchRequest {
+    /// `nexus_content_search_begin` was called for this search.
+    #[serde(default)]
+    begun: bool,
     index_file: String,
     #[serde(flatten)]
     query: ContentQuery,
@@ -1077,7 +1118,15 @@ pub unsafe extern "C" fn nexus_content_search(request: *const c_char) -> *mut c_
             }
             Err(e) => return failure(e),
         };
-        let answer = index.search(&req.query);
+        // A search that did not begin cannot be stopped (and cannot be stopped by someone else's cancel).
+        let stop = if req.begun {
+            CONTENT_SEARCH_STOP.read().clone()
+        } else {
+            Arc::new(AtomicBool::new(false))
+        };
+        let Some(answer) = index.search_until(&req.query, &stop) else {
+            return json!({"ok": false, "cancelled": true, "error": "cancelled"});
+        };
         json!({
             "ok": true,
             "hits": answer.hits,
@@ -1410,5 +1459,28 @@ mod tests {
         );
         assert_eq!(missing["ok"], false);
         assert_eq!(call(nexus_content_search, "nope")["ok"], false);
+
+        // A cancel that arrives after begin and before the call is kept, for a search and for a build.
+        let search = json!({"indexFile": file, "query": "billing", "begun": true}).to_string();
+        nexus_content_search_begin();
+        nexus_content_search_cancel();
+        let stopped = call(nexus_content_search, &search);
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+        // It does not reach a search that did not begin, and the next begin clears it.
+        let plain = call(
+            nexus_content_search,
+            &json!({"indexFile": file, "query": "billing"}).to_string(),
+        );
+        assert_eq!(plain["total"], 1, "{plain}");
+        nexus_content_search_begin();
+        assert_eq!(call(nexus_content_search, &search)["total"], 1);
+
+        let begun = json!({"indexFile": file, "folders": [docs], "ocr": false, "begun": true});
+        nexus_content_begin();
+        nexus_content_cancel();
+        let stopped = call(nexus_content_build, &begun.to_string());
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+        nexus_content_begin();
+        assert_eq!(call(nexus_content_build, &begun.to_string())["ok"], true);
     }
 }

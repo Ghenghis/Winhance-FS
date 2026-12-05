@@ -60,11 +60,14 @@ public sealed class ContentSearchService : IContentSearchService
     public async Task<ContentBuildResult> BuildAsync(IReadOnlyList<string> folders, bool ocr, IProgress<ContentBuildProgress>? progress = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(folders);
-        var request = JsonSerializer.Serialize(new { indexFile = IndexFilePath, folders, ocr });
+        var request = JsonSerializer.Serialize(new { indexFile = IndexFilePath, folders, ocr, begun = true });
         await OneBuild.WaitAsync(ct).ConfigureAwait(false);
         _building = true;
         try
         {
+            // The engine's cancel control is in place before the callback is registered, so a cancel that comes
+            // before the build starts is kept, and one from an earlier build cannot reach this one.
+            Native.nexus_content_begin();
             using var cancel = ct.Register(Native.nexus_content_cancel);
             using var poll = progress == null
                 ? null
@@ -119,12 +122,13 @@ public sealed class ContentSearchService : IContentSearchService
             kinds = (query.Kinds ?? Array.Empty<ContentKind>()).Select(k => k.ToString().ToLowerInvariant()).ToArray(),
             folder = string.IsNullOrWhiteSpace(query.Folder) ? null : query.Folder,
             limit = Math.Clamp(query.Limit, 1, 5000),
+            begun = true,
         });
         var ticket = query.ReplacesPending ? Interlocked.Increment(ref _latestSearch) : 0;
         try
         {
-            // The native search cannot be interrupted. Only one runs at a time, and of the requests waiting for it
-            // only the newest starts: typing does not pile up searches for words already replaced.
+            // Only one native search runs at a time, and of the requests waiting for it only the newest starts:
+            // typing does not pile up searches for words already replaced. A cancelled caller also stops the engine.
             await OneSearch.WaitAsync(ct).ConfigureAwait(false);
             if (query.ReplacesPending && ticket != Interlocked.Read(ref _latestSearch))
             {
@@ -136,6 +140,10 @@ public sealed class ContentSearchService : IContentSearchService
             {
                 try
                 {
+                    // The stop flag is fresh before the callback is registered, and the callback is gone before
+                    // the next search may begin: a cancel reaches this search only.
+                    Native.nexus_content_search_begin();
+                    using var stop = ct.Register(Native.nexus_content_search_cancel);
                     return Call(Native.nexus_content_search(request));
                 }
                 finally
@@ -146,6 +154,7 @@ public sealed class ContentSearchService : IContentSearchService
 
             // A cancelled caller stops waiting; the worker still finishes, frees the reply and lets the next search in.
             var json = await work.WaitAsync(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             return ParseSearch(json);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
@@ -303,6 +312,15 @@ public sealed class ContentSearchService : IContentSearchService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_content_cancel();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nexus_content_begin();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nexus_content_search_begin();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nexus_content_search_cancel();
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_content_search([MarshalAs(UnmanagedType.LPUTF8Str)] string request);

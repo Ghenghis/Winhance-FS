@@ -83,8 +83,8 @@ right. High defects block every gate. Lower ones are listed in the release notes
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| B1 | **risk** Per-operation cancel in the engine. Undelete: **done 2026-12-05** (`nexus_undelete_begin`). Still to do: content build and content search | No cancel can be lost or reach another operation |
-| B2 | One bad file never fails an index build: `catch_unwind` per file, recorded as failed | A folder with a file that panics an extractor still builds |
+| B1 | **risk** Per-operation cancel in the engine. Undelete: **done 2026-12-05** (`nexus_undelete_begin`). Content build and content search: **done 2026-12-05** (`nexus_content_begin`, `nexus_content_search_begin`) | No cancel can be lost or reach another operation |
+| B2 | **Done 2026-12-05.** One bad file never fails an index build: `catch_unwind` per file, recorded as failed | A folder with a file that panics an extractor still builds |
 | B3 | Fuzz the readers (RTF, HTML, XLSX, DOCX, PPTX, ODT, EPUB, PDF, text decoding) with damaged inputs, 10 minutes each in CI nightly | No panic, hang over 30 s, or memory over 1 GB |
 | B4 | **risk** Recover deleted files from a Volume Shadow Copy when one can be made, so space reused during the copy cannot leak in; warn before recovering from the system drive | The open review limit is closed or stated per recovery |
 | B5 | **risk** Memory Cleaner guard rails: critical-process list checked against Windows 11 23H2 and 24H2, anti-malware and protected processes, services Windows needs | A test tries every protected name and is refused |
