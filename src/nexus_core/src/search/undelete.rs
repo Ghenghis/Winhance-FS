@@ -905,7 +905,12 @@ mod volume {
         let bitmap = load_bitmap(&mft)?;
         let d = reread(&mft, record, expected_name, expected_seq)?;
         let bpc = mft.geo.bytes_per_cluster;
-        let (mut verdict, reused, _) = assess(&d.content, bpc, &bitmap);
+        // The walk of a very large file stops at a cancel; nothing has been written yet.
+        let stop = || ctrl.cancel.load(Ordering::Relaxed);
+        let (mut verdict, reused, _) = assess_until(&d.content, bpc, &bitmap, &stop);
+        if stop() {
+            return Err(NexusError::Index("Cancelled".into()));
+        }
         let mut blank_clusters = 0;
         let bytes = match &d.content {
             Content::Resident(data) => {
@@ -957,9 +962,14 @@ mod volume {
                 // A cluster taken and freed again between the two bitmap reads cannot be seen: that needs a locked
                 // volume, which Windows does not allow on a drive in use. Recover from a drive that is idle.
                 let after = load_bitmap(&mft)?;
-                let changed = data_clusters(runs, *size, *valid, bpc)
-                    .filter(|&c| !bitmap.used(c) && after.used(c))
-                    .count() as u64;
+                let mut changed = 0u64;
+                for (i, c) in data_clusters(runs, *size, *valid, bpc).enumerate() {
+                    changed += (!bitmap.used(c) && after.used(c)) as u64;
+                    // A copy that was not checked to the end is not kept (the caller removes the file).
+                    if (i + 1).is_multiple_of(1 << 20) && stop() {
+                        return Err(NexusError::Index("Cancelled".into()));
+                    }
+                }
                 if changed > 0 {
                     return Err(NexusError::Index(format!(
                             "the drive was in use: {changed} part(s) of the file were taken by another file during the copy, so the copy is not kept; try again when the drive is idle"

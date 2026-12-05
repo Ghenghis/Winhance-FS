@@ -80,7 +80,7 @@ average and no disk activity while on battery unless the owner allows it.
 |------|-------|------|
 | **Alpha** (feature complete for 2.0) | Phases A, B, C done; D items chosen by the owner done | Sweeps S1, S3 on the build |
 | **Beta** (polished) | Phase E done; G and H items the owner asked for done | Sweeps S1 to S5, S7 |
-| **Release candidate** | No open defect of severity high; docs match the build | Sweeps S3, S4, S6, S8 on the signed candidate; sign-off table; tag |
+| **Release candidate** | No open defect of severity high; docs match the build | Sweeps S3, S4, S6, S8 on the unsigned candidate (the files that will be published, SHA-256 recorded); sign-off table; tag |
 
 A defect is **high** when it can lose data, end the wrong thing, crash the app, or give a wrong result that looks
 right. High defects block every gate. Lower ones are listed in the release notes if not fixed.
