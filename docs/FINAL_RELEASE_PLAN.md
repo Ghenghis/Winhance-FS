@@ -4,6 +4,21 @@ Written 2026-12-04, expanded 2026-12-05. The owner chose to hold 2.0.0 (PR #5) u
 as 2.0.0. On 2026-12-05 the owner put the basics of both new phases into 2.0.0: Drive Atlas H1, H2, H3, H6 (Wave 4)
 and Memory Autopilot G1 to G4 (Wave 5). The rest of G and H follows as 2.1 unless the owner says otherwise.
 
+## Release train (owner decision, 2026-12-05)
+
+The owner asked for two or three more releases, ending in a final 2.2 (2.3 only if 2.2 leaves high defects).
+
+| Release | Scope | Gate |
+|---------|-------|------|
+| 2.0.0 | What is on PR #5 now, Waves 1 and 2 (docs, engine and UI hardening), Drive Atlas basics (H1, H2, H3, H6), Memory Autopilot basics (G1 to G4) | Release Candidate gate for this scope |
+| 2.1.0 | Phase D feature gaps and the rest of Phase H | Changed areas swept; risk work thorough |
+| 2.2.0 (final) | The rest of Phase G, Phase E release engineering, full sweeps S1 to S8 | All gates; sign-off table complete |
+| 2.3.0 | Only if 2.2.0 ships with a high defect | Fix plus the sweeps that cover it |
+
+Every release gets a new version and a new tag. A published tag is never moved.
+All releases ship **unsigned**: the README and each release note say that SmartScreen will warn, and how to check
+the SHA-256 of the download.
+
 ## How to read this plan
 
 - Every milestone has an ID, what it delivers, and a **done when** that can be checked.
@@ -169,7 +184,7 @@ colour, the way the Memory Cleaner shows memory, and makes the catalog smaller a
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| E1 | Code signing for the app, the MCP server and the engine DLL (needs a certificate: owner decision) | SmartScreen shows the publisher |
+| E1 | Decided 2026-12-05: ship unsigned with a note. README and release notes explain the SmartScreen warning and list SHA-256 sums | The note is in README and in every release body; sums match the files |
 | E2 | Install paths: winget manifest, MSIX check, portable zip | Each installs and starts on a clean VM |
 | E3 | Upgrade from 1.9 and 2.0 betas keeps settings and indexes or rebuilds them with a message; clean uninstall | S6 passes |
 | E4 | CI links ARM64 on every PR | A PR that breaks ARM64 fails |
@@ -255,6 +270,6 @@ Each feature is covered by at least three sweeps of different kinds, so a gap on
 ## Decisions the owner needs to make
 
 1. Decided 2026-12-05: Waves 4 and 5 are in 2.0.0. Still open: which Phase D items must be in 2.0.0.
-2. Code-signing certificate (E1): buy one, or ship unsigned with a note.
+2. Decided 2026-12-05: ship unsigned with a note (E1). Releases continue 2.0.0, 2.1.0, final 2.2.0 (2.3.0 if needed).
 3. Whether the app may check for updates (E9) and download OCR or search-by-meaning models (D1, D11).
 4. Test machines for S5: which Windows versions and whether an ARM64 PC is available.
