@@ -133,7 +133,9 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             // A file the engine finished saving is reported as saved even if Cancel came too late to stop it;
             // otherwise a retry would save it twice. An unfinished copy is reported as cancelled.
             var result = ParseRecovery(file, json);
-            if (!result.Success)
+            // Exception: when the engine could not remove the incomplete copy, its message (with the path to delete)
+            // is returned so the user can find the file.
+            if (!result.Success && result.Error?.Contains("could not be removed", StringComparison.Ordinal) != true)
             {
                 ct.ThrowIfCancellationRequested();
             }

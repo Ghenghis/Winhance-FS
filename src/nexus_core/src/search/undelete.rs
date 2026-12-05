@@ -276,42 +276,58 @@ pub fn data_clusters(
 
 /// The clusters recovery reads, each with how many of its bytes hold written data: allocated, before the valid data
 /// length, and free (a taken cluster is written as zeros, never read).
-pub fn readable_data(
+pub fn readable_data<'a>(
+    runs: &'a [(Option<u64>, u64)],
+    size: u64,
+    valid: u64,
+    bytes_per_cluster: u64,
+    bitmap: &'a Bitmap,
+) -> impl Iterator<Item = (u64, usize)> + 'a {
+    let written = valid.min(size);
+    let mut logical = 0u64;
+    runs.iter().flat_map(move |&(lcn, count)| {
+        let first = logical;
+        logical = logical.saturating_add(count);
+        // Clusters of this run that start before the end of the written data.
+        let in_data = written
+            .div_ceil(bytes_per_cluster)
+            .saturating_sub(first)
+            .min(count);
+        lcn.into_iter().flat_map(move |l| {
+            (0..in_data).filter_map(move |i| {
+                let c = l.saturating_add(i);
+                let start = first.saturating_add(i).saturating_mul(bytes_per_cluster);
+                (!bitmap.used(c)).then(|| (c, (written - start).min(bytes_per_cluster) as usize))
+            })
+        })
+    })
+}
+
+/// Up to three readable clusters to probe (first, middle, last) and how many there are in all. Nothing is stored
+/// per cluster: a deleted disk image can have hundreds of millions.
+pub fn probe_samples(
     runs: &[(Option<u64>, u64)],
     size: u64,
     valid: u64,
     bytes_per_cluster: u64,
     bitmap: &Bitmap,
-) -> Vec<(u64, usize)> {
-    let written = valid.min(size);
-    let mut out = Vec::new();
-    let mut logical = 0u64;
-    for &(lcn, count) in runs {
-        for i in 0..count {
-            let start = logical.saturating_add(i).saturating_mul(bytes_per_cluster);
-            if start >= written {
-                return out;
-            }
-            if let Some(l) = lcn {
-                let c = l.saturating_add(i);
-                if !bitmap.used(c) {
-                    out.push((c, (written - start).min(bytes_per_cluster) as usize));
-                }
+) -> (Vec<(u64, usize)>, u64) {
+    let count = readable_data(runs, size, valid, bytes_per_cluster, bitmap).count() as u64;
+    if count == 0 {
+        return (Vec::new(), 0);
+    }
+    let mut wanted = vec![0, count / 2, count - 1];
+    wanted.dedup();
+    let mut out = Vec::with_capacity(3);
+    for (i, item) in readable_data(runs, size, valid, bytes_per_cluster, bitmap).enumerate() {
+        if wanted.contains(&(i as u64)) {
+            out.push(item);
+            if out.len() == wanted.len() {
+                break;
             }
         }
-        logical = logical.saturating_add(count);
     }
-    out
-}
-
-/// Up to three of `items` (first, middle, last).
-pub fn sample_of<T: Copy + PartialEq>(items: &[T]) -> Vec<T> {
-    let mut out: Vec<T> = match items.len() {
-        0 => Vec::new(),
-        n => vec![items[0], items[n / 2], items[n - 1]],
-    };
-    out.dedup();
-    out
+    (out, count)
 }
 
 /// A writer that stops with an error once the control is cancelled (checked before every write, so zero-filled
@@ -760,8 +776,7 @@ mod volume {
         let mut probe = |content: &Content| match content {
             Content::Runs { runs, size, valid } if !ctrl.cancel.load(Ordering::Relaxed) => {
                 // Only what recovery reads: free clusters holding written data, and only their written bytes.
-                let readable = readable_data(runs, *size, *valid, bpc, &bitmap);
-                let samples = sample_of(&readable);
+                let (samples, readable) = probe_samples(runs, *size, *valid, bpc, &bitmap);
                 let blanks = samples
                     .iter()
                     .filter(|&&(l, bytes)| {
@@ -774,7 +789,7 @@ mod volume {
                     _ if samples.is_empty() => Blank::None,
                     0 => Blank::None,
                     n if n == samples.len() => Blank::All {
-                        complete: samples.len() == readable.len(),
+                        complete: samples.len() as u64 == readable,
                     },
                     _ => Blank::Some,
                 }
@@ -1693,18 +1708,31 @@ mod tests {
     #[test]
     fn the_blank_probe_reads_only_free_clusters_with_written_bytes() {
         let bitmap = Bitmap(vec![0b0000_0100, 0x00]); // cluster 2 taken by another file
-                                                      // Clusters 1, 2, 3 (one taken), then a sparse run; 10,000 bytes, 9,000 written: the last cluster read has
-                                                      // 9000 - 2 * 4096 = 808 written bytes.
-        let r = readable_data(&[(Some(1), 3), (None, 1)], 10_000, 9_000, 4096, &bitmap);
+
+        // Clusters 1, 2, 3 (one taken), then a sparse run; 10,000 bytes, 9,000 written: the last cluster read has
+        // 9000 - 2 * 4096 = 808 written bytes.
+        let runs = [(Some(1), 3), (None, 1)];
+        let r: Vec<_> = readable_data(&runs, 10_000, 9_000, 4096, &bitmap).collect();
         assert_eq!(r, [(1, 4096), (3, 808)]);
+        let (samples, count) = probe_samples(&runs, 10_000, 9_000, 4096, &bitmap);
         assert_eq!(
-            sample_of(&r),
-            r,
+            (samples, count),
+            (r, 2),
             "two clusters: both sampled, so the probe is complete"
         );
-        assert_eq!(sample_of(&[1, 2, 3, 4, 5]), [1, 3, 5]);
-        assert!(
-            readable_data(&[(Some(1), 2)], 8192, 0, 4096, &bitmap).is_empty(),
+
+        // A long file: first, middle and last of its readable clusters, none stored in between.
+        let free = Bitmap(vec![0; 64]);
+        let (samples, count) =
+            probe_samples(&[(Some(100), 201)], 201 * 4096, 201 * 4096, 4096, &free);
+        assert_eq!(count, 201);
+        assert_eq!(
+            samples.iter().map(|s| s.0).collect::<Vec<_>>(),
+            [100, 200, 300]
+        );
+        assert_eq!(
+            probe_samples(&[(Some(1), 2)], 8192, 0, 4096, &bitmap),
+            (Vec::new(), 0),
             "nothing written: nothing to read"
         );
     }
