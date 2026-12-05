@@ -1,7 +1,8 @@
 # Winhance-FS final release plan (2.0.0 is held until this is done)
 
 Written 2026-12-04, expanded 2026-12-05. The owner chose to hold 2.0.0 (PR #5) until this plan is done: it ships
-as 2.0.0. Phases G (Memory Autopilot) and H (Drive Atlas) are plan only until the owner says to build them.
+as 2.0.0. On 2026-12-05 the owner put the basics of both new phases into 2.0.0: Drive Atlas H1, H2, H3, H6 (Wave 4)
+and Memory Autopilot G1 to G4 (Wave 5). The rest of G and H follows as 2.1 unless the owner says otherwise.
 
 ## How to read this plan
 
@@ -39,8 +40,8 @@ right. High defects block every gate. Lower ones are listed in the release notes
 1. **Wave 1, truth and safety:** A1 to A8, B1 to B6. No new features; the build says the truth and cannot hurt.
 2. **Wave 2, polish what exists:** C1 to C14, B7 to B14.
 3. **Wave 3, gaps in 2.0 features:** D1 to D10.
-4. **Wave 4, Drive Atlas basics** (if approved): H1, H2, H3, H6.
-5. **Wave 5, Autopilot basics** (if approved): G1 to G4.
+4. **Wave 4, Drive Atlas basics** (approved for 2.0.0): H1, H2, H3, H6.
+5. **Wave 5, Autopilot basics** (approved for 2.0.0): G1 to G4.
 6. **Wave 6, engineering:** E1 to E10, then the gates.
 7. **Later waves:** the rest of G and H, D11 to D14.
 
@@ -120,7 +121,7 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | D13 | Saved searches and alerts: "tell me when a file matching X appears" | An alert fires from the Activity feed |
 | D14 | Portable mode and settings export/import | The app runs from a USB stick with its indexes beside it |
 
-## Phase G: Memory Autopilot (plan only until approved)
+## Phase G: Memory Autopilot (G1 to G4 in 2.0.0; the rest planned)
 
 The Memory Cleaner becomes an autopilot: it watches the PC, knows what each process and service is, and acts on
 rules the user can see and undo. Aim at real gains (leaks, background load, unused services), not at a bigger
@@ -144,7 +145,7 @@ rules the user can see and undo. Aim at real gains (leaks, background load, unus
 | G14 | Validation report after every automatic action: what was done, what it returned five minutes later, whether the program came back | Weekly summary: memory returned, leaks found, rules that never matched |
 | G15 | Tray companion: live memory bar, last action, pause autopilot for an hour | Autopilot can be paused in two clicks |
 
-## Phase H: Drive Atlas, a colourful catalog of every drive (plan only until approved)
+## Phase H: Drive Atlas, a colourful catalog of every drive (H1, H2, H3, H6 in 2.0.0; the rest planned)
 
 The Search index already knows every file on every indexed drive (name, folder, size, date). Phase H shows it in
 colour, the way the Memory Cleaner shows memory, and makes the catalog smaller and faster.
@@ -253,7 +254,7 @@ Each feature is covered by at least three sweeps of different kinds, so a gap on
 
 ## Decisions the owner needs to make
 
-1. Which of phases D, G and H must be in 2.0.0, and which can follow as 2.1 (Wave 4 and 5 are the candidates).
+1. Decided 2026-12-05: Waves 4 and 5 are in 2.0.0. Still open: which Phase D items must be in 2.0.0.
 2. Code-signing certificate (E1): buy one, or ship unsigned with a note.
 3. Whether the app may check for updates (E9) and download OCR or search-by-meaning models (D1, D11).
 4. Test machines for S5: which Windows versions and whether an ARM64 PC is available.
