@@ -300,6 +300,7 @@ public sealed class MemoryHistoryTests : IDisposable
         using var gpu = new GpuMemoryReader();
         var map = gpu.Read();
         map.Should().NotBeNull();
-        map.Values.Should().OnlyContain(v => v > 0);
+        // A PC without a GPU (build machines) reports nothing; whatever is reported is a real amount.
+        map.Values.Where(v => v <= 0).Should().BeEmpty();
     }
 }
