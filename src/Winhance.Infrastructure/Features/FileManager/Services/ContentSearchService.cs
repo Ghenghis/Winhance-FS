@@ -25,6 +25,7 @@ public sealed class ContentSearchService : IContentSearchService
     private static long _latestSearch;
     private readonly ILogService? _log;
     private volatile bool _building;
+    private volatile string? _repairNote;
 
     public ContentSearchService(ILogService? log = null, string? indexFilePath = null)
     {
@@ -48,7 +49,8 @@ public sealed class ContentSearchService : IContentSearchService
         try
         {
             var json = await Task.Run(() => Call(Native.nexus_content_status(request)), ct).ConfigureAwait(false);
-            return ParseStatus(json);
+            var status = ParseStatus(json);
+            return !status.Exists && _repairNote is { } note ? status with { Error = note } : status;
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
@@ -74,6 +76,11 @@ public sealed class ContentSearchService : IContentSearchService
                 : new Timer(_ => ReportProgress(progress), null, 250, 250);
             var json = await Task.Run(() => Call(Native.nexus_content_build(request)), CancellationToken.None).ConfigureAwait(false);
             var result = ParseBuild(json);
+            if (result.Ok)
+            {
+                _repairNote = null;
+            }
+
             if (!result.Ok && !result.Cancelled)
             {
                 _log?.Log(LogLevel.Warning, $"Content index build failed: {result.Error}");
@@ -90,6 +97,53 @@ public sealed class ContentSearchService : IContentSearchService
         {
             _building = false;
             OneBuild.Release();
+        }
+    }
+
+    public async Task<ContentIndexCheck> CheckIndexAsync(bool setAside, CancellationToken ct = default)
+    {
+        var request = JsonSerializer.Serialize(new { indexFile = IndexFilePath, setAside });
+        try
+        {
+            var json = await Task.Run(() => Call(Native.nexus_content_check(request)), ct).ConfigureAwait(false);
+            var check = ParseCheck(json);
+            if (check.MovedTo != null)
+            {
+                _repairNote = check.Folders.Count > 0
+                    ? "The content index was damaged. It was set aside and is being built again from its folders."
+                    : "The content index was damaged and was set aside. Choose folders and build it again.";
+            }
+
+            return check;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return ContentIndexCheck.Unchecked with { Error = EngineMissing(ex) };
+        }
+    }
+
+    internal static ContentIndexCheck ParseCheck(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            if (!Bool(r, "ok"))
+            {
+                return ContentIndexCheck.Unchecked with { Error = Str(r, "error") ?? "The content index could not be checked" };
+            }
+
+            return new ContentIndexCheck(
+                Str(r, "state") ?? "unchecked",
+                Strings(r, "folders"),
+                !r.TryGetProperty("ocr", out var o) || o.ValueKind != JsonValueKind.False,
+                Long(r, "tempBytesRemoved"),
+                Str(r, "movedTo"),
+                Str(r, "error"));
+        }
+        catch (JsonException)
+        {
+            return ContentIndexCheck.Unchecked with { Error = "Unexpected reply from the search engine" };
         }
     }
 
@@ -327,6 +381,9 @@ public sealed class ContentSearchService : IContentSearchService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_content_status([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_content_check([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);

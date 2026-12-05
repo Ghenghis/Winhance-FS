@@ -21,6 +21,11 @@ use std::time::{Instant, UNIX_EPOCH};
 
 const MAGIC: &[u8; 8] = b"WFSCONT1";
 const VERSION: u32 = 3;
+/// Ends every saved file, followed by the xxh3 of all bytes before it (2.0, plan B8). Files saved before it have
+/// no footer and still load.
+const FOOTER: &[u8; 8] = b"WFSCEND1";
+/// Start of every message about a damaged content index file (see [`is_damage`]).
+const DAMAGED: &str = "the content index file is damaged";
 /// Bytes of a PDF's or picture's text kept (compressed) for previews and "exact phrase" checks.
 pub const STORED_TEXT: usize = 8 << 20;
 /// Distinct words kept per document (a word list or a dump has no more useful ones).
@@ -780,7 +785,10 @@ impl ContentIndex {
         }
         let tmp = file.with_extension("tmp");
         {
-            let mut w = BufWriter::new(std::fs::File::create(&tmp)?);
+            let mut w = BufWriter::new(Summed {
+                inner: std::fs::File::create(&tmp)?,
+                sum: xxhash_rust::xxh3::Xxh3::new(),
+            });
             w.write_all(MAGIC)?;
             w.write_all(&VERSION.to_le_bytes())?;
             w.write_all(&self.built.to_le_bytes())?;
@@ -814,16 +822,21 @@ impl ContentIndex {
                 }
             }
             w.flush()?;
-            w.get_ref().sync_all()?;
+            let mut out = w.into_inner().map_err(|e| e.into_error())?;
+            let sum = out.sum.digest();
+            out.inner.write_all(FOOTER)?;
+            out.inner.write_all(&sum.to_le_bytes())?;
+            out.inner.sync_all()?;
         }
         std::fs::rename(&tmp, file)?;
         Ok(())
     }
 
     pub fn load(file: &Path) -> Result<ContentIndex> {
-        let bytes = std::fs::read(file)?;
-        let bad = || NexusError::Index("the content index file is damaged; build it again".into());
-        let mut r = Reader { b: &bytes, at: 0 };
+        let all = std::fs::read(file)?;
+        let bad = || NexusError::Index(format!("{DAMAGED}; build it again"));
+        let bytes = body(&all)?;
+        let mut r = Reader { b: bytes, at: 0 };
         if r.take(8).ok_or_else(bad)? != MAGIC {
             return Err(bad());
         }
@@ -890,8 +903,90 @@ impl ContentIndex {
                 terms,
             });
         }
+        if r.at != bytes.len() {
+            return Err(NexusError::Index(format!(
+                "{DAMAGED} (unexpected data at the end)"
+            )));
+        }
         index.finish();
         Ok(index)
+    }
+}
+
+/// The saved bytes without the footer, after checking its checksum. A file without a footer (saved before 2.0)
+/// is taken whole.
+fn body(all: &[u8]) -> Result<&[u8]> {
+    let n = all.len();
+    if n >= 16 && &all[n - 16..n - 8] == FOOTER {
+        let sum = xxhash_rust::xxh3::xxh3_64(&all[..n - 16]);
+        if all[n - 8..] != sum.to_le_bytes() {
+            return Err(NexusError::Index(format!(
+                "{DAMAGED} (its checksum does not match)"
+            )));
+        }
+        return Ok(&all[..n - 16]);
+    }
+    Ok(all)
+}
+
+/// The error says the file is damaged (not missing, unreadable or from another version).
+pub fn is_damage(e: &NexusError) -> bool {
+    matches!(e, NexusError::Index(m) if m.starts_with(DAMAGED))
+}
+
+/// The folders (and the OCR choice) named at the start of a saved index, read even when the rest is damaged, so
+/// the same folders can be built again. None when not even that much can be read.
+pub fn saved_folders(file: &Path) -> Option<(Vec<String>, bool)> {
+    let mut head = Vec::new();
+    std::fs::File::open(file)
+        .ok()?
+        .take(1 << 20)
+        .read_to_end(&mut head)
+        .ok()?;
+    let mut r = Reader { b: &head, at: 0 };
+    if r.take(8)? != MAGIC || u32::from_le_bytes(r.take(4)?.try_into().ok()?) != VERSION {
+        return None;
+    }
+    r.take(8)?;
+    let ocr = r.take(1)?[0] != 0;
+    let n = r.uv()?;
+    let mut folders = Vec::new();
+    for _ in 0..n.min(10_000) {
+        folders.push(r.string()?);
+    }
+    Some((folders, ocr))
+}
+
+/// The file a save writes before it replaces the index; one left behind is from a save that never finished.
+pub fn temp_file(file: &Path) -> PathBuf {
+    file.with_extension("tmp")
+}
+
+/// Moves a damaged index to `<file>.damaged` (replacing an older one) and returns where it went.
+pub fn set_aside(file: &Path) -> Result<PathBuf> {
+    let mut to = file.as_os_str().to_owned();
+    to.push(".damaged");
+    let to = PathBuf::from(to);
+    let _ = std::fs::remove_file(&to);
+    std::fs::rename(file, &to)?;
+    Ok(to)
+}
+
+/// A writer that also sums what goes through it.
+struct Summed<W: Write> {
+    inner: W,
+    sum: xxhash_rust::xxh3::Xxh3,
+}
+
+impl<W: Write> Write for Summed<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.sum.update(&buf[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
     }
 }
 
@@ -1616,6 +1711,68 @@ mod tests {
         assert!(ContentIndex::load(&file).is_err());
         fs::write(&file, b"nonsense").unwrap();
         assert!(ContentIndex::load(&file).is_err());
+    }
+
+    #[test]
+    fn a_damaged_content_index_is_caught_and_its_folders_are_still_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("docs");
+        write(&d, "x.txt", "quarterly budget figures");
+        let (idx, _) = build(&d, None);
+        let file = dir.path().join("content-index.bin");
+        idx.save(&file).unwrap();
+        let good = fs::read(&file).unwrap();
+        assert_eq!(
+            &good[good.len() - 16..good.len() - 8],
+            FOOTER,
+            "saved files end with the checksum"
+        );
+        assert!(!temp_file(&file).exists());
+
+        // A changed byte inside a word: the file still reads, only the checksum knows.
+        let mut flipped = good.clone();
+        let at = flipped.windows(6).rposition(|w| w == b"budget").unwrap();
+        flipped[at] = b'n';
+        fs::write(&file, &flipped).unwrap();
+        let e = ContentIndex::load(&file)
+            .err()
+            .expect("a changed byte is caught");
+        assert!(is_damage(&e) && e.to_string().contains("checksum"), "{e}");
+        assert_eq!(
+            saved_folders(&file),
+            Some((idx.folders.clone(), idx.ocr)),
+            "the folders are still known"
+        );
+
+        // Cut short, junk after it, or not an index at all.
+        for bad in [
+            &good[..good.len() / 2],
+            &[&good[..], b"extra"].concat()[..],
+            b"nonsense",
+        ] {
+            fs::write(&file, bad).unwrap();
+            let e = ContentIndex::load(&file).err().expect("damage is caught");
+            assert!(is_damage(&e), "{e}");
+        }
+        assert_eq!(saved_folders(&file), None);
+
+        // A file saved before the checksum (no footer) still loads.
+        fs::write(&file, &good[..good.len() - 16]).unwrap();
+        assert_eq!(
+            names(&ContentIndex::load(&file).unwrap(), "budget"),
+            ["x.txt"]
+        );
+
+        // Set aside: the newest damaged file replaces an older one.
+        fs::write(&file, &flipped).unwrap();
+        let moved = dir.path().join("content-index.bin.damaged");
+        fs::write(&moved, b"older").unwrap();
+        assert_eq!(set_aside(&file).unwrap(), moved);
+        assert!(!file.exists());
+        assert_eq!(fs::read(&moved).unwrap(), flipped);
+
+        // Missing is not damaged.
+        assert!(!is_damage(&ContentIndex::load(&file).err().unwrap()));
     }
 
     #[test]

@@ -13,19 +13,23 @@ namespace Winhance.Infrastructure.Features.FileManager.Services;
 /// 2.0 (plan B8, Z4): shortly after the app starts, loads the saved file-name index in the background, so search
 /// is ready and live updates run before anyone opens the Search tab. Loading is the self-check: the file's
 /// checksum is verified, half-written files are removed, and a damaged index is set aside and built again,
-/// all without a window or a question. <c>WINHANCE_INDEX_GUARD=0</c> turns it off.
+/// all without a window or a question. Then the same for the search-inside-files index: a half-written file is
+/// removed, and a damaged one is set aside and built again from the folders it names.
+/// <c>WINHANCE_INDEX_GUARD=0</c> turns it off.
 /// </summary>
 public sealed class SearchIndexGuard : IHostedService, IDisposable
 {
     private readonly INexusIndexerService _index;
+    private readonly IContentSearchService? _content;
     private readonly ILogService? _log;
     private readonly TimeSpan _startDelay;
     private readonly CancellationTokenSource _stop = new();
     private Task? _run;
 
-    public SearchIndexGuard(INexusIndexerService index, ILogService? log, TimeSpan? startDelay = null)
+    public SearchIndexGuard(INexusIndexerService index, ILogService? log, TimeSpan? startDelay = null, IContentSearchService? content = null)
     {
         _index = index;
+        _content = content;
         _log = log;
         _startDelay = startDelay ?? TimeSpan.FromSeconds(8);
     }
@@ -34,6 +38,9 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
 
     /// <summary>Gets the background check (tests wait on it).</summary>
     internal Task? Run => _run;
+
+    /// <summary>Gets the rebuild of a damaged content index, when one was started (tests wait on it).</summary>
+    internal Task<ContentBuildResult>? ContentRepair { get; private set; }
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -58,6 +65,63 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
         try
         {
             await Task.Delay(_startDelay, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await CheckNameIndexAsync(ct).ConfigureAwait(false);
+        await CheckContentIndexAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task CheckContentIndexAsync(CancellationToken ct)
+    {
+        if (_content == null)
+        {
+            return;
+        }
+
+        try
+        {
+            var check = await _content.CheckIndexAsync(setAside: true, ct).ConfigureAwait(false);
+            if (check.TempBytesRemoved > 0)
+            {
+                _log?.Log(LogLevel.Info, $"Removed a half-written content index file ({check.TempBytesRemoved:N0} bytes) from a save that never finished.");
+            }
+
+            if (!check.IsDamaged)
+            {
+                return;
+            }
+
+            _log?.Log(LogLevel.Warning, $"Content index check at start: {check.Error}. Moved to {check.MovedTo}.");
+            if (check.MovedTo == null || check.Folders.Count == 0)
+            {
+                return;
+            }
+
+            ContentRepair = _content.BuildAsync(check.Folders, check.Ocr, null, ct);
+            var result = await ContentRepair.ConfigureAwait(false);
+            _log?.Log(
+                result.Ok ? LogLevel.Info : LogLevel.Warning,
+                result.Ok
+                    ? $"Content index built again after damage: {result.Files:N0} files, {result.Seconds:0.#} s."
+                    : $"Content index could not be built again: {result.Error}");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            _log?.Log(LogLevel.Warning, $"Content index check at start failed: {ex.Message}");
+        }
+    }
+
+    private async Task CheckNameIndexAsync(CancellationToken ct)
+    {
+        try
+        {
             if (!_index.IsAvailable || _index.HasIndex || _index.IsBuilding)
             {
                 return;

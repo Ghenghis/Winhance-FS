@@ -214,6 +214,11 @@ WPF edits, please pull before editing these files:
   `MeterBrush`, `MeterText`, `Meter`; `SpaceOf` reads it with `DriveInfo`; `FullnessBrush` picks the colour.
 - `DriveAtlasView.xaml`: a meter above each drive's kind bar (an `ItemsControl` on `ProportionPanel`, so it grows in).
 
+### 2026-12-05: content index self-check (Claude Code)
+- `IContentSearchService.CheckIndexAsync(setAside)` (default member: returns `ContentIndexCheck.Unchecked`) and the
+  record `ContentIndexCheck`. While a damaged content index is being built again, `GetStatusAsync` reports a note
+  in `Error`; no ViewModel change.
+
 ### 2026-12-05: search index self-check (Claude Code)
 - `INexusIndexerService.RepairNote` (default member, null): what the self-check found. `NexusIndexerService` has
   `RepairDamagedIndex` (set by the app registration) and loads share one read. New hosted service

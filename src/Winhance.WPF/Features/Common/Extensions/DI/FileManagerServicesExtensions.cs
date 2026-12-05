@@ -48,7 +48,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<ContentAutoUpdater>(sp => new ContentAutoUpdater(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>()));
             services.AddHostedService(sp => sp.GetRequiredService<ContentAutoUpdater>());
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
-            services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>()));
+            services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>()));
             services.AddHostedService(sp => sp.GetRequiredService<SearchIndexGuard>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             

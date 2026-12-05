@@ -122,6 +122,73 @@ public sealed class IndexSelfCheckTests : IDisposable
     }
 
     [Fact]
+    [Trait("Category", "Backend")]
+    public async Task A_Damaged_Content_Index_Is_Set_Aside_And_Built_Again_From_Its_Folders_At_Start()
+    {
+        File.WriteAllText(Path.Combine(_root, "Docs", "minutes.txt"), "The committee approved the harbour budget.");
+        var file = Path.Combine(_root, "index", "content-index.bin");
+        var content = new ContentSearchService(indexFilePath: file);
+        (await content.BuildAsync(new[] { Path.Combine(_root, "Docs") }, ocr: false)).Ok.Should().BeTrue();
+        var bad = await File.ReadAllBytesAsync(file);
+        bad[bad.Length - 24] ^= 0x10; // the file still reads, only the checksum knows
+        await File.WriteAllBytesAsync(file, bad);
+        await File.WriteAllBytesAsync(Path.ChangeExtension(file, ".tmp"), new byte[512]);
+        var names = new NexusIndexerService(null, IndexFile) { RepairDamagedIndex = true };
+        var guard = new SearchIndexGuard(names, null, TimeSpan.Zero, content);
+
+        await guard.StartAsync(default);
+        await guard.Run!;
+
+        File.ReadAllBytes(file + ".damaged").Should().Equal(bad, "the damaged file is kept aside");
+        File.Exists(Path.ChangeExtension(file, ".tmp")).Should().BeFalse("a half-written file is removed");
+        guard.ContentRepair.Should().NotBeNull();
+        (await guard.ContentRepair!).Ok.Should().BeTrue();
+        var status = await content.GetStatusAsync();
+        status.Exists.Should().BeTrue();
+        status.Error.Should().BeNull("the repair note goes once the index is built again");
+        status.Ocr.Should().BeFalse("built the way it was built before");
+        (await content.SearchAsync(new ContentSearchQuery("harbour"))).Hits.Select(h => h.Name).Should().Contain("minutes.txt");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task A_Content_Index_Check_Without_Set_Aside_Only_Looks()
+    {
+        var file = Path.Combine(_root, "index", "content-index.bin");
+        var content = new ContentSearchService(indexFilePath: file);
+        (await content.CheckIndexAsync(setAside: true)).State.Should().Be("missing");
+        (await content.BuildAsync(new[] { Path.Combine(_root, "Docs") }, ocr: false)).Ok.Should().BeTrue();
+        (await content.CheckIndexAsync(setAside: true)).State.Should().Be("fine");
+        var good = await File.ReadAllBytesAsync(file);
+        await File.WriteAllBytesAsync(file, good.Take(good.Length / 2).ToArray());
+
+        var check = await content.CheckIndexAsync(setAside: false); // like the MCP server
+
+        check.IsDamaged.Should().BeTrue();
+        check.Folders.Should().ContainSingle().Which.Should().EndWith("Docs");
+        check.MovedTo.Should().BeNull();
+        File.Exists(file).Should().BeTrue();
+        (await content.GetStatusAsync()).Error.Should().Contain("damaged", "the status says what is wrong");
+    }
+
+    [Fact]
+    public void Content_Check_Replies_Are_Read()
+    {
+        var c = ContentSearchService.ParseCheck("{\"ok\":true,\"state\":\"damaged\",\"folders\":[\"C:\\\\Docs\"],\"ocr\":false,\"tempBytesRemoved\":5,\"movedTo\":\"x.damaged\",\"error\":\"bad\"}");
+        (c.State, c.IsDamaged, c.Ocr, c.TempBytesRemoved, c.MovedTo, c.Error).Should().Be(("damaged", true, false, 5L, "x.damaged", "bad"));
+        c.Folders.Should().Equal(@"C:\Docs");
+        ContentSearchService.ParseCheck("{\"ok\":false,\"error\":\"no\"}").Error.Should().Be("no");
+        ContentSearchService.ParseCheck("nonsense").State.Should().Be("unchecked");
+    }
+
+    [Fact]
+    public async Task Other_Content_Services_Do_Not_Check_By_Default()
+    {
+        IContentSearchService mock = new Moq.Mock<IContentSearchService> { CallBase = true }.Object;
+        (await mock.CheckIndexAsync(true)).Should().Be(ContentIndexCheck.Unchecked);
+    }
+
+    [Fact]
     public void Other_Index_Services_Report_No_Repair_By_Default()
     {
         INexusIndexerService mock = new Moq.Mock<INexusIndexerService> { CallBase = true }.Object;

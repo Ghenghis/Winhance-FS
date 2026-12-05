@@ -260,15 +260,33 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         check('a section slides into place when shown (animation)', slid, out.split()[:8])
         ui('radio', Name='Analyze drive'); time.sleep(0.5)
 
+    def content_index_file(folder: str, file: str) -> bytes:
+        """Builds a content index of `folder` into `file` with the engine the app uses, and returns its bytes."""
+        import ctypes
+        import json
+        dll = ctypes.CDLL(os.path.join(os.path.dirname(e2e.EXE), 'nexus_core.dll'))
+        dll.nexus_content_build.restype = ctypes.c_void_p
+        dll.nexus_content_build.argtypes = [ctypes.c_char_p]
+        dll.nexus_free_string.argtypes = [ctypes.c_void_p]
+        p = dll.nexus_content_build(json.dumps({'indexFile': file, 'folders': [folder], 'ocr': False}).encode('utf-8'))
+        reply = json.loads(ctypes.string_at(p).decode('utf-8'))
+        dll.nexus_free_string(p)
+        assert reply.get('ok'), reply
+        with open(file, 'rb') as fh:
+            return fh.read()
+
     def selfcheck_v20() -> None:
-        """The saved index checks and repairs itself at start (plan B8, Z4). Runs on a sandbox index file
-        (WINHANCE_FS_INDEX) whose entries are cut short; the user's index is never touched."""
+        """The saved indexes check and repair themselves at start (plan B8, Z4). Runs on sandbox index files
+        (WINHANCE_FS_INDEX, WINHANCE_CONTENT_INDEX) that are damaged on purpose; the user's indexes are never
+        touched."""
         import struct
         folder = os.path.join(SB, 'selfcheck')
         os.makedirs(folder, exist_ok=True)
         for name in ('budget-2025.xlsx', 'holiday.jpg', 'selfcheck-marker.txt'):
             with open(os.path.join(folder, name), 'w', encoding='utf-8') as fh:
                 fh.write(name)
+        with open(os.path.join(folder, 'harbour-minutes.txt'), 'w', encoding='utf-8') as fh:
+            fh.write('The committee approved the harbour budget on Thursday.')
         idx_dir = os.path.join(SB, 'selfcheck-index')
         os.makedirs(idx_dir, exist_ok=True)
         idx = os.path.join(idx_dir, 'search-index.bin')
@@ -286,8 +304,20 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         leftover = os.path.join(idx_dir, 'search-index.31337.tmp')
         with open(leftover, 'wb') as fh:
             fh.write(b'\0' * 4096)
+        # The search-inside-files index: a real one with one byte changed (only its checksum shows it), and a
+        # file left by a save that never finished.
+        cidx = os.path.join(idx_dir, 'content-index.bin')
+        bad = bytearray(content_index_file(folder, cidx))
+        bad[-24] ^= 0x10
+        with open(cidx, 'wb') as fh:
+            fh.write(bad)
+        cleftover = os.path.join(idx_dir, 'content-index.tmp')
+        with open(cleftover, 'wb') as fh:
+            fh.write(b'\0' * 2048)
 
+        old_content = os.environ.get('WINHANCE_CONTENT_INDEX')
         os.environ['WINHANCE_FS_INDEX'] = idx
+        os.environ['WINHANCE_CONTENT_INDEX'] = cidx
         try:
             e2e.restart_app()
             # No question, no window: some seconds after start the index is set aside and built again.
@@ -303,8 +333,23 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             check('the rebuilt index finds files', found)
             shot('index-self-check')
             ui('setnamed', Name='Search files', Value='')
+
+            crepaired = wait(lambda: os.path.exists(cidx + '.damaged') and os.path.exists(cidx), timeout=60, step=1)
+            check('a damaged content index is set aside and built again from its folders', crepaired, sorted(os.listdir(idx_dir)))
+            check('a half-written content index file is removed at start', not os.path.exists(cleftover))
+            ui('radio', Name='Search inside files'); time.sleep(1.5)
+            ui('setnamed', Name='Words to find inside files', Value='harbour')
+            found = wait(lambda: any(n.endswith('harbour-minutes.txt') for n in names_under(folder)), timeout=20, step=1)
+            check('the rebuilt content index finds words inside files', found, names_under(folder)[:5])
+            shot('content-index-self-check')
+            ui('setnamed', Name='Words to find inside files', Value='')
+            ui('radio', Name='Search file names'); time.sleep(0.5)
         finally:
             del os.environ['WINHANCE_FS_INDEX']
+            if old_content is None:
+                os.environ.pop('WINHANCE_CONTENT_INDEX', None)
+            else:
+                os.environ['WINHANCE_CONTENT_INDEX'] = old_content
             e2e.restart_app()
 
     return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20]

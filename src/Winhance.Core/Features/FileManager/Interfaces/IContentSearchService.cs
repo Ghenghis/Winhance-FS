@@ -88,6 +88,26 @@ public sealed record ContentBuildResult(
     IReadOnlyList<string> Problems,
     string? Error);
 
+/// <summary>What the content index self-check found (plan B8, Z4).</summary>
+/// <param name="State">fine, missing, damaged, unreadable (another version, no access), building, or unchecked.</param>
+/// <param name="Folders">For a damaged index: the folders it was built from, when they can still be read.</param>
+/// <param name="Ocr">For a damaged index: whether it was built with OCR.</param>
+/// <param name="TempBytesRemoved">Size of a half-written file from a save that never finished, now removed.</param>
+/// <param name="MovedTo">Where a damaged index was moved (<c>content-index.bin.damaged</c>).</param>
+/// <param name="Error">What was wrong with the file, or why the check could not run.</param>
+public sealed record ContentIndexCheck(
+    string State,
+    IReadOnlyList<string> Folders,
+    bool Ocr,
+    long TempBytesRemoved,
+    string? MovedTo,
+    string? Error)
+{
+    public static ContentIndexCheck Unchecked { get; } = new("unchecked", Array.Empty<string>(), true, 0, null, null);
+
+    public bool IsDamaged => State == "damaged";
+}
+
 /// <summary>
 /// Search inside files: a word index of folders the user chooses (documents, notes, code, Office files, PDFs and,
 /// with Windows' on-device OCR, pictures and scans). Read-only: files are only read, online-only cloud files are
@@ -107,4 +127,12 @@ public interface IContentSearchService
     Task<ContentBuildResult> BuildAsync(IReadOnlyList<string> folders, bool ocr, IProgress<ContentBuildProgress>? progress = null, CancellationToken ct = default);
 
     Task<ContentSearchResult> SearchAsync(ContentSearchQuery query, CancellationToken ct = default);
+
+    /// <summary>
+    /// The self-check: removes a file left by a save that never finished and reads the index. With
+    /// <paramref name="setAside"/>, a damaged index is moved to <c>.damaged</c> (the app does this; readers such
+    /// as the MCP server only look).
+    /// </summary>
+    Task<ContentIndexCheck> CheckIndexAsync(bool setAside, CancellationToken ct = default) =>
+        Task.FromResult(ContentIndexCheck.Unchecked);
 }

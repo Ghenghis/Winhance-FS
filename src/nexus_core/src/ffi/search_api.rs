@@ -1314,6 +1314,85 @@ pub unsafe extern "C" fn nexus_content_status(request: *const c_char) -> *mut c_
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentCheckRequest {
+    index_file: String,
+    /// Move a damaged file to `<file>.damaged` (the app; the MCP server only reads).
+    #[serde(default)]
+    set_aside: bool,
+}
+
+/// The content index self-check (2.0, plan B8, Z4). Removes a file left by a save that never finished, then reads
+/// the index. Reply: `{"ok":true,"state":"fine"|"missing"|"damaged"|"unreadable","files","tempBytesRemoved",
+/// "folders","ocr","movedTo","error"}`. For a damaged file, `folders` and `ocr` are what it was built from (when
+/// they can still be read), so the caller can build it again. Does nothing while a content build is running.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_check(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ContentCheckRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        // Holds the build flag, so no save starts while its half-written file is removed.
+        if CONTENT_BUILDING.swap(true, Ordering::SeqCst) {
+            return json!({"ok": true, "state": "building"});
+        }
+        struct Done;
+        impl Drop for Done {
+            fn drop(&mut self) {
+                CONTENT_BUILDING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _done = Done;
+        let file = PathBuf::from(&req.index_file);
+        let temp = content::temp_file(&file);
+        let temp_bytes = std::fs::metadata(&temp).map(|m| m.len()).unwrap_or(0);
+        let temp_bytes = if std::fs::remove_file(&temp).is_ok() {
+            temp_bytes
+        } else {
+            0
+        };
+        if !file.exists() {
+            return json!({"ok": true, "state": "missing", "tempBytesRemoved": temp_bytes});
+        }
+        // Read the file itself, not a copy kept in memory.
+        *CONTENT_CACHE.lock() = None;
+        let e = match ContentIndex::load(&file) {
+            Ok(index) => {
+                let files = index.doc_count();
+                if let Some(key) = file_key(&file) {
+                    *CONTENT_CACHE.lock() = Some((file, key, Arc::new(index)));
+                }
+                return json!({"ok": true, "state": "fine", "files": files, "tempBytesRemoved": temp_bytes});
+            }
+            Err(e) => e,
+        };
+        if !content::is_damage(&e) {
+            return json!({"ok": true, "state": "unreadable", "error": e.to_string(), "tempBytesRemoved": temp_bytes});
+        }
+        let (folders, ocr) = content::saved_folders(&file).unwrap_or((Vec::new(), true));
+        let mut v = json!({"ok": true, "state": "damaged", "error": e.to_string(), "folders": folders, "ocr": ocr,
+            "tempBytesRemoved": temp_bytes});
+        if req.set_aside {
+            match content::set_aside(&file) {
+                Ok(to) => v["movedTo"] = json!(to.to_string_lossy()),
+                Err(e) => {
+                    return failure(format!("The damaged content index could not be moved: {e}"))
+                }
+            }
+        }
+        v
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1599,6 +1678,41 @@ mod tests {
         assert!(status["ocrLanguages"].is_array());
         let progress = call_none(nexus_content_progress);
         assert_eq!(progress["building"], false);
+
+        // The self-check (plan B8): fine; then a half-written save and a damaged file.
+        let check = |set_aside: bool| {
+            call(
+                nexus_content_check,
+                &json!({"indexFile": file, "setAside": set_aside}).to_string(),
+            )
+        };
+        let fine = check(true);
+        assert_eq!(
+            (fine["state"].as_str(), fine["files"].as_u64()),
+            (Some("fine"), Some(1)),
+            "{fine}"
+        );
+        let good = std::fs::read(&file).unwrap();
+        let mut bad = good.clone();
+        let at = bad.len() - 20;
+        bad[at] ^= 0x40;
+        std::fs::write(&file, &bad).unwrap();
+        std::fs::write(content::temp_file(&file), vec![0u8; 700]).unwrap();
+        let seen = check(false);
+        assert_eq!(seen["state"], "damaged", "{seen}");
+        assert_eq!(seen["tempBytesRemoved"], 700);
+        assert!(!content::temp_file(&file).exists());
+        assert!(file.exists(), "only looked at");
+        let damaged = check(true);
+        assert_eq!(damaged["folders"][0], json!(docs), "{damaged}");
+        assert_eq!(damaged["ocr"], false);
+        assert!(damaged["movedTo"]
+            .as_str()
+            .unwrap()
+            .ends_with("content-index.bin.damaged"));
+        assert!(!file.exists());
+        assert_eq!(check(true)["state"], "missing");
+        std::fs::write(&file, &good).unwrap();
 
         let none = call(
             nexus_content_search,

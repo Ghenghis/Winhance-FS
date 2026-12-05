@@ -27,10 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
-- **Search index self-check**: shortly after start the saved file-name index is checked (a checksum now ends
-  every saved file), half-written files from an interrupted save are removed, and a damaged index is set aside
-  and built again in the background, with no window or question. Search is ready before the tab is opened.
-  `WINHANCE_INDEX_GUARD=0` turns it off.
+- **Search index self-check**: shortly after start the saved file-name index and the search-inside-files index
+  are checked (a checksum now ends every saved file), half-written files from an interrupted save are removed,
+  and a damaged index is set aside and built again in the background from the folders it named, with no window
+  or question. Search is ready before the tab is opened. `WINHANCE_INDEX_GUARD=0` turns it off.
 - **Drive Atlas** (Space Recovery): one coloured bar per indexed drive by kind of file (12 kinds), a legend with
   size, share and file count, and every file type with its size, count, largest and newest file. Click a colour
   to see its types, list the files in Search, copy the table as CSV. Read from the search index (engine
