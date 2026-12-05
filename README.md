@@ -454,7 +454,12 @@ and lists **leaks found by measurement**: a program whose memory or handle count
 line, almost without drops) for 25 minutes or more, or kernel pools that keep growing (usually a driver leak). A
 program in normal use, such as a browser, rises and falls and is not called a leak. The Overview mentions a leak
 when one is found. One switch turns recording off. A sample costs a few milliseconds (one kernel snapshot; no
-process is opened).
+process is opened). Growth is judged only on continuous recording: a gap (the app was closed) starts a new run, so
+levels that differ between sessions are never read as a leak.
+
+The page moves with what it measures: the memory bar's coloured parts glide to their new sizes at each refresh and
+grow in when the map is redrawn, long operations fill a gradient progress bar, sections slide into place, and the
+process and history lists show memory as bars. All motion stops when Windows' animation effects are off.
 
 Ending or stopping always asks first and lists what it will end. Processes Windows cannot run without (csrss,
 wininit, lsass, services, smss, winlogon, the window manager and a few more) are never ended: ending one stops

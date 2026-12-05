@@ -24,6 +24,13 @@ public static class LeakDetector
 
         public int MinPoints { get; init; } = 6;
 
+        /// <summary>
+        /// A gap longer than this between samples means nothing was recorded (the app was closed): growth is only judged
+        /// on the latest continuous recording, never across a gap, where a few samples at different levels would look
+        /// like a straight line.
+        /// </summary>
+        public TimeSpan MaxGap { get; init; } = TimeSpan.FromMinutes(5);
+
         public double MinMemoryPerHour { get; init; } = 30 * MB;
 
         public double MinMemoryGrowth { get; init; } = 20 * MB;
@@ -118,12 +125,13 @@ public static class LeakDetector
             return null;
         }
 
-        // Start after the last large drop (a release or a restart): what follows is the current run.
+        // Start after the last large drop (a release or a restart) or the last gap in recording, whichever is later:
+        // what follows is the current, continuously measured run.
         var start = 0;
         for (var i = series.Count - 1; i > 0; i--)
         {
             var drop = series[i - 1].Value - series[i].Value;
-            if (drop > Math.Max(noiseFloor, series[i - 1].Value * 0.10))
+            if (drop > Math.Max(noiseFloor, series[i - 1].Value * 0.10) || series[i].Time - series[i - 1].Time > rules.MaxGap)
             {
                 start = i;
                 break;

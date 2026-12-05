@@ -188,6 +188,18 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         check('the memory map shows real figures (total, available, standby, free...)', len(sizes) >= 5, sizes[:8])
         check('it runs as Administrator, so the cache lists are read', not texts('^Not running as Administrator'))
 
+        # Real motion: right after Refresh Memory Map the bar is drawn narrower and grows to full width, segment by
+        # segment (the same measurement as the Drive Atlas bar).
+        out = ui('growth', Name='Refresh Memory Map', Value=r'^Memory composition$')
+        samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+        drawn = [w for w, _ in samples if w > 0]
+        partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+        # The bar also updates live every 2 seconds; its four parts' rounded widths can then add up a pixel apart.
+        grew = len(drawn) > 3 and len(partial) >= 1 and drawn[-1] >= max(drawn) * 0.99
+        check('the memory bar grows in when it is redrawn (animation)', grew, samples[:14])
+        segments = names('In use: ') + names('Modified: ') + names('Standby (cache): ') + names('Free: ')
+        check('the memory bar has its four coloured parts with their sizes', len(segments) >= 4, segments[:4])
+
         ui('btnname', Value='Quick Clean')
         done = wait(lambda: bool(texts('^Quick clean at')), timeout=60, step=1)
         result = texts('^Quick clean at')
@@ -351,6 +363,13 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             stop([hung])
 
     def memory_history() -> None:
+        # Real motion: a section slides up into place when it is shown (measured on the Overview, whose element tree
+        # is small enough to sample during the 260 ms slide).
+        ui('radio', Name='Processes section'); time.sleep(1.5)
+        out = ui('slide', Name='Memory overview', Value='Refresh Memory Map')
+        tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+        slid = len(tops) > 2 and tops[0] > tops[-1] + 2 and all(b <= a + 0.5 for a, b in zip(tops, tops[1:]))
+        check('a Memory Cleaner section slides into place when shown (animation)', slid, out.split()[:8])
         ui('radio', Name='History section'); time.sleep(2)
         recording = wait(lambda: bool(texts('^Recording every 30 seconds in the background')), timeout=20, step=1)
         check('memory history records in the background from the start', recording, texts('^(Recording|On;|Off|History)')[:2])

@@ -86,6 +86,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   minutes or more (memory, handles, or kernel pools for driver leaks); a program in normal use is not flagged.
   Memory Cleaner > History and Leaks charts any program; the Overview names a leak; one switch turns it off.
   Engine: `IMemoryHistoryService`, `MemoryHistoryService`, `MemoryHistoryStore`, `LeakDetector`, `GpuMemoryReader`.
+  Growth is judged only on continuous recording (a gap of more than 5 minutes starts a new run).
+- **Memory Cleaner in motion** (plan C15): a live, colourful memory bar whose parts glide to new sizes and grow in
+  when the map is redrawn (Refresh Memory Map), a gradient progress bar for long operations and batches, sections
+  that slide in, memory bars in the process and history lists; nothing moves when Windows' animations are off.
 
 ### Changed
 - File Manager tabs are a little narrower so the ninth tab (Activity) fits.

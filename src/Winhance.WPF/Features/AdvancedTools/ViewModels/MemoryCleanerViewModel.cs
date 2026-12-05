@@ -140,6 +140,16 @@ public partial class MemoryCleanerViewModel : ObservableObject
     // load that fails or finds nothing is not started again (Refresh does that).
     partial void OnIsBusyChanged(bool value)
     {
+        // The progress bar follows the busy flag: moving while an operation runs, filled in by batches that count.
+        if (value)
+        {
+            StartProgress(0);
+        }
+        else
+        {
+            EndProgress();
+        }
+
         if (value || _deferredLoad is not { } section)
         {
             return;
@@ -234,14 +244,6 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
     }
 
-    public GridLength InUseWidth => new(BarShares[0], GridUnitType.Star);
-
-    public GridLength ModifiedWidth => new(BarShares[1], GridUnitType.Star);
-
-    public GridLength StandbyWidth => new(BarShares[2], GridUnitType.Star);
-
-    public GridLength FreeWidth => new(BarShares[3], GridUnitType.Star);
-
     public bool HasLists => Snapshot?.Lists != null;
 
     public string ElevationNote => _service?.IsElevated == false
@@ -254,11 +256,13 @@ public partial class MemoryCleanerViewModel : ObservableObject
         {
             nameof(TotalText), nameof(InUseText), nameof(AvailableText), nameof(ModifiedText), nameof(StandbyText), nameof(FreeText),
             nameof(CompressedText), nameof(CommitText), nameof(CacheText), nameof(KernelText), nameof(CountsText), nameof(BarShares),
-            nameof(InUseWidth), nameof(ModifiedWidth), nameof(StandbyWidth), nameof(FreeWidth), nameof(HasLists),
+            nameof(HasLists),
         })
         {
             OnPropertyChanged(name);
         }
+
+        UpdateSegments(); // the live bar glides to the new sizes
     }
 
     // ---- Cleaning ----
@@ -661,6 +665,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
             foreach (var row in pending)
             {
                 StatusMessage = $"Applying {++n} of {pending.Count}: {row.Title}";
+                StepProgress(n - 1, pending.Count);
                 await ApplyRowAsync(row);
             }
 
@@ -873,11 +878,12 @@ public partial class MemoryCleanerViewModel : ObservableObject
         }
 
         var list = rows.OrderByDescending(p => p.PrivateBytes).ToList();
+        var largest = list.Count == 0 ? 0UL : list[0].PrivateBytes;
         var selected = SelectedProcesses.Select(r => (r.Id, r.Entry.CreateTime)).ToHashSet();
         Processes.Clear();
         foreach (var p in list)
         {
-            Processes.Add(new ProcessRow(p));
+            Processes.Add(new ProcessRow(p, largest == 0 ? 0 : (double)p.PrivateBytes / largest));
         }
 
         if (selected.Count > 0)
@@ -920,6 +926,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
             foreach (var p in targets)
             {
                 StatusMessage = $"Trimming {++n} of {targets.Count}: {p.Name}";
+                StepProgress(n - 1, targets.Count);
                 try
                 {
                     var r = await Task.Run(() => _service.TrimProcess(p.Id, p.CreateTime));
@@ -990,6 +997,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
             foreach (var p in ending)
             {
                 StatusMessage = $"Ending {++n} of {ending.Count}: {p.Name}";
+                StepProgress(n - 1, ending.Count);
                 try
                 {
                     var r = await _service.EndProcessAsync(p.Id, tree, p.CreateTime);
@@ -1224,6 +1232,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
             foreach (var s in targets)
             {
                 StatusMessage = $"{verb}: {++n} of {targets.Count}: {s.DisplayName}";
+                StepProgress(n - 1, targets.Count);
                 try
                 {
                     results.Add(restart ? await _service.RestartServiceAsync(s.Name) : await _service.StopServiceAsync(s.Name, force));
@@ -1404,7 +1413,16 @@ public partial class SuggestionRow : ObservableObject
 
 public sealed class ProcessRow
 {
-    public ProcessRow(ProcessEntry entry) => Entry = entry;
+    public ProcessRow(ProcessEntry entry, double share = 0)
+    {
+        Entry = entry;
+        (BarFill, BarRest) = MemoryCleanerViewModel.Bar(share);
+    }
+
+    /// <summary>Its memory as a bar, relative to the largest process listed.</summary>
+    public System.Windows.GridLength BarFill { get; }
+
+    public System.Windows.GridLength BarRest { get; }
 
     public ProcessEntry Entry { get; }
 

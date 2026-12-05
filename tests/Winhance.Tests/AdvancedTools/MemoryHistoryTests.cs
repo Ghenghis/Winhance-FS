@@ -87,6 +87,28 @@ public sealed class MemoryHistoryTests : IDisposable
     }
 
     [Fact]
+    public void Growth_Across_Gaps_In_Recording_Is_Not_A_Leak()
+    {
+        // The app was open for four short sessions over three hours; the kernel pools were a little higher each time,
+        // but flat within each session. A straight line through those clusters is not evidence of a leak.
+        var sessions = new[] { 0, 60, 120, 180 };
+        var pool = sessions.SelectMany((start, k) => Enumerable.Range(0, 9)
+                .Select(i => new SystemPoint(T0.AddMinutes(start + (i / 2.0)), (ulong)(8000 * MB), (ulong)(16000 * MB), (ulong)((400 + (k * 80)) * MB), (ulong)(200 * MB))))
+            .ToList();
+        var range = new MemoryHistoryRange(T0, T0.AddDays(1), pool, Array.Empty<ProcessHistory>());
+        LeakDetector.Find(range).Should().BeEmpty();
+
+        // The same for a program recorded in sessions.
+        var program = new ProcessHistory(App, sessions.SelectMany((start, k) => Enumerable.Range(0, 9)
+                .Select(i => new ProcessPoint(T0.AddMinutes(start + (i / 2.0)), (ulong)((200 + (k * 40)) * MB), 0, 0, 100, 10, 0)))
+            .ToList());
+        LeakDetector.Find(Range(program)).Should().BeEmpty();
+
+        // Continuous recording of the same growth is still a leak.
+        LeakDetector.Find(Range(Series(App, 40, m => 200 + m))).Should().ContainSingle();
+    }
+
+    [Fact]
     public void Handle_And_Kernel_Pool_Leaks_Are_Flagged()
     {
         var handles = Series(App, 60, m => 200 + Noise(m), m => 1000 + (int)(m * 40));

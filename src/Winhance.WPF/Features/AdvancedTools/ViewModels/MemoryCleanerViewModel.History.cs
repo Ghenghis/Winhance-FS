@@ -148,11 +148,12 @@ public partial class MemoryCleanerViewModel
             var leaking = Leaks.Where(l => l.Process != null).Select(l => (l.Process!.Id, l.Process.CreateTime)).ToHashSet();
             (int, long)? keep = SelectedHistory == null ? null : (SelectedHistory.Process.Id, SelectedHistory.Process.CreateTime);
             HistoryRows.Clear();
+            var largest = range.Processes.Count == 0 ? 0UL : range.Processes.Max(h => h.Now);
             foreach (var h in range.Processes
                 .OrderByDescending(h => leaking.Contains((h.Process.Id, h.Process.CreateTime)))
                 .ThenByDescending(h => h.Now))
             {
-                HistoryRows.Add(new HistoryRow(h, Leaks.FirstOrDefault(l => l.Process == h.Process)));
+                HistoryRows.Add(new HistoryRow(h, Leaks.FirstOrDefault(l => l.Process == h.Process), largest == 0 ? 0 : (double)h.Now / largest));
             }
 
             SelectedHistory = keep is { } k ? HistoryRows.FirstOrDefault(r => (r.Process.Id, r.Process.CreateTime) == k) : HistoryRows.FirstOrDefault();
@@ -290,11 +291,17 @@ public partial class MemoryCleanerViewModel
 
 public sealed class HistoryRow
 {
-    public HistoryRow(ProcessHistory history, LeakSuspect? leak)
+    public HistoryRow(ProcessHistory history, LeakSuspect? leak, double share = 0)
     {
         History = history;
         Leak = leak;
+        (BarFill, BarRest) = MemoryCleanerViewModel.Bar(share);
     }
+
+    /// <summary>Its memory now as a bar, relative to the largest recorded program.</summary>
+    public GridLength BarFill { get; }
+
+    public GridLength BarRest { get; }
 
     public ProcessHistory History { get; }
 

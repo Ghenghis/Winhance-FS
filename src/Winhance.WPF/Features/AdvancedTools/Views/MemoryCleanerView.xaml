@@ -5,6 +5,8 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:viewModels="clr-namespace:Winhance.WPF.Features.AdvancedTools.ViewModels"
              xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
+             xmlns:controls="clr-namespace:Winhance.WPF.Features.AdvancedTools.Controls"
+             xmlns:behaviors="clr-namespace:Winhance.WPF.Features.Common.Behaviors"
              d:DataContext="{d:DesignInstance Type=viewModels:MemoryCleanerViewModel}"
              mc:Ignorable="d" Loaded="View_Loaded" Unloaded="View_Unloaded">
 
@@ -115,26 +117,40 @@
         </StackPanel>
 
         <!-- Overview -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsOverviewSection, Converter={StaticResource BoolToVis}}">
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsOverviewSection, Converter={StaticResource BoolToVis}}" behaviors:MotionBehaviors.SlideInWhenShown="True">
           <StackPanel Margin="0,0,8,0">
             <!-- Memory bar -->
-            <Grid Height="26" Margin="0,4,0,6" AutomationProperties.Name="Memory composition">
+            <Grid Margin="0,4,0,6">
               <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="{Binding InUseWidth}" />
-                <ColumnDefinition Width="{Binding ModifiedWidth}" />
-                <ColumnDefinition Width="{Binding StandbyWidth}" />
-                <ColumnDefinition Width="{Binding FreeWidth}" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <Border Grid.Column="0" Background="#3B82F6" CornerRadius="4,0,0,4" ToolTip="In use by programs and Windows" />
-              <Border Grid.Column="1" Background="#F59E0B" ToolTip="Modified: changed pages waiting to be written to disk" />
-              <Border Grid.Column="2" Background="#14B8A6" ToolTip="Standby: cache Windows hands out the moment a program needs it" />
-              <Border Grid.Column="3" Background="#9CA3AF" CornerRadius="0,4,4,0" ToolTip="Free: empty memory" />
+              <Border Height="28" CornerRadius="8" ClipToBounds="True" Background="#22808080">
+                <ItemsControl ItemsSource="{Binding Segments}" Focusable="False" AutomationProperties.Name="Memory composition"
+                              ToolTip="In use: programs and Windows. Modified: changed pages waiting to be written. Standby: cache handed out the moment a program needs it. Free: empty.">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemContainerStyle>
+                    <!-- Each part is named for screen readers ("In use: 12.3 GB (39%)"). -->
+                    <Style TargetType="ContentPresenter">
+                      <Setter Property="AutomationProperties.Name" Value="{Binding Text}" />
+                    </Style>
+                  </ItemsControl.ItemContainerStyle>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border Height="28" Width="0" Background="{Binding Fill}" controls:MemoryBarMotion.Share="{Binding Share}" ToolTip="{Binding Text}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+              <Button Grid.Column="1" Content="Refresh Memory Map" Style="{StaticResource ToolButton}" Margin="10,0,0,0" Command="{Binding RefreshMemoryMapCommand}" />
             </Grid>
             <WrapPanel Margin="0,0,0,10">
-              <StackPanel Orientation="Horizontal" Margin="0,0,18,0"><Rectangle Width="12" Height="12" Fill="#3B82F6" Margin="0,0,6,0" /><TextBlock Style="{StaticResource Label}" Text="In use" /><TextBlock Style="{StaticResource Value}" Text="{Binding InUseText}" /></StackPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,0,18,0"><Rectangle Width="12" Height="12" Fill="#F59E0B" Margin="0,0,6,0" /><TextBlock Style="{StaticResource Label}" Text="Modified" /><TextBlock Style="{StaticResource Value}" Text="{Binding ModifiedText}" /></StackPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,0,18,0"><Rectangle Width="12" Height="12" Fill="#14B8A6" Margin="0,0,6,0" /><TextBlock Style="{StaticResource Label}" Text="Standby (cache)" /><TextBlock Style="{StaticResource Value}" Text="{Binding StandbyText}" /></StackPanel>
-              <StackPanel Orientation="Horizontal" Margin="0,0,18,0"><Rectangle Width="12" Height="12" Fill="#9CA3AF" Margin="0,0,6,0" /><TextBlock Style="{StaticResource Label}" Text="Free" /><TextBlock Style="{StaticResource Value}" Text="{Binding FreeText}" /></StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,0,18,0"><Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="#4F6EF2" Margin="0,0,6,0" /><TextBlock Style="{StaticResource Label}" Text="In use" /><TextBlock Style="{StaticResource Value}" Text="{Binding InUseText}" /></StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,0,18,0"><Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="#F7880F" Margin="0,0,6,0" /><TextBlock Style="{StaticResource Label}" Text="Modified" /><TextBlock Style="{StaticResource Value}" Text="{Binding ModifiedText}" /></StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,0,18,0"><Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="#1BC6CE" Margin="0,0,6,0" /><TextBlock Style="{StaticResource Label}" Text="Standby (cache)" /><TextBlock Style="{StaticResource Value}" Text="{Binding StandbyText}" /></StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,0,18,0"><Rectangle Width="12" Height="12" RadiusX="3" RadiusY="3" Fill="#B0BCCB" Margin="0,0,6,0" /><TextBlock Style="{StaticResource Label}" Text="Free" /><TextBlock Style="{StaticResource Value}" Text="{Binding FreeText}" /></StackPanel>
             </WrapPanel>
             <WrapPanel Margin="0,0,0,6">
               <TextBlock Style="{StaticResource Label}" Text="Total" /><TextBlock Style="{StaticResource Value}" Text="{Binding TotalText}" />
@@ -215,7 +231,7 @@
         </ScrollViewer>
 
         <!-- Processes -->
-        <Grid Grid.Row="1" Visibility="{Binding IsProcessesSection, Converter={StaticResource BoolToVis}}">
+        <Grid Grid.Row="1" Visibility="{Binding IsProcessesSection, Converter={StaticResource BoolToVis}}" behaviors:MotionBehaviors.SlideInWhenShown="True">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -252,7 +268,27 @@
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
                 <GridViewColumn Header="PID" Width="70" DisplayMemberBinding="{Binding Id}" />
-                <GridViewColumn Header="Memory" Width="90" DisplayMemberBinding="{Binding PrivateText}" />
+                <GridViewColumn Header="Memory" Width="120">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <Grid Height="18" MinWidth="100">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="{Binding BarFill}" />
+                          <ColumnDefinition Width="{Binding BarRest}" />
+                        </Grid.ColumnDefinitions>
+                        <Border CornerRadius="4" Opacity="0.55">
+                          <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                              <GradientStop Color="#22D3EE" Offset="0" />
+                              <GradientStop Color="#EC4899" Offset="1" />
+                            </LinearGradientBrush>
+                          </Border.Background>
+                        </Border>
+                        <TextBlock Grid.ColumnSpan="2" Text="{Binding PrivateText}" Margin="4,0" VerticalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
                 <GridViewColumn Header="In RAM" Width="90" DisplayMemberBinding="{Binding WorkingSetText}" />
                 <GridViewColumn Header="CPU" Width="60" DisplayMemberBinding="{Binding CpuText}" />
                 <GridViewColumn Header="Status" Width="170">
@@ -272,7 +308,7 @@
         </Grid>
 
         <!-- Services -->
-        <Grid Grid.Row="1" Visibility="{Binding IsServicesSection, Converter={StaticResource BoolToVis}}">
+        <Grid Grid.Row="1" Visibility="{Binding IsServicesSection, Converter={StaticResource BoolToVis}}" behaviors:MotionBehaviors.SlideInWhenShown="True">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -307,7 +343,7 @@
         </Grid>
 
         <!-- History and leaks (plan G3, G4) -->
-        <Grid Grid.Row="1" Visibility="{Binding IsHistorySection, Converter={StaticResource BoolToVis}}">
+        <Grid Grid.Row="1" Visibility="{Binding IsHistorySection, Converter={StaticResource BoolToVis}}" behaviors:MotionBehaviors.SlideInWhenShown="True">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -350,7 +386,27 @@
                     </GridViewColumn.CellTemplate>
                   </GridViewColumn>
                   <GridViewColumn Header="PID" Width="65" DisplayMemberBinding="{Binding Id}" />
-                  <GridViewColumn Header="Now" Width="80" DisplayMemberBinding="{Binding NowText}" />
+                  <GridViewColumn Header="Now" Width="110">
+                    <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <Grid Height="18" MinWidth="100">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="{Binding BarFill}" />
+                          <ColumnDefinition Width="{Binding BarRest}" />
+                        </Grid.ColumnDefinitions>
+                        <Border CornerRadius="4" Opacity="0.55">
+                          <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                              <GradientStop Color="#22D3EE" Offset="0" />
+                              <GradientStop Color="#EC4899" Offset="1" />
+                            </LinearGradientBrush>
+                          </Border.Background>
+                        </Border>
+                        <TextBlock Grid.ColumnSpan="2" Text="{Binding NowText}" Margin="4,0" VerticalAlignment="Center" />
+                      </Grid>
+                    </DataTemplate>
+                    </GridViewColumn.CellTemplate>
+                  </GridViewColumn>
                   <GridViewColumn Header="Peak" Width="80" DisplayMemberBinding="{Binding PeakText}" />
                   <GridViewColumn Header="Growth" Width="90" DisplayMemberBinding="{Binding GrowthText}" />
                   <GridViewColumn Header="Status" Width="170">
@@ -389,7 +445,9 @@
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
           </Grid.ColumnDefinitions>
-          <iconPacks:PackIconMaterial Kind="Loading" Width="16" Height="16" Spin="True" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+          <ProgressBar Width="160" Height="10" Margin="0,0,10,0" VerticalAlignment="Center" Minimum="0" Maximum="100"
+                       Value="{Binding ProgressValue}" IsIndeterminate="{Binding ProgressIndeterminate}" behaviors:MotionBehaviors.SmoothProgress="True"
+                       Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Operation progress" />
           <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
         </Grid>
       </Grid>
