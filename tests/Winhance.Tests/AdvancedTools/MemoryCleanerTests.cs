@@ -289,6 +289,81 @@ public sealed class MemoryCleanerTests
     }
 
     [Fact]
+    public async Task Every_Protected_Process_Name_Is_Refused_And_Keeps_Running()
+    {
+        // 2.0 (plan B5): every name on the list, running or not. Running ones are really asked to end (and to go
+        // into Efficiency mode) and must still be running afterwards.
+        var list = await _service.GetProcessesAsync(TimeSpan.Zero);
+        var tried = 0;
+        foreach (var name in MemoryCleanerService.CoreSystemProcesses)
+        {
+            MemoryCleanerService.ProtectedReason(name, false, false).Should().NotBeNull($"{name} is protected by name");
+            foreach (var p in list.Where(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Take(2))
+            {
+                var end = await _service.EndProcessAsync(p.Id, createTime: p.CreateTime);
+                end.Succeeded.Should().BeFalse($"{name} ({p.Id}) must not be ended: {end.Message}");
+                p.Critical.Should().BeTrue($"{name} is shown as protected in the list, so its End button is off");
+                (await Find(p.Id)).Should().NotBeNull($"{name} keeps running");
+                tried++;
+            }
+        }
+
+        _output.WriteLine($"{tried} running protected processes were asked to end and refused");
+        tried.Should().BeGreaterThan(5, "csrss, wininit, services, lsass, svchost and others always run");
+        MemoryCleanerService.ProtectedReason("svchost.exe", false, false).Should().Contain("Services list");
+        MemoryCleanerService.ProtectedReason("notepad.exe", false, false).Should().BeNull();
+        MemoryCleanerService.ProtectedReason("notepad.exe", true, false).Should().Contain("critical");
+        MemoryCleanerService.ProtectedReason("notepad.exe", false, true).Should().Contain("protects");
+    }
+
+    [Fact]
+    public async Task Processes_Windows_Protects_Are_Recognised_And_Refused()
+    {
+        var list = await _service.GetProcessesAsync(TimeSpan.Zero);
+        var csrss = list.First(p => p.Name.Equals("csrss.exe", StringComparison.OrdinalIgnoreCase));
+        MemoryCleanerService.IsWindowsProtected(csrss.Id).Should().BeTrue("csrss runs as a protected process");
+        MemoryCleanerService.IsWindowsProtected(Environment.ProcessId).Should().BeFalse();
+
+        // Anti-malware (Microsoft Defender) when it runs on this PC: protected, shown as such, and refused.
+        var defender = list.FirstOrDefault(p => p.Name.Equals("MsMpEng.exe", StringComparison.OrdinalIgnoreCase));
+        if (defender != null)
+        {
+            defender.Critical.Should().BeTrue();
+            (await _service.EndProcessAsync(defender.Id)).Succeeded.Should().BeFalse();
+            _service.SetEfficiencyMode(defender.Id, true).Succeeded.Should().BeFalse();
+            _service.TrimProcess(defender.Id).Message.Should().Contain("protects");
+        }
+    }
+
+    [Fact]
+    public async Task Every_Service_Windows_Needs_Is_Refused_And_Keeps_Running()
+    {
+        var before = (await _service.GetServicesAsync()).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var name in MemoryCleanerService.EssentialServices)
+        {
+            var stop = await _service.StopServiceAsync(name);
+            stop.Succeeded.Should().BeFalse($"{name} must not be stopped");
+            stop.Message.Should().Contain("Windows needs this service");
+            (await _service.StopServiceAsync(name, force: true)).Succeeded.Should().BeFalse($"{name} must not be force stopped");
+            (await _service.RestartServiceAsync(name)).Succeeded.Should().BeFalse($"{name} must not be restarted");
+            (await _service.ForceStopIfStuckAsync(name)).Succeeded.Should().BeFalse();
+        }
+
+        var after = (await _service.GetServicesAsync()).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var name in MemoryCleanerService.EssentialServices.Where(n => before.TryGetValue(n, out var s) && s.State == ServiceState.Running))
+        {
+            after[name].State.Should().Be(ServiceState.Running, $"{name} keeps running");
+        }
+
+        // A stuck service Windows needs is never suggested for Force Stop.
+        var stuck = new ServiceEntry("WinDefend", "Microsoft Defender Antivirus", ServiceState.StopPending, "Automatic", 300, false, 50 * MB, false, null)
+        { Stuck = true, OwnProcess = true, HostKnown = true };
+        var lists = new MemoryLists(0, 0, 0, 0, new ulong[8]);
+        var snapshot = new MemorySnapshot(DateTime.Now, 16384 * MB, 8000 * MB, 0, 0, 0, 0, 0, 0, 0, 0, 0, lists);
+        MemoryAdvisor.Suggest(snapshot, Array.Empty<ProcessEntry>(), new[] { stuck }).Should().NotContain(x => x.Kind == SuggestionKind.ForceStopService);
+    }
+
+    [Fact]
     public async Task Critical_Processes_Are_Never_Ended()
     {
         var list = await _service.GetProcessesAsync(TimeSpan.Zero);

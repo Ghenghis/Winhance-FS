@@ -106,6 +106,16 @@ internal static class MemoryNative
     [DllImport("user32.dll")]
     public static extern IntPtr GetShellWindow();
 
+    /// <summary>ProcessProtectionLevelInfo for GetProcessInformation.</summary>
+    public const int ProcessProtectionLevelInfo = 7;
+
+    /// <summary>The protection level of a process that is not protected.</summary>
+    public const uint ProtectionLevelNone = 0xFFFFFFFE;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetProcessInformation(IntPtr process, int infoClass, out uint information, int size);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsProcessCritical(IntPtr process, [MarshalAs(UnmanagedType.Bool)] out bool critical);

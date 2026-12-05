@@ -253,7 +253,8 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Path, critical flag and Efficiency mode of a process. A process that cannot be opened counts as critical.</summary>
+    /// <summary>Path, critical flag and Efficiency mode of a process. A process that cannot be opened, or that Windows
+    /// protects, counts as critical.</summary>
     private static (string? Path, bool Critical, bool Efficiency) Inspect(int pid)
     {
         if (pid <= 4)
@@ -272,7 +273,9 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             var sb = new StringBuilder(1024);
             var len = (uint)sb.Capacity;
             var path = QueryFullProcessImageName(h, 0, sb, ref len) ? sb.ToString() : null;
-            var critical = !IsProcessCritical(h, out var c) || c;
+            // Protected processes (anti-malware, parts of Windows) count as critical too: they cannot be ended or changed.
+            var critical = !IsProcessCritical(h, out var c) || c
+                || (GetProcessInformation(h, ProcessProtectionLevelInfo, out var level, sizeof(uint)) && level != ProtectionLevelNone);
             var state = new PowerThrottlingState { Version = 1 };
             var efficiency = GetProcessInformation(h, ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<PowerThrottlingState>())
                 && (state.ControlMask & ThrottleExecutionSpeed) != 0 && (state.StateMask & ThrottleExecutionSpeed) != 0;
@@ -340,6 +343,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     public ProcessActionResult TrimProcess(int processId, long createTime = 0)
     {
         EnsurePrivileges();
+        if (IsWindowsProtected(processId))
+        {
+            return new ProcessActionResult(false, $"Process {processId}: {ProtectedReason(string.Empty, false, true)}");
+        }
+
         var h = OpenProcess(ProcessSetQuota | ProcessQueryLimitedInformation, false, processId);
         if (h == IntPtr.Zero)
         {
@@ -441,7 +449,73 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
         // Windows restarts these, but ending them blanks the screen or the session for a moment and frees nothing.
         "dwm.exe", "fontdrvhost.exe", "sihost.exe",
+
+        // Hosts of Windows services: ending one stops every service inside it (some stop Windows). Services are
+        // stopped one at a time from the Services list instead.
+        "svchost.exe",
+
+        // Anti-malware and Windows security (2.0, plan B5). Most are also protected by Windows, checked separately.
+        "MsMpEng.exe", "NisSrv.exe", "MpDefenderCoreService.exe", "MsSense.exe", "SecurityHealthService.exe",
+        "SgrmBroker.exe", "smartscreen.exe",
+
+        // Device and user-mode driver hosts: ending one can stop a device (display, input, storage) mid-use.
+        "WUDFHost.exe", "dasHost.exe",
     };
+
+    /// <summary>
+    /// Services Windows needs (2.0, plan B5): stopping one stops Windows, the network, sign-in or its protection.
+    /// Stop, Force Stop and Restart refuse them; Windows itself refuses some of them anyway. Checked against Windows 11
+    /// 23H2 and 24H2.
+    /// </summary>
+    public static readonly IReadOnlySet<string> EssentialServices = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        // The core: without these Windows stops or restarts.
+        "RpcSs", "RpcEptMapper", "DcomLaunch", "LSM", "BrokerInfrastructure", "SystemEventsBroker", "Power",
+        "PlugPlay", "SamSs", "KeyIso", "CoreMessagingRegistrar", "ProfSvc", "UserManager", "gpsvc", "Schedule",
+        "EventLog", "Winmgmt", "StateRepository", "TimeBrokerSvc", "CryptSvc", "Appinfo",
+
+        // Network: name lookups, addresses and the firewall's engine.
+        "Dhcp", "Dnscache", "nsi", "BFE", "mpssvc",
+
+        // Protection: Microsoft Defender, Windows Security, System Guard.
+        "WinDefend", "WdNisSvc", "Sense", "SecurityHealthService", "wscsvc", "SgrmBroker", "MDCoreSvc",
+    };
+
+    /// <summary>Why a process may not be ended or changed, or null when it may. Covers the names above, processes
+    /// Windows marks critical and processes Windows protects (anti-malware, DRM, parts of Windows).</summary>
+    internal static string? ProtectedReason(string name, bool critical, bool windowsProtected) =>
+        name.Equals("svchost.exe", StringComparison.OrdinalIgnoreCase)
+            ? "it hosts Windows services; stop a service from the Services list instead"
+            : CoreSystemProcesses.Contains(name)
+                ? "Windows needs it; ending it could stop Windows with a blue screen, stop a device or leave the PC unprotected"
+                : critical
+                    ? "Windows marks it critical; ending it would stop Windows with a blue screen"
+                    : windowsProtected
+                        ? "Windows protects it (anti-malware or a protected part of Windows); it cannot be ended or changed"
+                        : null;
+
+    /// <summary>Why a service may not be stopped or restarted, or null when it may.</summary>
+    internal static string? ServiceProtectedReason(string name) =>
+        EssentialServices.Contains(name) ? "Windows needs this service; stopping it could stop Windows, the network or its protection" : null;
+
+    /// <summary>Whether Windows protects the process (a protected process or protected process light).</summary>
+    internal static bool IsWindowsProtected(int pid)
+    {
+        var h = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (h == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            return GetProcessInformation(h, ProcessProtectionLevelInfo, out var level, sizeof(uint)) && level != ProtectionLevelNone;
+        }
+        finally
+        {
+            CloseHandle(h);
+        }
+    }
 
     private static (bool Ok, string Message) Terminate(int pid, long createTime = 0)
     {
@@ -458,9 +532,9 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return (true, "already ended");
             }
 
-            if (CoreSystemProcesses.Contains(current.Name))
+            if (ProtectedReason(current.Name, false, IsWindowsProtected(pid)) is { } why)
             {
-                return (false, "Windows cannot run without it; ending it would stop Windows with a blue screen");
+                return (false, why);
             }
         }
         catch (InvalidOperationException)
@@ -509,6 +583,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     public ProcessActionResult SetEfficiencyMode(int processId, bool on, long createTime = 0)
     {
         EnsurePrivileges();
+        if (IsWindowsProtected(processId))
+        {
+            return new ProcessActionResult(false, $"Process {processId}: {ProtectedReason(string.Empty, false, true)}");
+        }
+
         var h = OpenProcess(ProcessSetInformation | ProcessQueryLimitedInformation, false, processId);
         if (h == IntPtr.Zero)
         {
@@ -956,6 +1035,11 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
     private static ProcessActionResult StopService(string name, bool force, CancellationToken ct, bool onlyIfStuck = false)
     {
+        if (ServiceProtectedReason(name) is { } why)
+        {
+            return new ProcessActionResult(false, $"{name} was not stopped: {why}");
+        }
+
         EnsurePrivileges();
         var scm = OpenSCManager(null, null, ScManagerConnect | ScManagerEnumerate);
         if (scm == IntPtr.Zero)
@@ -1270,7 +1354,7 @@ public static class MemoryAdvisor
 
         // Force Stop can end only an own-process service's host, recorded while it ran; any other stuck service is not
         // suggested, since no memory would be released.
-        foreach (var s in services.Where(s => s.Stuck && s.OwnProcess && !s.SharedProcess && s.HostKnown))
+        foreach (var s in services.Where(s => s.Stuck && s.OwnProcess && !s.SharedProcess && s.HostKnown && !MemoryCleanerService.EssentialServices.Contains(s.Name)))
         {
             list.Add(new MemorySuggestion(SuggestionKind.ForceStopService, $"Force stop {s.DisplayName} ({StateText(s.State)})",
                 s.SharedProcess ? "It shares its process with other services, so only a normal stop is tried." : $"Its process holds {Format(s.HostMemory)}.",
