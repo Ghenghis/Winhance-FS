@@ -99,9 +99,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// <summary>An indexed drive or folder: its coloured bar, legend and file types.</summary>
     public sealed class AtlasDrive
     {
-        public AtlasDrive(NexusKindScope scope)
+        public AtlasDrive(NexusKindScope scope, DriveSpace? space = null)
         {
             Scope = scope;
+            Space = space;
             var all = scope.Kinds
                 .Select(k => new AtlasKind(this, k.Kind, k.Size, k.Files, scope.Size > 0 ? (double)k.Size / scope.Size : 0))
                 .ToList();
@@ -121,11 +122,41 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public IReadOnlyList<AtlasType> Types { get; }
 
+        /// <summary>How big the drive is and how much is free (null when the indexed place is not a drive Windows can measure).</summary>
+        public DriveSpace? Space { get; }
+
+        public bool HasMeter => Space is { Total: > 0 };
+
+        /// <summary>The share of the drive in use, 0 to 1.</summary>
+        public double UsedShare => HasMeter ? Math.Clamp((double)(Space!.Total - Space.Free) / Space.Total, 0, 1) : 0;
+
+        public double FreeShare => HasMeter ? 1 - UsedShare : 0;
+
+        /// <summary>Green while there is room, amber when the drive is getting full, red when it is nearly full.</summary>
+        public Brush MeterBrush => DriveAtlasViewModel.FullnessBrush(UsedShare);
+
+        public string MeterText => HasMeter
+            ? $"{FileItemViewModel.FormatBytes(Space!.Total - Space.Free)} used of {FileItemViewModel.FormatBytes(Space.Total)} ({UsedShare:P0}) · {FileItemViewModel.FormatBytes(Space.Free)} free"
+            : string.Empty;
+
+        public string MeterName => $"Space used on {Path}";
+
+        /// <summary>The meter's two parts: the used space, coloured by how full the drive is, then the free space.</summary>
+        public IReadOnlyList<MeterPart> Meter => HasMeter
+            ? new[] { new MeterPart(UsedShare, MeterBrush, MeterText), new MeterPart(FreeShare, System.Windows.Media.Brushes.Transparent, "Free") }
+            : Array.Empty<MeterPart>();
+
         public string Summary =>
             $"{FileItemViewModel.FormatBytes(Scope.Size)} in {Scope.Files:N0} files · {Scope.TypeCount:N0} file types";
 
         public override string ToString() => $"{Path}: {Summary}";
     }
+
+    /// <summary>One part of a fullness meter.</summary>
+    public sealed record MeterPart(double Share, Brush Brush, string Name);
+
+    /// <summary>The size of a drive and its free space, in bytes.</summary>
+    public sealed record DriveSpace(long Total, long Free);
 
     /// <summary>
     /// Drive Atlas (2.0.0): what kinds of file take the space on every indexed drive, as a coloured bar per drive,
@@ -205,6 +236,42 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Puts text on the clipboard (replaced in tests).</summary>
         internal Action<string> Copy { get; set; } = text => System.Windows.Clipboard.SetText(text);
 
+        /// <summary>Reads the size and free space of the drive holding <paramref name="path"/> (replaced in tests).</summary>
+        internal static Func<string, DriveSpace?> SpaceOf { get; set; } = path =>
+        {
+            try
+            {
+                var root = System.IO.Path.GetPathRoot(path);
+                if (string.IsNullOrEmpty(root))
+                {
+                    return null;
+                }
+
+                var drive = new DriveInfo(root);
+                return drive.IsReady ? new DriveSpace(drive.TotalSize, drive.AvailableFreeSpace) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        };
+
+        /// <summary>The colour of a fullness meter: green below 75% used, amber below 90%, red from 90%.</summary>
+        internal static Brush FullnessBrush(double usedShare) =>
+            usedShare >= 0.9 ? FullBrush : usedShare >= 0.75 ? FillingBrush : RoomBrush;
+
+        private static readonly Brush RoomBrush = Gradient("#34D399", "#10B981");
+        private static readonly Brush FillingBrush = Gradient("#FBBF24", "#F59E0B");
+        private static readonly Brush FullBrush = Gradient("#F87171", "#DC2626");
+
+        private static Brush Gradient(string from, string to)
+        {
+            var brush = new LinearGradientBrush(
+                (Color)ColorConverter.ConvertFromString(from), (Color)ColorConverter.ConvertFromString(to), 0);
+            brush.Freeze();
+            return brush;
+        }
+
         internal static Brush BrushOf(string kind) => Brushes.TryGetValue(kind, out var b) ? b : Brushes["other"];
 
         internal static string TitleOf(string kind) => Kinds.TryGetValue(kind, out var k) ? k.Title : kind;
@@ -246,7 +313,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 Drives.Clear();
                 foreach (var scope in report.Scopes.OrderByDescending(s => s.Size))
                 {
-                    Drives.Add(new AtlasDrive(scope));
+                    Drives.Add(new AtlasDrive(scope, SpaceOf(scope.Path)));
                 }
 
                 SelectedDrive = Drives.FirstOrDefault(d => string.Equals(d.Path, keepDrive, StringComparison.OrdinalIgnoreCase)) ?? Drives.FirstOrDefault();

@@ -218,4 +218,37 @@ public sealed class DriveAtlasTests : IDisposable
         ProportionPanel.Widths(new[] { 0.0, 0.0 }, 100).Should().Equal(0, 0);
         ProportionPanel.Widths(new[] { 1.0 }, double.PositiveInfinity).Should().Equal(0);
     }
+
+    [Fact]
+    public void A_Drive_Meter_Shows_How_Full_The_Drive_Is()
+    {
+        var scope = Report().Scopes[0];
+        var tb = 1L << 40;
+        var drive = new AtlasDrive(scope, new DriveSpace(4 * tb, tb));
+
+        drive.HasMeter.Should().BeTrue();
+        drive.UsedShare.Should().BeApproximately(0.75, 1e-9);
+        drive.FreeShare.Should().BeApproximately(0.25, 1e-9);
+        drive.MeterText.Should().Contain("used of").And.Contain("75%").And.Contain("free");
+        drive.MeterName.Should().Be($"Space used on {scope.Path}");
+        drive.Meter.Select(p => p.Share).Should().Equal(drive.UsedShare, drive.FreeShare);
+        drive.Meter[0].Brush.Should().BeSameAs(DriveAtlasViewModel.FullnessBrush(0.75));
+        new AtlasDrive(scope).HasMeter.Should().BeFalse("a place Windows cannot measure gets no meter");
+        new AtlasDrive(scope, new DriveSpace(0, 0)).HasMeter.Should().BeFalse();
+        new AtlasDrive(scope, new DriveSpace(tb, 2 * tb)).UsedShare.Should().Be(0, "odd numbers never draw past the ends");
+    }
+
+    [Fact]
+    public void The_Meter_Turns_Amber_Then_Red_As_The_Drive_Fills()
+    {
+        var room = DriveAtlasViewModel.FullnessBrush(0.5);
+        var filling = DriveAtlasViewModel.FullnessBrush(0.8);
+        var full = DriveAtlasViewModel.FullnessBrush(0.95);
+
+        DriveAtlasViewModel.FullnessBrush(0.7499).Should().BeSameAs(room);
+        DriveAtlasViewModel.FullnessBrush(0.75).Should().BeSameAs(filling);
+        DriveAtlasViewModel.FullnessBrush(0.8999).Should().BeSameAs(filling);
+        DriveAtlasViewModel.FullnessBrush(0.9).Should().BeSameAs(full);
+        new[] { room, filling, full }.Should().OnlyHaveUniqueItems();
+    }
 }

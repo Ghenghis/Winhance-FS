@@ -212,6 +212,8 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         if 'read from the index' in line:
             kinds = [n for n in names('') if '%' in n and ' on ' in n and ' file' in n]
             check('each drive has kinds with a size, a share and a file count', len(kinds) > 0, kinds[:4])
+            meters = [n for n in names('') if ' used of ' in n and ' free' in n and n.endswith(' free')]
+            check('each drive shows how full it is', len(meters) > 0, meters[:2])
             types = rows('File types')
             check('the file types of the largest drive are listed', len(types) > 0, types[:3])
             if kinds:
@@ -229,6 +231,12 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 settled = len(tops) > 3 and tops[-1] == tops[-2] and max(tops) >= tops[-1] + 4 \
                     and all(t >= tops[-1] - 0.5 for t in tops)
                 check('list rows drop into place when the list fills (animation)', settled, out.split()[:12])
+            # Real motion: right after Refresh the fullness meter is drawn shorter and grows to its level.
+            out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Space used on ')
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            drawn = [w for w, _ in samples if w > 0]
+            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            check('the fullness meter grows to its level (animation)', len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn), samples[:14])
             # Real motion: right after Refresh the drive bar is drawn narrower and grows to full width.
             out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Kinds of file on ')
             samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]

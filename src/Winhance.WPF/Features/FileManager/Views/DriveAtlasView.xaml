@@ -71,6 +71,30 @@
                 <Button DockPanel.Dock="Left" Content="{Binding Path}" Padding="8,2" FontWeight="SemiBold" Command="{Binding DataContext.SelectDriveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Show all file types on this drive" AutomationProperties.Name="{Binding Path, StringFormat='All file types on {0}'}" />
                 <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Summary}" Foreground="{DynamicResource PrimaryTextColor}" />
               </DockPanel>
+              <!-- 2.0: how full the drive is; grows in, coloured by how full (plan C15). -->
+              <StackPanel Margin="0,0,0,6" Visibility="{Binding HasMeter, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border Height="10" CornerRadius="5" Background="#33808080" ClipToBounds="True" ToolTip="{Binding MeterText}">
+                  <ItemsControl ItemsSource="{Binding Meter}" Focusable="False" AutomationProperties.Name="{Binding MeterName}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <controls:ProportionPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemContainerStyle>
+                      <Style TargetType="ContentPresenter">
+                        <Setter Property="controls:ProportionPanel.Weight" Value="{Binding Share}" />
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                      </Style>
+                    </ItemsControl.ItemContainerStyle>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border CornerRadius="5" Background="{Binding Brush}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Border>
+                <TextBlock Margin="0,3,0,0" FontSize="12" Text="{Binding MeterText}" Foreground="{DynamicResource SubTextColor}" />
+              </StackPanel>
               <ItemsControl ItemsSource="{Binding Bar}" Height="26" Focusable="False" AutomationProperties.Name="{Binding Path, StringFormat='Kinds of file on {0}'}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>

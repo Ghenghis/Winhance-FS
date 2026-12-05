@@ -209,5 +209,10 @@ WPF edits, please pull before editing these files:
 - `Common/Resources/Styles/TableViewStyles.xaml`: `ThemedListViewItem` sets it, so every list using that style
   gets it. `FileManager/Views/ContentSearchView.xaml`: its own row style sets it too.
 
+### 2026-12-05: drive fullness meter (Claude Code, user-authorized)
+- `DriveAtlasViewModel.cs`: `AtlasDrive` takes a `DriveSpace` (size, free) and exposes `HasMeter`, `UsedShare`,
+  `MeterBrush`, `MeterText`, `Meter`; `SpaceOf` reads it with `DriveInfo`; `FullnessBrush` picks the colour.
+- `DriveAtlasView.xaml`: a meter above each drive's kind bar (an `ItemsControl` on `ProportionPanel`, so it grows in).
+
 ### Previous Messages:
 [Keep older messages below for reference]

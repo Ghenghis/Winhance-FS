@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unknown); Drive Atlas bars grow in, Space map boxes fade in,
   progress grows smoothly, and pages, tabs and sections fade and slide into place. Nothing moves when Windows' animation effects
   are off.
+- Drive Atlas: each drive shows how full it is, as a meter that turns amber from 75% and red from 90%, with
+  the used and free space.
 - Motion: rows fade in and settle one after another when a list fills (search results, activity, duplicates,
   cleanup, deleted files and more); rows that only scroll into view stay still.
 - Space map boxes are coloured by what most of each item is (pictures, video, ...), with a legend and a "Mostly" column.
