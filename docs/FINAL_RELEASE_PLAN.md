@@ -67,16 +67,16 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | ID | Milestone | Done when |
 |----|-----------|-----------|
 | A1 | CLAUDE.md status for 2.0 | **Done 2026-12-04** |
-| A2 | Rewrite `docs/ARCHITECTURE.md`: layers, the engine DLL and its JSON interface, the MCP server, where each index file lives | Every project and index file is described; no Tantivy |
-| A3 | Rewrite `docs/RUST_BACKEND.md`: one section per module (`name_index`, `mft_raw`, `usn`, `activity`, `undelete`, `content`, `extract`, `ocr`) with its file format and limits | Each module's limits and failure modes are written down |
+| A2 | **Done 2026-12-05.** Rewrite `docs/ARCHITECTURE.md`: layers, the engine DLL and its JSON interface, the MCP server, where each index file lives | Every project and index file is described; no Tantivy |
+| A3 | **Done 2026-12-05.** Rewrite `docs/RUST_BACKEND.md`: one section per module (`name_index`, `mft_raw`, `usn`, `activity`, `undelete`, `content`, `extract`, `ocr`) with its file format and limits | Each module's limits and failure modes are written down |
 | A4 | Rewrite `docs/PERFORMANCE.md` with measured numbers from B9 | Every number has the machine and date it was measured on |
-| A5 | Retire or refresh the eight January pages; one current page each or a pointer to README | No page describes a feature that does not exist |
+| A5 | **Done 2026-12-05.** Retire or refresh the eight January pages; one current page each or a pointer to README | No page describes a feature that does not exist |
 | A6 | Screenshots of every 2.0 feature, light and dark, in README and `docs/images` | Each "Available" section has a current picture |
 | A7 | Website pages (`index.html`, `landing.html`) list 2.0 features with the same pictures | A visitor sees every tab that ships |
 | A8 | In-app help: the Help button lists every tab and shortcut; a first-run panel explains the two indexes and Administrator rights | A new user can build both indexes without the README |
 | A9 | "What each verdict means" help for Deleted Files, and "what each memory figure means" for Memory Cleaner, one click from the panel | Every term on screen has an explanation |
-| A10 | `docs/TROUBLESHOOTING.md`: no OCR language, engine DLL missing, index damaged, not Administrator, SmartScreen | Each known error message points to a fix |
-| A11 | `docs/PRIVACY.md`: what is read, what is stored, where, and that nothing leaves the PC | Every index and log file is listed with how to delete it |
+| A10 | **Done 2026-12-05.** `docs/TROUBLESHOOTING.md`: no OCR language, engine DLL missing, index damaged, not Administrator, SmartScreen | Each known error message points to a fix |
+| A11 | **Done 2026-12-05.** `docs/PRIVACY.md`: what is read, what is stored, where, and that nothing leaves the PC | Every index and log file is listed with how to delete it |
 | A12 | Changelog and release notes final pass at the candidate | Notes match the build feature for feature |
 
 ## Phase B: stability and safety
@@ -88,7 +88,7 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | B3 | **Test and nightly job written 2026-12-05** (`search/fuzz_readers.rs`, `.github/workflows/fuzz.yml`; 60 s per reader clean locally, about 38,000 inputs; memory use is not measured yet). Fuzz the readers (RTF, HTML, XLSX, DOCX, PPTX, ODT, EPUB, PDF, text decoding) with damaged inputs, 10 minutes each in CI nightly | No panic, hang over 30 s, or memory over 1 GB |
 | B4 | **risk** Recover deleted files from a Volume Shadow Copy when one can be made, so space reused during the copy cannot leak in; warn before recovering from the system drive | The open review limit is closed or stated per recovery |
 | B5 | **risk** Memory Cleaner guard rails: critical-process list checked against Windows 11 23H2 and 24H2, anti-malware and protected processes, services Windows needs | A test tries every protected name and is refused |
-| B6 | **risk** Every destructive action in the File Manager audited: asks first, names its target, uses the Recycle Bin, can be undone where promised | Table of actions with the test that proves each |
+| B6 | **Audit done 2026-12-05** (`docs/DESTRUCTIVE_ACTIONS.md`): no Recycle Bin promise on drives without one, confirmations name their targets, WIM Util warnings fixed. Open items are listed in that page. **risk** Every destructive action in the File Manager audited: asks first, names its target, uses the Recycle Bin, can be undone where promised | Table of actions with the test that proves each |
 | B7 | Content index keeps itself current: folders on live NTFS drives from the change journal, others on a timer | A saved document is findable within a minute without Build |
 | B8 | Index files shared safely between the app and the MCP server: lock, atomic replace, version check, recovery from a half-written file | Killing either process mid-save never loses the index |
 | B9 | Scale test: 1,000,000 names and 100,000 mixed documents: build time, memory, index size, search time; limits documented | Numbers in A4; limits enforced with a clear message |

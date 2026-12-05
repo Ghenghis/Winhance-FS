@@ -212,8 +212,7 @@ src/
 dotnet test Winhance.sln
 
 # Rust Tests
-cd src/nexus-native
-cargo test
+cargo test --manifest-path src/Cargo.toml
 
 # Python Tests
 cd src/nexus-agents

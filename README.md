@@ -129,6 +129,10 @@ Each file has a `.sha256` next to it. Check a download with:
 (Get-FileHash .\Winhance-x64-Portable-vX.Y.Z.zip -Algorithm SHA256).Hash
 ```
 
+**The files are not code-signed.** Windows SmartScreen may say "Windows protected your PC" the first time you run
+one: choose **More info**, then **Run anyway**, after the SHA-256 above matches the `.sha256` file from the release
+page. More in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
 To build it yourself: `dotnet build Winhance.sln`, or `scripts/release.ps1 -Version X.Y.Z` for a portable zip
 in `artifacts/release/`.
 
@@ -446,7 +450,7 @@ which Winhance has.
 [Model Context Protocol](https://modelcontextprotocol.io) server. It gives Claude Desktop, Claude Code, VS Code,
 Windsurf, Cursor and other assistants these tools: `search_files`, `largest_files`, `search_index_status`,
 `build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions`,
-`recycle_bin`, `deleted_files`, `recent_changes` and `memory_status`. It shares the app's search index and never changes, moves or deletes files; the only thing it
+`recycle_bin`, `deleted_files`, `recent_changes`, `folder_sizes`, `search_file_contents` and `memory_status`. It shares the app's search index and never changes, moves or deletes files; the only thing it
 writes is that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`).
 Results can include file names, paths, hashes, original paths of deleted items and the download source URLs
 that Windows records on downloaded files.
@@ -462,8 +466,10 @@ Setup for each client, the tools and troubleshooting: [docs/MCP.md](docs/MCP.md)
 ## Undo and safety
 
 - Batch rename and organize operations are recorded and can be undone from the app.
-- Deletes go to the Recycle Bin; nothing is permanently deleted without a confirmation that says so. The
-  Forensics tab can restore Recycle Bin items and earlier versions from Windows snapshots.
+- Deletes go to the Recycle Bin; nothing is permanently deleted without a confirmation that says so. Network
+  and removable drives have no Recycle Bin: the File Browser asks for a permanent delete there by name, and
+  Cleanup, Space Map and Duplicate Finder keep the files instead. Every such action is listed in
+  [docs/DESTRUCTIVE_ACTIONS.md](docs/DESTRUCTIVE_ACTIONS.md). The Forensics tab can restore Recycle Bin items and earlier versions from Windows snapshots.
 - The clipboard follows the Windows convention (copy vs. move), so files cut or copied in Explorer
   behave the same when pasted into Winhance, and vice versa.
 
@@ -509,7 +515,7 @@ Setup for each client, the tools and troubleshooting: [docs/MCP.md](docs/MCP.md)
 │  │  NATIVE LAYER (Rust nexus_core)                                          │    │
 │  │  ├── Name index + query engine (search/name_index.rs)                    │    │
 │  │  ├── Raw MFT reader (search/mft_raw.rs), folder walker                   │    │
-│  │  ├── USN Journal (usn_journal.rs), Tantivy (optional "fulltext")         │    │
+│  │  ├── Live updates (search/usn.rs), content index (search/content.rs)     │    │
 │  │  └── JSON FFI for the app and MCP server (ffi/search_api.rs)             │    │
 │  └─────────────────────────────────────────────────────────────────────────┘    │
 │                                    │                                            │
@@ -538,7 +544,7 @@ Winhance-FS-Repo/
 │   ├── Winhance.Mcp/            # MCP server for AI assistants (Winhance-FS-MCP.exe)
 │   ├── nexus_core/              # Rust search engine (nexus_core.dll)
 │   │   ├── src/indexer/         # MFT enumeration, USN Journal
-│   │   ├── src/search/          # Name index, raw MFT reader, optional Tantivy
+│   │   ├── src/search/          # Name index, raw MFT reader, content index, OCR, undelete
 │   │   └── src/ffi/             # C# interop
 │   ├── nexus_ai/                # Python AI tools
 │   ├── nexus_cli/               # Python CLI
@@ -552,19 +558,22 @@ Winhance-FS-Repo/
 
 ## Documentation
 
-### User Guides
-- [Features Overview](docs/FEATURES.md)
-- [File Manager Guide](docs/FILE_MANAGER.md)
-- [Batch Rename System](docs/BATCH_RENAME.md)
-- [Smart Organizer](docs/FILE_ORGANIZER.md)
-- [MCP Server for AI assistants](docs/MCP.md)
-- [Theming Guide](docs/THEMING.md)
-
-### Developer Guides
-- [Architecture Guide](docs/ARCHITECTURE.md)
-- [Development Setup](docs/DEVELOPMENT.md)
-- [Rust Backend](docs/RUST_BACKEND.md)
-- [Contributing](CONTRIBUTING.md)
+| Document | What it covers |
+|----------|----------------|
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Error messages and their fixes: SmartScreen warning, missing engine, damaged index, OCR languages, Administrator rights |
+| [Actions that delete or end something](docs/DESTRUCTIVE_ACTIONS.md) | What each one asks, where the data goes, how to undo it |
+| [Privacy](docs/PRIVACY.md) | What is read, what is stored and where, how to delete it, what uses the network |
+| [MCP server for AI assistants](docs/MCP.md) | Setup for each client, the tools, troubleshooting |
+| [File Manager](docs/FILE_MANAGER.md) | The nine File Manager tabs at a glance |
+| [Batch Rename](docs/BATCH_RENAME.md) | Rename rules |
+| [Smart Organizer](docs/FILE_ORGANIZER.md) | Organizing strategies and undo |
+| [Architecture](docs/ARCHITECTURE.md) | Projects and layers, the engine DLL and its JSON interface, the MCP server, every index and log file |
+| [Rust engine](docs/RUST_BACKEND.md) | Each engine module: file format, limits, failure modes |
+| [Development](docs/DEVELOPMENT.md) | Building and testing from source |
+| [Contributing](CONTRIBUTING.md) | How to contribute |
+| [Release plan](docs/FINAL_RELEASE_PLAN.md) | The plan for 2.0.0, 2.1.0 and the final 2.2.0 |
+| [Changelog](CHANGELOG.md) | What changed in each release |
+| [All documentation](docs/README.md) | Index of every page in `docs/` |
 
 ---
 
