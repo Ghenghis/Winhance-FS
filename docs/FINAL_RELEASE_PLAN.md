@@ -144,6 +144,7 @@ rules the user can see and undo. Aim at real gains (leaks, background load, unus
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
+| G0 | Owner rule, 2026-12-05: Autopilot and every background job (history, leak detection, index updates, catalog scans) run hidden and silent: no popups, no console windows, no questions. Results show in the app and, at most, one quiet tray note | No window or dialog appears while a background job runs; a sweep checks it |
 | G1 | Catalog research: Microsoft's per-service guidance, WinUtil and Sophia Script presets (open source), Black Viper lists, publisher and description from program files | Design note lists each source, license and coverage. No authoritative database of memory leaks is known; the app measures them (G3) |
 | G2 | Knowledge base shipped with the app and updatable: per process and service, what it is, who makes it, safe to end or stop, what breaks, how to undo | 300 most common processes and all Windows 11 services covered; unknown items say "unknown", never "safe" |
 | G3 | History: memory, CPU, handles, threads, GPU memory per process every 30 s, kept for 7 days in a compact file | A chart for any process; file under 20 MB a week |
