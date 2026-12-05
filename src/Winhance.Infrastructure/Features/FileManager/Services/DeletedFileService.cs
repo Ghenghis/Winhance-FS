@@ -57,6 +57,7 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
 
         var request = JsonSerializer.Serialize(new
         {
+            begun = true,
             root,
             query = options.Query ?? string.Empty,
             limit = Math.Max(1, options.Limit),
@@ -66,8 +67,11 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         await OneOperation.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            ct.ThrowIfCancellationRequested();
+            // The engine's cancel control for this operation is installed before the callback is registered, so a
+            // cancel at any moment from here on reaches this operation (and only this one).
+            Native.nexus_undelete_begin();
             using var cancel = ct.Register(Native.nexus_undelete_cancel);
+            ct.ThrowIfCancellationRequested();
             // DisposeAsync waits for running callbacks, so none reads the counter after OneOperation is released
             await using var poll = recordsRead == null
                 ? null
@@ -120,14 +124,15 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             return Failed(file, file.Reason ?? "This file cannot be recovered");
         }
 
-        var request = JsonSerializer.Serialize(new { root, record = file.Record, seq = file.Seq, name = file.Name, destination = destinationFolder });
+        var request = JsonSerializer.Serialize(new { begun = true, root, record = file.Record, seq = file.Seq, name = file.Name, destination = destinationFolder });
         await OneOperation.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            ct.ThrowIfCancellationRequested();
-
-            // A cancel stops the copy between clusters; the engine then removes the partial file.
+            // A cancel stops the copy between clusters; the engine then removes the partial file. Its control is
+            // installed before the callback is registered, so no cancel is lost while the engine starts.
+            Native.nexus_undelete_begin();
             using var cancel = ct.Register(Native.nexus_undelete_cancel);
+            ct.ThrowIfCancellationRequested();
             var json = await Task.Run(() => Call(Native.nexus_undelete_recover(request)), CancellationToken.None).ConfigureAwait(false);
 
             // A file the engine finished saving is reported as saved even if Cancel came too late to stop it;
@@ -296,6 +301,9 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_undelete_scan([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nexus_undelete_begin();
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_undelete_cancel();

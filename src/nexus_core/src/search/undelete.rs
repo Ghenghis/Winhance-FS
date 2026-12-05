@@ -228,6 +228,17 @@ pub fn sample_clusters(runs: &[(Option<u64>, u64)], size: u64, bytes_per_cluster
 /// Verdict, clusters reused, clusters holding data. The run list must cover the whole size, but only the clusters
 /// that hold written data (before the valid data length) count: the rest is zeros and needs no cluster.
 pub fn assess(content: &Content, bytes_per_cluster: u64, bitmap: &Bitmap) -> (Verdict, u64, u64) {
+    assess_until(content, bytes_per_cluster, bitmap, &|| false)
+}
+
+/// [`assess`], giving up early (with whatever was counted) once `stop` says so; `stop` is asked every million
+/// clusters, so a cancel is honoured inside the walk of a very large file.
+pub fn assess_until(
+    content: &Content,
+    bytes_per_cluster: u64,
+    bitmap: &Bitmap,
+    stop: &dyn Fn() -> bool,
+) -> (Verdict, u64, u64) {
     match content {
         Content::Resident(_) => (Verdict::Recoverable, 0, 0),
         Content::Unsupported(_) => (Verdict::Unsupported, 0, 0),
@@ -242,6 +253,9 @@ pub fn assess(content: &Content, bytes_per_cluster: u64, bitmap: &Bitmap) -> (Ve
             for c in data_clusters(runs, *size, *valid, bytes_per_cluster) {
                 data += 1;
                 reused += bitmap.used(c) as u64;
+                if data.is_multiple_of(1 << 20) && stop() {
+                    break;
+                }
             }
             if covered < needed {
                 (Verdict::Unsupported, reused, data)
@@ -311,8 +325,16 @@ pub fn probe_samples(
     valid: u64,
     bytes_per_cluster: u64,
     bitmap: &Bitmap,
+    stop: &dyn Fn() -> bool,
 ) -> (Vec<(u64, usize)>, u64) {
-    let count = readable_data(runs, size, valid, bytes_per_cluster, bitmap).count() as u64;
+    // `stop` is asked every million clusters; a stopped walk gives no samples.
+    let mut count = 0u64;
+    for _ in readable_data(runs, size, valid, bytes_per_cluster, bitmap) {
+        count += 1;
+        if count.is_multiple_of(1 << 20) && stop() {
+            return (Vec::new(), 0);
+        }
+    }
     if count == 0 {
         return (Vec::new(), 0);
     }
@@ -575,6 +597,31 @@ pub fn build_report(
     opts: &ScanOptions,
     blank_probe: &mut dyn FnMut(&Content) -> Blank,
 ) -> ScanReport {
+    build_report_until(
+        root,
+        deleted,
+        folders,
+        bitmap,
+        bytes_per_cluster,
+        opts,
+        blank_probe,
+        &|| false,
+    )
+}
+
+/// [`build_report`], stopping once `stop` says so: inside cluster walks and before sorting. The report is then
+/// incomplete and the caller reports the cancellation.
+#[allow(clippy::too_many_arguments)]
+pub fn build_report_until(
+    root: &str,
+    deleted: impl IntoIterator<Item = (u64, DeletedRecord)>,
+    folders: &HashMap<u64, Folder>,
+    bitmap: &Bitmap,
+    bytes_per_cluster: u64,
+    opts: &ScanOptions,
+    blank_probe: &mut dyn FnMut(&Content) -> Blank,
+    stop: &dyn Fn() -> bool,
+) -> ScanReport {
     let query = opts.query.trim().to_lowercase();
     let mut files: Vec<(DeletedFile, Content)> = deleted
         .into_iter()
@@ -586,7 +633,8 @@ pub fn build_report(
             if !query.is_empty() && !path.to_lowercase().contains(&query) {
                 return None;
             }
-            let (verdict, reused, total) = assess(&r.content, bytes_per_cluster, bitmap);
+            let (verdict, reused, total) =
+                assess_until(&r.content, bytes_per_cluster, bitmap, stop);
             if verdict == Verdict::Overwritten && !opts.include_overwritten {
                 return None;
             }
@@ -614,6 +662,9 @@ pub fn build_report(
             Some((file, r.content))
         })
         .collect();
+    if stop() {
+        files.clear(); // cancelled: no sorting, no probing
+    }
     files.sort_by(|(a, _), (b, _)| b.modified.cmp(&a.modified).then(a.path.cmp(&b.path)));
     let total = files.len();
     let limit = if opts.limit == 0 { 1000 } else { opts.limit };
@@ -776,7 +827,8 @@ mod volume {
         let mut probe = |content: &Content| match content {
             Content::Runs { runs, size, valid } if !ctrl.cancel.load(Ordering::Relaxed) => {
                 // Only what recovery reads: free clusters holding written data, and only their written bytes.
-                let (samples, readable) = probe_samples(runs, *size, *valid, bpc, &bitmap);
+                let stop = || ctrl.cancel.load(Ordering::Relaxed);
+                let (samples, readable) = probe_samples(runs, *size, *valid, bpc, &bitmap, &stop);
                 let blanks = samples
                     .iter()
                     .filter(|&&(l, bytes)| {
@@ -800,7 +852,10 @@ mod volume {
         let candidates = deleted
             .into_iter()
             .take_while(|_| !ctrl.cancel.load(Ordering::Relaxed));
-        let mut report = build_report(&root, candidates, &folders, &bitmap, bpc, opts, &mut probe);
+        let stop = || ctrl.cancel.load(Ordering::Relaxed);
+        let mut report = build_report_until(
+            &root, candidates, &folders, &bitmap, bpc, opts, &mut probe, &stop,
+        );
         if ctrl.cancel.load(Ordering::Relaxed) {
             return Err(NexusError::Index("Cancelled".into()));
         }
@@ -854,6 +909,10 @@ mod volume {
         let mut blank_clusters = 0;
         let bytes = match &d.content {
             Content::Resident(data) => {
+                // Checked here too: an empty file writes nothing, so the writer would never look.
+                if ctrl.cancel.load(Ordering::Relaxed) {
+                    return Err(NexusError::Index("Cancelled".into()));
+                }
                 Cancellable { inner: out, ctrl }.write_all(data)?;
                 data.len() as u64
             }
@@ -1714,7 +1773,7 @@ mod tests {
         let runs = [(Some(1), 3), (None, 1)];
         let r: Vec<_> = readable_data(&runs, 10_000, 9_000, 4096, &bitmap).collect();
         assert_eq!(r, [(1, 4096), (3, 808)]);
-        let (samples, count) = probe_samples(&runs, 10_000, 9_000, 4096, &bitmap);
+        let (samples, count) = probe_samples(&runs, 10_000, 9_000, 4096, &bitmap, &|| false);
         assert_eq!(
             (samples, count),
             (r, 2),
@@ -1723,15 +1782,21 @@ mod tests {
 
         // A long file: first, middle and last of its readable clusters, none stored in between.
         let free = Bitmap(vec![0; 64]);
-        let (samples, count) =
-            probe_samples(&[(Some(100), 201)], 201 * 4096, 201 * 4096, 4096, &free);
+        let (samples, count) = probe_samples(
+            &[(Some(100), 201)],
+            201 * 4096,
+            201 * 4096,
+            4096,
+            &free,
+            &|| false,
+        );
         assert_eq!(count, 201);
         assert_eq!(
             samples.iter().map(|s| s.0).collect::<Vec<_>>(),
             [100, 200, 300]
         );
         assert_eq!(
-            probe_samples(&[(Some(1), 2)], 8192, 0, 4096, &bitmap),
+            probe_samples(&[(Some(1), 2)], 8192, 0, 4096, &bitmap, &|| false),
             (Vec::new(), 0),
             "nothing written: nothing to read"
         );

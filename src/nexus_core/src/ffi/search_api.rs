@@ -775,6 +775,9 @@ static UNDELETE: Lazy<RwLock<Arc<BuildControl>>> =
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UndeleteScanRequest {
+    /// `nexus_undelete_begin` was called for this operation.
+    #[serde(default)]
+    begun: bool,
     root: String,
     #[serde(default)]
     query: String,
@@ -800,8 +803,7 @@ pub unsafe extern "C" fn nexus_undelete_scan(request: *const c_char) -> *mut c_c
             Ok(r) => r,
             Err(e) => return e,
         };
-        let ctrl = Arc::new(BuildControl::default());
-        *UNDELETE.write() = ctrl.clone();
+        let ctrl = undelete_control(req.begun);
         let opts = undelete::ScanOptions {
             query: req.query,
             limit: req.limit,
@@ -821,6 +823,23 @@ pub unsafe extern "C" fn nexus_undelete_scan(request: *const c_char) -> *mut c_c
     })
 }
 
+/// Starts a deleted-file operation: installs a fresh cancel control. Call it before registering a cancel callback
+/// and pass `"begun":true` to the scan or recovery, so a cancel that arrives before the engine starts is kept.
+#[no_mangle]
+pub extern "C" fn nexus_undelete_begin() {
+    *UNDELETE.write() = Arc::new(BuildControl::default());
+}
+
+/// The control of this operation: the one `nexus_undelete_begin` installed, or a fresh one.
+fn undelete_control(begun: bool) -> Arc<BuildControl> {
+    if begun {
+        return UNDELETE.read().clone();
+    }
+    let ctrl = Arc::new(BuildControl::default());
+    *UNDELETE.write() = ctrl.clone();
+    ctrl
+}
+
 /// Cancels a running deleted-file scan.
 #[no_mangle]
 pub extern "C" fn nexus_undelete_cancel() {
@@ -836,6 +855,9 @@ pub extern "C" fn nexus_undelete_progress() -> u64 {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UndeleteRecoverRequest {
+    /// `nexus_undelete_begin` was called for this operation.
+    #[serde(default)]
+    begun: bool,
     root: String,
     record: u64,
     name: String,
@@ -862,8 +884,7 @@ pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut 
             Err(e) => return e,
         };
         // nexus_undelete_cancel stops the copy between clusters (the partial file is removed).
-        let ctrl = Arc::new(BuildControl::default());
-        *UNDELETE.write() = ctrl.clone();
+        let ctrl = undelete_control(req.begun);
         match undelete::recover(
             &req.root,
             req.record,
