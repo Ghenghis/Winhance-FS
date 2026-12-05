@@ -91,6 +91,36 @@ G9. **Validation report after every automatic action**: what was done, what it r
 
 Order: G1, G2, G3, G4 (the autopilot, each needs the one before), then G5 and G6, then G7 to G9.
 
+## Phase H: Drive Atlas, a colourful catalog of every drive (planned, not started; owner request 2026-12-05)
+
+The Search index already knows every file on every indexed drive (name, folder, size, date). Phase H shows it in
+colour, the way the Memory Cleaner shows memory, and makes the catalog smaller and faster.
+
+H1. **Drive bar by kind**: one coloured bar per drive (documents, pictures, video, music, archives, code, apps,
+    games, system, other, free), with size and count per kind; click a colour to list those files. Answered from
+    the index, no disk scan.
+H2. **Type breakdown**: every file type on a drive or folder with count, total size, largest and newest; about 30
+    kinds, each with its own colour; one click to search, show in the space map or export.
+H3. **Space map coloured by kind and by age** (the treemap exists): switch colouring between kind, age (untouched
+    for years), duplicates and "safe to clean"; a sunburst view beside the treemap.
+H4. **Offline drive catalog**: keep the catalog of USB drives, SD cards and external disks after they are unplugged;
+    search says "on drive Backup-2 (not connected)". Finds anything on any drive the PC has ever indexed.
+H5. **Timeline**: where space went, per week and per kind, from the Activity log and index snapshots ("Downloads
+    grew 40 GB this month").
+H6. **Compact catalog format**: the index is 320 MB on the owner's PC today. Shared folder names stored once,
+    names front-coded in sorted blocks, a dictionary for extensions, sizes and dates as small deltas, columns
+    compressed in blocks, and the file memory-mapped so it opens instantly. Target: 3 to 5 times smaller with the
+    same search speed. (A trillion times is not possible: names carry real information; an HTML export wastes space
+    by repeating markup and full paths on every line.)
+H7. **Exports that stay small**: a compressed catalog file the app (or the MCP server) can open on another PC, and a
+    compact CSV; never one HTML row per file.
+H8. **Catalog questions for assistants**: MCP tools "what kinds of file use this drive", "largest of kind X",
+    "where are my photos from 2019", answered from the catalog.
+H9. **Problem finders Windows lacks**: paths too long for some programs, names that differ only by case, empty
+    folder trees, broken shortcuts, files with future dates, zero-byte files, folders with over 100,000 files.
+
+Order: H1 and H2 (pure index queries), H3, H6 (format), H4 (needs H6), then H5 and H7 to H9.
+
 ## Phase E: release engineering
 
 32. **Code signing** for the app, the MCP server and the engine DLL (needs a certificate: owner decision).
