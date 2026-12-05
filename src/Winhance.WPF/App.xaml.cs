@@ -128,6 +128,8 @@ namespace Winhance.WPF
             }
 
             // Add global unhandled exception handlers
+            // 2.0 (plan B11): a run that did not end normally (a crash) is noticed now; this run is marked.
+            Winhance.Infrastructure.Features.Common.Services.ErrorReporter.Shared.CheckLastRun();
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
             Current.DispatcherUnhandledException += OnDispatcherUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
@@ -273,6 +275,8 @@ namespace Winhance.WPF
             }
             finally
             {
+                // A normal exit: the next start does not report a crash (plan B11).
+                Winhance.Infrastructure.Features.Common.Services.ErrorReporter.Shared.MarkCleanExit();
                 base.OnExit(e);
             }
         }
@@ -514,6 +518,7 @@ namespace Winhance.WPF
 
             mainWindow.Show();
             LogStartupMessage("Main window shown");
+            TestFaultIfAsked(mainWindow);
 
             // Background jobs (index checks and updates) start now, where the status strip can show them (plan C11).
             _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>()?.MarkAppShown();
@@ -600,19 +605,73 @@ namespace Winhance.WPF
         {
             var ex = args.ExceptionObject as Exception;
             LogStartupError($"Unhandled AppDomain exception: {ex?.Message}", ex);
+            if (ex != null)
+            {
+                Report(ex, "background thread");
+                if (args.IsTerminating)
+                {
+                    // The process ends now: keep a report for the next start to point to.
+                    try
+                    {
+                        Winhance.Infrastructure.Features.Common.Services.ErrorReporter.Shared.SaveReport();
+                    }
+                    catch (Exception)
+                    {
+                        // nothing more can be done
+                    }
+                }
+            }
         }
 
         private void OnDispatcherUnhandledException(object? sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs args)
         {
             LogStartupError($"Unhandled Dispatcher exception: {args.Exception.Message}", args.Exception);
             args.Handled = true; // Prevent the application from crashing
+            Report(args.Exception, "window");
         }
 
         private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs args)
         {
             LogStartupError($"Unobserved Task exception: {args.Exception.Message}", args.Exception);
             args.SetObserved(); // Prevent the application from crashing
+            Report(args.Exception, "background task");
         }
+
+        /// <summary>Records the error and shows the notice under the page (plan B11); never throws.</summary>
+        private static void Report(Exception ex, string source)
+        {
+            try
+            {
+                Winhance.Infrastructure.Features.Common.Services.ErrorReporter.Shared.Report(ex, source);
+            }
+            catch (Exception)
+            {
+                // reporting must not cause another error
+            }
+        }
+
+        /// <summary>
+        /// UI tests only: WINHANCE_TEST_FAULT=1 makes one call into the search engine that cannot succeed (an entry
+        /// point it does not have) a few seconds after the window shows, unhandled, to check the app survives it.
+        /// </summary>
+        private static void TestFaultIfAsked(Window window)
+        {
+            if (Environment.GetEnvironmentVariable("WINHANCE_TEST_FAULT") != "1")
+            {
+                return;
+            }
+
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                nexus_test_fault_entry_that_does_not_exist();
+            };
+            timer.Start();
+        }
+
+        [DllImport("nexus_core", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void nexus_test_fault_entry_that_does_not_exist();
 
         #endregion
 

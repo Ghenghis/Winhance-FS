@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Error notice and reports**: when something fails and the app recovers, a notice under the page says so,
+  with Save report (the app's logs and the error, no file contents) and Dismiss. After a crash, the next start
+  says the app closed unexpectedly. Errors were silently ignored before.
 - **Memory Cleaner guard rails**: Windows services, Defender and Windows Security, protected processes and the
   services Windows needs can no longer be ended, stopped or restarted from Memory Cleaner; each refusal says why.
 - **Background work strip**: a strip under every page says what the app is doing by itself (rebuilding or

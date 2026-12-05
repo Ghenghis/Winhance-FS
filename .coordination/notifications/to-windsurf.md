@@ -214,6 +214,12 @@ WPF edits, please pull before editing these files:
   `MeterBrush`, `MeterText`, `Meter`; `SpaceOf` reads it with `DriveInfo`; `FullnessBrush` picks the colour.
 - `DriveAtlasView.xaml`: a meter above each drive's kind bar (an `ItemsControl` on `ProportionPanel`, so it grows in).
 
+### 2026-12-05: error notice (Claude Code)
+- New `Infrastructure/Features/Common/Services/ErrorReporter` (shared instance; the App's exception handlers report
+  to it). New WPF Common pieces (user-authorized): `ErrorNoticeViewModel`, `Controls/ErrorNoticeBar.xaml`, a row in
+  `MainWindow.xaml`, `MainViewModel.ErrorNotice`. `App.xaml.cs`: CheckLastRun at start, MarkCleanExit in OnExit, and
+  `WINHANCE_TEST_FAULT=1` for UI tests.
+
 ### 2026-12-05: background work strip (Claude Code)
 - New `IBackgroundWork` (Core FileManager interfaces) and `BackgroundWork`; `NexusIndexerService.Work`,
   `ContentAutoUpdater` and `SearchIndexGuard` report to it. New WPF Common pieces (user-authorized):

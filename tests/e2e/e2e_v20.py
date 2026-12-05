@@ -410,4 +410,52 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 os.environ['WINHANCE_CONTENT_INDEX'] = old_content
             e2e.restart_app()
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20]
+    def errors_v20() -> None:
+        """Errors the app survives show one notice with Save report (plan B11). WINHANCE_TEST_FAULT=1 makes one call
+        into the search engine that cannot succeed, unhandled; then the app is ended hard (as a native crash would)
+        and the next start must notice."""
+        import glob
+        import zipfile
+        reports = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance', 'Reports')
+        before = set(glob.glob(os.path.join(reports, '*.zip')))
+        os.environ['WINHANCE_TEST_FAULT'] = '1'
+        try:
+            e2e.restart_app()
+            said = wait(lambda: 'Something went wrong' in ui('texts', Value='Something went wrong'), timeout=30, step=1)
+            line = ui('texts', Value='went wrong|entry point')
+            check('an unhandled failing engine call shows one notice', said and 'entry point' in line, line[:200])
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+            tab = ui('tab', Value='Search')
+            check('the app keeps running after it (pages still open)', 'selected' in tab, tab[:120])
+            shot('error-notice')
+            ui('btnname', Value='Save report'); time.sleep(2)
+            new = sorted(set(glob.glob(os.path.join(reports, '*.zip'))) - before)
+            names, report = [], ''
+            if new:
+                with zipfile.ZipFile(new[-1]) as z:
+                    names = z.namelist()
+                    report = z.read('report.txt').decode('utf-8', 'ignore')
+            check('Save report writes a zip with the error and the app logs', 'report.txt' in names and 'nexus_test_fault' in report
+                  and any(n.startswith('logs/') for n in names), names)
+            # Save report shows the file in Explorer; close that window again.
+            subprocess.run(['powershell', '-NoProfile', '-Command',
+                            "(New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like '*Winhance/Reports*' } | ForEach-Object { $_.Quit() }"],
+                           capture_output=True)
+            ui('btnname', Value='Dismiss error notice')
+            gone = wait(lambda: ui('texts', Value='went wrong').strip() == '', timeout=10, step=1)
+            check('Dismiss hides the notice', gone)
+        finally:
+            del os.environ['WINHANCE_TEST_FAULT']
+        # A crash: the process is ended without a normal exit.
+        subprocess.run(['powershell', '-NoProfile', '-Command', 'Get-Process Winhance -EA SilentlyContinue | Stop-Process -Force'], capture_output=True)
+        time.sleep(2)
+        e2e.restart_app()
+        crash = wait(lambda: 'closed unexpectedly' in ui('texts', Value='closed unexpectedly'), timeout=20, step=1)
+        check('the next start says the app closed unexpectedly', crash)
+        shot('crash-notice')
+        ui('btnname', Value='Dismiss error notice')
+        e2e.restart_app()
+        time.sleep(3)
+        check('after a normal exit there is no notice', ui('texts', Value='closed unexpectedly|went wrong').strip() == '')
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20]

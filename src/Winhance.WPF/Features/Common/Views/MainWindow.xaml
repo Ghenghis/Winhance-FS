@@ -213,6 +213,7 @@
                                                                 <RowDefinition Height="*"/>
                                                                 <RowDefinition Height="Auto"/>
                                                                 <RowDefinition Height="Auto"/>
+                                                                <RowDefinition Height="Auto"/>
                                                         </Grid.RowDefinitions>
 
                                                         <!-- Content Presenter for ViewModel-based navigation -->
@@ -225,6 +226,11 @@
                                                         <controls:BackgroundStatusStrip Grid.Row="2" Margin="0,8,0,0" DataContext="{Binding BackgroundStatus}"
                                                                                         behaviors:MotionBehaviors.SlideInWhenShown="True"
                                                                                         Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
+
+                                                        <!-- Errors the app survived: one notice, no pop-up (plan B11) -->
+                                                        <controls:ErrorNoticeBar Grid.Row="3" Margin="0,8,0,0" DataContext="{Binding ErrorNotice}"
+                                                                                 behaviors:MotionBehaviors.SlideInWhenShown="True"
+                                                                                 Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
                                                 </Grid>
                                         </Grid>
 
