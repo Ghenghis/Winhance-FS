@@ -346,6 +346,13 @@ crash dumps are ticked for you, and Undo in the File Browser brings everything b
 **Space map** shows a drive or folder as a treemap from the search index (no disk scan): double-click to go into
 a folder, and send what you don't need to the Recycle Bin.
 
+**Drive Atlas** shows every indexed drive as one coloured bar: documents, pictures, video, music, archives, code,
+apps, disk images, data, fonts, system files and the rest, each with its size, share and file count. Click a
+colour to see that kind's file types with their size, count, largest and newest file; **List files in Search**
+shows the files themselves, **Copy as CSV** gives the table. It reads the search index, so it appears at once
+(about a tenth of a second for five million files) and never scans the disk. Windows' own Storage page rescans
+for minutes and shows a handful of fixed categories.
+
 ---
 
 ## Environment Doctor ✅ Available

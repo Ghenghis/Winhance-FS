@@ -34,7 +34,7 @@ Automatic features, and the release each one lands in. "Auto" items are on by de
 | ID | Automatic feature | What Windows lacks | Release |
 |----|-------------------|--------------------|---------|
 | Z1 | **Done 2026-12-05.** Search inside files stays current: saved documents are findable within a minute, no Build click (B7) | Windows Search indexes slowly, skips many folders and formats, and gives no reason when a file is missing | 2.0.0 |
-| Z2 | Drive Atlas is always ready: kinds and types of every drive from the live index, no scan (H1, H2) | Storage settings rescans for minutes and shows a few fixed categories | 2.0.0 |
+| Z2 | **Done 2026-12-05.** Drive Atlas is always ready: kinds and types of every drive from the live index, no scan (H1, H2) | Storage settings rescans for minutes and shows a few fixed categories | 2.0.0 |
 | Z3 | Memory history and leak detection run by themselves (G3, G4) | Task Manager shows now, never "this has grown for six hours" | 2.0.0 |
 | Z4 | Index files check and repair themselves at start (B8, B13) | - | 2.0.0 |
 | Z5 | Space watch: a quiet note when a folder grows fast or a drive will fill within days, naming the files (H11, H7) | Windows warns only when the drive is already full | 2.1.0 |
@@ -80,7 +80,7 @@ average and no disk activity while on battery unless the owner allows it.
 |------|-------|------|
 | **Alpha** (feature complete for 2.0) | Phases A, B, C done; D items chosen by the owner done | Sweeps S1, S3 on the build |
 | **Beta** (polished) | Phase E done; G and H items the owner asked for done | Sweeps S1 to S5, S7 |
-| **Release candidate** | No open defect of severity high; docs match the build | Sweeps S3, S4, S6, S8 on the signed candidate; sign-off table; tag |
+| **Release candidate** | No open defect of severity high; docs match the build | Sweeps S3, S4, S6, S8 on the unsigned candidate (the files that will be published, SHA-256 recorded); sign-off table; tag |
 
 A defect is **high** when it can lose data, end the wrong thing, crash the app, or give a wrong result that looks
 right. High defects block every gate. Lower ones are listed in the release notes if not fixed.
@@ -151,6 +151,7 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | C12 | Notifications that matter only: index built, clean finished, recovery done; never for routine updates | A setting per notification kind |
 | C13 | Consistent lists: same columns, sorting, multi-select, right-click menu and copy-path across Search, Inside files, Activity, Deleted Files, Duplicates | One shared list behaviour |
 | C14 | Performance of the UI: no freeze over 100 ms on the UI thread in any sweep; lists virtualized | Measured in S1 with a watchdog |
+| C15 | **Started 2026-12-05:** every progress bar in the app has a rounded track, a cyan-to-pink gradient fill with a moving light sweep and a flowing bar for unknown progress; drive bars grow in, space-map boxes fade in one after another; all off when Windows animations are off. UI check measures the grow-in. Also done: progress grows smoothly between values; pages, File Manager tabs and Space Recovery sections fade and slide in (UI check measures it). Still to do: live meters, the rest of the screens. Owner, 2026-12-05: modern, colourful and animated everywhere: gradient progress bars with motion, bars and charts that grow in, boxes that fade in, smooth section changes, live meters; animations respect the Windows "show animations" setting | Every long action shows a moving coloured progress bar; with animations off in Windows nothing moves |
 
 ## Phase D: fill gaps in the 2.0 features
 
@@ -203,9 +204,9 @@ colour, the way the Memory Cleaner shows memory, and makes the catalog smaller a
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| H1 | **Engine done 2026-12-05** (`search/kinds.rs`, `nexus_index_kinds`: 12 kinds and every file type per drive or folder; 65 ms for 6.16 million entries on the owner PC). The app view is still to do. Drive bar by kind: one coloured bar per drive (documents, pictures, video, music, archives, code, apps, games, system, other, free) with size and count; click a colour to list those files | Answered from the index in under a second for 1M files, no disk scan |
-| H2 | Type breakdown: every file type with count, total size, largest and newest; about 30 kinds with their own colours; one click to search, map or export | Totals equal the drive's used space within 1 % |
-| H3 | Space map coloured by kind, age, duplicates or "safe to clean"; a sunburst view beside the treemap | Switching colouring does not rebuild the map |
+| H1 | **Done 2026-12-05** (`search/kinds.rs`, `nexus_index_kinds`: 12 kinds and every file type per drive or folder; 65 ms for 6.16 million entries on the owner PC). App view: Space Recovery, Drive Atlas; UI check `e2e.py atlas` 7/7. Drive bar by kind: one coloured bar per drive (documents, pictures, video, music, archives, code, apps, games, system, other, free) with size and count; click a colour to list those files | Answered from the index in under a second for 1M files, no disk scan |
+| H2 | **Done 2026-12-05** (type table with search and CSV; "map" link still to do with H3). Type breakdown: every file type with count, total size, largest and newest; about 30 kinds with their own colours; one click to search, map or export | Totals equal the drive's used space within 1 % |
+| H3 | **Kind colouring done 2026-12-05** (boxes coloured by what most of each is, legend, "Mostly" column; `child_kind_report` in one pass). Age, duplicates, safe-to-clean colouring and the sunburst are still to do. Space map coloured by kind, age, duplicates or "safe to clean"; a sunburst view beside the treemap | Switching colouring does not rebuild the map |
 | H4 | All-drives dashboard: every drive side by side, fullest first, with growth since last week | One screen answers "where is my space" |
 | H5 | Offline drive catalog: keep the catalog of USB drives, SD cards and external disks after they are unplugged; search says "on drive Backup-2 (not connected)" | A file on an unplugged disk is found with its drive's name and last-seen date |
 | H6 | Compact catalog format: folder names stored once, names front-coded in sorted blocks, extension dictionary, sizes and dates as deltas, compressed columns, memory-mapped file | 3 to 5 times smaller than today's 320 MB with the same search speed; opens in under 200 ms |

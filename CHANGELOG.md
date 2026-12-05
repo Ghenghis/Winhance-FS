@@ -27,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Drive Atlas** (Space Recovery): one coloured bar per indexed drive by kind of file (12 kinds), a legend with
+  size, share and file count, and every file type with its size, count, largest and newest file. Click a colour
+  to see its types, list the files in Search, copy the table as CSV. Read from the search index (engine
+  `nexus_index_kinds`), no disk scan.
+- Motion: every progress bar has a colour gradient with a moving light sweep (a flowing bar when progress is
+  unknown); Drive Atlas bars grow in, Space map boxes fade in,
+  progress grows smoothly, and pages, tabs and sections fade and slide into place. Nothing moves when Windows' animation effects
+  are off.
+- Space map boxes are coloured by what most of each item is (pictures, video, ...), with a legend and a "Mostly" column.
 - **Deleted files** (Forensics → Deleted Files): files deleted for good whose entries are still in an NTFS
   drive's file table, newest first, with the folder they were in (rebuilt through deleted folders too), size,
   date and an honest verdict: recoverable, partly recoverable (space reused by other files or reading back

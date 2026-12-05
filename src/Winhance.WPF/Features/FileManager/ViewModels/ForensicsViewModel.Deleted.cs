@@ -187,9 +187,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     : $"{scan.Total:N0} deleted file(s){(scan.Truncated ? $", newest {scan.Files.Count:N0} shown" : string.Empty)}: " +
                       $"{recoverable:N0} recoverable, {scan.Files.Count(f => f.Verdict == DeletedFileVerdict.Partial):N0} partly. " +
                       (erased > 0 ? $"{erased:N0} erased by the drive. " : string.Empty) + "Tick files and click Recover To...";
-                DeletedNote = erased > 0 && erased * 2 >= scan.Files.Count
+                DeletedNote = WithLeftCopy(erased > 0 && erased * 2 >= scan.Files.Count
                     ? $"Most files here were erased by the drive after deletion (TRIM, normal on SSDs). {DeletedIntro}"
-                    : DeletedIntro;
+                    : DeletedIntro);
             }
             catch (OperationCanceledException)
             {
@@ -219,6 +219,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var ticked = DeletedItems.Where(r => r.IsSelected && r.RecoveredTo == null).ToList();
             return ticked.Count > 0 || SelectedDeletedItem is not { RecoveredTo: null } focused ? ticked : new List<DeletedRow> { focused };
         }
+
+        /// <summary>A copy left behind by a recovery that a newer operation superseded; shown in the note until the next recovery.</summary>
+        private string? _leftCopy;
+
+        private string WithLeftCopy(string note) => _leftCopy == null ? note : $"A cancelled recovery left a file behind - {_leftCopy}. {note}";
+
+        /// <summary>An error that says an incomplete copy is still in the destination (it names the file to delete).</summary>
+        internal static bool LeftACopy(string error) => error.Contains("could not be removed", StringComparison.Ordinal);
+
+        /// <summary>The error the status shows: a copy left behind comes before any other failure.</summary>
+        internal static string FirstToShow(IReadOnlyList<string> errors) => errors.FirstOrDefault(LeftACopy) ?? errors[0];
 
         [RelayCommand]
         private async Task RecoverDeletedAsync()
@@ -260,6 +271,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var ct = Begin($"Recovering {usable.Count} file(s) to {folder}...");
             var recovered = new List<DeletedFileRecovery>();
             var errors = new List<string>();
+            _leftCopy = null;
             try
             {
                 foreach (var row in usable)
@@ -290,13 +302,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 StatusMessage = $"Recovered {recovered.Count} of {chosen.Count} file(s) to {folder}"
                     + (damaged > 0 ? $"; {damaged} may be damaged (parts were reused or erased)" : string.Empty)
                     + (skipped > 0 ? $"; {skipped} could not be recovered" : string.Empty)
-                    + (errors.Count > 0 ? $"; {errors.Count} failed - {errors[0]}" : ".");
+                    + (errors.Count > 0 ? $"; {errors.Count} failed - {FirstToShow(errors)}" : ".");
             }
             catch (OperationCanceledException)
             {
                 if (IsCurrent(ct))
                 {
-                    StatusMessage = $"Cancelled after recovering {recovered.Count} file(s)";
+                    // A copy the engine could not remove is named, so the user can delete it.
+                    StatusMessage = $"Cancelled after recovering {recovered.Count} file(s)"
+                        + (errors.Any(LeftACopy) ? $". {FirstToShow(errors)}" : string.Empty);
                 }
             }
             catch (Exception ex)
@@ -308,6 +322,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
             finally
             {
+                // A newer operation (a scan started meanwhile) owns the status line. A copy the engine could not
+                // remove must still be named, so it goes into the note, which the newer operation keeps.
+                if (!IsCurrent(ct) && errors.Any(LeftACopy))
+                {
+                    _leftCopy = FirstToShow(errors);
+                    DeletedNote = WithLeftCopy(DeletedIntro);
+                }
+
                 End(ct);
             }
         }

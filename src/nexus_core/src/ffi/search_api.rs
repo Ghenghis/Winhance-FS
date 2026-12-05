@@ -319,6 +319,9 @@ pub unsafe extern "C" fn nexus_index_size_groups(request: *const c_char) -> *mut
 struct KindsRequest {
     #[serde(default)]
     path: Option<String>,
+    /// One scope per item directly inside `path` (or per indexed root) instead of one for `path`.
+    #[serde(default)]
+    children: bool,
     #[serde(default)]
     max_types: usize,
 }
@@ -353,7 +356,12 @@ pub unsafe extern "C" fn nexus_index_kinds(request: *const c_char) -> *mut c_cha
         } else {
             req.max_types
         };
-        match index.kind_report(req.path.as_deref(), max) {
+        let report = if req.children {
+            index.child_kind_report(req.path.as_deref(), max)
+        } else {
+            index.kind_report(req.path.as_deref(), max)
+        };
+        match report {
             Ok(report) => {
                 let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
                 out["ok"] = json!(true);
@@ -948,6 +956,10 @@ pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut 
                 out["ok"] = json!(true);
                 out
             }
+            // The error text is kept (it can name an incomplete copy to delete); `cancelled` says why it stopped.
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+            }
             Err(e) => failure(e.to_string()),
         }
     })
@@ -1350,6 +1362,7 @@ mod tests {
 
     #[test]
     fn build_search_load_via_ffi() {
+        let _one = UNDELETE_TESTS.lock();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("Quarterly Report.xlsx"), "xxxx").unwrap();
         std::fs::write(dir.path().join("notes.txt"), "x").unwrap();
@@ -1458,6 +1471,43 @@ mod tests {
             call(nexus_index_build, r#"{"roots":["Z:\\no\\such"]}"#)["ok"],
             false
         );
+    }
+
+    /// Tests that call the undelete entry points share one cancel control: one at a time.
+    static UNDELETE_TESTS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+    #[test]
+    fn an_undelete_cancel_before_the_engine_starts_is_kept() {
+        let _one = UNDELETE_TESTS.lock();
+        // No drive Q: here: the call fails either way; what is checked is which control it used.
+        let scan = |begun: bool| json!({"root": "Q:\\", "begun": begun}).to_string();
+        let recover = |begun: bool| {
+            json!({"root": "Q:\\", "record": 5, "name": "a.txt", "destination": "R:\\out", "begun": begun})
+                .to_string()
+        };
+        nexus_undelete_begin();
+        nexus_undelete_cancel();
+        let stopped = call(nexus_undelete_scan, &scan(true));
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+        assert!(UNDELETE.read().cancel.load(Ordering::Relaxed));
+        // A recovery that began before the cancel runs on the cancelled control too: its reply says so. The
+        // same request without the cancel fails for its own reason (no such drive), not as cancelled.
+        let stopped = call(nexus_undelete_recover, &recover(true));
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+
+        // The next operation begins clean; an earlier cancel cannot reach it.
+        nexus_undelete_begin();
+        assert!(!undelete_control(true).cancel.load(Ordering::Relaxed));
+        let fresh = call(nexus_undelete_scan, &scan(true));
+        assert_eq!(fresh["ok"], false);
+        assert_ne!(fresh["cancelled"], true, "{fresh}");
+        let fresh = call(nexus_undelete_recover, &recover(true));
+        assert_eq!(fresh["ok"], false);
+        assert_ne!(fresh["cancelled"], true, "{fresh}");
+        // And a call that did not begin gets a control of its own.
+        nexus_undelete_cancel();
+        let own = call(nexus_undelete_scan, &scan(false));
+        assert_ne!(own["cancelled"], true, "{own}");
     }
 
     #[test]

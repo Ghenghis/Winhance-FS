@@ -101,7 +101,35 @@ public interface INexusIndexerService
     /// <see cref="InvalidOperationException"/> when there is no index or none of the folders is in it.
     /// </summary>
     Task<NexusSizeGroupReport> GetSizeGroupsAsync(IReadOnlyList<string>? folders, long minSize, int limit = 500, int maxPaths = 200, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What kinds of file (documents, pictures, video, ...) and which file types take the space, from the index
+    /// without scanning the disk: one scope per indexed drive or folder, or one scope for <paramref name="folder"/>.
+    /// Throws <see cref="InvalidOperationException"/> when there is no index or the folder is not in it.
+    /// </summary>
+    Task<NexusKindReport> GetKindsAsync(string? folder = null, int maxTypes = 200, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="GetKindsAsync"/> with one scope per item directly inside <paramref name="folder"/> (each subfolder
+    /// and file; the indexed drives when null), read in one pass: what the space map is coloured by.
+    /// </summary>
+    Task<NexusKindReport> GetChildKindsAsync(string? folder, CancellationToken cancellationToken = default);
 }
+
+/// <summary>Size and number of files of one kind ("documents", "pictures", ...).</summary>
+public sealed record NexusKindTotal(string Kind, long Size, long Files);
+
+/// <summary>One file type. <paramref name="Extension"/> is lower case without the dot, empty for files without one.</summary>
+/// <param name="NewestUtc">When the newest file of this type was changed; null when unknown.</param>
+public sealed record NexusTypeTotal(string Extension, string Kind, long Size, long Files, long Largest, string LargestPath, DateTime? NewestUtc);
+
+/// <summary>The kinds and types of one indexed drive or folder.</summary>
+/// <param name="Kinds">Every kind in display order, including those with no files.</param>
+/// <param name="Types">The types that take the most space (capped); <paramref name="TypeCount"/> is how many exist.</param>
+public sealed record NexusKindScope(string Path, long Size, long Files, IReadOnlyList<NexusKindTotal> Kinds, IReadOnlyList<NexusTypeTotal> Types, long TypeCount);
+
+/// <param name="Complete">False when some file sizes were not in the index (they count as 0).</param>
+public sealed record NexusKindReport(IReadOnlyList<NexusKindScope> Scopes, bool Complete, long Milliseconds);
 
 /// <summary>Files of one size (paths capped; <see cref="Count"/> is the real number).</summary>
 public sealed record NexusSizeGroup(long Size, long Count, IReadOnlyList<string> Paths);

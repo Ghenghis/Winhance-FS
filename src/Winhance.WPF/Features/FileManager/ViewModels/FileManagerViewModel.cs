@@ -129,6 +129,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     _nexusIndexer,
                     _serviceProvider?.GetService<IFileTransferService>(),
                     _serviceProvider?.GetService<IFileUndoService>()),
+                Atlas = new DriveAtlasViewModel(_nexusIndexer)
+                {
+                    ShowInSearch = query =>
+                    {
+                        if (FastSearchViewModel != null)
+                        {
+                            ShowTab(FastSearchViewModel);
+                            FastSearchViewModel.IsContentMode = false;
+                            FastSearchViewModel.Query = query;
+                        }
+                    },
+                },
             };
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
             DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>());

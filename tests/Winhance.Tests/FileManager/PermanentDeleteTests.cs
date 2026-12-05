@@ -36,6 +36,8 @@ public sealed class PermanentDeleteTests : IDisposable
         RecycleBinInfo.Available(@"\\server\share\report.docx").Should().BeFalse();
         RecycleBinInfo.Available(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "win.ini")).Should().BeTrue();
         RecycleBinInfo.Available(string.Empty).Should().BeFalse();
+        // Asked of the volume that holds the path (a disk can be mounted at a folder), also for a path not there yet.
+        RecycleBinInfo.Available(Path.Combine(_root, "not", "there", "yet.txt")).Should().BeTrue();
     }
 
     [Fact]

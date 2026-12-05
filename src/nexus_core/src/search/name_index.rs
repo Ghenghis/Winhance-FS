@@ -1214,15 +1214,43 @@ impl NameIndex {
     /// indexed root, or one scope for `folder`. At most `max_types` types per scope, largest first. Answered from
     /// the index alone; nothing is read from the disk.
     pub fn kind_report(&self, folder: Option<&str>, max_types: usize) -> Result<KindReport> {
+        self.kind_report_of(folder, max_types, false)
+    }
+
+    /// [`Self::kind_report`] with one scope per item directly inside `folder` (each subfolder and each file; the
+    /// indexed roots when `folder` is `None`), in one pass: what colours a space map by kind.
+    pub fn child_kind_report(&self, folder: Option<&str>, max_types: usize) -> Result<KindReport> {
+        self.kind_report_of(folder, max_types, true)
+    }
+
+    fn kind_report_of(
+        &self,
+        folder: Option<&str>,
+        max_types: usize,
+        children: bool,
+    ) -> Result<KindReport> {
         let start = Instant::now();
         let n = self.len();
-        let targets: Vec<u32> = match folder.filter(|f| !f.trim().is_empty()) {
-            Some(f) => vec![self.find_folder(f).ok_or_else(|| {
-                NexusError::InvalidPath(format!("{f} is not a folder in the search index"))
-            })?],
-            None => (0..n as u32)
+        let roots = || -> Vec<u32> {
+            (0..n as u32)
                 .filter(|&i| self.flags[i as usize] & FLAG_ROOT != 0 && !self.deleted(i))
-                .collect(),
+                .collect()
+        };
+        let targets: Vec<u32> = match folder.filter(|f| !f.trim().is_empty()) {
+            Some(f) => {
+                let at = self.find_folder(f).ok_or_else(|| {
+                    NexusError::InvalidPath(format!("{f} is not a folder in the search index"))
+                })?;
+                if children {
+                    (0..n as u32)
+                        .into_par_iter()
+                        .filter(|&i| self.parent[i as usize] == at && !self.deleted(i) && i != at)
+                        .collect()
+                } else {
+                    vec![at]
+                }
+            }
+            None => roots(),
         };
         // The scope of every entry (which target it is under), found once by walking up and remembering.
         const UNKNOWN: u32 = u32::MAX - 1;
@@ -3686,6 +3714,29 @@ mod tests {
         assert_eq!(inside.scopes[0].types.len(), 1);
         assert_eq!(inside.scopes[0].type_count, 2);
         assert!(index.kind_report(Some(r"Z:\nowhere"), 10).is_err());
+
+        // One scope per item inside a folder: each subfolder and each file, with its own kinds.
+        let children = index.child_kind_report(Some(&photos), 1).unwrap();
+        let mut seen: Vec<(String, &str, u64)> = children
+            .scopes
+            .iter()
+            .map(|s| {
+                let top = s.kinds.iter().max_by_key(|k| k.size).unwrap();
+                (
+                    s.path.rsplit('\\').next().unwrap().to_owned(),
+                    top.kind,
+                    s.size,
+                )
+            })
+            .collect();
+        seen.sort();
+        assert_eq!(
+            seen,
+            vec![
+                ("2024 Trip".to_owned(), "pictures", 2058),
+                ("Tax Return 2024.pdf".to_owned(), "documents", 3)
+            ]
+        );
     }
 
     /// Timing on a real index: `WINHANCE_INDEX_FILE=... cargo test --release kind_report_timing -- --ignored --nocapture`.

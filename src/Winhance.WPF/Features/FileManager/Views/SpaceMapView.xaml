@@ -53,7 +53,7 @@
     <Grid Grid.Row="1">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" />
-        <ColumnDefinition Width="360" />
+        <ColumnDefinition Width="440" />
       </Grid.ColumnDefinitions>
 
       <controls:TreeMapControl x:Name="Map" Grid.Column="0" Margin="0,0,8,0" ItemsSource="{Binding Items}" ItemClicked="Map_ItemClicked" ItemDoubleClicked="Map_ItemDoubleClicked" AutomationProperties.Name="Space map" />
@@ -69,13 +69,14 @@
         </ListView.ContextMenu>
         <ListView.View>
           <GridView>
-            <GridViewColumn Header="Name" Width="220">
+            <GridViewColumn Header="Name" Width="200">
               <GridViewColumn.CellTemplate>
                 <DataTemplate>
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
                 </DataTemplate>
               </GridViewColumn.CellTemplate>
             </GridViewColumn>
+            <GridViewColumn Header="Mostly" Width="100" DisplayMemberBinding="{Binding KindTitle}" />
             <GridViewColumn Header="Size" Width="110">
               <GridViewColumn.CellTemplate>
                 <DataTemplate>
@@ -88,6 +89,25 @@
       </ListView>
     </Grid>
 
-    <TextBlock Grid.Row="2" Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.LiveSetting="Polite" />
+    <StackPanel Grid.Row="2" Margin="0,8,0,0">
+      <!-- What the colours mean: kinds in this view, largest first -->
+      <ItemsControl ItemsSource="{Binding Legend}" Focusable="False" AutomationProperties.Name="Space map colours">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <StackPanel Orientation="Horizontal" Margin="0,0,14,4" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}">
+              <Border Width="12" Height="12" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
+              <TextBlock Margin="5,0,0,0" Text="{Binding Title}" Foreground="{DynamicResource PrimaryTextColor}" />
+              <TextBlock Margin="5,0,0,0" Text="{Binding PercentText}" Foreground="{DynamicResource SubTextColor}" />
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.LiveSetting="Polite" />
+    </StackPanel>
   </Grid>
 </UserControl>

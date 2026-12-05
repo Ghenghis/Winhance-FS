@@ -9,11 +9,8 @@
     <commonConverters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter"/>
 
     <!-- Style for standard ProgressBar -->
-    <Style x:Key="StandardProgressBar" TargetType="ProgressBar">
+    <Style x:Key="StandardProgressBar" TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
         <Setter Property="Height" Value="8"/>
-        <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentColor}"/>
-        <Setter Property="Foreground" Value="{DynamicResource ButtonBorderBrush}"/>
         <Setter Property="Maximum" Value="100"/>
         <Setter Property="Minimum" Value="0"/>
     </Style>

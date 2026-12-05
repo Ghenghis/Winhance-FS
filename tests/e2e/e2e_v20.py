@@ -202,4 +202,46 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         ui('setnamed', Name='Words to find inside files', Value='')
         ui('radio', Name='Search file names'); time.sleep(0.5)
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20]
+    def atlas_v20() -> None:
+        ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+        ui('radio', Name='Drive Atlas'); time.sleep(1)
+        said = r'read from the index|no search index|search engine|has no drives'
+        shown = wait(lambda: ui('texts', Value=said).strip() != '', timeout=120, step=2)
+        line = ui('texts', Value=said).replace('\n', ' | ')[:200]
+        check('the Drive Atlas shows the indexed drives or says what it needs', shown, line)
+        if 'read from the index' in line:
+            kinds = [n for n in names('') if '%' in n and ' on ' in n and ' file' in n]
+            check('each drive has kinds with a size, a share and a file count', len(kinds) > 0, kinds[:4])
+            types = rows('File types')
+            check('the file types of the largest drive are listed', len(types) > 0, types[:3])
+            if kinds:
+                kind = kinds[0].split(':')[0]
+                ui('btnname', Value=kinds[0]); time.sleep(1)
+                title = ui('texts', Value=r' on [A-Za-z]:').strip().splitlines()
+                check('clicking a kind lists that kind\'s file types', any(t.startswith(kind + ' on ') for t in title), title[:3])
+                only = rows('File types')
+                check('the list then holds only that kind', len(only) > 0 and all(kind in r for r in only[:20]), only[:3])
+            # Real motion: right after Refresh the drive bar is drawn narrower and grows to full width.
+            out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Kinds of file on ')
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            drawn = [w for w, _ in samples if w > 0]
+            # Growing: once the bar is there, some samples are part-width before it reaches full width and stays.
+            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            grew = len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn)
+            check('the drive bar grows in when it is drawn (animation)', grew, samples[:14])
+        shot('drive-atlas')
+        ui('radio', Name='Space map'); time.sleep(1)
+        def legend_names():
+            return [n for n in ui('names', Value='').splitlines() if n.endswith('%)') and ': ' in n]
+        coloured = wait(lambda: len(legend_names()) > 0, timeout=60, step=2)
+        legend = legend_names()
+        check('the space map is coloured by kind and shows what the colours mean', coloured, legend[:4])
+        shot('space-map-kinds')
+        # Real motion: a section slides up into place when it is shown.
+        out = ui('slide', Name='Drive Atlas', Value='Refresh Drive Atlas')
+        tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+        slid = len(tops) > 2 and tops[0] > tops[-1] + 2 and all(b <= a + 0.5 for a, b in zip(tops, tops[1:]))
+        check('a section slides into place when shown (animation)', slid, out.split()[:8])
+        ui('radio', Name='Analyze drive'); time.sleep(0.5)
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20]

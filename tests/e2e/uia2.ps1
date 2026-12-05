@@ -172,5 +172,43 @@ public static class M {
     $w = $AE::RootElement.FindFirst($TS::Children, $c)
     if ($w -and -not $w.Current.IsOffscreen) { "open '$Value'" } else { "closed '$Value'" }
   }
+  'slide' {
+    # Motion check: select the radio button named $Name, then sample the top edge of the element named $Value. A
+    # section that slides in starts lower and settles.
+    $rb = $root.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Name)))
+    if (-not $rb) { "NOT FOUND $Name"; break }
+    (Pat $rb ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
+    $cond = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Value)
+    $samples = @(); $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 900) {
+      $e = $root.FindFirst($TS::Descendants, $cond)
+      $top = if ($e) { [math]::Round($e.Current.BoundingRectangle.Top, 1) } else { 'none' }
+      $samples += "$top@$($sw.ElapsedMilliseconds)"
+    }
+    $samples -join ' '
+  }
+  'growth' {
+    # Motion check: invoke the button named $Name, then sum the widths of elements whose name matches $Value soon
+    # after and again once motion is over. A bar that grows in is narrower at first.
+    $btn = $root.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Name)))
+    if (-not $btn) { "NOT FOUND $Name"; break }
+    (Pat $btn ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    # $Value names the container (matched as a regex); its child elements are summed. The container is looked up
+    # again each time, because the app rebuilds it.
+    function Width() {
+      $box = $null
+      foreach ($e in $root.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::List)))) {
+        if ($e.Current.Name -match $Value) { $box = $e; break } }
+      if (-not $box) { return 0 }
+      $sum = 0.0
+      foreach ($e in $box.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty) { $sum += $r.Width } }
+      return [math]::Round($sum)
+    }
+    $samples = @()
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 2500) { $samples += "$(Width)@$($sw.ElapsedMilliseconds)"; Start-Sleep -Milliseconds 20 }
+    $samples -join ' '
+  }
   default { "unknown action $Action"; exit 9 }
 }

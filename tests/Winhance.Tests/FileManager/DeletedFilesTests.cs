@@ -294,6 +294,72 @@ public sealed class DeletedFilesTests
     }
 
     [Fact]
+    public async Task A_Copy_The_Engine_Could_Not_Remove_Is_Named_After_A_Cancel_And_Before_Other_Failures()
+    {
+        const string left = "the incomplete copy could not be removed (in use): delete E:\\R\\bb.docx yourself";
+        var a = Deleted("a.docx", DeletedFileVerdict.Recoverable);
+        var b = Deleted("bb.docx", DeletedFileVerdict.Recoverable);
+        var c = Deleted("ccc.docx", DeletedFileVerdict.Recoverable);
+        var (vm, service) = ViewModel(a, b, c);
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedItems.ToList().ForEach(r => r.IsSelected = true);
+        service.Setup(s => s.RecoverAsync("D:\\", a, "E:\\R", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeletedFileRecovery(false, null, 0, DeletedFileVerdict.Recoverable, 0, 0, "the record was reused"));
+        service.Setup(s => s.RecoverAsync("D:\\", b, "E:\\R", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                vm.CancelCommand.Execute(null); // cancelled during the second file; its partial copy stays
+                return new DeletedFileRecovery(false, null, 0, DeletedFileVerdict.Recoverable, 0, 0, left);
+            });
+        vm.ChooseRecoveryFolder = () => "E:\\R";
+
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+
+        // Another file was still selected, so the loop ended by cancellation: the path to delete is still shown.
+        vm.StatusMessage.Should().StartWith("Cancelled after recovering 0 file(s). ").And.Contain("E:\\R\\bb.docx");
+        service.Verify(s => s.RecoverAsync("D:\\", c, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        // Without a cancel, an earlier failure does not hide it either.
+        ForensicsViewModel.FirstToShow(new[] { "a.docx: the record was reused", "bb.docx: " + left }).Should().Contain("bb.docx");
+        ForensicsViewModel.FirstToShow(new[] { "a.docx: the record was reused", "b: other" }).Should().StartWith("a.docx");
+    }
+
+    [Fact]
+    public async Task A_Copy_Left_Behind_Is_Still_Named_When_A_Scan_Started_During_The_Recovery()
+    {
+        const string left = "the incomplete copy could not be removed (in use): delete E:\\R\\a.docx yourself";
+        var a = Deleted("a.docx", DeletedFileVerdict.Recoverable);
+        var (vm, service) = ViewModel(a);
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedItems[0].IsSelected = true;
+        Task? scan = null;
+        service.Setup(s => s.RecoverAsync("D:\\", a, "E:\\R", It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                scan = vm.ScanDeletedCommand.ExecuteAsync(null); // a new scan supersedes the recovery
+                await scan;
+                return new DeletedFileRecovery(false, null, 0, DeletedFileVerdict.Recoverable, 0, 0, left);
+            });
+        vm.ChooseRecoveryFolder = () => "E:\\R";
+
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+
+        scan.Should().NotBeNull();
+        vm.StatusMessage.Should().Contain("deleted file", "the newer scan owns the status line");
+        vm.DeletedNote.Should().Contain("left a file behind").And.Contain("E:\\R\\a.docx").And.EndWith(ForensicsViewModel.DeletedIntro);
+
+        // The next scan keeps the warning; the next recovery clears it.
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedNote.Should().Contain("E:\\R\\a.docx");
+        service.Setup(s => s.RecoverAsync("D:\\", It.IsAny<DeletedFile>(), "E:\\R", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DeletedFileRecovery(true, "E:\\R\\a.docx", 100, DeletedFileVerdict.Recoverable, 0, 0, null));
+        vm.DeletedItems[0].IsSelected = true;
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+        await vm.ScanDeletedCommand.ExecuteAsync(null);
+        vm.DeletedNote.Should().Be(ForensicsViewModel.DeletedIntro);
+    }
+
+    [Fact]
     public async Task A_Scan_Finishing_In_Another_Section_Keeps_That_Sections_Summary()
     {
         var (vm, service) = ViewModel();

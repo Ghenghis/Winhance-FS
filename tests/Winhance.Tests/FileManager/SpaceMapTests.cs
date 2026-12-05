@@ -56,6 +56,31 @@ public sealed class SpaceMapTests : IDisposable
     }
 
     [Fact]
+    public async Task Boxes_Are_Coloured_By_What_Most_Of_Them_Is_With_A_Legend()
+    {
+        var index = Index();
+        static NexusKindScope Scope(string path, params (string Kind, long Size)[] kinds) =>
+            new(path, kinds.Sum(k => k.Size), 1, kinds.Select(k => new NexusKindTotal(k.Kind, k.Size, 1)).ToList(), Array.Empty<NexusTypeTotal>(), 1);
+        index.Setup(i => i.GetChildKindsAsync(_root, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NexusKindReport(new[]
+            {
+                Scope(Path.Combine(_root, "Videos"), ("video", 90), ("documents", 10)),
+                Scope(Path.Combine(_root, "notes.txt"), ("documents", 10)),
+            }, true, 1));
+        var vm = new SpaceMapViewModel(index.Object, null, null);
+
+        await vm.ShowTopCommand.ExecuteAsync(null);
+        vm.Legend.Should().BeEmpty("no kinds were given for the drives");
+        await vm.OpenCommand.ExecuteAsync(vm.Items[0]);
+
+        vm.Items[0].KindTitle.Should().Be("Video");
+        vm.Items[0].Fill.Should().BeSameAs(DriveAtlasViewModel.BrushOf("video"));
+        vm.Items[1].KindTitle.Should().Be("Documents");
+        vm.Items[^1].Fill.Should().BeNull("\"Other\" keeps the map's own colour");
+        vm.Legend.Select(k => (k.Title, k.PercentText)).Should().Equal(("Video", "82%"), ("Documents", "18%"));
+    }
+
+    [Fact]
     public async Task Goes_Into_Folders_Back_Up_And_Shows_The_Path()
     {
         var vm = new SpaceMapViewModel(Index().Object, null, null);
