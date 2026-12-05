@@ -11,7 +11,8 @@ $AE = [System.Windows.Automation.AutomationElement]
 $CT = [System.Windows.Automation.ControlType]
 $TS = [System.Windows.Automation.TreeScope]
 $p = Get-Process Winhance -ErrorAction Stop | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-$root = $AE::FromHandle($p.MainWindowHandle)
+# 'whenpress' looks the window up itself (the app may still be starting).
+$root = if ($p) { $AE::FromHandle($p.MainWindowHandle) } elseif ($Action -ne 'whenpress') { "NO WINDOW"; exit 1 }
 
 function All($scope, $type) {
   $c = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $type)
@@ -46,6 +47,25 @@ switch ($Action) {
     if ($bs.Count -le $Index) { "NOT FOUND button help='$Value' #$Index"; exit 1 }
     try { $bs[$Index].SetFocus() } catch {}
     (Pat $bs[$Index] ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "invoked '$Value' #$Index"
+  }
+  'whenpress' {
+    # Waits (up to 60 s, polling every 100 ms) for a text matching $Value, then at once invokes the button named
+    # $Name, in one process: for work that is only on screen for a few seconds. Prints the text it saw.
+    $until = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $until) {
+      # The main window may replace the loading window meanwhile: look it up each time.
+      $w = Get-Process Winhance -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+      if (-not $w) { Start-Sleep -Milliseconds 100; continue }
+      try { $root = $AE::FromHandle($w.MainWindowHandle) } catch { Start-Sleep -Milliseconds 100; continue }
+      $seen = @(All $root $CT::Text | Where-Object { $_.Current.Name -match $Value })
+      if ($seen.Count -gt 0) {
+        $b = @(All $root $CT::Button | Where-Object { $_.Current.Name -eq $Name }) | Select-Object -First 1
+        $text = $seen[0].Current.Name  # read before pressing: the press changes it
+        if ($b) { (Pat $b ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "pressed '$Name' after: $text"; exit 0 }
+      }
+      Start-Sleep -Milliseconds 100
+    }
+    "NOT SEEN '$Value'"; exit 1
   }
   'btnname' {
     $bs = @(All $root $CT::Button | Where-Object { $_.Current.Name -eq $Value })

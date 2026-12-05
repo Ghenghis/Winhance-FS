@@ -177,6 +177,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
 
                     // 2.0: the app checks and repairs the saved index (plan B8); the MCP server only reads it.
                     RepairDamagedIndex = true,
+                    Work = sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>(),
                 });
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IAdvancedFileOperations,
                 Winhance.Infrastructure.Features.FileManager.Services.AdvancedFileOperationsService>();

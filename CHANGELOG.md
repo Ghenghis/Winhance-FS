@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Background work strip**: a strip under every page says what the app is doing by itself (rebuilding or
+  updating an index, with how far it got) and has one Pause button that stops it until you resume. It is
+  hidden when nothing runs. Background jobs now start once the main window is up, so start-up stays quick.
 - **Settings files that survive a power cut**: settings and state files are saved in one step, with the
   previous copy kept as `.bak`. A damaged file no longer resets your settings: it is moved to `.damaged`
   and the last good copy is used, silently (a line in the log).

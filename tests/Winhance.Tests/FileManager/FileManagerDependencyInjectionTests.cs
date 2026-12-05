@@ -83,6 +83,25 @@ public class FileManagerDependencyInjectionTests
 
     [Fact]
     [Trait("Category", "Backend")]
+    public void CompositionRoot_Background_Jobs_Reach_The_Status_Strip()
+    {
+        using var host = BuildAppHost();
+        var work = host.Services.GetRequiredService<IBackgroundWork>();
+        var strip = host.Services.GetRequiredService<Winhance.WPF.Features.Common.ViewModels.BackgroundStatusViewModel>();
+        var index = (NexusIndexerService)host.Services.GetRequiredService<INexusIndexerService>();
+
+        index.Work.Should().BeSameAs(work, "the index repair reports to the same list the strip shows");
+        using (work.Begin("Rebuilding the search index"))
+        {
+            strip.IsVisible.Should().BeTrue();
+            strip.Title.Should().Be("Rebuilding the search index");
+        }
+
+        strip.IsVisible.Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public async Task CompositionRoot_EnvironmentTab_GetsAWorkingDoctor()
     {
         using var host = BuildAppHost();

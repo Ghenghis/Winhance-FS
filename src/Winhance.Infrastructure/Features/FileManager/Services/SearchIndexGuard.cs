@@ -21,13 +21,15 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
 {
     private readonly INexusIndexerService _index;
     private readonly IContentSearchService? _content;
+    private readonly IBackgroundWork? _work;
     private readonly ILogService? _log;
     private readonly TimeSpan _startDelay;
     private readonly CancellationTokenSource _stop = new();
     private Task? _run;
 
-    public SearchIndexGuard(INexusIndexerService index, ILogService? log, TimeSpan? startDelay = null, IContentSearchService? content = null)
+    public SearchIndexGuard(INexusIndexerService index, ILogService? log, TimeSpan? startDelay = null, IContentSearchService? content = null, IBackgroundWork? work = null)
     {
+        _work = work;
         _index = index;
         _content = content;
         _log = log;
@@ -64,7 +66,13 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
     {
         try
         {
+            // After the main window is up (start-up stays quick; the strip can show the work), then the delay.
+            await BackgroundWork.WhenAppShownAsync(_work, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
             await Task.Delay(_startDelay, ct).ConfigureAwait(false);
+            if (_work != null)
+            {
+                await _work.WaitWhilePausedAsync(ct).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -101,7 +109,7 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
                 return;
             }
 
-            ContentRepair = _content.BuildAsync(check.Folders, check.Ocr, null, ct);
+            ContentRepair = RebuildContentAsync(check, ct);
             var result = await ContentRepair.ConfigureAwait(false);
             _log?.Log(
                 result.Ok ? LogLevel.Info : LogLevel.Warning,
@@ -115,6 +123,26 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             _log?.Log(LogLevel.Warning, $"Content index check at start failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Builds a damaged content index again, shown in the status strip. Pause stops it; it starts over
+    /// after Resume (the index was set aside, so nothing else would build it).</summary>
+    private async Task<ContentBuildResult> RebuildContentAsync(ContentIndexCheck check, CancellationToken ct)
+    {
+        while (true)
+        {
+            using var job = _work?.Begin("Rebuilding the inside-files index (the saved one was damaged)");
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, job?.Paused ?? CancellationToken.None);
+            var progress = job == null ? null : BackgroundWork.ContentProgress(job);
+            var result = await _content!.BuildAsync(check.Folders, check.Ocr, progress, stop.Token).ConfigureAwait(false);
+            if (!(result.Cancelled && job?.Paused.IsCancellationRequested == true))
+            {
+                return result;
+            }
+
+            job?.Dispose();
+            await _work!.WaitWhilePausedAsync(ct).ConfigureAwait(false);
         }
     }
 

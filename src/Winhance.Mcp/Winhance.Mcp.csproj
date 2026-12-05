@@ -26,6 +26,7 @@
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDuplicateFinderService.cs" Link="Linked\IDuplicateFinderService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDeletedFileService.cs" Link="Linked\IDeletedFileService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IContentSearchService.cs" Link="Linked\IContentSearchService.cs" />
+    <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IBackgroundWork.cs" Link="Linked\IBackgroundWork.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\NexusIndexerService.cs" Link="Linked\NexusIndexerService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ForensicsService*.cs" Link="Linked\%(Filename)%(Extension)" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DuplicateFinderService.cs" Link="Linked\DuplicateFinderService.cs" />

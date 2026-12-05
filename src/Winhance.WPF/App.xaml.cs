@@ -513,6 +513,9 @@ namespace Winhance.WPF
             mainWindow.Show();
             LogStartupMessage("Main window shown");
 
+            // Background jobs (index checks and updates) start now, where the status strip can show them (plan C11).
+            _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>()?.MarkAppShown();
+
             // A global hotkey (Ctrl+Alt+Space, or a fallback) opens quick file-name search from any app.
             _quickSearchHotkey = Features.FileManager.Services.QuickSearchHotkey.Register(
                 mainWindow,

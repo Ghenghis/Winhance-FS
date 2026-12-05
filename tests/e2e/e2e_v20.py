@@ -352,4 +352,62 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 os.environ['WINHANCE_CONTENT_INDEX'] = old_content
             e2e.restart_app()
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20]
+    def background_v20() -> None:
+        """The background strip says what runs by itself and Pause stops it (plan C11). A damaged sandbox search
+        index naming drive C is rebuilt at start (about 7 s for 6 million names), long enough to see and pause; the
+        user's own index files are never touched."""
+        import struct
+        idx_dir = os.path.join(SB, 'bgwork-index')
+        os.makedirs(idx_dir, exist_ok=True)
+        for old in os.listdir(idx_dir):
+            os.remove(os.path.join(idx_dir, old))
+        idx = os.path.join(idx_dir, 'search-index.bin')
+
+        def text(t: str) -> bytes:
+            b = t.encode('utf-8')
+            return struct.pack('<I', len(b)) + b
+        # A real header naming drive C, then entries that stop part-way (a damaged file).
+        head = b'WFSIDX02' + struct.pack('<qQQ', int(time.time()), 10, 12345) + struct.pack('<I', 1)
+        head += text('C:\\') + text('mft') + struct.pack('<Q', 4) + text('') + struct.pack('<Qq', 0, -1)
+        with open(idx, 'wb') as fh:
+            fh.write(head + struct.pack('<I', 4) + b'\xff\xff\xff\xff\x08')
+
+        old_content = os.environ.get('WINHANCE_CONTENT_INDEX')
+        os.environ['WINHANCE_FS_INDEX'] = idx
+        os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(idx_dir, 'no-content-index.bin')
+        try:
+            # restart_app waits for the app to settle (about 25 s); the rebuild starts 8 s after launch, so watch
+            # for it while the restart is still waiting.
+            import threading
+            restart = threading.Thread(target=e2e.restart_app)
+            restart.start()
+            # The rebuild takes about 6 s: one call watches for it and presses Pause at once (each call is ~1 s).
+            pressed = ''
+            for _ in range(3):  # the window may not be up yet when the first call starts
+                pressed = ui('whenpress', Value='Rebuilding the search index.*items so far', Name='Pause background work')
+                if 'pressed' in pressed:
+                    break
+                time.sleep(1)
+            seen = pressed.split('after: ', 1)[1] if pressed.startswith('pressed') else ''
+            check('the background strip says what runs by itself, with how far it got', 'Rebuilding the search index' in seen and 'items so far' in seen, pressed[:200])
+            check('the strip has a Pause button', pressed.startswith('pressed'), pressed[:160])
+            paused = wait(lambda: 'Background work paused' in ui('texts', Value='Background work paused'), timeout=15, step=0.5)
+            check('Pause stops it and the strip says so', paused and not os.path.exists(idx), sorted(os.listdir(idx_dir)))
+            restart.join()
+            shot('background-strip-paused')
+            time.sleep(3)
+            check('nothing is built while paused', not os.path.exists(idx))
+            ui('btnname', Value='Resume background work')
+            built = wait(lambda: os.path.exists(idx), timeout=180, step=1)
+            check('Resume finishes the work', built)
+            gone = wait(lambda: ui('texts', Value='Rebuilding the search index|Background work paused').strip() == '', timeout=15, step=1)
+            check('the strip goes away when nothing runs', gone)
+        finally:
+            del os.environ['WINHANCE_FS_INDEX']
+            if old_content is None:
+                os.environ.pop('WINHANCE_CONTENT_INDEX', None)
+            else:
+                os.environ['WINHANCE_CONTENT_INDEX'] = old_content
+            e2e.restart_app()
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20]

@@ -212,6 +212,7 @@
                                                         <Grid.RowDefinitions>
                                                                 <RowDefinition Height="*"/>
                                                                 <RowDefinition Height="Auto"/>
+                                                                <RowDefinition Height="Auto"/>
                                                         </Grid.RowDefinitions>
 
                                                         <!-- Content Presenter for ViewModel-based navigation -->
@@ -219,6 +220,11 @@
 
                                                         <!-- Task Progress Control -->
                                                         <controls:TaskProgressControl Grid.Row="1" Margin="0,10,0,0" IsVisible="{Binding IsLoading}" AppName="{Binding AppName}" LastTerminalLine="{Binding LastTerminalLine}" CanCancel="{Binding IsLoading}" IsTaskRunning="{Binding IsLoading}" CancelCommand="{Binding CancelCommand}"/>
+
+                                                        <!-- Background work: what runs by itself, with Pause (plan C11) -->
+                                                        <controls:BackgroundStatusStrip Grid.Row="2" Margin="0,8,0,0" DataContext="{Binding BackgroundStatus}"
+                                                                                        behaviors:MotionBehaviors.SlideInWhenShown="True"
+                                                                                        Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
                                                 </Grid>
                                         </Grid>
 

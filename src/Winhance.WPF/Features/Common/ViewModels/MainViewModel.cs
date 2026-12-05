@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -106,6 +106,8 @@ namespace Winhance.WPF.Features.Common.ViewModels
         public MoreMenuViewModel MoreMenuViewModel { get; }
         public Winhance.WPF.Features.AdvancedTools.ViewModels.AdvancedToolsMenuViewModel AdvancedToolsMenuViewModel { get; }
         public AgentStatusBarViewModel AgentStatusBarViewModel { get; }
+        /// <summary>Gets the background work strip (plan C11); null in tests that build this without it.</summary>
+        public BackgroundStatusViewModel? BackgroundStatus { get; }
         public ICommand SaveUnifiedConfigCommand { get; }
         public ICommand ImportUnifiedConfigCommand { get; }
         public ICommand OpenDonateCommand { get; }
@@ -131,7 +133,8 @@ namespace Winhance.WPF.Features.Common.ViewModels
             ILocalizationService localizationService,
             MoreMenuViewModel moreMenuViewModel,
             Winhance.WPF.Features.AdvancedTools.ViewModels.AdvancedToolsMenuViewModel advancedToolsMenuViewModel,
-            AgentStatusBarViewModel agentStatusBarViewModel
+            AgentStatusBarViewModel agentStatusBarViewModel,
+            BackgroundStatusViewModel? backgroundStatus = null
         )
         {
             _navigationService = navigationService;
@@ -148,6 +151,7 @@ namespace Winhance.WPF.Features.Common.ViewModels
             MoreMenuViewModel = moreMenuViewModel;
             AdvancedToolsMenuViewModel = advancedToolsMenuViewModel;
             AgentStatusBarViewModel = agentStatusBarViewModel;
+            BackgroundStatus = backgroundStatus;
 
             SaveUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ExportConfigurationAsync());
             ImportUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ImportConfigurationAsync());

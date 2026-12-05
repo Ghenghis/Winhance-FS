@@ -73,6 +73,9 @@ public sealed class NexusIndexerService : INexusIndexerService
     /// </summary>
     public bool RepairDamagedIndex { get; set; }
 
+    /// <summary>Gets or sets where the repair build is shown and paused (plan C11); null shows nothing.</summary>
+    public IBackgroundWork? Work { get; set; }
+
     /// <inheritdoc />
     public string? RepairNote { get; private set; }
 
@@ -403,7 +406,7 @@ public sealed class NexusIndexerService : INexusIndexerService
         {
             try
             {
-                var info = await BuildIndexAsync(roots).ConfigureAwait(false);
+                var info = await RebuildAsync(roots).ConfigureAwait(false);
                 RepairNote = null;
                 _log?.Log(LogLevel.Info, $"Search index self-check: rebuilt {info.Entries:N0} items after the damaged file.");
                 IndexChanged?.Invoke(this, EventArgs.Empty);
@@ -414,6 +417,32 @@ public sealed class NexusIndexerService : INexusIndexerService
                 _log?.Log(LogLevel.Warning, RepairNote);
             }
         });
+    }
+
+    /// <summary>The repair build, shown in the status strip. Pause stops it; it starts over after Resume (the
+    /// damaged file was set aside, so nothing else would build it).</summary>
+    private async Task<NexusIndexInfo> RebuildAsync(IReadOnlyList<string> roots)
+    {
+        while (true)
+        {
+            using var job = Work?.Begin("Rebuilding the search index (the saved one was damaged)");
+            var progress = job == null ? null : new InlineProgress(n => job.Report(null, $"{n:N0} items so far"));
+            try
+            {
+                return await BuildIndexAsync(roots, progress, job?.Paused ?? CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (job?.Paused.IsCancellationRequested == true)
+            {
+                job?.Dispose();
+                await Work!.WaitWhilePausedAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Reports on the calling thread.</summary>
+    private sealed class InlineProgress(Action<long> report) : IProgress<long>
+    {
+        public void Report(long value) => report(value);
     }
 
     public async Task<NexusIndexInfo> BuildIndexAsync(IReadOnlyList<string> roots, IProgress<long>? progress = null, CancellationToken cancellationToken = default)

@@ -214,6 +214,12 @@ WPF edits, please pull before editing these files:
   `MeterBrush`, `MeterText`, `Meter`; `SpaceOf` reads it with `DriveInfo`; `FullnessBrush` picks the colour.
 - `DriveAtlasView.xaml`: a meter above each drive's kind bar (an `ItemsControl` on `ProportionPanel`, so it grows in).
 
+### 2026-12-05: background work strip (Claude Code)
+- New `IBackgroundWork` (Core FileManager interfaces) and `BackgroundWork`; `NexusIndexerService.Work`,
+  `ContentAutoUpdater` and `SearchIndexGuard` report to it. New WPF Common pieces (user-authorized):
+  `BackgroundStatusViewModel`, `Controls/BackgroundStatusStrip.xaml`, a row in `MainWindow.xaml` under the page,
+  `MainViewModel.BackgroundStatus`, and `App.ShowMainWindow` calls `MarkAppShown()`.
+
 ### 2026-12-05: settings files saved safely (Claude Code)
 - New `Infrastructure/Features/Common/Services/SettingsFile` (`Load`, `Save`, `SaveAsync`). File Manager stores,
   `ConfigurationService`, `ThemeStudioService` and `UserPreferencesService` (WPF Common, user-authorized) use it.

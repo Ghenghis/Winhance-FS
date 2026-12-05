@@ -38,6 +38,7 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
     private readonly ILogService? _log;
     private readonly ContentAutoUpdateTimings _timings;
     private readonly Func<bool> _onBattery;
+    private readonly IBackgroundWork? _work;
     private readonly object _gate = new();
     private readonly List<FileSystemWatcher> _watchers = new();
     private readonly CancellationTokenSource _stop = new();
@@ -47,8 +48,9 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
     private DateTime _lastBuild = DateTime.UtcNow;
     private Task? _loop;
 
-    public ContentAutoUpdater(IContentSearchService content, ILogService? log = null, ContentAutoUpdateTimings? timings = null, Func<bool>? onBattery = null)
+    public ContentAutoUpdater(IContentSearchService content, ILogService? log = null, ContentAutoUpdateTimings? timings = null, Func<bool>? onBattery = null, IBackgroundWork? work = null)
     {
+        _work = work;
         _content = content ?? throw new ArgumentNullException(nameof(content));
         _log = log;
         _timings = timings ?? ContentAutoUpdateTimings.Default;
@@ -124,6 +126,7 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
     {
         try
         {
+            await BackgroundWork.WhenAppShownAsync(_work, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
             await Task.Delay(_timings.StartDelay, ct).ConfigureAwait(false);
             await RefreshFoldersAsync(ct).ConfigureAwait(false);
             _lastBuild = DateTime.UtcNow;
@@ -137,7 +140,7 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
                     (dirtySince, lastChange) = (_dirtySince, _lastChange);
                 }
 
-                if (!Due(DateTime.UtcNow, dirtySince, lastChange, _lastBuild, _onBattery(), _content.IsBuilding, _timings))
+                if (_work?.IsPaused == true || !Due(DateTime.UtcNow, dirtySince, lastChange, _lastBuild, _onBattery(), _content.IsBuilding, _timings))
                 {
                     continue;
                 }
@@ -179,9 +182,19 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
             return;
         }
 
-        var result = await _content.BuildAsync(status.Folders, status.Ocr, null, ct).ConfigureAwait(false);
+        // Shown in the status strip; Pause there stops it (files read so far are read again next time).
+        using var job = _work?.Begin("Updating the inside-files index");
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, job?.Paused ?? CancellationToken.None);
+        var progress = job == null ? null : BackgroundWork.ContentProgress(job);
+        var result = await _content.BuildAsync(status.Folders, status.Ocr, progress, stop.Token).ConfigureAwait(false);
         LastResult = result;
         Updates++;
+        if (result.Cancelled && job?.Paused.IsCancellationRequested == true)
+        {
+            MarkDirty(); // update again after Resume
+            return;
+        }
+
         if (result.Ok)
         {
             if (result.Read > 0 || result.Removed > 0)
