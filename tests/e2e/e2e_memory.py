@@ -129,22 +129,42 @@ def install(e2e: Any) -> List[Callable[[], None]]:
     def texts(pattern: str) -> List[str]:
         return [t for t in ui('texts', Value=pattern).splitlines() if t.strip()]
 
-    def combo(name: str, value: str) -> str:
-        """Selects a value in the named combo box, then reads it back (and tries again) before anything relies on it."""
-        out = f'NO COMBO {name}'
+    def combo(name: str, value: str, took: Callable[[], bool] = lambda: True) -> bool:
+        """Selects a value in the named combo box and confirms it by what the page then shows (took). The box's own
+        reported value cannot be used: Windows' UI Automation reports it empty for these boxes."""
         for _ in range(3):
-            lines = [l for l in ui('combos').splitlines() if f'] {name} =' in l]
-            if not lines:
-                return out
-            if lines[0].endswith(f'= {value}'):
-                return f'combo {name} = {value}'
-            out = ui('combo', Index=int(lines[0][1:lines[0].index(']')]), Value=value)
-            time.sleep(0.5)
-        lines = [l for l in ui('combos').splitlines() if f'] {name} =' in l]
-        return f'combo {name} = {value}' if lines and lines[0].endswith(f'= {value}') else f'COMBO {name} NOT SET: {lines[:1]}'
+            line = next((l for l in ui('combos').splitlines() if f'] {name} =' in l), None)
+            if line is None:
+                return False
+            ui('combo', Index=int(line[1:line.index(']')]), Value=value)
+            if wait(took, timeout=10, step=1):
+                return True
+        return False
 
     def rows() -> List[str]:
         return [r for r in ui('rows', Index=0).splitlines() if r.strip()]
+
+    def set_field(name: str, value: str) -> bool:
+        """Replaces the whole text of the named box, reads it back, and tries again when it differs (stray keystrokes
+        reaching the app while the sweep runs have appended to it before)."""
+        for _ in range(3):
+            ui('setnamed', Name=name, Value=value)
+            time.sleep(0.4)
+            values = [l.split('] ', 1)[1] if '] ' in l else '' for l in ui('edits').splitlines()]
+            if value in values:
+                return True
+        return False
+
+    def own_rows(pid: int) -> List[str]:
+        """Process rows whose PID column (the third cell) is the sweep's own process."""
+        return [r for r in rows() if len(r.split('|')) > 2 and r.split('|')[2].strip() == str(pid)]
+
+    def show_only(pid: int) -> bool:
+        """Narrows the process list to the sweep's own process (search by its PID) and confirms that it is the only row,
+        so a selection can never land on another program's row."""
+        set_field('Find process', str(pid)); time.sleep(1)
+        ui('btnname', Value='Refresh')
+        return wait(lambda: len(rows()) == 1 and len(own_rows(pid)) == 1, timeout=20, step=1)
 
     def confirm_if(title: str, expected: str) -> str:
         """Reads the confirmation and answers Yes only when it names the sweep's own target (else No)."""
@@ -188,22 +208,29 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             wait(lambda: working_set_mb(hog.pid) > 250, timeout=30, step=1)
             time.sleep(6)  # Windows marks the window hung after a few seconds
             ui('radio', Name='Processes section'); time.sleep(1)
-            combo('Process filter', 'Not responding')
-            ui('btnname', Value='Refresh')
-            wait(lambda: any(r.startswith('powershell.exe') for r in rows()), timeout=20, step=1)
-            listed = rows()
-            check('the hung window is listed under "Not responding"', any(title in r for r in listed) or any(r.startswith('powershell.exe') and 'Not responding' in r for r in listed), listed[:5])
+            set_field('Find process', ''); time.sleep(0.5)
+            # Taken when the list shows rows and every one is marked "Not responding".
+            chosen = combo('Process filter', 'Not responding', lambda: bool(rows()) and all('Not responding' in r for r in rows()))
+            check('the "Not responding" filter shows only programs that are not responding', chosen, rows()[:3])
+            # The row is found by the fixture's own PID, never by the first matching name, so the filter's state can
+            # never put another program's row under the cursor.
+            alone = show_only(hung.pid)
+            listed = own_rows(hung.pid)
+            check('the hung window is listed under "Not responding"', alone and 'Not responding' in listed[0], rows()[:3])
             shot('memory-processes-not-responding')
-            ui('select', Index=0, Value='powershell.exe')
-            ui('btnname', Value='End Process'); time.sleep(1)
-            msg = confirm_if('End processes', f'({hung.pid})')
+            if alone:
+                ui('select', Index=0, Value='powershell.exe')
+                ui('btnname', Value='End Process'); time.sleep(1)
+                msg = confirm_if('End processes', f'({hung.pid})')  # Yes only when it names the fixture's PID
+            else:
+                msg = 'not asked: the fixture row could not be isolated'
             check('ending asks first and names the process', f'({hung.pid})' in msg, msg[:200])
             check('Yes ends the hung program', wait(lambda: not alive(hung), timeout=15))
 
-            combo('Process filter', 'All processes')
-            ui('setnamed', Name='Find process', Value=str(hog.pid)); time.sleep(1)
-            ui('btnname', Value='Refresh')
-            wait(lambda: any(r.startswith('powershell.exe') for r in rows()), timeout=20, step=1)
+            # Taken when the memory hog (it has no window, so "Not responding" hides it) is listed by its PID.
+            set_field('Find process', str(hog.pid)); time.sleep(0.5)
+            check('the "All processes" filter lists every process', combo('Process filter', 'All processes', lambda: len(own_rows(hog.pid)) == 1), rows()[:3])
+            alone = show_only(hog.pid)
             before = working_set_mb(hog.pid)
             ui('select', Index=0, Value='powershell.exe')
             ui('btnname', Value='Trim Memory')
@@ -216,10 +243,10 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             ui('btnname', Value='End Process Tree'); time.sleep(1)
             confirm_if('End processes', f'({hog.pid})')
             check('End Process Tree ends it', wait(lambda: not alive(hog), timeout=15))
-            ui('setnamed', Name='Find process', Value='')
+            set_field('Find process', '')
 
             combo('Process filter', 'All processes')
-            ui('setnamed', Name='Find process', Value='csrss'); time.sleep(1)
+            set_field('Find process', 'csrss'); time.sleep(1)
             ui('select', Index=0, Value='csrss.exe')
             ui('btnname', Value='End Process'); time.sleep(1.5)
             status = texts('cannot be ended')
@@ -227,7 +254,7 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             if 'NO MESSAGEBOX' not in asked:
                 ps('msgbox.ps1', '-Title', 'End processes', '-Button', 'No')
             check('a process Windows needs is refused without asking', bool(status) and 'NO MESSAGEBOX' in asked, status)
-            ui('setnamed', Name='Find process', Value='')
+            set_field('Find process', '')
         finally:
             stop(procs)
 
