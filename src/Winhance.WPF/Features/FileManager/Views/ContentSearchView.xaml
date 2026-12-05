@@ -1,6 +1,6 @@
 <UserControl x:Class="Winhance.WPF.Features.FileManager.Views.ContentSearchView"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:motion="clr-namespace:Winhance.WPF.Features.Common.Behaviors"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
@@ -116,7 +116,7 @@
           </ListBox.ContextMenu>
           <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
-              <Setter Property="AutomationProperties.Name" Value="{Binding Hit.Path}" />
+              <Setter Property="AutomationProperties.Name" Value="{Binding Hit.Path}" /> <Setter Property="motion:MotionBehaviors.ArriveWithList" Value="True" />
               <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
               <Setter Property="Template">
                 <Setter.Value>

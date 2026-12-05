@@ -187,6 +187,31 @@ public static class M {
     }
     $samples -join ' '
   }
+  'rowdrop' {
+    # Motion check: invoke the button named $Name, then sample the top edge of row $Index of the list named $Value.
+    # A row that arrives with its list starts lower, waits its turn, and settles.
+    $bs = @(All $root $CT::Button | Where-Object { $_.Current.Name -eq $Name -and -not $_.Current.IsOffscreen })
+    if ($bs.Count -eq 0) { "NOT FOUND button $Name"; break }
+    $btn = $bs[0]
+    $l = @(All $root $CT::List) + @(All $root $CT::DataGrid) | Where-Object { $_.Current.Name -eq $Value } | Select-Object -First 1
+    if (-not $l) { "NOT FOUND list '$Value'"; break }
+    $rowCond = New-Object System.Windows.Automation.OrCondition(
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::DataItem)),
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::ListItem)))
+    # The row's first cell is measured: it moves with the row.
+    $textCond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Text)
+    (Pat $btn ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    $samples = @(); $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 1200) {
+      $top = 'none'
+      try {
+        $found = $l.FindAll($TS::Children, $rowCond)
+        if ($found.Count -gt $Index) { $cell = $found[$Index].FindFirst($TS::Descendants, $textCond); if ($cell) { $r = $cell.Current.BoundingRectangle; if (-not $r.IsEmpty) { $top = [math]::Round($r.Top, 1) } } }
+      } catch { $top = 'none' }
+      $samples += "$top@$($sw.ElapsedMilliseconds)"
+    }
+    $samples -join ' '
+  }
   'growth' {
     # Motion check: invoke the button named $Name, then sum the widths of elements whose name matches $Value soon
     # after and again once motion is over. A bar that grows in is narrower at first.

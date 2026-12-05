@@ -221,6 +221,14 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 check('clicking a kind lists that kind\'s file types', any(t.startswith(kind + ' on ') for t in title), title[:3])
                 only = rows('File types')
                 check('the list then holds only that kind', len(only) > 0 and all(kind in r for r in only[:20]), only[:3])
+            if len(kinds) > 1:
+                # Real motion: when the list is filled again, a row waits its turn lower down and then settles.
+                other = next((k for k in kinds if k != kinds[0]), kinds[0])
+                out = ui('rowdrop', Name=other, Value='File types', Index=4)
+                tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+                settled = len(tops) > 3 and tops[-1] == tops[-2] and max(tops) >= tops[-1] + 4 \
+                    and all(t >= tops[-1] - 0.5 for t in tops)
+                check('list rows drop into place when the list fills (animation)', settled, out.split()[:12])
             # Real motion: right after Refresh the drive bar is drawn narrower and grows to full width.
             out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Kinds of file on ')
             samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]

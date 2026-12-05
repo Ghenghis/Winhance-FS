@@ -204,5 +204,10 @@ WPF edits, please pull before editing these files:
   `StandardProgressBar` is now BasedOn it. New `FileManager/Controls/Motion.cs` (grow-in, fade-in, respects
   `SystemParameters.ClientAreaAnimation`); `ProportionPanel.Reveal`; treemap boxes fade in.
 
+### 2026-12-05: list rows arrive (Claude Code, user-authorized)
+- `Common/Behaviors/MotionBehaviors.cs`: new `ArriveWithList` attached property for list rows.
+- `Common/Resources/Styles/TableViewStyles.xaml`: `ThemedListViewItem` sets it, so every list using that style
+  gets it. `FileManager/Views/ContentSearchView.xaml`: its own row style sets it too.
+
 ### Previous Messages:
 [Keep older messages below for reference]
