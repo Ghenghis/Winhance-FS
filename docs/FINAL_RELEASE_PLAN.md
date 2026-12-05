@@ -19,6 +19,41 @@ Every release gets a new version and a new tag. A published tag is never moved.
 All releases ship **unsigned**: the README and each release note say that SmartScreen will warn, and how to check
 the SHA-256 of the download.
 
+## Direction for 2.1 to 2.3 (owner, 2026-12-05)
+
+The owner's rule for what goes into the next releases: **things Windows cannot do, that are useful every day, and
+that happen by themselves.** A feature qualifies when all three are true:
+
+1. Windows 11 has no built-in way to do it (or only by hand, in several places).
+2. A normal user benefits daily without learning anything.
+3. It runs in the background, hidden and silent, with no question; the result is simply there. Anything that
+   deletes, ends or changes a setting still follows the risk rules (dry run first, logged, undoable).
+
+Automatic features, and the release each one lands in. "Auto" items are on by default unless marked.
+
+| ID | Automatic feature | What Windows lacks | Release |
+|----|-------------------|--------------------|---------|
+| Z1 | Search inside files stays current: saved documents are findable within a minute, no Build click (B7) | Windows Search indexes slowly, skips many folders and formats, and gives no reason when a file is missing | 2.0.0 |
+| Z2 | Drive Atlas is always ready: kinds and types of every drive from the live index, no scan (H1, H2) | Storage settings rescans for minutes and shows a few fixed categories | 2.0.0 |
+| Z3 | Memory history and leak detection run by themselves (G3, G4) | Task Manager shows now, never "this has grown for six hours" | 2.0.0 |
+| Z4 | Index files check and repair themselves at start (B8, B13) | - | 2.0.0 |
+| Z5 | Space watch: a quiet note when a folder grows fast or a drive will fill within days, naming the files (H11, H7) | Windows warns only when the drive is already full | 2.1.0 |
+| Z6 | Duplicate watch: new downloads that are byte-for-byte copies of files already on the PC are listed, never removed | Nothing | 2.1.0 |
+| Z7 | Offline drive catalog: a USB disk is catalogued when plugged in and stays searchable after it is unplugged (H5) | Nothing | 2.1.0 |
+| Z8 | Deleted-file safety net: files deleted in the last days are listed with their chance of recovery, refreshed in the background | The Recycle Bin misses Shift+Delete, programs' deletes and removable drives | 2.1.0 |
+| Z9 | Downloads tidy (off until a one-day dry run is accepted): sort new downloads by kind with undo (D9) | Nothing | 2.1.0 |
+| Z10 | Autopilot rules with a dry-run day: trim, Efficiency mode, lower priority for background hogs; restart a leaking program only when the rule allows (G5 to G7) | Nothing automatic; Efficiency mode is set by hand per process | 2.2.0 |
+| Z11 | Foreground boost: background work is held back while a game or heavy program is in front, and restored after (G9, G13) | Game Mode is opaque and does not touch memory | 2.2.0 |
+| Z12 | Startup watch: each boot's cost per startup item is measured; a new startup item is reported the day it appears (G11) | Task Manager shows "High impact" with no numbers and no notice of new items | 2.2.0 |
+| Z13 | Ransomware tripwire: mass rewriting of files with random-looking contents raises an alert (D12) | Controlled Folder Access blocks by list, it does not watch behaviour | 2.2.0 |
+| Z14 | Weekly report in the app: space returned, leaks found, what Autopilot did and undid (G14) | Nothing | 2.2.0 |
+| Z15 | Self-maintenance: indexes compact, logs trim and stale caches clear on their own schedule while the PC is idle | Storage Sense covers temp files only | 2.3.0 |
+| Z16 | Health watch: drive SMART warnings, file-system errors and failing-drive signs raise one clear note with what to back up first | Windows reports drive failure late or not at all | 2.3.0 |
+| Z17 | Everything above controlled from one page: each automatic feature with its last result, a switch and a pause (C11, G15) | - | 2.3.0 |
+
+Rules for every Z item: off switch, no window while it works (G0), a log line for every action, under 1 % CPU on
+average and no disk activity while on battery unless the owner allows it.
+
 ## How to read this plan
 
 - Every milestone has an ID, what it delivers, and a **done when** that can be checked.
