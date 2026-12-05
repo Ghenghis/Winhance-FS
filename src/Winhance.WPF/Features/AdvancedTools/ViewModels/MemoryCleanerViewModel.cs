@@ -390,6 +390,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     {
         _background = true;
         UpdateAutoTimer();
+        UpdateHistoryRecorder(); // memory history (G3): hidden, on unless switched off
     }
 
     private void UpdateAutoTimer()
@@ -489,6 +490,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
         if (value && _service != null)
         {
             RefreshSnapshot();
+            _ = CheckLeaksAsync();
             _timer = new Timer(_ => Dispatch(() => _ = TickAsync()), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
         }
     }
@@ -1281,6 +1283,11 @@ public partial class MemoryCleanerViewModel : ObservableObject
             {
                 IsAutoClean = a.GetBoolean();
             }
+
+            if (root.TryGetProperty("history", out var h) && h.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                _isHistoryEnabled = h.GetBoolean();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -1302,6 +1309,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
             {
                 autoClean = IsAutoClean,
                 autoThreshold = AutoThreshold,
+                history = IsHistoryEnabled,
                 lastAutoClean = _lastAutoClean == DateTime.MinValue ? null : _lastAutoClean.ToString("o"),
             }));
         }

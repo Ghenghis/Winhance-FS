@@ -797,6 +797,8 @@ public sealed class SystemTools(IMemoryCleanerService memory)
     [McpServerTool(Name = "memory_status", Title = "Memory use, hung programs and stuck services", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("How the PC's memory is used (in use, modified, standby cache, free, compressed, committed), the programs " +
                  "using the most memory, programs that are not responding or suspended, services stuck starting or stopping, " +
+                 "programs, handle counts or kernel pools that grew steadily over the last 6 hours (leaks found by measurement " +
+                 "in the history the app records), " +
                  "and what the Winhance-FS Memory Cleaner suggests cleaning with the memory each would release. Read-only: " +
                  "nothing is ended, trimmed or purged; the user does that in Advanced Tools > Memory Cleaner.")]
     public async Task<string> MemoryStatus(
@@ -809,6 +811,10 @@ public sealed class SystemTools(IMemoryCleanerService memory)
         var services = await servicesTask;
         var s = memory.GetSnapshot();
         var suggestions = memory.Suggest(s, processes, services);
+        // Leaks are judged from the history the app records (read only here; the MCP server records nothing).
+        var to = DateTime.Now;
+        var history = MemoryHistoryStore.Read(MemoryHistoryStore.DefaultFolder, to.AddHours(-6), to);
+        var leaks = LeakDetector.Find(history);
         string Size(ulong b) => MemoryAdvisor.Format(b);
         return Out.Json(new
         {
@@ -843,6 +849,18 @@ public sealed class SystemTools(IMemoryCleanerService memory)
             stuckServices = services.Where(x => x.Stuck).Select(x => new { x.Name, x.DisplayName, state = x.State.ToString() }),
             startingOrStopping = services.Where(x => x.Pending && !x.Stuck).Select(x => new { x.Name, x.DisplayName, state = x.State.ToString() }),
             suggestions = suggestions.Select(x => new { kind = x.Kind.ToString(), x.Title, x.Detail, releases = Size(x.Bytes) }),
+            leakSuspects = leaks.Select(l => new
+            {
+                kind = l.Kind.ToString(),
+                l.Title,
+                l.Detail,
+                growthPerHour = l.Kind == LeakKind.Handles ? $"{l.GrowthPerHour:N0} handles" : Size((ulong)Math.Max(0, l.GrowthPerHour)),
+                since = l.Since.ToString("yyyy-MM-dd HH:mm"),
+                steadiness = l.Steadiness,
+            }),
+            history = history.System.Count == 0
+                ? "No memory history recorded yet (the Winhance-FS app records it in the background while it is open)."
+                : $"{history.System.Count} samples over the last 6 hours were checked for leaks.",
         });
     }
 }

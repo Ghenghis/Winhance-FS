@@ -619,4 +619,77 @@ public sealed class MemoryCleanerViewModelTests
             File.Delete(file);
         }
     }
+
+    // ---------------- History and leaks (G3, G4) ----------------
+
+    private static ProcessHistory Grow(string name, int id, double startMb, double perMinuteMb, int minutes) =>
+        new(new HistoryProcess(name, id, 9000 + id), Enumerable.Range(0, (minutes * 2) + 1)
+            .Select(i => new ProcessPoint(new DateTime(2026, 12, 5, 9, 0, 0).AddSeconds(i * 30), (ulong)((startMb + (perMinuteMb * i / 2.0)) * MB), 0, 0, 100, 10, 0))
+            .ToList());
+
+    [Fact]
+    public async Task History_Lists_Leaks_First_Draws_A_Chart_And_Warns_On_The_Overview()
+    {
+        var (vm0, service, _) = Create();
+        var history = new Mock<IMemoryHistoryService>();
+        var range = new MemoryHistoryRange(DateTime.Now.AddHours(-6), DateTime.Now, Array.Empty<SystemPoint>(),
+            new[] { Grow("big.exe", 1, 900, 0, 60), Grow("leaky.exe", 2, 100, 1, 60) });
+        var leak = new LeakSuspect(LeakKind.Memory, range.Processes[1].Process, "leaky.exe (2) keeps growing", "grew", 60 * MB, 60 * MB, TimeSpan.FromHours(1), 0.98, DateTime.Now.AddHours(-1));
+        history.Setup(h => h.ReadAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(range);
+        history.Setup(h => h.FindLeaks(range)).Returns(new[] { leak });
+        history.Setup(h => h.GetStatus()).Returns(new MemoryHistoryStatus(true, DateTime.Today, DateTime.Now, 100, 2 * 1024 * 1024, false, null));
+        history.SetupGet(h => h.Interval).Returns(TimeSpan.FromSeconds(30));
+        var vm = new MemoryCleanerViewModel(service.Object, null) { History = history.Object, Confirm = (_, _) => true };
+
+        await vm.RefreshHistoryAsync();
+        vm.HistoryRows.Select(r => r.Name).Should().Equal("leaky.exe", "big.exe"); // leaks first
+        vm.HistoryRows[0].Status.Should().Be("Looks like a memory leak");
+        vm.HistoryRows[0].GrowthText.Should().Be("+60 MB/h");
+        vm.HistoryRows[1].GrowthText.Should().Be("steady");
+        vm.SelectedHistory.Should().BeSameAs(vm.HistoryRows[0]);
+        vm.ChartPoints.Should().HaveCount(121);
+        vm.ChartScale.Should().StartWith("100 MB to 160 MB");
+        vm.LeakNotice.Should().Contain("leaky.exe (2) keeps growing");
+        vm.HistoryStatus.Should().StartWith("Recording every 30 seconds in the background");
+    }
+
+    [Fact]
+    public void The_History_Switch_Is_Remembered_And_Off_Means_Not_Recording()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "wfs-memory-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var (_, service, _) = Create();
+            var history = new Mock<IMemoryHistoryService>();
+            history.SetupGet(h => h.Interval).Returns(TimeSpan.FromSeconds(30));
+            history.Setup(h => h.GetStatus()).Returns(new MemoryHistoryStatus(false, null, null, 0, 0, false, null));
+            var vm = new MemoryCleanerViewModel(service.Object, file) { History = history.Object };
+            vm.IsHistoryEnabled.Should().BeTrue("on by default");
+            vm.IsHistoryEnabled = false;
+
+            var again = new MemoryCleanerViewModel(service.Object, file) { History = history.Object };
+            again.IsHistoryEnabled.Should().BeFalse();
+            again.StartBackground();
+            history.Verify(h => h.Start(), Times.Never, "switched off");
+
+            again.IsHistoryEnabled = true;
+            history.Verify(h => h.Start(), Times.Once, "switched on while the app runs: it starts at once");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void A_Week_Long_Chart_Is_Thinned_Without_Losing_Its_Peak()
+    {
+        var start = new DateTime(2026, 12, 1);
+        var series = Enumerable.Range(0, 20160).Select(i => (start.AddSeconds(i * 30), i == 12345 ? 5000.0 : 100.0 + (i % 7))).ToList();
+        var (line, low, high) = MemoryCleanerViewModel.Polyline(series);
+        line.Count.Should().BeLessThanOrEqualTo(600);
+        high.Should().Be(5000, "the single peak survives thinning");
+        low.Should().BeGreaterThanOrEqualTo(100);
+        line.Should().OnlyContain(p => p.X >= 0 && p.X <= 1000 && p.Y >= 0 && p.Y <= 200);
+    }
 }

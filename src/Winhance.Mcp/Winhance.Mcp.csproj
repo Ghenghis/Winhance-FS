@@ -36,6 +36,9 @@
     <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryCleanerService.cs" Link="Linked\IMemoryCleanerService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryNative.cs" Link="Linked\MemoryNative.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryCleanerService.cs" Link="Linked\MemoryCleanerService.cs" />
+    <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryHistoryService.cs" Link="Linked\IMemoryHistoryService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryHistoryStore.cs" Link="Linked\MemoryHistoryStore.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\LeakDetector.cs" Link="Linked\LeakDetector.cs" />
   </ItemGroup>
 
   <ItemGroup>

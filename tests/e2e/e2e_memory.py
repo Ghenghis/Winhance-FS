@@ -338,4 +338,20 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         finally:
             stop([hung])
 
-    return [memory_overview, memory_processes, memory_services, memory_suggestions]
+    def memory_history() -> None:
+        ui('radio', Name='History section'); time.sleep(2)
+        recording = wait(lambda: bool(texts('^Recording every 30 seconds in the background')), timeout=20, step=1)
+        check('memory history records in the background from the start', recording, texts('^(Recording|On;|Off|History)')[:2])
+        listed = wait(lambda: len(rows()) > 0, timeout=40, step=2)
+        check('the History section lists the recorded programs with a chart', listed and bool(texts(': memory over ')), rows()[:2])
+        # G0: background jobs start no console, window or tool: the app has no child processes while it records.
+        script = ("$app = (Get-Process Winhance | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).Id; "
+                  "try { 'CHILDREN=' + @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ParentProcessId -eq $app }).Count } catch { 'ERROR' }")
+        try:
+            out = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
+        except (subprocess.TimeoutExpired, OSError):
+            out = 'ERROR'
+        check('background jobs run hidden: the app has started no console or tool process', out == 'CHILDREN=0', out)
+        shot('memory-history')
+
+    return [memory_overview, memory_processes, memory_services, memory_suggestions, memory_history]

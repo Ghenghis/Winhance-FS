@@ -66,10 +66,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Find What to Clean" (hung and suspended apps, idle background memory, groups of helpers, stuck services, large
   lists) with Apply and Apply All; every process (one kernel snapshot) with trim, end, end tree, Efficiency mode, end
   all not responding, trim all background, restart Explorer; every service with stop, restart and force stop (ends
-  the process of a stuck service when it hosts no other, found even before Windows reports its PID). Processes
+  the process of a stuck service only when it runs that service alone and was seen as its process while it ran). Processes
   Windows needs are never ended. Engine: `IMemoryCleanerService`, `MemoryCleanerService`, `MemoryAdvisor`.
-- MCP tool `memory_status` (read-only): memory map, top programs, hung or suspended programs, stuck services and the
-  Memory Cleaner's suggestions.
+- MCP tool `memory_status` (read-only): memory map, top programs, hung or suspended programs, stuck services, leak
+  suspects from the recorded history, and the Memory Cleaner's suggestions.
+- **Memory history and leak detection** (plan G3, G4, Z3): every 30 seconds, hidden and silent, the memory, CPU,
+  handles, threads and GPU memory of the programs that hold memory or are growing (growing ones first, so a leak in
+  a small program is caught), plus system memory and kernel pools; 7 days in daily files (about 11 MB a week), held
+  in memory on battery. Leaks are found by measurement: steady straight-line growth with almost no drops for 25
+  minutes or more (memory, handles, or kernel pools for driver leaks); a program in normal use is not flagged.
+  Memory Cleaner > History and Leaks charts any program; the Overview names a leak; one switch turns it off.
+  Engine: `IMemoryHistoryService`, `MemoryHistoryService`, `MemoryHistoryStore`, `LeakDetector`, `GpuMemoryReader`.
 
 ### Changed
 - File Manager tabs are a little narrower so the ninth tab (Activity) fits.

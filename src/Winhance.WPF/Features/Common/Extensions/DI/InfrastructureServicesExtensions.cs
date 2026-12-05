@@ -161,6 +161,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<Winhance.Infrastructure.Features.AdvancedTools.Services.AutounattendScriptBuilder>();
             services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService,
                 Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryCleanerService>();
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryHistoryService(sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
 
             // File Manager Services
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IFileManagerService,

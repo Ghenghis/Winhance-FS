@@ -434,8 +434,20 @@ number and **Trim Memory**, **End Process**, **End Process Tree** or **Efficienc
 Responding**, **Trim All Background**, **Restart Explorer**.
 
 **Services.** Every service with its state, start type, process and memory. **Stop**, **Restart**, and **Force
-Stop**, which ends the process of a service that does not stop in time or is stuck starting (found even before
-Windows knows its process ID), only when that process hosts no other service.
+Stop**, which ends the process of a service that does not stop in time, only when that process runs this service
+alone and was seen as its process while the service ran (a process ID reported while a service starts or stops is
+not reliable). A service stuck starting that never ran is left to Windows, which gives up on it by itself.
+
+**History and Leaks.** While Winhance is open, it records in the background, hidden and silent (no window, console
+or question), every 30 seconds: memory, CPU, handles, threads and GPU memory of the programs that hold memory or are
+growing, plus the system's memory and kernel pools. It is kept for 7 days in small daily files (about 11 MB a week,
+in `%LOCALAPPDATA%\Winhance-FS\memory-history`); on battery, samples wait in memory and are written once the PC is
+plugged in. The **History and Leaks** section charts any program over the last hour, 6 hours, 24 hours or 7 days,
+and lists **leaks found by measurement**: a program whose memory or handle count grows steadily (along a straight
+line, almost without drops) for 25 minutes or more, or kernel pools that keep growing (usually a driver leak). A
+program in normal use, such as a browser, rises and falls and is not called a leak. The Overview mentions a leak
+when one is found. One switch turns recording off. A sample costs a few milliseconds (one kernel snapshot; no
+process is opened).
 
 Ending or stopping always asks first and lists what it will end. Processes Windows cannot run without (csrss,
 wininit, lsass, services, smss, winlogon, the window manager and a few more) are never ended: ending one stops
