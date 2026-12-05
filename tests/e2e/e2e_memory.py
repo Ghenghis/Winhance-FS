@@ -58,8 +58,10 @@ def host_state(exe: str, timeout: float = TIMEOUT) -> str:
     literal = exe.replace("'", "''")
     script = (f"try {{ $n = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {{ $_.ExecutablePath -eq '{literal}' }}).Count; "
               "'COUNT=' + $n } catch { 'ERROR' }")
+    if timeout <= 0:
+        return 'unknown'  # no time left: no probe, no answer
     try:
-        result = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=max(1.0, timeout))
+        result = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, OSError):  # timed out, or PowerShell could not be started
         return 'unknown'
     out = result.stdout.strip()
@@ -103,8 +105,10 @@ def end_test_service_host(exe: str) -> None:
 
 
 def sc(*args: str, timeout: float = TIMEOUT) -> str:
+    if timeout <= 0:
+        return ''  # no time left: no probe
     try:
-        return subprocess.run([SC, *args], capture_output=True, text=True, timeout=max(1.0, timeout)).stdout
+        return subprocess.run([SC, *args], capture_output=True, text=True, timeout=timeout).stdout
     except subprocess.TimeoutExpired:
         return ''
 

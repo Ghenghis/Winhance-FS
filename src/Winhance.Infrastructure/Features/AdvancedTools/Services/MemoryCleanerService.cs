@@ -842,7 +842,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     /// <summary>A fresh status read: still pending without progress (stuck). Gives the state read, or why none was.</summary>
     private static bool StillStuck(IntPtr svc, string name, out string state, out ServiceStatusProcess status)
     {
-        if (!Status(svc, out status))
+        if (!ReadStatus(svc, name, out status))
         {
             state = "its state could not be read";
             return false;
@@ -860,7 +860,31 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
     private static bool IsPending(ServiceStatusProcess s) => s.CurrentState is 2 or 3 or 5 or 6;
 
-    private static bool StuckFor(string name, ServiceStatusProcess s, DateTime now)
+    /// <summary>
+    /// Every successful status read of a service that is not pending ends its pending episode: the next episode starts
+    /// its own timer even when it reports the same state and checkpoint as the last one.
+    /// </summary>
+    internal static void NoteStatus(string name, ServiceStatusProcess s)
+    {
+        if (!IsPending(s))
+        {
+            Progress.TryRemove(name, out _);
+        }
+    }
+
+    /// <summary>A status read that also ends a pending episode when the service is not pending.</summary>
+    private static bool ReadStatus(IntPtr svc, string name, out ServiceStatusProcess status)
+    {
+        if (!Status(svc, out status))
+        {
+            return false;
+        }
+
+        NoteStatus(name, status);
+        return true;
+    }
+
+    internal static bool StuckFor(string name, ServiceStatusProcess s, DateTime now)
     {
         var seen = Progress.AddOrUpdate(name, (s.CurrentState, s.CheckPoint, now), (_, old) =>
             old.State == s.CurrentState && old.CheckPoint == s.CheckPoint ? old : (s.CurrentState, s.CheckPoint, now));
@@ -973,7 +997,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
         try
         {
-            if (!Status(svc, out var status))
+            if (!ReadStatus(svc, name, out var status))
             {
                 return new ProcessActionResult(false, $"{name}: {LastError()}");
             }
@@ -984,11 +1008,6 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             }
 
             var pending = (ServiceState)status.CurrentState is ServiceState.StartPending or ServiceState.StopPending or ServiceState.ContinuePending or ServiceState.PausePending;
-            if (!pending)
-            {
-                // Not pending now: an earlier episode's timer must not count for the next one.
-                Progress.TryRemove(name, out _);
-            }
 
             if (onlyIfStuck && !(pending && StuckFor(name, status, DateTime.UtcNow)))
             {
@@ -1049,7 +1068,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             var wait = force && pending
                 ? TimeSpan.FromMilliseconds(Math.Clamp(status.WaitHint, 3000, 10000))
                 : TimeSpan.FromSeconds(20);
-            if (WaitFor(svc, ServiceState.Stopped, wait, ct))
+            if (WaitFor(svc, ServiceState.Stopped, wait, ct, name))
             {
                 return new ProcessActionResult(true, $"Stopped {name}");
             }
@@ -1061,7 +1080,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
             // Force: end the process hosting it, only after a fresh status read shows it still not stopped, and only
             // when that process provably hosts nothing else.
-            if (!Status(svc, out status))
+            if (!ReadStatus(svc, name, out status))
             {
                 return new ProcessActionResult(false, $"{name}: its state could not be read again ({LastError()}); nothing was ended");
             }
@@ -1125,7 +1144,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"{name}: its process could not be ended ({message})");
             }
 
-            return WaitFor(svc, ServiceState.Stopped, TimeSpan.FromSeconds(10), ct)
+            return WaitFor(svc, ServiceState.Stopped, TimeSpan.FromSeconds(10), ct, name)
                 ? new ProcessActionResult(true, $"Force-stopped {name} (ended its process {pid})")
                 : new ProcessActionResult(true, $"Ended the process of {name} ({pid}); Windows still reports it stopping");
         }
@@ -1158,7 +1177,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"Stopped {serviceName}, but it did not start again: {LastError()}");
             }
 
-            return WaitFor(svc, ServiceState.Running, TimeSpan.FromSeconds(30), cancellationToken)
+            return WaitFor(svc, ServiceState.Running, TimeSpan.FromSeconds(30), cancellationToken, serviceName)
                 ? new ProcessActionResult(true, $"Restarted {serviceName}")
                 : new ProcessActionResult(false, $"{serviceName} is still starting");
         }
@@ -1179,14 +1198,22 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     private static bool Status(IntPtr svc, out ServiceStatusProcess status) =>
         QueryServiceStatusEx(svc, 0, out status, Marshal.SizeOf<ServiceStatusProcess>(), out _);
 
-    private static bool WaitFor(IntPtr svc, ServiceState state, TimeSpan timeout, CancellationToken ct)
+    private static bool WaitFor(IntPtr svc, ServiceState state, TimeSpan timeout, CancellationToken ct, string? name = null)
     {
         var watch = Stopwatch.StartNew();
         while (watch.Elapsed < timeout)
         {
-            if (Status(svc, out var s) && (ServiceState)s.CurrentState == state)
+            if (Status(svc, out var s))
             {
-                return true;
+                if (name != null)
+                {
+                    NoteStatus(name, s);
+                }
+
+                if ((ServiceState)s.CurrentState == state)
+                {
+                    return true;
+                }
             }
 
             if (ct.WaitHandle.WaitOne(250))
@@ -1195,7 +1222,17 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             }
         }
 
-        return Status(svc, out var last) && (ServiceState)last.CurrentState == state;
+        if (!Status(svc, out var last))
+        {
+            return false;
+        }
+
+        if (name != null)
+        {
+            NoteStatus(name, last);
+        }
+
+        return (ServiceState)last.CurrentState == state;
     }
 
     // ---------------- Suggestions ----------------

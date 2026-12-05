@@ -224,6 +224,29 @@ public sealed class MemoryCleanerTests
         }
     }
 
+    [Fact]
+    public void A_New_Pending_Episode_Starts_Its_Own_Stuck_Timer()
+    {
+        var name = "WfsTimer" + Guid.NewGuid().ToString("N")[..6];
+        var stopping = new MemoryNative.ServiceStatusProcess { CurrentState = (uint)ServiceState.StopPending, CheckPoint = 1 };
+        var t0 = DateTime.UtcNow;
+        MemoryCleanerService.StuckFor(name, stopping, t0).Should().BeFalse("it has only just started stopping");
+        MemoryCleanerService.StuckFor(name, stopping, t0.AddSeconds(20)).Should().BeTrue("no progress for 20 seconds");
+
+        foreach (var state in new[] { ServiceState.Running, ServiceState.Stopped, ServiceState.Paused })
+        {
+            // Any read that is not pending ends the episode; the next one, even with the same state and checkpoint,
+            // starts its own timer.
+            MemoryCleanerService.NoteStatus(name, new MemoryNative.ServiceStatusProcess { CurrentState = (uint)state });
+            var restart = t0.AddSeconds(21);
+            MemoryCleanerService.StuckFor(name, stopping, restart).Should().BeFalse($"after a {state} read the old timer is gone");
+            MemoryCleanerService.StuckFor(name, stopping, restart.AddSeconds(10)).Should().BeFalse("only 10 seconds into the new episode");
+            MemoryCleanerService.StuckFor(name, stopping, restart.AddSeconds(16)).Should().BeTrue("15 seconds without progress again");
+        }
+
+        MemoryCleanerService.NoteStatus(name, new MemoryNative.ServiceStatusProcess { CurrentState = (uint)ServiceState.Stopped });
+    }
+
     [Theory]
     [InlineData(5, true)] // Suspended
     [InlineData(12, true)] // WrSuspended
