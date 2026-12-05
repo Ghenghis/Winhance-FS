@@ -437,16 +437,17 @@ public sealed class MemoryCleanerTests
         var name = "WfsStuckTest" + Guid.NewGuid().ToString("N")[..6];
         var sc = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\sc.exe");
         var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name);
-        System.IO.Directory.CreateDirectory(folder);
         var host = System.IO.Path.Combine(folder, name + ".exe");
-        System.IO.File.Copy(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE"), host);
-        // The program path is quoted inside the command line (temp folders can contain spaces).
-        Run(sc, $"create {name} binPath= \"\\\"{host}\\\" -n 300 127.0.0.1\" start= demand").Should().Be(0);
         Process? starter = null;
         var problems = new List<string>();
         var completed = false;
         try
         {
+            // Everything the fixture creates is inside the cleanup scope, so a failure anywhere still removes it.
+            System.IO.Directory.CreateDirectory(folder);
+            System.IO.File.Copy(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE"), host);
+            // The program path is quoted inside the command line (temp folders can contain spaces).
+            Run(sc, $"create {name} binPath= \"\\\"{host}\\\" -n 300 127.0.0.1\" start= demand").Should().Be(0);
             starter = Start(sc, $"start {name}");
             ServiceEntry? stuck = null;
             (await Until(async () =>
@@ -498,10 +499,18 @@ public sealed class MemoryCleanerTests
             }
             finally
             {
-                var deleted = Run(sc, $"delete {name}");
-                if (deleted != 0)
+                try
                 {
-                    problems.Add($"sc delete {name} returned {deleted}");
+                    var deleted = Run(sc, $"delete {name}");
+                    if (deleted != 0 && deleted != 1060) // 1060: never registered (creation failed), nothing to remove
+                    {
+                        problems.Add($"sc delete {name} returned {deleted}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Recorded with the rest: an exception here must not hide an earlier failure or the report below.
+                    problems.Add($"sc delete {name} could not run: {ex.Message}");
                 }
 
                 try

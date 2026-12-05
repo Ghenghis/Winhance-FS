@@ -625,7 +625,14 @@ public partial class MemoryCleanerViewModel : ObservableObject
     [RelayCommand]
     public async Task ApplyAllSuggestionsAsync()
     {
-        var pending = Suggestions.Where(s => !s.Done).ToList();
+        // Rows that need Find What to Clean again would do nothing when applied; they are counted, not retried.
+        var needRescan = Suggestions.Count(s => !s.Done && s.NeedsRescan);
+        var pending = Suggestions.Where(s => !s.Done && !s.NeedsRescan).ToList();
+        if (pending.Count == 0 && needRescan > 0 && !IsBusy)
+        {
+            StatusMessage = $"{needRescan} suggestion(s) need Find What to Clean again (their programs may have changed).";
+        }
+
         if (pending.Count == 0 || IsBusy)
         {
             return;
@@ -656,8 +663,12 @@ public partial class MemoryCleanerViewModel : ObservableObject
             }
 
             RefreshSnapshot();
-            var failed = pending.Count(r => !r.Done);
-            StatusMessage = $"Applied {pending.Count - failed} of {pending.Count} suggestion(s)" + (failed > 0 ? $" ({failed} failed; they can be tried again)" : string.Empty) + $"; {AvailableText} available now.";
+            var rescan = pending.Count(r => !r.Done && r.NeedsRescan) + needRescan;
+            var retry = pending.Count(r => !r.Done && !r.NeedsRescan);
+            StatusMessage = $"Applied {pending.Count(r => r.Done)} of {pending.Count} suggestion(s)"
+                + (retry > 0 ? $" ({retry} failed; they can be tried again)" : string.Empty)
+                + (rescan > 0 ? $" ({rescan} need Find What to Clean again)" : string.Empty)
+                + $"; {AvailableText} available now.";
         }
         finally
         {
@@ -706,6 +717,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
             case SuggestionKind.EndSuspended:
                 if (CreateTimeOf(s, 0) is not { } started)
                 {
+                    row.NeedsRescan = true;
                     return (false, StaleSuggestion);
                 }
 
@@ -741,6 +753,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
 
                 if (known == 0)
                 {
+                    row.NeedsRescan = true;
                     return (false, StaleSuggestion);
                 }
 
@@ -758,6 +771,8 @@ public partial class MemoryCleanerViewModel : ObservableObject
                     trimmedText += $"; {unknown} could not be checked and were left alone (Find What to Clean again)";
                 }
 
+                // Nothing left to retry when every identified process is trimmed: only a new scan can reach the others.
+                row.NeedsRescan = unknown > 0 && row.Trimmed.Count == known;
                 return (row.Trimmed.Count == all, trimmedText);
             case SuggestionKind.ForceStopService:
                 var stop = await _service.ForceStopIfStuckAsync(s.ServiceName!);
@@ -1351,6 +1366,10 @@ public partial class SuggestionRow : ObservableObject
     public HashSet<int> Trimmed { get; } = new();
 
     public ulong TrimmedBytes { get; set; }
+
+    /// <summary>What is left of it can only be reached by a new scan (processes without a recorded identity).</summary>
+    [ObservableProperty]
+    private bool _needsRescan;
 
     public string Title => Suggestion.Title;
 

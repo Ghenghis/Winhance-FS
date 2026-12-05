@@ -768,6 +768,8 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 var (startType, description) = Config(scm, s.Name);
                 var pid = (int)s.Status.ProcessId;
                 var state = (ServiceState)s.Status.CurrentState;
+                var known = KnownHost(s.Name, s.Status, started);
+                var hostPid = known?.Pid ?? pid; // the verified host when there is one (a pending service may report 0)
                 list.Add(new ServiceEntry(
                     s.Name,
                     s.DisplayName,
@@ -775,13 +777,13 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                     startType,
                     pid,
                     pid != 0 && perProcess.TryGetValue(s.Status.ProcessId, out var n) && n > 1,
-                    pid != 0 && memory.TryGetValue(pid, out var bytes) ? bytes : 0,
+                    hostPid != 0 && memory.TryGetValue(hostPid, out var bytes) ? bytes : 0,
                     (s.Status.ControlsAccepted & 1) != 0 && state is ServiceState.Running or ServiceState.Paused,
                     description)
                 {
                     Stuck = IsPending(s.Status) && StuckFor(s.Name, s.Status, now),
                     OwnProcess = (s.Status.ServiceType & 0x10) != 0 && (s.Status.ServiceType & 0x20) == 0,
-                    HostKnown = KnownHost(s.Name, s.Status, started) != null,
+                    HostKnown = known != null,
                 });
             }
 
@@ -836,6 +838,19 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
     private static IReadOnlyDictionary<int, long> StartTimes() =>
         ReadProcesses().GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First().CreateTime);
+
+    /// <summary>A fresh status read: still pending without progress (stuck). Gives the state read, or why none was.</summary>
+    private static bool StillStuck(IntPtr svc, string name, out string state, out ServiceStatusProcess status)
+    {
+        if (!Status(svc, out status))
+        {
+            state = "its state could not be read";
+            return false;
+        }
+
+        state = ((ServiceState)status.CurrentState).ToString();
+        return IsPending(status) && StuckFor(name, status, DateTime.UtcNow);
+    }
 
     /// <summary>Last state and checkpoint seen for each pending service, and since when (to tell stuck from slow).</summary>
     private static readonly ConcurrentDictionary<string, (uint State, uint CheckPoint, DateTime Since)> Progress = new(StringComparer.OrdinalIgnoreCase);
@@ -969,22 +984,52 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             }
 
             var pending = (ServiceState)status.CurrentState is ServiceState.StartPending or ServiceState.StopPending or ServiceState.ContinuePending or ServiceState.PausePending;
+            if (!pending)
+            {
+                // Not pending now: an earlier episode's timer must not count for the next one.
+                Progress.TryRemove(name, out _);
+            }
+
             if (onlyIfStuck && !(pending && StuckFor(name, status, DateTime.UtcNow)))
             {
                 // Checked on this handle right before anything is sent: a service that recovered keeps running.
                 return new ProcessActionResult(false, $"{name} is no longer stuck ({(ServiceState)status.CurrentState}); nothing was sent to it");
             }
 
-            // Record the host now, before the stop request, while the service runs and Windows' process ID is reliable
-            // (it is not while starting or stopping). Force stop later ends only a host recorded that way.
-            if (force)
+            // Bind this operation to its host before anything is sent: the host Windows reports while the service runs
+            // (its process ID is reliable only then), or the one recorded while it ran. The process list is read only
+            // when the status can tie a process to the service; if that read fails, Stop is still sent, but force stop
+            // then ends nothing. The host chosen here is the only one this operation may end.
+            (int Pid, long Created)? host = null;
+            var runningWithId = (ServiceState)status.CurrentState is ServiceState.Running or ServiceState.Paused && status.ProcessId != 0;
+            if (force && (runningWithId || RunningHosts.ContainsKey(name)))
             {
-                Observe(name, status, StartTimes());
+                try
+                {
+                    var times = StartTimes();
+                    Observe(name, status, times);
+                    host = KnownHost(name, status, times);
+                }
+                catch (InvalidOperationException)
+                {
+                    host = null;
+                }
             }
 
+            // A suggestion re-checks that the service is still stuck after the process list was read (which takes time),
+            // right before Stop is sent. This narrows the window; a status check and an action cannot be one atomic step.
+            if (onlyIfStuck && !StillStuck(svc, name, out var recheck, out status))
+            {
+                return new ProcessActionResult(false, $"{name} is no longer stuck ({recheck}); nothing was sent to it");
+            }
+
+            var originalState = status.CurrentState;
+            var checkPoint = status.CheckPoint;
+            var accepted = false;
             if ((ServiceState)status.CurrentState != ServiceState.StopPending)
             {
-                if (!ControlService(svc, 1 /* SERVICE_CONTROL_STOP */, out _))
+                accepted = ControlService(svc, 1 /* SERVICE_CONTROL_STOP */, out _);
+                if (!accepted)
                 {
                     var error = Marshal.GetLastWin32Error();
                     // 1051: other running services depend on it. 1061: it cannot accept a stop request right now.
@@ -1001,7 +1046,6 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             }
 
             // A pending service gets its own wait hint (3 to 10 seconds) to make progress before it is forced.
-            var checkPoint = status.CheckPoint;
             var wait = force && pending
                 ? TimeSpan.FromMilliseconds(Math.Clamp(status.WaitHint, 3000, 10000))
                 : TimeSpan.FromSeconds(20);
@@ -1032,6 +1076,13 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"{name} is still making progress starting; nothing was ended (try again if it stays stuck)");
             }
 
+            // A suggestion was made for a stuck service: when Stop was not accepted and the service has since finished
+            // its transition (resuming became running, for one) or made progress, it recovered and is left alone.
+            if (onlyIfStuck && !accepted && (status.CurrentState != originalState || status.CheckPoint != checkPoint))
+            {
+                return new ProcessActionResult(false, $"{name} recovered while waiting (now {(ServiceState)status.CurrentState}); nothing was ended");
+            }
+
             // Own-process services run alone in their process; a shared-process service's host may run services this
             // account cannot even see, so it is never ended.
             if ((status.ServiceType & 0x10) == 0 || (status.ServiceType & 0x20) != 0)
@@ -1039,12 +1090,20 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                 return new ProcessActionResult(false, $"{name} runs in a process that can host other services; ending it could stop those too, so nothing was ended");
             }
 
-            // Only a host recorded while the service ran counts: a process ID reported while it starts or stops may not
-            // be valid, and nothing else ties a process to a service with certainty. A service stuck starting that never
-            // ran is left to Windows, whose service manager gives up on a service that does not start in time.
-            if (KnownHost(name, status, StartTimes()) is not { } target)
+            // Only the host bound above counts: a process ID reported while a service starts or stops may not be valid,
+            // and nothing else ties a process to a service with certainty. A service stuck starting that never ran is
+            // left to Windows, whose service manager gives up on a service that does not start in time.
+            if (host is not { } target)
             {
                 return new ProcessActionResult(false, $"{name}: its process was not seen while the service ran, so it cannot be tied to the service with certainty; nothing was ended (Stop still asks it to stop)");
+            }
+
+            // The association may only be confirmed now, never replaced: a service that restarted in another process
+            // meanwhile was not the one asked to stop.
+            var reportedNow = (int)status.ProcessId;
+            if ((reportedNow != 0 && reportedNow != target.Pid) || (RunningHosts.TryGetValue(name, out var recorded) && recorded != target))
+            {
+                return new ProcessActionResult(false, $"{name} now runs in another process than the one asked to stop; nothing was ended");
             }
 
             var pid = target.Pid;
@@ -1052,6 +1111,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             if (sharing.Count > 0)
             {
                 return new ProcessActionResult(false, $"{name} shares its process with {string.Join(", ", sharing.Take(5))}; ending it would stop those too");
+            }
+
+            // And once more right before its process is ended.
+            if (onlyIfStuck && !StillStuck(svc, name, out var last, out _))
+            {
+                return new ProcessActionResult(false, $"{name} recovered before its process was ended (now {last}); nothing was ended");
             }
 
             var (ok, message) = Terminate(pid, target.Created);
