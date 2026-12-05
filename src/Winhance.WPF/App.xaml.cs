@@ -229,6 +229,8 @@ namespace Winhance.WPF
                 try
                 {
                     _host?.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>()?.StopLiveUpdates();
+                    // Writes memory history samples held in memory (on battery) before the app closes.
+                    _host?.Services.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>()?.Stop();
                 }
                 catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
                 {

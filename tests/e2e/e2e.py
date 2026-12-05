@@ -338,7 +338,7 @@ if __name__ == '__main__':
             'atlas': ('atlas_v20',),
             'selfcheck': ('selfcheck_v20',),
             'background': ('background_v20',),
-            'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions')}.get(SWEEP)
+            'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         sections = [s for s in sections if s.__name__ in only]

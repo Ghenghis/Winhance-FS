@@ -58,8 +58,10 @@ def host_state(exe: str, timeout: float = TIMEOUT) -> str:
     literal = exe.replace("'", "''")
     script = (f"try {{ $n = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {{ $_.ExecutablePath -eq '{literal}' }}).Count; "
               "'COUNT=' + $n } catch { 'ERROR' }")
+    if timeout <= 0:
+        return 'unknown'  # no time left: no probe, no answer
     try:
-        result = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=max(1.0, timeout))
+        result = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, OSError):  # timed out, or PowerShell could not be started
         return 'unknown'
     out = result.stdout.strip()
@@ -103,8 +105,10 @@ def end_test_service_host(exe: str) -> None:
 
 
 def sc(*args: str, timeout: float = TIMEOUT) -> str:
+    if timeout <= 0:
+        return ''  # no time left: no probe
     try:
-        return subprocess.run([SC, *args], capture_output=True, text=True, timeout=max(1.0, timeout)).stdout
+        return subprocess.run([SC, *args], capture_output=True, text=True, timeout=timeout).stdout
     except subprocess.TimeoutExpired:
         return ''
 
@@ -183,6 +187,18 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         sizes = texts(r'^\d+(\.\d)? (GB|MB)')
         check('the memory map shows real figures (total, available, standby, free...)', len(sizes) >= 5, sizes[:8])
         check('it runs as Administrator, so the cache lists are read', not texts('^Not running as Administrator'))
+
+        # Real motion: right after Refresh Memory Map the bar is drawn narrower and grows to full width, segment by
+        # segment (the same measurement as the Drive Atlas bar).
+        out = ui('growth', Name='Refresh Memory Map', Value=r'^Memory composition$')
+        samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+        drawn = [w for w, _ in samples if w > 0]
+        partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+        # The bar also updates live every 2 seconds; its four parts' rounded widths can then add up a pixel apart.
+        grew = len(drawn) > 3 and len(partial) >= 1 and drawn[-1] >= max(drawn) * 0.99
+        check('the memory bar grows in when it is redrawn (animation)', grew, samples[:14])
+        segments = names('In use: ') + names('Modified: ') + names('Standby (cache): ') + names('Free: ')
+        check('the memory bar has its four coloured parts with their sizes', len(segments) >= 4, segments[:4])
 
         ui('btnname', Value='Quick Clean')
         done = wait(lambda: bool(texts('^Quick clean at')), timeout=60, step=1)
@@ -263,10 +279,13 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         name = 'WfsE2eStuck' + uuid.uuid4().hex[:6]
         folder = tempfile.mkdtemp(prefix=name + '-')
         exe = os.path.join(folder, name + '.exe')
-        shutil.copyfile(PING, exe)
-        sc('create', name, 'binPath=', f'"{exe}" -n 300 127.0.0.1', 'start=', 'demand')  # program path quoted
         starter = None
+        attempted = False  # once sc create was called, cleanup deletes the service and checks it is gone
         try:
+            # Setup is inside the cleanup scope: a failure while copying or creating still removes what was made.
+            shutil.copyfile(PING, exe)
+            attempted = True
+            sc('create', name, 'binPath=', f'"{exe}" -n 300 127.0.0.1', 'start=', 'demand')  # program path quoted
             ui('radio', Name='Services section'); time.sleep(2)
             wait(lambda: len(rows()) > 0, timeout=30, step=1)
             summary = texts(r'^\d+ of \d+ services; \d+ running')
@@ -299,22 +318,27 @@ def install(e2e: Any) -> List[Callable[[], None]]:
                     stop([starter])
                 end_test_service_host(exe)
             finally:
-                sc('delete', name)
-                # Cleanup is confirmed, not assumed: the host has exited and the service is gone, within a deadline.
-                # Every probe gets only the time left of 30 seconds; the last answers are what is reported.
-                deadline = time.time() + 30
-                last_host, last_query = 'unknown', ''
-                while time.time() < deadline:
-                    last_host = host_state(exe, timeout=deadline - time.time())
-                    if time.time() < deadline:
-                        last_query = sc('query', name, timeout=deadline - time.time())
-                    if last_host == 'absent' and 'FAILED 1060' in last_query:
-                        break
-                    time.sleep(max(0.0, min(1.0, deadline - time.time())))
-                gone = last_host == 'absent' and 'FAILED 1060' in last_query
-                check('the test service and its process are removed afterwards', gone,
-                      f"host: {last_host} | {last_query.strip()[:160]}")
-                shutil.rmtree(folder, ignore_errors=True)
+                try:
+                    if attempted:
+                        cleanup_service(name, exe)
+                finally:
+                    shutil.rmtree(folder, ignore_errors=True)
+
+    def cleanup_service(name: str, exe: str) -> None:
+        """Deletes the test service and confirms, within 30 seconds, that its host exited and the service is gone.
+        Every probe gets only the time left; the last answers are what is reported."""
+        sc('delete', name)
+        deadline = time.time() + 30
+        last_host, last_query = 'unknown', ''
+        while time.time() < deadline:
+            last_host = host_state(exe, timeout=deadline - time.time())
+            if time.time() < deadline:
+                last_query = sc('query', name, timeout=deadline - time.time())
+            if last_host == 'absent' and 'FAILED 1060' in last_query:
+                break
+            time.sleep(max(0.0, min(1.0, deadline - time.time())))
+        gone = last_host == 'absent' and 'FAILED 1060' in last_query
+        check('the test service and its process are removed afterwards', gone, f"host: {last_host} | {last_query.strip()[:160]}")
 
     def memory_suggestions() -> None:
         title = 'wfs-e2e-suggest-' + uuid.uuid4().hex[:8]
@@ -338,4 +362,27 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         finally:
             stop([hung])
 
-    return [memory_overview, memory_processes, memory_services, memory_suggestions]
+    def memory_history() -> None:
+        # Real motion: a section slides up into place when it is shown (measured on the Overview, whose element tree
+        # is small enough to sample during the 260 ms slide).
+        ui('radio', Name='Processes section'); time.sleep(1.5)
+        out = ui('slide', Name='Memory overview', Value='Refresh Memory Map')
+        tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+        slid = len(tops) > 2 and tops[0] > tops[-1] + 2 and all(b <= a + 0.5 for a, b in zip(tops, tops[1:]))
+        check('a Memory Cleaner section slides into place when shown (animation)', slid, out.split()[:8])
+        ui('radio', Name='History section'); time.sleep(2)
+        recording = wait(lambda: bool(texts('^Recording every 30 seconds in the background')), timeout=20, step=1)
+        check('memory history records in the background from the start', recording, texts('^(Recording|On;|Off|History)')[:2])
+        listed = wait(lambda: len(rows()) > 0, timeout=40, step=2)
+        check('the History section lists the recorded programs with a chart', listed and bool(texts(': memory over ')), rows()[:2])
+        # G0: background jobs start no console, window or tool: the app has no child processes while it records.
+        script = ("$app = (Get-Process Winhance | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).Id; "
+                  "try { 'CHILDREN=' + @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ParentProcessId -eq $app }).Count } catch { 'ERROR' }")
+        try:
+            out = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
+        except (subprocess.TimeoutExpired, OSError):
+            out = 'ERROR'
+        check('background jobs run hidden: the app has started no console or tool process', out == 'CHILDREN=0', out)
+        shot('memory-history')
+
+    return [memory_overview, memory_processes, memory_services, memory_suggestions, memory_history]

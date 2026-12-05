@@ -481,6 +481,32 @@ internal static class MemoryNative
     /// <summary>KWAIT_REASON values of a suspended thread: Suspended (5) and WrSuspended (12). WrKernel (26) is not one.</summary>
     public static bool IsSuspendWait(int reason) => reason is 5 or 12;
 
+    public const int SystemPerformanceInformation = 2;
+
+    /// <summary>
+    /// Commit and kernel pool sizes from SYSTEM_PERFORMANCE_INFORMATION (pages): cheap, unlike GetPerformanceInfo, which
+    /// counts every handle in the system on each call. Offsets: available pages 44, committed 48, paged pool 112,
+    /// non-paged pool 116 (the layout is the same in 32-bit and 64-bit processes). Null when it cannot be read.
+    /// </summary>
+    public static (ulong CommittedPages, ulong PagedPoolPages, ulong NonPagedPoolPages)? ReadPerformance()
+    {
+        const int size = 1024;
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (NtQuerySystemInformation(SystemPerformanceInformation, buffer, size, out var length) != 0 || length < 120)
+            {
+                return null;
+            }
+
+            return ((uint)Marshal.ReadInt32(buffer, 48), (uint)Marshal.ReadInt32(buffer, 112), (uint)Marshal.ReadInt32(buffer, 116));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
     /// <summary>A Windows error as text, for NTSTATUS codes too.</summary>
     public static string StatusText(uint status)
     {

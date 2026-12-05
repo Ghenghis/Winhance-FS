@@ -70,7 +70,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<AdvancedToolsMenuViewModel>();
             services.AddSingleton<WimUtilViewModel>();
             services.AddSingleton<MemoryCleanerViewModel>(sp => new MemoryCleanerViewModel(
-                sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService>()));
+                sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService>())
+            {
+                History = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(),
+            });
             return services;
         }
 

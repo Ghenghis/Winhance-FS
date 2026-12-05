@@ -198,7 +198,8 @@ def main():
     check('search_file_contents names the kinds it knows', 'office, pdf' in r.get('hint', ''), r)
     r = c.tool('memory_status', top=5)
     check('memory_status reports memory, the top programs and suggestions',
-          r.get('memory', {}).get('total', '').endswith('GB') and len(r.get('topByMemory', [])) == 5 and 'suggestions' in r,
+          r.get('memory', {}).get('total', '').endswith('GB') and len(r.get('topByMemory', [])) == 5 and 'suggestions' in r
+          and 'leakSuspects' in r and 'history' in r,
           str(r)[:300])
     check('memory_status is read-only', tools['memory_status'].get('annotations', {}).get('readOnlyHint') is True, tools['memory_status'])
     r = c.tool('deleted_files', drive=r'C:\Users')
