@@ -377,10 +377,13 @@ public sealed class MemoryCleanerViewModelTests
     {
         var (vm, service, _) = Create();
         var busyWhileAsked = new List<bool>();
+        var competing = new List<Task<MemoryCleanResult?>>();
         var answer = false;
         vm.Confirm = (_, _) =>
         {
             busyWhileAsked.Add(vm.IsBusy);
+            // A clean started while the dialog is open (auto-clean, a click) must be turned away by the busy flag.
+            competing.Add(vm.CleanAsync(MemoryCleanerViewModel.QuickOperations, "Quick clean"));
             return answer;
         };
         service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(10, "frozen.exe", 400, hung: true) });
@@ -389,14 +392,40 @@ public sealed class MemoryCleanerViewModelTests
 
         await vm.EndAllNotRespondingCommand.ExecuteAsync(null);
         vm.IsBusy.Should().BeFalse("No releases it");
-        (await vm.CleanAsync(MemoryCleanerViewModel.QuickOperations, "Quick clean")).Should().BeNull("nothing ran, so nothing was cleaned here either");
 
         answer = true;
         await vm.EndAllNotRespondingCommand.ExecuteAsync(null);
         await vm.RestartExplorerCommand.ExecuteAsync(null);
         busyWhileAsked.Should().OnlyContain(b => b, "every confirmation is asked with the busy flag held");
         busyWhileAsked.Should().HaveCount(3);
+        (await Task.WhenAll(competing)).Should().OnlyContain(r => r == null);
+        service.Verify(s => s.CleanAsync(It.IsAny<IReadOnlyCollection<MemoryOperation>>(), It.IsAny<CancellationToken>()), Times.Never, "no clean ran while a confirmation was open");
         vm.IsBusy.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Apply_All_Tells_Retryable_Failures_From_Ones_That_Need_A_New_Scan()
+    {
+        var (vm, service, _) = Create();
+        service.Setup(s => s.GetProcessesAsync(It.IsAny<TimeSpan?>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { P(20, "w.exe", 80), P(21, "w.exe", 80), P(30, "x.exe", 300) });
+        service.Setup(s => s.GetServicesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ServiceEntry>());
+        service.Setup(s => s.Suggest(It.IsAny<MemorySnapshot>(), It.IsAny<IReadOnlyList<ProcessEntry>>(), It.IsAny<IReadOnlyList<ServiceEntry>>())).Returns(new[]
+        {
+            new MemorySuggestion(SuggestionKind.TrimGroup, "Trim all 2 copies of w.exe", "y", 160 * MB, new[] { 20, 21 }) { ProcessCreateTimes = new[] { 1020L, 0L } },
+            new MemorySuggestion(SuggestionKind.TrimIdle, "Trim x.exe", "z", 300 * MB, new[] { 30 }) { ProcessCreateTimes = new[] { 1030L } },
+        });
+        service.Setup(s => s.TrimProcess(20, 1020)).Returns(new ProcessActionResult(true, "ok", 70 * MB));
+        service.Setup(s => s.TrimProcess(30, 1030)).Returns(new ProcessActionResult(false, "access denied"));
+
+        await vm.FindWhatToCleanCommand.ExecuteAsync(null);
+        await vm.ApplyAllSuggestionsCommand.ExecuteAsync(null);
+        vm.Suggestions[0].NeedsRescan.Should().BeTrue("its only untrimmed process has no recorded identity");
+        vm.Suggestions[1].NeedsRescan.Should().BeFalse("its process can be tried again");
+        vm.StatusMessage.Should().Contain("(1 failed; they can be tried again)").And.Contain("(1 need Find What to Clean again)");
+
+        await vm.ApplyAllSuggestionsCommand.ExecuteAsync(null); // only the retryable one runs again
+        service.Verify(s => s.TrimProcess(20, 1020), Times.Once);
+        service.Verify(s => s.TrimProcess(30, 1030), Times.Exactly(2));
     }
 
     [Fact]

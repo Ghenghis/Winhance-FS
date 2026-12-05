@@ -52,15 +52,22 @@ def stop(procs: List[subprocess.Popen]) -> None:
             p.kill()
 
 
-def host_running(exe: str) -> bool:
-    """Whether a process runs the sweep's uniquely named copy of PING (its service's host)."""
+def host_state(exe: str, timeout: float = TIMEOUT) -> str:
+    """'running', 'absent' or 'unknown' (the query failed or timed out) for the sweep's copy of PING (its service's
+    host). Unknown is never taken as either answer."""
     literal = exe.replace("'", "''")
-    script = f"@(Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -eq '{literal}' }}).Count"
+    script = (f"try {{ $n = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {{ $_.ExecutablePath -eq '{literal}' }}).Count; "
+              "'COUNT=' + $n } catch { 'ERROR' }")
     try:
-        out = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip()
-        return out.isdigit() and int(out) > 0
-    except subprocess.TimeoutExpired:
-        return True  # unknown: treated as still running, so cleanup is not reported as complete
+        result = subprocess.run([POWERSHELL, '-NoProfile', '-Command', script], capture_output=True, text=True, timeout=max(1.0, timeout))
+    except (subprocess.TimeoutExpired, OSError):  # timed out, or PowerShell could not be started
+        return 'unknown'
+    out = result.stdout.strip()
+    # Only a successful run that printed exactly one count is an answer; anything else (CIM error, PowerShell failure,
+    # stray output) is unknown, never "absent".
+    if result.returncode != 0 or not out.startswith('COUNT=') or not out[6:].isdigit():
+        return 'unknown'
+    return 'running' if int(out[6:]) > 0 else 'absent'
 
 
 def end_test_service_host(exe: str) -> None:
@@ -95,9 +102,9 @@ def end_test_service_host(exe: str) -> None:
             k32.CloseHandle(h)
 
 
-def sc(*args: str) -> str:
+def sc(*args: str, timeout: float = TIMEOUT) -> str:
     try:
-        return subprocess.run([SC, *args], capture_output=True, text=True, timeout=TIMEOUT).stdout
+        return subprocess.run([SC, *args], capture_output=True, text=True, timeout=max(1.0, timeout)).stdout
     except subprocess.TimeoutExpired:
         return ''
 
@@ -123,10 +130,18 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         return [t for t in ui('texts', Value=pattern).splitlines() if t.strip()]
 
     def combo(name: str, value: str) -> str:
-        for line in ui('combos').splitlines():
-            if f'] {name} =' in line:
-                return ui('combo', Index=int(line[1:line.index(']')]), Value=value)
-        return f'NO COMBO {name}'
+        """Selects a value in the named combo box, then reads it back (and tries again) before anything relies on it."""
+        out = f'NO COMBO {name}'
+        for _ in range(3):
+            lines = [l for l in ui('combos').splitlines() if f'] {name} =' in l]
+            if not lines:
+                return out
+            if lines[0].endswith(f'= {value}'):
+                return f'combo {name} = {value}'
+            out = ui('combo', Index=int(lines[0][1:lines[0].index(']')]), Value=value)
+            time.sleep(0.5)
+        lines = [l for l in ui('combos').splitlines() if f'] {name} =' in l]
+        return f'combo {name} = {value}' if lines and lines[0].endswith(f'= {value}') else f'COMBO {name} NOT SET: {lines[:1]}'
 
     def rows() -> List[str]:
         return [r for r in ui('rows', Index=0).splitlines() if r.strip()]
@@ -225,12 +240,14 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         sc('create', name, 'binPath=', f'"{exe}" -n 300 127.0.0.1', 'start=', 'demand')  # program path quoted
         starter = None
         try:
-            starter = subprocess.Popen([SC, 'start', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             ui('radio', Name='Services section'); time.sleep(2)
             wait(lambda: len(rows()) > 0, timeout=30, step=1)
             summary = texts(r'^\d+ of \d+ services; \d+ running')
             running = int(summary[0].split(';')[1].split()[0]) if summary else 0
             check('the service list shows the running services', running > 40, summary)
+            # Started only now: Windows' service manager gives up on a service that does not start within 30 seconds,
+            # and the steps below must happen while it is still starting.
+            starter = subprocess.Popen([SC, 'start', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             combo('Service filter', 'Starting or stopping')
             ui('btnname', Value='Refresh')
             wait(lambda: any(name in r for r in rows()), timeout=20, step=1)
@@ -246,7 +263,7 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             result = (texts('^Force stop: ') or [''])[0]  # the status line, not the button label
             state = sc('query', name)
             check('Force Stop leaves a service that never ran alone and says why',
-                  done and 'cannot be tied to the service' in result and 'START_PENDING' in state and host_running(exe),
+                  done and 'cannot be tied to the service' in result and 'START_PENDING' in state and host_state(exe) == 'running',
                   result[:200] + ' | ' + state.replace('\n', ' ')[:120])
             combo('Service filter', 'Running')
         finally:
@@ -257,9 +274,19 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             finally:
                 sc('delete', name)
                 # Cleanup is confirmed, not assumed: the host has exited and the service is gone, within a deadline.
-                gone = wait(lambda: not host_running(exe) and 'FAILED 1060' in sc('query', name), timeout=30, step=1)
+                # Every probe gets only the time left of 30 seconds; the last answers are what is reported.
+                deadline = time.time() + 30
+                last_host, last_query = 'unknown', ''
+                while time.time() < deadline:
+                    last_host = host_state(exe, timeout=deadline - time.time())
+                    if time.time() < deadline:
+                        last_query = sc('query', name, timeout=deadline - time.time())
+                    if last_host == 'absent' and 'FAILED 1060' in last_query:
+                        break
+                    time.sleep(max(0.0, min(1.0, deadline - time.time())))
+                gone = last_host == 'absent' and 'FAILED 1060' in last_query
                 check('the test service and its process are removed afterwards', gone,
-                      f"host running: {host_running(exe)} | {sc('query', name).strip()[:160]}")
+                      f"host: {last_host} | {last_query.strip()[:160]}")
                 shutil.rmtree(folder, ignore_errors=True)
 
     def memory_suggestions() -> None:
