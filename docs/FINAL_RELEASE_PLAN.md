@@ -61,6 +61,36 @@ affect, and be thorough only where a feature can lose data or end something (mar
 30. **Watch-folder rules and folder compare / one-way sync** (services exist; give them a UI). **risk**
 31. **Search by meaning** (optional, on-device model): "rental contract" finds "tenancy agreement".
 
+## Phase G: Memory Autopilot (planned, not started; owner asked for plan only on 2026-12-05)
+
+The Memory Cleaner becomes an autopilot: it watches the PC, knows what each process and service is, and acts on
+rules the user can see and undo. Aim at real gains (leaks, background load, unused services), not at a bigger
+"free RAM" number: the standby cache is reusable memory. Every milestone here is **risk**.
+
+G1. **Catalog research**: which sources may be shipped and how good they are: Microsoft's per-service guidance,
+    WinUtil and Sophia Script service presets (open source), the Black Viper lists, publisher and description from
+    program files. Done when a design note lists each source, its license and coverage. No authoritative online
+    database of memory leaks is known; the app measures them itself (G3).
+G2. **Knowledge base** shipped with the app and updatable: per process and service, what it is, who makes it,
+    whether it is safe to end or stop, what breaks, how to undo it.
+G3. **Leak detection by measurement**: memory, handles and threads per process over time; flag steady growth;
+    watch the kernel memory pools for driver leaks.
+G4. **Rules that act automatically**: trim, restart, Efficiency mode or a memory cap per program, by condition.
+    Every rule starts watch-only and shows what it would have done; critical processes stay off limits; every
+    action is logged with undo where one exists.
+G5. **Service optimizer**: services idle for weeks, explained from the knowledge base; "start only when needed"
+    instead of disabled; restore point first; one click to put everything back.
+G6. **Foreground and background balancing**: lower CPU, disk and memory priority for background programs while a
+    game or heavy app is in front; restored afterwards; each decision explained.
+G7. **GPU memory**: VRAM per program, programs holding VRAM while minimized, offer to close or restart them or to
+    restart the graphics driver (Windows does not let one program purge another's VRAM).
+G8. **Startup control with measured impact**: seconds and memory each startup item cost on the last boot, and
+    whether it was used.
+G9. **Validation report after every automatic action**: what was done, what it returned five minutes later,
+    whether the program came back.
+
+Order: G1, G2, G3, G4 (the autopilot, each needs the one before), then G5 and G6, then G7 to G9.
+
 ## Phase E: release engineering
 
 32. **Code signing** for the app, the MCP server and the engine DLL (needs a certificate: owner decision).
