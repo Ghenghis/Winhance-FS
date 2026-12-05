@@ -313,6 +313,8 @@ namespace Winhance.WPF.Features.FileManager.Controls
 
             Canvas.SetLeft(border, bounds.X);
             Canvas.SetTop(border, bounds.Y);
+            // Boxes appear one after another, largest first (skipped when Windows' animations are off).
+            Motion.FadeIn(border, TimeSpan.FromMilliseconds(Math.Min(TreeMapCanvas.Children.Count * 18, 600)));
             TreeMapCanvas.Children.Add(border);
         }
 

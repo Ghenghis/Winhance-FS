@@ -50,7 +50,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public string FilesText => $"{Files:N0} file{(Files == 1 ? string.Empty : "s")}";
 
         /// <summary>Gets what a screen reader and the tooltip say.</summary>
-        public string Tip => $"{Title}: {SizeText} ({PercentText}), {FilesText} on {Drive.Path}";
+        public string Tip => $"{Title}: {SizeText} ({PercentText})"
+            + (Files > 0 ? $", {FilesText}" : string.Empty)
+            + (Drive.Path.Length > 0 ? $" on {Drive.Path}" : string.Empty);
 
         public override string ToString() => Tip;
     }

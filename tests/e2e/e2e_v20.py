@@ -221,11 +221,20 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 check('clicking a kind lists that kind\'s file types', any(t.startswith(kind + ' on ') for t in title), title[:3])
                 only = rows('File types')
                 check('the list then holds only that kind', len(only) > 0 and all(kind in r for r in only[:20]), only[:3])
+            # Real motion: right after Refresh the drive bar is drawn narrower and grows to full width.
+            out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Kinds of file on ')
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            drawn = [w for w, _ in samples if w > 0]
+            # Growing: once the bar is there, some samples are part-width before it reaches full width and stays.
+            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            grew = len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn)
+            check('the drive bar grows in when it is drawn (animation)', grew, samples[:14])
         shot('drive-atlas')
         ui('radio', Name='Space map'); time.sleep(1)
-        coloured = wait(lambda: ui('names', Value='').count('%') > 0 and any(
-            n.endswith('%') or '%' in n for n in ui('names', Value='').splitlines() if ' on ' in n), timeout=60, step=2)
-        legend = [n for n in ui('names', Value='').splitlines() if ' on ' in n and '%' in n]
+        def legend_names():
+            return [n for n in ui('names', Value='').splitlines() if n.endswith('%)') and ': ' in n]
+        coloured = wait(lambda: len(legend_names()) > 0, timeout=60, step=2)
+        legend = legend_names()
         check('the space map is coloured by kind and shows what the colours mean', coloured, legend[:4])
         shot('space-map-kinds')
         ui('radio', Name='Analyze drive'); time.sleep(0.5)

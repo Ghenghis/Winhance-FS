@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Animation;
 
 namespace Winhance.WPF.Features.FileManager.Controls
 {
@@ -15,6 +16,19 @@ namespace Winhance.WPF.Features.FileManager.Controls
             typeof(double),
             typeof(ProportionPanel),
             new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsParentMeasure | FrameworkPropertyMetadataOptions.AffectsParentArrange));
+
+        /// <summary>How much of the bar is drawn, 0 to 1: animated from 0 when the segments change, so the bar grows in.</summary>
+        public static readonly DependencyProperty RevealProperty = DependencyProperty.Register(
+            nameof(Reveal),
+            typeof(double),
+            typeof(ProportionPanel),
+            new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsArrange));
+
+        public double Reveal
+        {
+            get => (double)GetValue(RevealProperty);
+            set => SetValue(RevealProperty, value);
+        }
 
         public static double GetWeight(DependencyObject element) => (double)element.GetValue(WeightProperty);
 
@@ -58,9 +72,15 @@ namespace Winhance.WPF.Features.FileManager.Controls
             return new Size(width, double.IsInfinity(availableSize.Height) ? height : Math.Min(height, availableSize.Height));
         }
 
+        protected override void OnVisualChildrenChanged(DependencyObject visualAdded, DependencyObject visualRemoved)
+        {
+            base.OnVisualChildrenChanged(visualAdded, visualRemoved);
+            Motion.Grow(this, RevealProperty);
+        }
+
         protected override Size ArrangeOverride(Size finalSize)
         {
-            var widths = Widths(Weights(), finalSize.Width);
+            var widths = Widths(Weights(), finalSize.Width * Math.Clamp(Reveal, 0, 1));
             var x = 0d;
             for (var i = 0; i < InternalChildren.Count; i++)
             {

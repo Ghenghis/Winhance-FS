@@ -151,7 +151,7 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | C12 | Notifications that matter only: index built, clean finished, recovery done; never for routine updates | A setting per notification kind |
 | C13 | Consistent lists: same columns, sorting, multi-select, right-click menu and copy-path across Search, Inside files, Activity, Deleted Files, Duplicates | One shared list behaviour |
 | C14 | Performance of the UI: no freeze over 100 ms on the UI thread in any sweep; lists virtualized | Measured in S1 with a watchdog |
-| C15 | Owner, 2026-12-05: modern, colourful and animated everywhere: gradient progress bars with motion, bars and charts that grow in, boxes that fade in, smooth section changes, live meters; animations respect the Windows "show animations" setting | Every long action shows a moving coloured progress bar; with animations off in Windows nothing moves |
+| C15 | **Started 2026-12-05:** every progress bar in the app has a rounded track, a cyan-to-pink gradient fill with a moving light sweep and a flowing bar for unknown progress; drive bars grow in, space-map boxes fade in one after another; all off when Windows animations are off. UI check measures the grow-in. Still to do: smooth value changes, section transitions, live meters, the rest of the screens. Owner, 2026-12-05: modern, colourful and animated everywhere: gradient progress bars with motion, bars and charts that grow in, boxes that fade in, smooth section changes, live meters; animations respect the Windows "show animations" setting | Every long action shows a moving coloured progress bar; with animations off in Windows nothing moves |
 
 ## Phase D: fill gaps in the 2.0 features
 

@@ -199,5 +199,10 @@ WPF edits, please pull before editing these files:
 - `Common/Extensions/DI/FileManagerServicesExtensions.cs`: `ContentAutoUpdater` hosted service (content index
   updates itself).
 
+### 2026-12-05: motion (Claude Code, user-authorized)
+- New `Features/Common/Resources/Styles/MotionStyles.xaml` (implicit ProgressBar style), merged in `App.xaml`;
+  `StandardProgressBar` is now BasedOn it. New `FileManager/Controls/Motion.cs` (grow-in, fade-in, respects
+  `SystemParameters.ClientAreaAnimation`); `ProportionPanel.Reveal`; treemap boxes fade in.
+
 ### Previous Messages:
 [Keep older messages below for reference]
