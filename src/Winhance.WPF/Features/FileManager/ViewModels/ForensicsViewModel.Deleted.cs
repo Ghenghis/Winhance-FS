@@ -185,8 +185,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 StatusMessage = scan.Total == 0
                     ? $"No deleted files{(DeletedQuery.Length > 0 ? $" matching \"{DeletedQuery.Trim()}\"" : string.Empty)} are left in the file table of {scan.Drive}."
                     : $"{scan.Total:N0} deleted file(s){(scan.Truncated ? $", newest {scan.Files.Count:N0} shown" : string.Empty)}: " +
-                      $"{recoverable:N0} recoverable, {scan.Files.Count(f => f.Verdict == DeletedFileVerdict.Partial):N0} partly, " +
-                      $"{erased:N0} erased by the drive. Tick files and click Recover To...";
+                      $"{recoverable:N0} recoverable, {scan.Files.Count(f => f.Verdict == DeletedFileVerdict.Partial):N0} partly. " +
+                      (erased > 0 ? $"{erased:N0} erased by the drive. " : string.Empty) + "Tick files and click Recover To...";
                 DeletedNote = erased > 0 && erased * 2 >= scan.Files.Count
                     ? $"Most files here were erased by the drive after deletion (TRIM, normal on SSDs). {DeletedIntro}"
                     : DeletedIntro;

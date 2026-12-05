@@ -205,7 +205,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var size = chosen.Sum(i => i.Candidate.Size);
-            if (!Confirm($"Send {chosen.Count} item(s), {FileItemViewModel.FormatBytes(size)}, to the Recycle Bin?\n\nYou can restore them with Undo (Ctrl+Z) in the File Browser, or from the Recycle Bin."))
+            var names = string.Join("\n", chosen.Take(8).Select(i => "  " + i.Candidate.Path)) + (chosen.Count > 8 ? $"\n  and {chosen.Count - 8} more" : string.Empty);
+            if (!Confirm($"Send {chosen.Count} item(s), {FileItemViewModel.FormatBytes(size)}, to the Recycle Bin?\n\n{names}\n\nYou can restore them with Undo (Ctrl+Z) in the File Browser, or from the Recycle Bin."))
             {
                 Status = "Nothing was removed.";
                 return;

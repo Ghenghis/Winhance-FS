@@ -30,6 +30,7 @@
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ForensicsService*.cs" Link="Linked\%(Filename)%(Extension)" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DuplicateFinderService.cs" Link="Linked\DuplicateFinderService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\FileIdentity.cs" Link="Linked\FileIdentity.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\RecycleBinInfo.cs" Link="Linked\RecycleBinInfo.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DeletedFileService.cs" Link="Linked\DeletedFileService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ContentSearchService.cs" Link="Linked\ContentSearchService.cs" />
     <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryCleanerService.cs" Link="Linked\IMemoryCleanerService.cs" />

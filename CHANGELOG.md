@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use).
 
+### Safety (2026-12-05)
+- Deleting on a network or removable drive is no longer called "to the Recycle Bin": those drives have none and
+  Windows deletes there for good. The File Browser asks for a permanent delete by name; Cleanup, Space Map and
+  Duplicate Finder keep the files and say why.
+- Delete questions name what they delete (File Browser, Cleanup, Duplicate Finder).
+- WIM Util: the questions before deleting `install.wim` / `install.esd` showed a placeholder instead of text;
+  converting now says that the source image is deleted; extracting an ISO asks before it empties a working folder
+  that has files in it.
+- Search inside files: stopping a build or a search can no longer be lost when it comes early, and a file that
+  crashes a reader fails only that file. The readers are tested nightly with damaged files.
+- All actions that delete, overwrite or end something are listed in `docs/DESTRUCTIVE_ACTIONS.md`.
+- Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
+
 ### Added
 - **Deleted files** (Forensics → Deleted Files): files deleted for good whose entries are still in an NTFS
   drive's file table, newest first, with the folder they were in (rebuilt through deleted folders too), size,

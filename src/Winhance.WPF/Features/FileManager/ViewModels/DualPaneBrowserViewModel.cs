@@ -1185,6 +1185,58 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             await RefreshAsync();
         }
 
+        /// <summary>The delete question: what goes to the Recycle Bin and what is deleted for good, by name.</summary>
+        internal static string DeleteQuestion(IReadOnlyList<string> recyclable, IReadOnlyList<string> permanent)
+        {
+            static string Names(IReadOnlyList<string> names) =>
+                names.Count == 1
+                    ? $"\"{names[0]}\""
+                    : $"{names.Count} items ({string.Join(", ", names.Take(5))}{(names.Count > 5 ? $", and {names.Count - 5} more" : string.Empty)})";
+
+            if (permanent.Count == 0)
+            {
+                return $"Delete {Names(recyclable)}?\n\n{(recyclable.Count == 1 ? "It goes" : "They go")} to the Recycle Bin. Ctrl+Z restores {(recyclable.Count == 1 ? "it" : "them")}.";
+            }
+
+            var text = $"Permanently delete {Names(permanent)}?\n\nThis drive has no Recycle Bin (network and removable drives do not). This cannot be undone.";
+            return recyclable.Count == 0
+                ? text
+                : text + $"\n\nAlso delete {Names(recyclable)} to the Recycle Bin.";
+        }
+
+        /// <summary>Deletes items for good (asked for by name first). Returns how many were deleted.</summary>
+        internal static int DeletePermanently(IReadOnlyList<string> paths, List<string> errors)
+        {
+            var removed = 0;
+            foreach (var path in paths)
+            {
+                try
+                {
+                    if (Directory.Exists(path))
+                    {
+                        Directory.Delete(path, recursive: true);
+                    }
+                    else if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                    }
+                    else
+                    {
+                        errors.Add($"{Path.GetFileName(path)}: it no longer exists");
+                        continue;
+                    }
+
+                    removed++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    errors.Add($"{Path.GetFileName(path)}: {ex.Message}");
+                }
+            }
+
+            return removed;
+        }
+
         /// <summary>
         /// Delete selected items (to recycle bin).
         /// </summary>
@@ -1208,11 +1260,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
+            // Network and removable drives have no Recycle Bin: a delete there is permanent and is asked as one.
+            var permanent = itemsToDelete.Where(i => !Winhance.Infrastructure.Features.FileManager.Services.RecycleBinInfo.Available(i.FullPath)).ToList();
+            var recyclable = itemsToDelete.Except(permanent).ToList();
             var result = MessageBox.Show(
-                $"Delete {itemsToDelete.Count} item(s)?\n\nThis will move them to the Recycle Bin.",
-                "Confirm Delete",
+                DeleteQuestion(recyclable.Select(i => i.Name).ToList(), permanent.Select(i => i.Name).ToList()),
+                permanent.Count > 0 ? "Confirm Permanent Delete" : "Confirm Delete",
                 MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
+                permanent.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question,
+                permanent.Count > 0 ? MessageBoxResult.No : MessageBoxResult.Yes);
 
             if (result != MessageBoxResult.Yes)
             {
@@ -1224,15 +1280,33 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             try
             {
-                var recycled = await TransferEngine.RecycleAsync(itemsToDelete.Select(i => i.FullPath).ToList());
-                if (recycled.Undo != null)
+                var errors = new List<string>();
+                var recycledCount = 0;
+                if (recyclable.Count > 0)
                 {
-                    RecordUndo(recycled.Undo);
+                    var recycled = await TransferEngine.RecycleAsync(recyclable.Select(i => i.FullPath).ToList());
+                    if (recycled.Undo != null)
+                    {
+                        RecordUndo(recycled.Undo);
+                    }
+
+                    recycledCount = recycled.Recycled.Count;
+                    errors.AddRange(recycled.Errors);
                 }
 
-                StatusMessage = recycled.Errors.Count == 0
-                    ? $"Deleted {recycled.Recycled.Count} item(s) to the Recycle Bin. Ctrl+Z restores them"
-                    : $"Deleted {recycled.Recycled.Count} item(s); {recycled.Errors.Count} not deleted: {string.Join("; ", recycled.Errors.Take(3))}";
+                var removed = 0;
+                if (permanent.Count > 0)
+                {
+                    var paths = permanent.Select(i => i.FullPath).ToList();
+                    removed = await Task.Run(() => DeletePermanently(paths, errors));
+                }
+
+                var done = (recycledCount > 0 ? $"Deleted {recycledCount} item(s) to the Recycle Bin. Ctrl+Z restores them" : string.Empty)
+                    + (recycledCount > 0 && removed > 0 ? ". " : string.Empty)
+                    + (removed > 0 ? $"Deleted {removed} item(s) permanently (no Recycle Bin on that drive)" : string.Empty);
+                StatusMessage = errors.Count == 0
+                    ? done
+                    : $"{(done.Length > 0 ? done + ". " : string.Empty)}{errors.Count} not deleted: {string.Join("; ", errors.Take(3))}";
                 await RefreshAsync();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

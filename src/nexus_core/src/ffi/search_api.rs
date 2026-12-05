@@ -71,7 +71,7 @@ fn info(index: &NameIndex) -> Value {
 /// Engine version, e.g. `{"ok":true,"version":"1.5.0"}`.
 #[no_mangle]
 pub extern "C" fn nexus_engine_version() -> *mut c_char {
-    reply(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "format": "WFSIDX01" }))
+    reply(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "format": "WFSIDX02" }))
 }
 
 #[derive(Deserialize)]

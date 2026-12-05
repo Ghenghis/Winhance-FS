@@ -897,6 +897,14 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                             continue;
                         }
 
+                        if (useRecycleBin && !RecycleBinInfo.Available(file.Path))
+                        {
+                            // The shell would delete it for good there, without asking.
+                            result.SkippedCount++;
+                            result.Errors.Add($"Skipped {file.Path}: {RecycleBinInfo.NoRecycleBinMessage}.");
+                            continue;
+                        }
+
                         if (useRecycleBin)
                         {
                             Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(

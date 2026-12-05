@@ -169,7 +169,7 @@ public sealed class DeletedFilesTests
         vm.DeletedItems.Select(r => r.VerdictText).Should().Equal("Recoverable", "Erased by the drive", "Partly recoverable");
         vm.DeletedItems[1].Detail.Should().Contain("TRIM");
         vm.Summary.Should().Be("3 deleted files · 1 recoverable");
-        vm.StatusMessage.Should().Contain("1 recoverable, 1 partly, 1 erased");
+        vm.StatusMessage.Should().Contain("1 recoverable, 1 partly. 1 erased by the drive.");
         vm.DeletedNote.Should().Be(ForensicsViewModel.DeletedIntro);
     }
 

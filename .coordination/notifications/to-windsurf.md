@@ -180,5 +180,15 @@ WPF edits, please pull before editing these files:
 - Search tab: `LiveSummary` line (`FastSearchViewModel.cs`, `FastSearchView.xaml`).
 - `Winhance.WPF.csproj` exposes internals to `Winhance.Tests`.
 
+### 2026-12-05: destructive-action audit (Claude Code, user-authorized edits in WPF)
+- `DualPaneBrowserViewModel.cs`: `DeleteAsync` names the items, and asks for a permanent delete on drives without
+  a Recycle Bin (`DeleteQuestion`, `DeletePermanently`, uses `RecycleBinInfo.Available`).
+- `CleanupViewModel.cs`, `DuplicateFinderViewModel.cs`: the confirmation lists the first eight paths.
+- `ForensicsViewModel.Deleted.cs`: the scan status mentions erased files only when there are some.
+- `WIMUtilViewModel.cs`: `StartIsoExtraction` asks before emptying a working folder that has files.
+- `Localization/en.json`: new keys `Dialog_DeleteWim`, `Dialog_DeleteEsd`, `Dialog_ReplaceWorkingFolder`,
+  `WIMUtil_Msg_DeleteWimConfirm`, `WIMUtil_Msg_DeleteEsdConfirm`, `WIMUtil_Msg_ReplaceWorkingFolderConfirm`;
+  the two `WIMUtil_Msg_ConvertConfirm_*` texts say the source image is deleted. Other languages fall back to English.
+
 ### Previous Messages:
 [Keep older messages below for reference]
