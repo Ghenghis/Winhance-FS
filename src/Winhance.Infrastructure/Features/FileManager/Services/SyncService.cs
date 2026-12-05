@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -278,7 +279,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 };
 
                 var json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(_configPath, json);
+                await SettingsFile.SaveAsync(_configPath, json);
             }
             catch (Exception ex)
             {
@@ -293,8 +294,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 if (File.Exists(_configPath))
                 {
-                    var json = await File.ReadAllTextAsync(_configPath);
-                    var config = JsonSerializer.Deserialize<SyncConfiguration>(json);
+                    var config = SettingsFile.Load(_configPath, j => JsonSerializer.Deserialize<SyncConfiguration>(j), null);
 
                     if (config != null)
                     {

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -317,7 +318,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
                 var filePath = Path.Combine(_sessionsPath, $"{name}.json");
                 var json = JsonSerializer.Serialize(session, new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(filePath, json);
+                await SettingsFile.SaveAsync(filePath, json);
 
                 _logService.Log(LogLevel.Info, $"Saved session '{name}' with {Tabs.Count} tabs");
             }
@@ -343,8 +344,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     return false;
                 }
 
-                var json = await File.ReadAllTextAsync(filePath);
-                var session = JsonSerializer.Deserialize<TabSession>(json);
+                var session = SettingsFile.Load(filePath, j => JsonSerializer.Deserialize<TabSession>(j), _logService);
 
                 if (session == null)
                 {

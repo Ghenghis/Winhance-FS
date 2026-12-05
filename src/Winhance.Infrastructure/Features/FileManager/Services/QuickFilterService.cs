@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Core.Features.FileManager.Models;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -551,8 +552,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 if (File.Exists(_presetPath))
                 {
-                    var json = File.ReadAllText(_presetPath);
-                    var loaded = JsonSerializer.Deserialize<List<FilterPreset>>(json);
+                    var loaded = SettingsFile.Load(_presetPath, j => JsonSerializer.Deserialize<List<FilterPreset>>(j), null);
                     if (loaded != null)
                     {
                         lock (_lock)
@@ -584,7 +584,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 }
 
                 var json = JsonSerializer.Serialize(presetsToSave, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_presetPath, json);
+                SettingsFile.Save(_presetPath, json);
             }
             catch
             {
@@ -598,8 +598,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 if (File.Exists(_historyPath))
                 {
-                    var json = File.ReadAllText(_historyPath);
-                    var loaded = JsonSerializer.Deserialize<List<string>>(json);
+                    var loaded = SettingsFile.Load(_historyPath, j => JsonSerializer.Deserialize<List<string>>(j), null);
                     if (loaded != null)
                     {
                         lock (_lock)
@@ -631,7 +630,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 }
 
                 var json = JsonSerializer.Serialize(historyToSave, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_historyPath, json);
+                SettingsFile.Save(_historyPath, json);
             }
             catch
             {

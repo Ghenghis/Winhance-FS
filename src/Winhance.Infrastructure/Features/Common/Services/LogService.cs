@@ -30,6 +30,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
         public LogService(LogConfiguration? config = null)
         {
             _config = config ?? new LogConfiguration();
+            SettingsFile.FallbackLog ??= this; // damaged settings files are logged here (plan B13)
             _logQueue = new ConcurrentQueue<LogEntry>();
             _writeSemaphore = new SemaphoreSlim(1, 1);
             

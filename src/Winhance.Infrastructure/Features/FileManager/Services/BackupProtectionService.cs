@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -562,8 +563,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 if (File.Exists(_sessionIndexPath))
                 {
-                    var json = File.ReadAllText(_sessionIndexPath);
-                    var sessions = JsonSerializer.Deserialize<List<BackupSession>>(json);
+                    var sessions = SettingsFile.Load(_sessionIndexPath, j => JsonSerializer.Deserialize<List<BackupSession>>(j), _logService);
                     if (sessions != null)
                     {
                         foreach (var session in sessions)
@@ -587,7 +587,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 var json = JsonSerializer.Serialize(
                     _activeSessions.Values.ToList(),
                     new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(_sessionIndexPath, json, cancellationToken).ConfigureAwait(false);
+                await SettingsFile.SaveAsync(_sessionIndexPath, json, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

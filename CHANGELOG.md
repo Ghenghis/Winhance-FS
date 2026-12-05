@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Settings files that survive a power cut**: settings and state files are saved in one step, with the
+  previous copy kept as `.bak`. A damaged file no longer resets your settings: it is moved to `.damaged`
+  and the last good copy is used, silently (a line in the log).
 - **Search index self-check**: shortly after start the saved file-name index and the search-inside-files index
   are checked (a checksum now ends every saved file), half-written files from an interrupted save are removed,
   and a damaged index is set aside and built again in the background from the folders it named, with no window

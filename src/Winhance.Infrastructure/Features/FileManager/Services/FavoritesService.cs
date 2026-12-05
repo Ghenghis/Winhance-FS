@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -283,7 +284,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 };
 
                 var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(_favoritesPath, json);
+                await SettingsFile.SaveAsync(_favoritesPath, json);
 
                 _logService.Log(LogLevel.Debug, $"Saved {Favorites.Count} favorites");
             }
@@ -304,8 +305,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     return;
                 }
 
-                var json = await File.ReadAllTextAsync(_favoritesPath);
-                var data = JsonSerializer.Deserialize<FavoritesData>(json);
+                var data = SettingsFile.Load(_favoritesPath, j => JsonSerializer.Deserialize<FavoritesData>(j), _logService);
 
                 if (data?.Favorites != null)
                 {
@@ -442,7 +442,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 };
 
                 var json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(_historyPath, json);
+                await SettingsFile.SaveAsync(_historyPath, json);
             }
             catch (Exception ex)
             {
@@ -459,8 +459,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     return;
                 }
 
-                var json = await File.ReadAllTextAsync(_historyPath);
-                var data = JsonSerializer.Deserialize<HistoryData>(json);
+                var data = SettingsFile.Load(_historyPath, j => JsonSerializer.Deserialize<HistoryData>(j), _logService);
 
                 if (data?.Visits != null)
                 {

@@ -6,6 +6,7 @@ using System.Text.Json;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -146,7 +147,7 @@ public sealed class SavedSearchStore : ISavedSearchStore
         {
             if (File.Exists(_path))
             {
-                var stored = JsonSerializer.Deserialize<List<SavedSearch>>(File.ReadAllText(_path), Json) ?? new List<SavedSearch>();
+                var stored = SettingsFile.Load(_path, j => JsonSerializer.Deserialize<List<SavedSearch>>(j, Json), _log) ?? new List<SavedSearch>();
                 foreach (var search in stored.Where(s => s != null && !string.IsNullOrWhiteSpace(s.Query) && s.Query.Length <= MaxQueryLength))
                 {
                     if (loaded.Count < MaxSearches && !loaded.Any(s => Key(s.Query) == Key(search.Query)))
@@ -162,11 +163,6 @@ public sealed class SavedSearchStore : ISavedSearchStore
             _readFailed = true;
             return loaded; // not cached: tried again next time
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException)
-        {
-            // Damaged contents: start over (the damaged file is replaced by the next change).
-            _log?.Log(LogLevel.Warning, $"Saved searches in {_path} are damaged and were ignored: {ex.Message}");
-        }
 
         _readFailed = false;
         _searches = loaded;
@@ -177,10 +173,7 @@ public sealed class SavedSearchStore : ISavedSearchStore
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var temp = _path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(list, Json));
-            File.Move(temp, _path, overwrite: true);
+            SettingsFile.Save(_path, JsonSerializer.Serialize(list, Json));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

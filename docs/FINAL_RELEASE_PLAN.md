@@ -36,7 +36,7 @@ Automatic features, and the release each one lands in. "Auto" items are on by de
 | Z1 | **Done 2026-12-05.** Search inside files stays current: saved documents are findable within a minute, no Build click (B7) | Windows Search indexes slowly, skips many folders and formats, and gives no reason when a file is missing | 2.0.0 |
 | Z2 | **Done 2026-12-05.** Drive Atlas is always ready: kinds and types of every drive from the live index, no scan (H1, H2) | Storage settings rescans for minutes and shows a few fixed categories | 2.0.0 |
 | Z3 | Memory history and leak detection run by themselves (G3, G4) | Task Manager shows now, never "this has grown for six hours" | 2.0.0 |
-| Z4 | **Done 2026-12-05 for both search indexes** (`SearchIndexGuard`: file names, then search inside files; settings files still open, B13). Index files check and repair themselves at start (B8, B13) | Windows Search rebuilds silently for hours when its catalog breaks, and says nothing | 2.0.0 |
+| Z4 | **Done 2026-12-05** for both search indexes (`SearchIndexGuard`) and for settings files (`SettingsFile`, B13). Index files check and repair themselves at start (B8, B13) | Windows Search rebuilds silently for hours when its catalog breaks, and says nothing | 2.0.0 |
 | Z5 | Space watch: a quiet note when a folder grows fast or a drive will fill within days, naming the files (H11, H7) | Windows warns only when the drive is already full | 2.1.0 |
 | Z6 | Duplicate watch: new downloads that are byte-for-byte copies of files already on the PC are listed, never removed | Nothing | 2.1.0 |
 | Z7 | Offline drive catalog: a USB disk is catalogued when plugged in and stays searchable after it is unplugged (H5) | Nothing | 2.1.0 |
@@ -130,7 +130,7 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | B10 | Not-Administrator experience: every feature that needs elevation says so and offers "Restart as Administrator" | No feature fails silently or with a raw error |
 | B11 | Unhandled errors: one dialog, a saved log bundle (no file contents), the app keeps running where it can | Killing the engine DLL call is survived |
 | B12 | Long paths (over 260), names with emoji or trailing dots, case-sensitive folders, junction loops, network and cloud folders, drives removed mid-operation | Each case has a test and a defined behaviour |
-| B13 | Settings and state files: schema version, tolerant loading, reset to defaults, backup before migration | A damaged settings file never stops the app from starting |
+| B13 | **Done 2026-12-05 (safe saving and tolerant loading):** `SettingsFile` saves through a flushed temporary file and replaces in one step, keeping the previous copy as `.bak`; a damaged file (empty, cut off, zeros, not parseable) is moved to `.damaged` and the last good copy restored, otherwise defaults; a locked file is not called damaged; a deleted file is not brought back. Used by preferences, configuration, theme, favorites and history, tabs, columns, sorting, view mode, preview, quick filters, watch folders, sync, backup sessions, saved searches and the browser session. Open: schema version and backup before migration. Settings and state files: schema version, tolerant loading, reset to defaults, backup before migration | A damaged settings file never stops the app from starting |
 | B14 | Memory and handle budget for the app itself: under 400 MB with both indexes loaded for 1M files, no growth over 8 hours | S8 soak passes |
 
 ## Phase C: polish the interface
