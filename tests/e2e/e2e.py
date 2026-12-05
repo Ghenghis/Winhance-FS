@@ -20,6 +20,7 @@ LOGDIR = r'C:\ProgramData\Winhance\Logs'
 os.makedirs(SHOTS, exist_ok=True)
 # The app under test keeps its own content index (Search > Inside files), never the user's.
 os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.bin')
+os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
 results = []
 
 

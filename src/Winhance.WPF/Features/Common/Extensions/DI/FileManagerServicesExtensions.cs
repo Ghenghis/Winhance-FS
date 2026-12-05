@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Winhance.Core.Features.Common.Interfaces;
@@ -43,6 +44,9 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.TryAddSingleton<ISavedSearchStore>(sp => new SavedSearchStore(null, sp.GetService<ILogService>()));
             services.TryAddSingleton<IDeletedFileService>(sp => new DeletedFileService(sp.GetService<ILogService>()));
             services.TryAddSingleton<IContentSearchService>(sp => new ContentSearchService(sp.GetService<ILogService>()));
+            // Keeps "search inside files" current by itself (no window, no question).
+            services.AddSingleton<ContentAutoUpdater>(sp => new ContentAutoUpdater(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>()));
+            services.AddHostedService(sp => sp.GetRequiredService<ContentAutoUpdater>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             
             // Navigation and UI Services

@@ -33,7 +33,7 @@ Automatic features, and the release each one lands in. "Auto" items are on by de
 
 | ID | Automatic feature | What Windows lacks | Release |
 |----|-------------------|--------------------|---------|
-| Z1 | Search inside files stays current: saved documents are findable within a minute, no Build click (B7) | Windows Search indexes slowly, skips many folders and formats, and gives no reason when a file is missing | 2.0.0 |
+| Z1 | **Done 2026-12-05.** Search inside files stays current: saved documents are findable within a minute, no Build click (B7) | Windows Search indexes slowly, skips many folders and formats, and gives no reason when a file is missing | 2.0.0 |
 | Z2 | Drive Atlas is always ready: kinds and types of every drive from the live index, no scan (H1, H2) | Storage settings rescans for minutes and shows a few fixed categories | 2.0.0 |
 | Z3 | Memory history and leak detection run by themselves (G3, G4) | Task Manager shows now, never "this has grown for six hours" | 2.0.0 |
 | Z4 | Index files check and repair themselves at start (B8, B13) | - | 2.0.0 |
@@ -124,7 +124,7 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | B4 | **risk** Recover deleted files from a Volume Shadow Copy when one can be made, so space reused during the copy cannot leak in; warn before recovering from the system drive | The open review limit is closed or stated per recovery |
 | B5 | **risk** Memory Cleaner guard rails: critical-process list checked against Windows 11 23H2 and 24H2, anti-malware and protected processes, services Windows needs | A test tries every protected name and is refused |
 | B6 | **Audit done 2026-12-05** (`docs/DESTRUCTIVE_ACTIONS.md`): no Recycle Bin promise on drives without one, confirmations name their targets, WIM Util warnings fixed. Open items are listed in that page. **risk** Every destructive action in the File Manager audited: asks first, names its target, uses the Recycle Bin, can be undone where promised | Table of actions with the test that proves each |
-| B7 | Content index keeps itself current: folders on live NTFS drives from the change journal, others on a timer | A saved document is findable within a minute without Build |
+| B7 | **Done 2026-12-05** (`ContentAutoUpdater`: folder watchers, 20 s settle, 30 min safety check, waits on battery; `WINHANCE_CONTENT_AUTOUPDATE=0` turns it off). Content index keeps itself current: folders on live NTFS drives from the change journal, others on a timer | A saved document is findable within a minute without Build |
 | B8 | Index files shared safely between the app and the MCP server: lock, atomic replace, version check, recovery from a half-written file | Killing either process mid-save never loses the index |
 | B9 | Scale test: 1,000,000 names and 100,000 mixed documents: build time, memory, index size, search time; limits documented | Numbers in A4; limits enforced with a clear message |
 | B10 | Not-Administrator experience: every feature that needs elevation says so and offers "Restart as Administrator" | No feature fails silently or with a raw error |

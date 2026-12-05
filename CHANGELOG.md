@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Search inside files: stopping a build or a search can no longer be lost when it comes early, and a file that
   crashes a reader fails only that file. The readers are tested nightly with damaged files.
 - All actions that delete, overwrite or end something are listed in `docs/DESTRUCTIVE_ACTIONS.md`.
+- Search inside files keeps itself current: a saved or deleted file in an indexed folder is reflected within about
+  a minute, without clicking Build. It runs silently, reads only changed files, and waits while on battery.
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
