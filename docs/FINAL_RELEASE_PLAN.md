@@ -6,14 +6,14 @@ and Memory Autopilot G1 to G4 (Wave 5). The rest of G and H follows as 2.1 unles
 
 ## Release train (owner decision, 2026-12-05)
 
-The owner asked for two or three more releases, ending in a final 2.2 (2.3 only if 2.2 leaves high defects).
+The owner asked for two or three more releases, ending in 2.3. Each release is finished and validated before the next starts. The owner's rule for all of them: features work automatically, in the background, without asking.
 
 | Release | Scope | Gate |
 |---------|-------|------|
 | 2.0.0 | What is on PR #5 now, Waves 1 and 2 (docs, engine and UI hardening), Drive Atlas basics (H1, H2, H3, H6), Memory Autopilot basics (G1 to G4) | Release Candidate gate for this scope |
 | 2.1.0 | Phase D feature gaps and the rest of Phase H | Changed areas swept; risk work thorough |
-| 2.2.0 (final) | The rest of Phase G, Phase E release engineering, full sweeps S1 to S8 | All gates; sign-off table complete |
-| 2.3.0 | Only if 2.2.0 ships with a high defect | Fix plus the sweeps that cover it |
+| 2.2.0 | The rest of Phase G, Phase E release engineering, full sweeps S1 to S8 | All gates; sign-off table complete |
+| 2.3.0 (final) | Owner, 2026-12-05: continue to 2.3. Everything automatic with no interaction: the rest of Phase G (Autopilot rules, schedules, quiet tray note), indexes and catalog that keep themselves current, self-check and repair of index files, plus any high defect left from 2.2.0 | All gates; S8 soak with Autopilot on; no window or question during background work |
 
 Every release gets a new version and a new tag. A published tag is never moved.
 All releases ship **unsigned**: the README and each release note say that SmartScreen will warn, and how to check
