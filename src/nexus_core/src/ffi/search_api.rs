@@ -319,6 +319,9 @@ pub unsafe extern "C" fn nexus_index_size_groups(request: *const c_char) -> *mut
 struct KindsRequest {
     #[serde(default)]
     path: Option<String>,
+    /// One scope per item directly inside `path` (or per indexed root) instead of one for `path`.
+    #[serde(default)]
+    children: bool,
     #[serde(default)]
     max_types: usize,
 }
@@ -353,7 +356,12 @@ pub unsafe extern "C" fn nexus_index_kinds(request: *const c_char) -> *mut c_cha
         } else {
             req.max_types
         };
-        match index.kind_report(req.path.as_deref(), max) {
+        let report = if req.children {
+            index.child_kind_report(req.path.as_deref(), max)
+        } else {
+            index.kind_report(req.path.as_deref(), max)
+        };
+        match report {
             Ok(report) => {
                 let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
                 out["ok"] = json!(true);

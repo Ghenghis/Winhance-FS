@@ -222,6 +222,12 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 only = rows('File types')
                 check('the list then holds only that kind', len(only) > 0 and all(kind in r for r in only[:20]), only[:3])
         shot('drive-atlas')
+        ui('radio', Name='Space map'); time.sleep(1)
+        coloured = wait(lambda: ui('names', Value='').count('%') > 0 and any(
+            n.endswith('%') or '%' in n for n in ui('names', Value='').splitlines() if ' on ' in n), timeout=60, step=2)
+        legend = [n for n in ui('names', Value='').splitlines() if ' on ' in n and '%' in n]
+        check('the space map is coloured by kind and shows what the colours mean', coloured, legend[:4])
+        shot('space-map-kinds')
         ui('radio', Name='Analyze drive'); time.sleep(0.5)
 
     return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20]

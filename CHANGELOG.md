@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   size, share and file count, and every file type with its size, count, largest and newest file. Click a colour
   to see its types, list the files in Search, copy the table as CSV. Read from the search index (engine
   `nexus_index_kinds`), no disk scan.
+- Space map boxes are coloured by what most of each item is (pictures, video, ...), with a legend and a "Mostly" column.
 - **Deleted files** (Forensics → Deleted Files): files deleted for good whose entries are still in an NTFS
   drive's file table, newest first, with the folder they were in (rebuilt through deleted folders too), size,
   date and an honest verdict: recoverable, partly recoverable (space reused by other files or reading back

@@ -447,6 +447,20 @@ public sealed class NexusIndexerService : INexusIndexerService
         return ParseKinds(reply);
     }
 
+    /// <inheritdoc />
+    public async Task<NexusKindReport> GetChildKindsAsync(string? folder, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        var request = JsonSerializer.Serialize(new { path = folder, maxTypes = 1, children = true });
+        var reply = await Task.Run(() => Call(Native.nexus_index_kinds(request)), cancellationToken).ConfigureAwait(false);
+        return ParseKinds(reply);
+    }
+
     /// <summary>Reads a <c>nexus_index_kinds</c> reply; throws <see cref="InvalidOperationException"/> with the engine's error.</summary>
     internal static NexusKindReport ParseKinds(string reply)
     {

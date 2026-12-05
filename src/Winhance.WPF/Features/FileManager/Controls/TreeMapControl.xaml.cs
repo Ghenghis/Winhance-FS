@@ -256,8 +256,7 @@ namespace Winhance.WPF.Features.FileManager.Controls
         {
             if (bounds.Width < 3 || bounds.Height < 3) return;
 
-            var color = CategoryColors[colorIndex % CategoryColors.Length];
-            var brush = new SolidColorBrush(color);
+            var brush = item.Fill ?? new SolidColorBrush(CategoryColors[colorIndex % CategoryColors.Length]);
 
             var border = new Border
             {
@@ -339,6 +338,12 @@ namespace Winhance.WPF.Features.FileManager.Controls
         public int ItemCount { get; set; }
         public string Category { get; set; } = string.Empty;
         public bool IsDirectory { get; set; }
+
+        /// <summary>Gets or sets the colour of the item's box (by kind of file); null uses the map's own colours.</summary>
+        public Brush? Fill { get; set; }
+
+        /// <summary>Gets or sets what most of the item is ("Pictures", "Video", ...), empty when not known.</summary>
+        public string KindTitle { get; set; } = string.Empty;
 
         /// <summary>Gets the size for display ("1.5 GB").</summary>
         public string SizeDisplay => ViewModels.FileItemViewModel.FormatBytes(Size);

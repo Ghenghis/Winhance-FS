@@ -108,6 +108,12 @@ public interface INexusIndexerService
     /// Throws <see cref="InvalidOperationException"/> when there is no index or the folder is not in it.
     /// </summary>
     Task<NexusKindReport> GetKindsAsync(string? folder = null, int maxTypes = 200, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="GetKindsAsync"/> with one scope per item directly inside <paramref name="folder"/> (each subfolder
+    /// and file; the indexed drives when null), read in one pass: what the space map is coloured by.
+    /// </summary>
+    Task<NexusKindReport> GetChildKindsAsync(string? folder, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Size and number of files of one kind ("documents", "pictures", ...).</summary>
