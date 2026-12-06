@@ -39,13 +39,13 @@
 <ul class="ticks">
   <li><strong>Open</strong> a file or enter a folder with a double-click or <kbd>Enter</kbd>; go up with <kbd>Backspace</kbd>.</li>
   <li><strong>Multi-select</strong> with <kbd>Ctrl</kbd> and <kbd>Shift</kbd>, or <kbd>Ctrl</kbd>+<kbd>A</kbd> for everything.</li>
-  <li><strong>Right-click</strong> for the full menu: open, cut, copy, paste, rename, delete, copy or move to the other pane, new folder, open in Explorer, open a terminal or VS Code here, copy as path, properties.</li>
+  <li><strong>Right-click</strong> for the full menu: open, cut, copy, paste, rename, delete, copy or move to the other pane, new folder, open in Explorer, open a terminal or VS Code here, copy as path, <a href="activity.html#here">what changed here</a>, properties.</li>
   <li><strong>Filter</strong> the folder by name with <kbd>Ctrl</kbd>+<kbd>F</kbd>; show hidden files with <kbd>Ctrl</kbd>+<kbd>H</kbd>.</li>
   <li>The search box at the top of the File Manager jumps to the first item in the active pane whose name starts with what you type.</li>
 </ul>
 
 <div class="shots-2">
-<figure class="shot"><a class="zoom" href="../images/file-browser-context-menu.png"><img src="../images/file-browser-context-menu.png" alt="The right-click menu of the File Browser with Open, Cut, Copy, Paste, Rename, Delete, Copy to left pane, Move to left pane, New folder, Refresh, Open in Explorer and Properties." loading="lazy"></a><figcaption><strong>Right-click menu.</strong> Every action is also in the command palette.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/file-browser-context-menu.png"><img src="../images/file-browser-context-menu.png" alt="The right-click menu of the File Browser with Open, Cut, Copy, Paste, Rename, Delete, Copy to the other pane, Move to the other pane, New folder, Refresh, Open in Explorer, What changed here and Properties." loading="lazy"></a><figcaption><strong>Right-click menu.</strong> Every action is also in the command palette; <a href="activity.html#here">What changed here</a> opens Activity for the folder.</figcaption></figure>
 <figure class="shot"><a class="zoom" href="../images/file-browser-rename-validation.png"><img src="../images/file-browser-rename-validation.png" alt="The Rename dialog refusing a name with a colon, saying the character is not allowed." loading="lazy"></a><figcaption><strong>F2 rename</strong> rejects invalid names before anything changes.</figcaption></figure>
 </div>
 
@@ -129,16 +129,21 @@
 <thead><tr><th>Group</th><th>What it offers</th></tr></thead>
 <tbody>
 <tr><td>Go to</td><td>The nine tabs, and Search Inside Files</td></tr>
+<tr><td>Run</td><td>Each tab's main action: Find Duplicate Files, Check Environment Variables and PATH, Build the Search Index, Organize a Folder (Analyze), Save Activity as CSV, Analyze a Drive</td></tr>
+<tr><td>Space Recovery</td><td>Drive Atlas, Space Map, Cleanup Suggestions</td></tr>
 <tr><td>Forensics</td><td>Find Deleted Files, Recycle Bin, Previous Versions, Hidden Streams, Content Check</td></tr>
-<tr><td>Activity</td><td>What changed today</td></tr>
+<tr><td>Activity</td><td>What changed today, What Changed in This Folder</td></tr>
 <tr><td>File Browser</td><td>About 47 actions, each with its shortcut shown so you learn it</td></tr>
-<tr><td>Help</td><td>Tabs and keyboard shortcuts</td></tr>
+<tr><td>Winhance</td><td>The other pages: Memory Cleaner, Winhance Settings, Optimize Windows, Customize Windows, Software and Apps, Windows Image Tool (WIM)</td></tr>
+<tr><td>Recent</td><td>The last 12 folders you opened in the File Browser</td></tr>
 <tr><td>Folder</td><td>Your Quick Access folders</td></tr>
-<tr><td>Path</td><td>A typed path such as <code>C:\Projects</code> or <code>%USERPROFILE%</code>: opens it; a file opens its folder with the file selected</td></tr>
-<tr><td>Search</td><td>Anything else of two or more letters: "Search all files for ..." (file names, in the Search tab)</td></tr>
+<tr><td>Help</td><td>Tabs and keyboard shortcuts</td></tr>
+<tr><td>Path</td><td>A typed path such as <code>C:\Projects</code> or <code>%USERPROFILE%</code>: opens it; a file opens its folder with the file selected. For a folder it also offers <strong>Size of ...</strong> (the answer appears in the status line, from the search index when it has the folder, otherwise by walking it) and <strong>What changed in ...</strong></td></tr>
+<tr><td>Search</td><td>Anything else of two or more letters: "Search all files for ..." (file names) and "Search inside files for ..." (words in documents, PDFs and pictures)</td></tr>
 </tbody></table></div>
 <p>With an empty box, the actions you used most recently come first (up to 30, remembered in <code>%LOCALAPPDATA%\Winhance-FS\command-palette.json</code>).</p>
-<div class="callout plan"><p class="title">Planned (plan item C8)</p><p>Recent files and folders, "Search inside files for ...", Memory Cleaner and settings actions, and quick answers such as the size of a folder are not in the palette yet.</p></div>
+<figure class="shot"><a class="zoom" href="../images/command-palette-folder.png"><img src="../images/command-palette-folder.png" alt="The command palette with a folder path typed, offering to open it, show its size and show what changed in it." loading="lazy"></a><figcaption><strong>Type a folder</strong>: open it, get its size, or see what changed in it.</figcaption></figure>
+<div class="callout plan"><p class="title">Not yet</p><p>Recently opened <em>files</em> are not listed; recent folders are.</p></div>
 
 <h2 id="preview">Preview pane and Quick View</h2>
 <ul>

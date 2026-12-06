@@ -50,7 +50,7 @@
 <div class="split flip reveal">
   <div>
     <h3>Command palette</h3>
-    <p><kbd>Ctrl</kbd>+<kbd>K</kbd> on every File Manager tab: over 50 actions with their shortcuts, every tab and Forensics section, Quick Access folders, typed paths, and "Search all files for ..." for anything else. It understands initials ("nf") and other words for an action ("trash"), and remembers what you use.</p>
+    <p><kbd>Ctrl</kbd>+<kbd>K</kbd> on every File Manager tab: over 50 actions with their shortcuts, every tab and its main action (find duplicates, check PATH, build the index, analyze a drive, the Drive Atlas, ...), the Memory Cleaner, Settings and the other Winhance pages, recent and Quick Access folders, typed paths with their size and recent changes, and "Search inside files for ..." for words. It understands initials ("nf") and other words for an action ("trash"), and remembers what you use.</p>
     <p><a href="guide/file-browser.html#palette">Command palette →</a></p>
   </div>
   <figure class="shot"><a class="zoom" href="images/command-palette.png"><picture><source srcset="images/command-palette-dark.png" media="(prefers-color-scheme: dark)"><img src="images/command-palette.png" alt="The command palette with matching actions." loading="lazy"></picture></a></figure>
@@ -76,7 +76,7 @@
 <div class="split reveal">
   <div>
     <h3>Activity: what changed</h3>
-    <p>Files created, changed, renamed, moved or deleted on live drives, newest first, with the old name or folder of renames and moves. "Only my files" hides Windows, program and temporary churn; a download written in pieces is one event; changes made while the app was closed are replayed with their real times; 30 days are kept.</p>
+    <p>Files created, changed, renamed, moved or deleted on live drives, newest first and grouped by day, with the old name or folder of renames and moves. Narrow it to one drive or folder, save what is shown as CSV, or right-click a folder in the File Browser and choose <strong>What changed here</strong>. "Only my files" hides Windows, program and temporary churn; a download written in pieces is one event; changes made while the app was closed are replayed with their real times; 30 days are kept.</p>
     <p><a href="guide/activity.html">Activity →</a></p>
   </div>
   <figure class="shot"><a class="zoom" href="images/activity.png"><picture><source srcset="images/activity-dark.png" media="(prefers-color-scheme: dark)"><img src="images/activity.png" alt="The Activity tab." loading="lazy"></picture></a></figure>
@@ -107,6 +107,7 @@
   <div class="card"><div class="thumb"><picture><source srcset="images/help-panel-dark.png" media="(prefers-color-scheme: dark)"><img src="images/help-panel.png" alt="" loading="lazy"></picture></div><div class="body"><h3>Help in place</h3><p>The Help button opens a panel with every tab, every shortcut and how to start; a first-run welcome explains both indexes and Administrator rights.</p></div></div>
   <div class="card"><div class="thumb"><img src="images/deleted-verdicts-help.png" alt="" loading="lazy"></div><div class="body"><h3>What the words mean</h3><p>Deleted Files explains each verdict and Memory Cleaner each figure, one click under the list.</p></div></div>
   <div class="card"><span class="stripe" style="background:var(--grad)"></span><div class="body"><h3>In motion</h3><p>Gradient progress bars with a moving light sweep, drive bars that grow in, space-map boxes and list rows that fade in, pages that slide into place. Nothing moves when Windows' animation effects are off.</p><div class="progress" style="margin-top:.6rem" aria-hidden="true"><span style="width:68%"></span></div></div></div>
+  <div class="card"><span class="stripe" style="background:linear-gradient(90deg,#0e7490,#be185d)"></span><div class="body"><h3>One look for every button</h3><p>All File Manager buttons share one rounded, padded style in the theme's colours, in light and dark. Delete actions are red; the main action of a view is outlined in the accent colour.</p></div></div>
 </div>
 
 <h2 id="quiet">Works by itself, quietly</h2>
@@ -148,9 +149,9 @@
 <tr><td>File Browser, Search, Inside files, Activity, Batch Rename, Smart Organizer, Space Recovery, Environment, Duplicates, Forensics</td><td><span class="badge ok">Available</span></td><td>Tested end to end by automated UI sweeps</td></tr>
 <tr><td>Memory Cleaner with history and leak detection</td><td><span class="badge ok">Available</span></td><td>Advanced Tools</td></tr>
 <tr><td>MCP server, 14 tools</td><td><span class="badge ok">Available</span></td><td>Read-only, separate download</td></tr>
-<tr><td>Activity: group by day, CSV, drive filter, "What changed here"</td><td><span class="badge warn">In progress</span></td><td>Plan item C7, being finished for 2.0</td></tr>
-<tr><td>Inside files: highlighted matches, sort, group by folder, preview</td><td><span class="badge warn">In progress</span></td><td>Plan item C6, being finished for 2.0</td></tr>
-<tr><td>Command palette: recent files, quick answers, Memory Cleaner actions</td><td><span class="badge warn">In progress</span></td><td>Plan item C8, being finished for 2.0</td></tr>
+<tr><td>Activity: group by day, CSV, drive or folder filter, "What changed here"</td><td><span class="badge ok">Available</span></td><td>Plan item C7</td></tr>
+<tr><td>Inside files: highlighted matches, sort, group by folder, preview</td><td><span class="badge plan">Planned</span></td><td>Plan item C6</td></tr>
+<tr><td>Command palette: recent folders, each tab's main action, other pages, folder size</td><td><span class="badge ok">Available</span></td><td>Plan item C8; recent <em>files</em> are not listed yet</td></tr>
 <tr><td>Space map coloured by age, duplicates or safe to clean; sunburst</td><td><span class="badge plan">Planned</span></td><td>Plan item H3</td></tr>
 <tr><td>Recovery from a fresh snapshot on busy drives</td><td><span class="badge plan">Planned</span></td><td>Plan item B4; until then, recover while the drive is idle</td></tr>
 <tr><td>Code signing</td><td><span class="badge bad">Not planned</span></td><td>Check the SHA-256 of each download</td></tr>

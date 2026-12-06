@@ -32,7 +32,7 @@
   <li><a href="#selfcheck">Self-check and repair</a></li>
 </ul>
 
-<figure class="shot"><a class="zoom" href="../images/search.png"><picture><source srcset="../images/search-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/search.png" alt="The Search tab in File names mode: the query winhance-docs-demo backslash 2026, the C: drive ticked and kept up to date, and results with Name, Folder, Size and Modified columns and file icons coloured by kind." loading="lazy"></picture></a><figcaption><strong>Search → File names</strong> on a 7-million-item drive, limited to one folder with a path term: 17 matches in 44 ms, file icons in their kind colours, and the line saying the drive is kept up to date.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/search.png"><picture><source srcset="../images/search-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/search.png" alt="The Search tab in File names mode: the query winhance-demo backslash 2026, the C: drive ticked and kept up to date, and results with Name, Folder, Size and Modified columns and file icons coloured by kind." loading="lazy"></picture></a><figcaption><strong>Search → File names</strong> on a 7-million-item drive, limited to one folder with a path term: 17 matches in 45 ms, file icons in their kind colours, and the line saying the drive is kept up to date.</figcaption></figure>
 
 <h2 id="how">How it works</h2>
 <figure class="diagram reveal">
@@ -98,7 +98,7 @@
 <tr><td><code>dm:2024</code>, <code>dm:2024-03</code>, <code>dm:&gt;2024-01-15</code>, <code>dm:2024-01..2024-06</code></td><td>modified in, after or between dates</td></tr>
 <tr><td><code>regex:^IMG_\d+\.jpe?g$</code>, <code>!regex:copy</code></td><td>the name matches (or does not match) a regular expression</td></tr>
 </tbody></table></div>
-<figure class="shot"><a class="zoom" href="../images/search-syntax.png"><img src="../images/search-syntax.png" alt="A search combining a folder path term, three file types and a minimum size, listing pictures and a video with their sizes." loading="lazy"></a><figcaption><strong>Filters combine</strong>: here a path term, three file types and a size, <code>winhance-docs-demo\ ext:jpg;png;mp4 size:&gt;1mb</code>.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/search-syntax.png"><img src="../images/search-syntax.png" alt="A search combining a folder path term, three file types and a minimum size, listing pictures and a video with their sizes." loading="lazy"></a><figcaption><strong>Filters combine</strong>: here a path term, three file types and a size, <code>winhance-demo\ ext:jpg;png;mp4 size:&gt;1mb</code>.</figcaption></figure>
 
 <h2 id="live">Live updates</h2>
 <p>Whole NTFS drives indexed from their drive table stay up to date by themselves from the NTFS change journal: new, renamed, moved and deleted files show up within seconds, and changes made while the app was closed are picked up at the next start. The line under the index row says which drives are live ("Kept up to date as files change: C:\ ...") and why the others are not.</p>

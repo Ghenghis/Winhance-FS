@@ -19,8 +19,8 @@
 <header class="page-head">
   <p class="eyebrow">File Manager · tab 3 of 9</p>
   <h1><span class="grad-text">Activity</span>: what changed</h1>
-  <p class="lede">Where did that download go? What did a program just write? Activity lists files created, changed, renamed, moved or deleted on your live drives, newest first.</p>
-  <div class="meta"><span class="badge ok">Available</span><span class="badge info">From the NTFS change journal</span><span class="badge info">30 days kept</span></div>
+  <p class="lede">Where did that download go? What did a program just write? Activity lists files created, changed, renamed, moved or deleted on your live drives, newest first, grouped by day.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">From the NTFS change journal</span><span class="badge info">30 days kept</span><span class="badge info">Save as CSV</span></div>
 </header>
 
 <ul class="toc">
@@ -29,16 +29,18 @@
   <li><a href="#columns">What each row says</a></li>
   <li><a href="#how">How events are recorded</a></li>
   <li><a href="#off">When the list is empty</a></li>
-  <li><a href="#planned">Planned</a></li>
+  <li><a href="#here">What changed here</a></li>
+  <li><a href="#csv">Save as CSV</a></li>
 </ul>
 
-<figure class="shot"><a class="zoom" href="../images/activity.png"><picture><source srcset="../images/activity-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/activity.png" alt="The Activity tab titled What changed, with the Show period, kind and name filters, Only my files ticked, and a list of recent file events with When, What, Name, Folder, Size and Details columns." loading="lazy"></picture></a><figcaption><strong>What changed</strong>, filtered by a name. The list refreshes by itself every few seconds while the tab is open.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/activity.png"><picture><source srcset="../images/activity-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/activity.png" alt="The Activity tab titled What changed, with the period, kind of change, drive or folder and name filters, Only my files ticked, Save as CSV, and the changes grouped under a Today heading with When, What, Name, Folder, Size and Details columns." loading="lazy"></picture></a><figcaption><strong>What changed</strong>, filtered by a name and grouped by day. The list refreshes by itself every few seconds while the tab is open.</figcaption></figure>
 
 <h2 id="use">Use it</h2>
 <ol class="steps">
   <li><strong>Index a whole NTFS drive</strong>Activity follows the drives that <a href="search.html#live">live updates</a> keep, so build the file-name index for <code>C:\</code> (not a folder) first.</li>
   <li><strong>Open the Activity tab</strong>It shows <strong>Today</strong> by default, newest first. <kbd>Ctrl</kbd>+<kbd>K</kbd> → "What changed today" gets there from any tab.</li>
   <li><strong>Act on a row</strong>Double-click or <kbd>Enter</kbd> opens a file; <strong>Show in Folder</strong> selects it in Explorer; <strong>Open in File Browser</strong> opens its folder in the app; <strong>Copy Path</strong> is in the right-click menu.</li>
+  <li><strong>Keep a record</strong><strong>Save as CSV</strong> saves the changes shown, as filtered, to a file you choose.</li>
 </ol>
 
 <h2 id="filters">Filters</h2>
@@ -47,6 +49,7 @@
 <tbody>
 <tr><td>Show</td><td>Last hour, <strong>Today</strong> (default), Last 7 days, Last 30 days</td></tr>
 <tr><td>Kind of change</td><td>Everything, New files, Changed, Renamed or moved, Deleted</td></tr>
+<tr><td>Drive or folder</td><td><strong>All drives</strong> (default), one of the live drives, or a folder you came from with <a href="#here">What changed here</a></td></tr>
 <tr><td>Name or folder</td><td>Text that the name or folder must contain</td></tr>
 <tr><td>Only my files</td><td>On by default: hides Windows, program, app-data and temporary files, so a download, a saved document or a renamed photo is not buried under system churn</td></tr>
 </tbody></table></div>
@@ -55,7 +58,8 @@
 <div class="table-wrap"><table>
 <thead><tr><th>Column</th><th>Shows</th></tr></thead>
 <tbody>
-<tr><td>When</td><td>The time of the change ("Yesterday 14:05" for older rows)</td></tr>
+<tr><td>Day heading</td><td>Rows sit under <strong>Today</strong>, <strong>Yesterday</strong>, then the date, such as "Thursday 3 December 2026"</td></tr>
+<tr><td>When</td><td>The time of the change ("Yesterday 14:05", or the date and time for older rows)</td></tr>
 <tr><td>What</td><td>New, changed, renamed, moved or deleted</td></tr>
 <tr><td>Name, Folder, Size</td><td>The file as it is now</td></tr>
 <tr><td>Details</td><td>For renames "was &lt;old name&gt;", for moves "from &lt;old folder&gt;"</td></tr>
@@ -73,8 +77,15 @@
 <h2 id="off">When the list is empty</h2>
 <p>When live updates are off, the tab says why instead of showing an empty list, for example that live updates need a whole NTFS drive read from its drive table. The reasons and fixes are in <a href="troubleshooting.html#live">Troubleshooting</a>. With live updates on and nothing changed in the chosen period, it says "No changes to show yet".</p>
 
-<h2 id="planned">Planned</h2>
-<div class="callout plan"><p class="title">Being added for 2.0 (plan item C7)</p><p>Rows grouped by day, CSV export, a drive filter, and "What changed here" on a folder's right-click menu in the File Browser. They are not in this build yet; this page will show them when they land.</p></div>
+<h2 id="here">What changed here</h2>
+<p>From the File Browser, right-click a folder (or a file, for its folder) and choose <strong>What changed here</strong>. Activity opens narrowed to that folder: the folder becomes a choice in the <strong>Drive or folder</strong> list, and choosing <strong>All drives</strong> goes back to everything. The command palette has the same action, <strong>What Changed in This Folder</strong>, and typing a folder's path in the palette offers "What changed in ..." for it.</p>
+<div class="shots-2">
+<figure class="shot"><a class="zoom" href="../images/what-changed-here.png"><img src="../images/what-changed-here.png" alt="The File Browser's right-click menu on a folder, with What changed here among the items." loading="lazy"></a><figcaption><strong>Right-click a folder</strong>: What changed here.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/activity-folder.png"><img src="../images/activity-folder.png" alt="The Activity tab narrowed to one folder, chosen in the Drive or folder list." loading="lazy"></a><figcaption><strong>Activity for that folder only.</strong></figcaption></figure>
+</div>
+
+<h2 id="csv">Save as CSV</h2>
+<p><strong>Save as CSV</strong> writes the changes shown (after every filter) to a file you choose, named like <code>activity-2026-12-06.csv</code> by default. Its columns are <code>time,change,path,old_path,folder,bytes</code>: one row per event, with the old path of renames and moves and whether the item is a folder. The palette action <strong>Save Activity as CSV</strong> does the same from any tab.</p>
 
 <!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="inside-files.html"><span class="dir">Previous</span>Search inside files</a><a class="next" href="rename-organize.html"><span class="dir">Next</span>Batch Rename and Smart Organizer</a></nav><!--/pager-->
 </main>
