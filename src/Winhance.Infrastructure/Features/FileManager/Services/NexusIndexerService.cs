@@ -180,7 +180,11 @@ public sealed class NexusIndexerService : INexusIndexerService
         {
             try
             {
-                await BackgroundWork.WhenAppShownAsync(Work, TimeSpan.FromMinutes(2), CancellationToken.None).ConfigureAwait(false);
+                if (Work != null)
+                {
+                    // Not before the window shows (up to 2 minutes); the MCP server has no Work.
+                    await Task.WhenAny(Work.AppShown, Task.Delay(TimeSpan.FromMinutes(2))).ConfigureAwait(false);
+                }
                 var info = await RebuildAsync(roots, "Updating the search index (changes were missed while it was not watching)").ConfigureAwait(false);
                 _log?.Log(LogLevel.Info, $"Search index caught up: {info.Entries:N0} items; live updates are on again.");
             }
