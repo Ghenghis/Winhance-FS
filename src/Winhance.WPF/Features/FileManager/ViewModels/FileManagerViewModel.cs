@@ -102,6 +102,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             _organizerService = organizerService;
             _nexusIndexer = nexusIndexer;
             _serviceProvider = serviceProvider;
+            OffersWelcome = true;
 
             InitializeViewModels();
         }
@@ -212,6 +213,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (ActivityViewModel != null)
             {
                 ActivityViewModel.IsActive = onScreen && IsActivityTabSelected;
+            }
+
+            if (onScreen)
+            {
+                ShowWelcomeOnce();
             }
         }
 
@@ -332,32 +338,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 IsLoading = false;
             }
-        }
-
-        [RelayCommand]
-        private void ShowHelp()
-        {
-            var helpText = "Winhance-FS File Manager Help\n\n" +
-                          "Keyboard Shortcuts:\n" +
-                          "F2 - Rename\n" +
-                          "F3 - Quick View\n" +
-                          "F4 - Edit\n" +
-                          "F5 - Copy\n" +
-                          "F6 - Move\n" +
-                          "F7 - New Folder\n" +
-                          "Del - Delete\n" +
-                          "Ctrl+A - Select All\n" +
-                          "Ctrl+F - Search\n" +
-                          "Ctrl+T - New Tab\n" +
-                          "Ctrl+W - Close Tab\n" +
-                          "Tab - Switch Panel\n" +
-                          "Ctrl+K - Command palette: type any action, folder or path";
-
-            System.Windows.MessageBox.Show(
-                helpText,
-                "Help",
-                System.Windows.MessageBoxButton.OK,
-                System.Windows.MessageBoxImage.Information);
         }
 
         partial void OnSearchTextChanged(string value)

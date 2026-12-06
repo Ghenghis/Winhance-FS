@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Help in the File Manager**: the Help button opens a panel in place (it was a message box) with every tab, every
+  keyboard shortcut, and how to get started. The first time the File Manager opens, a welcome explains the
+  file-name index, the search-inside-files index and why Winhance runs as Administrator, says whether each index
+  is built, and goes to the right place to build it; it is shown once. F3 now opens Quick View, as the command
+  palette said; shortcuts the palette listed that did nothing (F4 for Notepad, Tab to switch panes) are no longer
+  listed.
 - **What the words mean**: Deleted Files explains each verdict ("Partly recoverable", "Erased by the drive", ...)
   and Memory Cleaner each figure ("Standby", "Committed", ...), one click away, under the list.
 - **Measured performance** (`docs/PERFORMANCE.md`, `tests/perf/scale.py`): 1,000,000 names and 100,000

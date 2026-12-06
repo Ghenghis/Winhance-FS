@@ -1,6 +1,7 @@
 """2.0.0 checks: Forensics > Deleted Files lists files deleted for good; the Activity tab shows what changed
 (imported by e2e.py)."""
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -11,6 +12,7 @@ from typing import Callable, List, Protocol
 class Harness(Protocol):
     """What this sweep uses from e2e.py (passed in as the e2e module)."""
     SB: str
+    WELCOME: str
 
     def ui(self, action: str, **kw: object) -> str: ...
 
@@ -479,4 +481,35 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
               'a large standby is good' in said and 'Standby plus Free' in said, out)
         shot('memory-figures-help')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20]
+    def guide_a8() -> None:
+        """Plan A8: a first-run welcome explains the two indexes and Administrator rights, once; Help lists every
+        tab and shortcut in place (no message box)."""
+        if os.path.exists(e2e.WELCOME):
+            os.remove(e2e.WELCOME)
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        said = ui('texts', Value='Welcome to the File Manager|Search-inside-files index|Administrator rights')
+        check('first start: the welcome explains both indexes and Administrator rights',
+              'Welcome to the File Manager' in said and 'Search-inside-files index' in said and 'Administrator rights' in said, said[:200])
+        check('the welcome says whether each index is built yet',
+              bool(re.search(r'Built|Not built yet|Being built', ui('texts', Value='Built|Not built yet|Being built'))))
+        check('it is remembered, so it is shown only once', os.path.exists(e2e.WELCOME))
+        shot('welcome')
+        ui('keys', Value='{ESC}'); time.sleep(1)
+        check('Esc closes the welcome', ui('texts', Value='Welcome to the File Manager').strip() == '')
+
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        check('the next start shows no welcome', ui('texts', Value='Welcome to the File Manager').strip() == '')
+
+        out = e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Help'); time.sleep(1.5)
+        said = ui('texts', Value='File Manager help|Smart Organizer|Forensics|Command palette|Quick view|Reopen the last closed tab')
+        tabs = all(t in said for t in ('Smart Organizer', 'Forensics'))
+        keys = all(t in said for t in ('Command palette', 'Quick view', 'Reopen the last closed tab'))
+        check('Help opens in place and lists every tab and shortcut', 'File Manager help' in said and tabs and keys, out + ' :: ' + said[:200])
+        check('Help is not a message box', ui('window', Value='Help').startswith('closed'))
+        shot('help-panel')
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
+        check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8]

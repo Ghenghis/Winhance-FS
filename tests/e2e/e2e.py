@@ -31,6 +31,9 @@ def ps(script, *args, timeout=90):
     return (r.stdout + r.stderr).strip()
 
 
+WELCOME = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance', 'welcome-shown')
+
+
 def ui(action, **kw):
     args = ['-Action', action]
     for k, v in kw.items():
@@ -310,6 +313,10 @@ def log_check(log_before_lines):
 if __name__ == '__main__':
     t0 = time.time()
     build_fixture()
+    # The first-run welcome covers the File Manager; sweeps start past it (guide_a8 tests it on purpose).
+    os.makedirs(os.path.dirname(WELCOME), exist_ok=True)
+    if not os.path.exists(WELCOME):
+        open(WELCOME, 'w').close()
     restart_app()
     log = current_log()
     base = sum(1 for _ in open(log, encoding='utf-8', errors='ignore')) if log else 0
@@ -334,12 +341,13 @@ if __name__ == '__main__':
         sections += e2e_memory.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
-            'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20'),
+            'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
             'atlas': ('atlas_v20',),
             'selfcheck': ('selfcheck_v20',),
             'background': ('background_v20',),
             'errors': ('errors_v20',),
             'help': ('help_v20',),
+            'guide': ('guide_a8',),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

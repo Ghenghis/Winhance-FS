@@ -131,6 +131,17 @@ namespace Winhance.WPF.Features.FileManager.Views
                 PromptRename();
                 e.Handled = true;
             }
+            else if (e.Key == Key.F3 && Keyboard.Modifiers == ModifierKeys.None && DataContext is ViewModels.DualPaneBrowserViewModel quick)
+            {
+                // F3: quick view of the selection (as the palette and Help say).
+                ActivatePane(sender);
+                if (quick.QuickViewCommand.CanExecute(null))
+                {
+                    quick.QuickViewCommand.Execute(null);
+                }
+
+                e.Handled = true;
+            }
             else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
                 // Ctrl+F: filter the active pane.

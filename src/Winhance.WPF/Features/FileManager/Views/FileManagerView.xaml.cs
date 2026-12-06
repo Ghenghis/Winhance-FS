@@ -66,6 +66,13 @@ namespace Winhance.WPF.Features.FileManager.Views
 
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             var mods = Keyboard.Modifiers;
+            if (key == Key.Escape && DataContext is FileManagerViewModel { IsHelpOpen: true } or FileManagerViewModel { IsWelcomeOpen: true })
+            {
+                ((FileManagerViewModel)DataContext).CloseHelpCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
+
             if ((mods == ModifierKeys.Control && key == Key.K) || (mods == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.P))
             {
                 palette.Toggle();
@@ -163,5 +170,8 @@ namespace Winhance.WPF.Features.FileManager.Views
         }
 
         private void PaletteBackdrop_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => Palette?.Close();
+
+        private void HelpBackdrop_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
+            (DataContext as FileManagerViewModel)?.CloseHelpCommand.Execute(null);
     }
 }

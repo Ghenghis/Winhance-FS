@@ -97,7 +97,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Browser("Copy Path in Quotes", b.CopyPathCommand, null, "clipboard quoted as path", "Quoted");
             Browser("Properties", b.ShowPropertiesCommand, "Alt+Enter", "details info size attributes");
             Browser("Quick View", b.QuickViewCommand, "F3", "preview look open");
-            Browser("Edit in Notepad", b.EditItemCommand, "F4", "text editor");
+            Browser("Edit in Notepad", b.EditItemCommand, null, "text editor");
             Browser("Open in Windows Explorer", b.OpenInExplorerCommand, null, "shell show");
             Browser("Open Terminal Here", b.OpenTerminalHereCommand, null, "powershell command prompt console shell wt cmd");
             Browser("Open in VS Code", b.OpenInVsCodeCommand, null, "visual studio code editor");
@@ -110,7 +110,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Browser("Reopen Closed Tab", b.ReopenClosedTabCommand, "Ctrl+Shift+T", "restore undo");
             Browser("Next Tab", b.NextTabCommand, "Ctrl+Tab");
             Browser("Previous Tab", b.PreviousTabCommand, "Ctrl+Shift+Tab");
-            Browser("Switch Pane", b.ToggleActivePaneCommand, "Tab", "other panel left right");
+            Browser("Switch Pane", b.ToggleActivePaneCommand, null, "other panel left right");
             Browser("Compare with Other Pane", b.CompareWithOtherPanelCommand, null, "diff differences");
             Browser("Select All", b.SelectAllCommand, "Ctrl+A");
             Browser("Clear Selection", b.ClearSelectionCommand, null, "deselect none");
@@ -132,7 +132,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Browser("Reverse Sort Order", b.ToggleSortOrderCommand, null, "ascending descending");
             Browser("Folders First On or Off", b.ToggleFoldersFirstCommand, null, "group directories sort");
             Browser("Clear Finished Transfers", b.ClearFinishedTransfersCommand, null, "copies moves jobs");
-            Browser("Keyboard Shortcuts", b.ShowKeyboardHelpCommand, null, "keys help hotkeys");
+            list.Add(new PaletteCommand("Help", "Help: Tabs and Keyboard Shortcuts", () =>
+            {
+                IsWelcomeOpen = false;
+                RefreshIndexStates();
+                IsHelpOpen = true;
+            }, keywords: "keys help hotkeys shortcuts guide getting started index administrator"));
 
             foreach (var item in b.QuickAccessItems.Where(i => !string.IsNullOrEmpty(i.Path)))
             {

@@ -1577,21 +1577,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
-        /// <summary>
-        /// Show keyboard shortcuts help (WS-KEY features).
-        /// </summary>
-        [RelayCommand]
-        private void ShowKeyboardHelp()
-        {
-            if (KeyboardShortcutViewModel != null)
-            {
-                var shortcuts = KeyboardShortcutViewModel.GetAllShortcuts();
-                var message = string.Join("\n", shortcuts.Take(50)); // Show first 50 shortcuts
-                
-                MessageBox.Show(message, "Keyboard Shortcuts", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        }
-
         // Navigation commands (keyboard navigation)
         [RelayCommand]
         private void NavigateDown()

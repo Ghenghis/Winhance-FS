@@ -93,7 +93,7 @@
             <Border Width="1" Height="28" Background="#505050" VerticalAlignment="Center" Margin="0,0,10,0" />
 
             <!-- Help Button -->
-            <Button Content="Help" MinWidth="60" Height="35" Margin="0,0,10,0" Command="{Binding ShowHelpCommand}" Style="{DynamicResource HelpButtonStyle}" />
+            <Button Content="Help" MinWidth="60" Height="35" Margin="0,0,10,0" Command="{Binding ShowHelpCommand}" AutomationProperties.Name="Help" ToolTip="Every tab and keyboard shortcut, and how to get started" Style="{DynamicResource HelpButtonStyle}" />
 
             <!-- Search Box -->
             <commonControls:SearchBox Width="200" HorizontalAlignment="Right" VerticalAlignment="Center" SearchText="{Binding SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -332,6 +332,85 @@
           </ListView>
           <TextBlock Margin="4,8,0,0" Text="{Binding Hint}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
         </StackPanel>
+      </Border>
+    </Grid>
+    <!-- Help and first-run welcome (plan A8): in place, never a message box. Esc or a click outside closes it. -->
+    <Grid x:Name="HelpOverlay" Panel.ZIndex="1001" Visibility="{Binding IsGuideOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+      <Grid.Resources>
+        <DataTemplate x:Key="GuideRow">
+          <Grid Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="200" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Term}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,12,0" />
+            <TextBlock Grid.Column="1" Text="{Binding Meaning}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
+          </Grid>
+        </DataTemplate>
+        <Style x:Key="GuideHeading" TargetType="TextBlock">
+          <Setter Property="FontSize" Value="17" />
+          <Setter Property="FontWeight" Value="Bold" />
+          <Setter Property="Margin" Value="0,14,0,8" />
+          <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+      </Grid.Resources>
+      <Border Background="#99000000" CornerRadius="10" MouseLeftButtonDown="HelpBackdrop_MouseLeftButtonDown" />
+      <Border MaxWidth="860" Margin="40,40,40,30" VerticalAlignment="Top" HorizontalAlignment="Center" Padding="22,16" CornerRadius="12" Background="{DynamicResource MainContainerBorderBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" behaviors:MotionBehaviors.SlideInWhenShown="True" AutomationProperties.Name="File Manager help">
+        <Border.Effect>
+          <DropShadowEffect BlurRadius="28" ShadowDepth="4" Opacity="0.5" />
+        </Border.Effect>
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <iconPacks:PackIconMaterial Kind="HelpCircleOutline" Width="28" Height="28" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource AccentBrush}" />
+            <TextBlock Grid.Column="1" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Text" Value="File Manager help" />
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsWelcomeOpen}" Value="True">
+                      <Setter Property="Text" Value="Welcome to the File Manager" />
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+            <Button Grid.Column="2" Content="Close" MinWidth="70" Height="32" Command="{Binding CloseHelpCommand}" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="Close help" />
+          </Grid>
+          <ScrollViewer Grid.Row="1" Margin="0,10,0,0" MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel>
+              <TextBlock Text="Getting started" Style="{StaticResource GuideHeading}" Margin="0,4,0,8" />
+              <ItemsControl ItemsSource="{x:Static viewModels:FileManagerViewModel.GettingStarted}" ItemTemplate="{StaticResource GuideRow}" Focusable="False" />
+              <Border Margin="0,4,0,0" Padding="12,8" CornerRadius="8" Background="{DynamicResource CardBackground}">
+                <StackPanel>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}"><Run Text="File-name index: " FontWeight="SemiBold" /><Run Text="{Binding NameIndexState, Mode=OneWay}" /></TextBlock>
+                  <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource PrimaryTextColor}"><Run Text="Search-inside-files index: " FontWeight="SemiBold" /><Run Text="{Binding ContentIndexState, Mode=OneWay}" /></TextBlock>
+                  <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" Text="{Binding AdministratorState}" Foreground="{DynamicResource SubTextColor}" />
+                  <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Width="Auto" Height="32" Margin="0,0,8,0" FontSize="14" Command="{Binding StartIndexCommand}" CommandParameter="names" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="Go to file-name search"><TextBlock Text="Go to file-name search" Margin="14,0" /></Button>
+                    <Button Width="Auto" Height="32" FontSize="14" Command="{Binding StartIndexCommand}" CommandParameter="content" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="Go to search inside files"><TextBlock Text="Go to search inside files" Margin="14,0" /></Button>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <StackPanel Visibility="{Binding IsHelpOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="Tabs" Style="{StaticResource GuideHeading}" />
+                <ItemsControl ItemsSource="{x:Static viewModels:FileManagerViewModel.TabGuide}" ItemTemplate="{StaticResource GuideRow}" Focusable="False" />
+                <TextBlock Text="Keyboard shortcuts" Style="{StaticResource GuideHeading}" />
+                <ItemsControl ItemsSource="{x:Static viewModels:FileManagerViewModel.ShortcutGuide}" ItemTemplate="{StaticResource GuideRow}" Focusable="False" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+          <TextBlock Grid.Row="2" Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="This is always under the Help button. Esc or a click outside closes it." />
+        </Grid>
       </Border>
     </Grid>
   </Grid>

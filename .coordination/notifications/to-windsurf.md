@@ -231,6 +231,15 @@ WPF edits, please pull before editing these files:
   `ConfigurationService`, `ThemeStudioService` and `UserPreferencesService` (WPF Common, user-authorized) use it.
   No interface or ViewModel change.
 
+### 2026-12-06: File Manager help and first-run welcome (Claude Code, user-authorized edits in WPF)
+- New `FileManagerViewModel.Help.cs` (partial): `IsHelpOpen`, `IsWelcomeOpen`, `IsGuideOpen`, `TabGuide`,
+  `ShortcutGuide`, `GettingStarted`, `ShowHelp`/`CloseHelp`/`StartIndex` commands, `ShowWelcomeOnce` (called from
+  `SetOnScreen(true)`; marker `%LOCALAPPDATA%\Winhance\welcome-shown`). The old `ShowHelp` message box is gone.
+- `FileManagerView.xaml`: `HelpOverlay` after the palette overlay; `.xaml.cs`: Esc and backdrop click close it.
+- Palette: "Keyboard Shortcuts" (a message box in `DualPaneBrowserViewModel.ShowKeyboardHelp`, removed) is now
+  "Help: Tabs and Keyboard Shortcuts"; the F4 and Tab labels it showed for Notepad and Switch Pane were dropped
+  (nothing handled them). `DualPaneBrowserView.xaml.cs`: F3 runs `QuickViewCommand`.
+
 ### 2026-12-06: term explanations (Claude Code, user-authorized edits in WPF)
 - New `Common/Controls/TermsHelp` (a link that opens a term list in place) and `Common/ViewModels/HelpTerms`.
 - Used in `ForensicsView.xaml` (Deleted Files, row 2 is now a StackPanel with the note and the help) and
