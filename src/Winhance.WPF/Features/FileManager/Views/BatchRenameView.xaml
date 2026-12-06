@@ -33,13 +33,13 @@
           <TextBlock Text="Filter:" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" Width="60" />
           <TextBox Text="{Binding FilterPattern, Mode=TwoWay}" Width="150" Height="28" VerticalContentAlignment="Center" Background="{DynamicResource MainContainerBorderBrush}" Foreground="{DynamicResource PrimaryTextColor}" />
           <CheckBox Content="Include subfolders" IsChecked="{Binding IncludeSubfolders}" Margin="20,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-          <TextBlock Text="{Binding TotalFiles, StringFormat='{}{0} files selected'}" FontSize="14" Margin="30,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentColor}" />
+          <TextBlock Text="{Binding TotalFiles, StringFormat='{}{0} files selected'}" FontSize="14" Margin="30,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
         </StackPanel>
       </Grid>
     </Border>
 
     <!-- Rename Rules Section -->
-    <Border Grid.Row="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15" Margin="0,0,0,10" MaxHeight="200">
+    <Border Grid.Row="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15" Margin="0,0,0,10" MaxHeight="360">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
@@ -132,20 +132,21 @@
         </ScrollViewer>
 
         <!-- Add Rule Buttons -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
-          <Button Content="+ Find/Replace" Height="28" Margin="0,0,5,0" Command="{Binding AddRuleCommand}" CommandParameter="FindReplace" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="+ Counter" Height="28" Margin="0,0,5,0" Command="{Binding AddRuleCommand}" CommandParameter="Counter" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="+ Case" Height="28" Margin="0,0,5,0" Command="{Binding AddRuleCommand}" CommandParameter="ChangeCase" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="+ Extension" Height="28" Margin="0,0,5,0" Command="{Binding AddRuleCommand}" CommandParameter="ChangeExtension" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="+ Add Text" Height="28" Margin="0,0,5,0" Command="{Binding AddRuleCommand}" CommandParameter="AddText" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="+ Remove Text" Height="28" Margin="0,0,5,0" Command="{Binding AddRuleCommand}" CommandParameter="RemoveText" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="+ Date" Height="28" Margin="0,0,5,0" Command="{Binding AddRuleCommand}" CommandParameter="DateTime" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="+ Regex" Height="28" Margin="0,0,5,0" Command="{Binding AddRuleCommand}" CommandParameter="RegularExpression" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Border Width="1" Height="20" Background="#404040" Margin="10,0" />
-          <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" DisplayMemberPath="Name" Width="150" Height="28" />
-          <Button Content="Load Preset" Height="28" Margin="5,0,0,0" Command="{Binding LoadPresetCommand}" CommandParameter="{Binding SelectedPreset}" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="Clear All" Height="28" Margin="10,0,0,0" Command="{Binding ClearAllRulesCommand}" Style="{DynamicResource DangerButtonStyle}" />
-        </StackPanel>
+        <!-- 2.0: wraps on narrow windows instead of running off the edge -->
+        <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0">
+          <Button Content="+ Find/Replace" Height="28" Margin="0,0,6,6" Command="{Binding AddRuleCommand}" CommandParameter="FindReplace" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="+ Counter" Height="28" Margin="0,0,6,6" Command="{Binding AddRuleCommand}" CommandParameter="Counter" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="+ Case" Height="28" Margin="0,0,6,6" Command="{Binding AddRuleCommand}" CommandParameter="ChangeCase" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="+ Extension" Height="28" Margin="0,0,6,6" Command="{Binding AddRuleCommand}" CommandParameter="ChangeExtension" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="+ Add Text" Height="28" Margin="0,0,6,6" Command="{Binding AddRuleCommand}" CommandParameter="AddText" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="+ Remove Text" Height="28" Margin="0,0,6,6" Command="{Binding AddRuleCommand}" CommandParameter="RemoveText" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="+ Date" Height="28" Margin="0,0,6,6" Command="{Binding AddRuleCommand}" CommandParameter="DateTime" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="+ Regex" Height="28" Margin="0,0,6,6" Command="{Binding AddRuleCommand}" CommandParameter="RegularExpression" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Border Width="1" Height="20" Background="{DynamicResource BorderBrush}" Margin="6,0,12,6" VerticalAlignment="Center" />
+          <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}" DisplayMemberPath="Name" Width="150" Height="28" Margin="0,0,0,6" AutomationProperties.Name="Rename preset" />
+          <Button Content="Load Preset" Height="28" Margin="6,0,0,6" Command="{Binding LoadPresetCommand}" CommandParameter="{Binding SelectedPreset}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="Clear All" Height="28" Margin="12,0,0,6" Command="{Binding ClearAllRulesCommand}" Style="{DynamicResource DangerButtonStyle}" />
+        </WrapPanel>
       </Grid>
     </Border>
 

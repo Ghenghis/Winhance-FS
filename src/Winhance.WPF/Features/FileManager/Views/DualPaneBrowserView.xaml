@@ -293,6 +293,7 @@
               <ContextMenu>
                 <MenuItem Header="Open" InputGestureText="Enter" Command="{Binding PlacementTarget.DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Open in new tab" Command="{Binding PlacementTarget.DataContext.OpenInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="What changed here" Command="{Binding PlacementTarget.DataContext.ShowChangesHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="Recent changes in this folder (Activity)" />
                 <Separator />
                 <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Command="{Binding PlacementTarget.DataContext.UndoLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{Binding PlacementTarget.DataContext.UndoToolTip, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
@@ -505,6 +506,7 @@
               <ContextMenu>
                 <MenuItem Header="Open" InputGestureText="Enter" Command="{Binding PlacementTarget.DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <MenuItem Header="Open in new tab" Command="{Binding PlacementTarget.DataContext.OpenInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="What changed here" Command="{Binding PlacementTarget.DataContext.ShowChangesHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="Recent changes in this folder (Activity)" />
                 <Separator />
                 <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Command="{Binding PlacementTarget.DataContext.UndoLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{Binding PlacementTarget.DataContext.UndoToolTip, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />

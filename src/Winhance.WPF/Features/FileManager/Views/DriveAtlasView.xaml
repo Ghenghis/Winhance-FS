@@ -55,7 +55,7 @@
     </Grid.RowDefinitions>
 
     <DockPanel Grid.Row="0" Margin="0,0,0,8">
-      <Button DockPanel.Dock="Left" Width="32" Height="30" Margin="0,0,8,0" Command="{Binding RefreshCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Read the drives again from the search index" AutomationProperties.Name="Refresh Drive Atlas">
+      <Button DockPanel.Dock="Left" Width="32" Height="30" Padding="0" Margin="0,0,8,0" Command="{Binding RefreshCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Read the drives again from the search index" AutomationProperties.Name="Refresh Drive Atlas">
         <iconPacks:PackIconMaterial Kind="Refresh" Width="14" Height="14" />
       </Button>
       <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="Each bar is one indexed drive, coloured by kind of file. Click a colour to see its file types." />

@@ -173,6 +173,16 @@
             </ListView.View>
           </ListView>
           <Border Grid.Row="2" Margin="0,8,0,0" Padding="10" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}" MinHeight="70" MaxHeight="140">
+            <!-- 2.0 polish: only when a stream is chosen (it was an empty box) -->
+            <Border.Style>
+              <Style TargetType="Border">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding SelectedStream}" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </Border.Style>
             <StackPanel>
               <TextBlock Text="{Binding SelectedStream.Stream.StreamPath, StringFormat='Contents of {0}'}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PrimaryTextColor}" />
               <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="100" Margin="0,4,0,0">

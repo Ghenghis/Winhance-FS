@@ -26,7 +26,7 @@
         <Border
             x:Name="MainBorder"
             Background="{DynamicResource WindowBackground}"
-            BorderBrush="{DynamicResource AccentColor}"
+            BorderBrush="{DynamicResource AccentBrush}"
             BorderThickness="0"
             CornerRadius="8"
             Margin="0">

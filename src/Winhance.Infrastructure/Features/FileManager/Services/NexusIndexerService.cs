@@ -766,6 +766,7 @@ public sealed class NexusIndexerService : INexusIndexerService
             since = query.Since is { } since ? new DateTimeOffset(since.ToUniversalTime()).ToUnixTimeSeconds() : 0,
             kinds = (query.Kinds ?? Array.Empty<NexusActivityKind>()).Select(k => JsonNamingPolicy.CamelCase.ConvertName(k.ToString())).ToArray(),
             text = query.Text ?? string.Empty,
+            under = query.Under ?? string.Empty,
             myFilesOnly = query.MyFilesOnly,
             includeFolders = query.IncludeFolders,
             limit = Math.Clamp(query.Limit, 1, 10_000),

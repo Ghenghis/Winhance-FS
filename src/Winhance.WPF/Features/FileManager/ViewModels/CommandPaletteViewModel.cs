@@ -92,6 +92,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public ObservableCollection<PaletteCommand> Results { get; } = new();
 
+        /// <summary>More commands for the typed text, listed after the matches (2.0: inside-files search, folder answers).</summary>
+        public Func<string, IEnumerable<PaletteCommand>>? MoreForText { get; init; }
+
         /// <summary>Where an action's failure is reported (the palette is closed by then).</summary>
         public Action<string>? Report { get; init; }
 
@@ -204,6 +207,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 {
                     shown.Add(extra);
                 }
+            }
+
+            if (typed.Length > 0 && MoreForText != null)
+            {
+                shown.AddRange(MoreForText(typed));
             }
 
             Results.Clear();

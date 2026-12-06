@@ -11,7 +11,9 @@ import time
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 with open(os.path.join(REPO, 'src', 'Cargo.toml'), encoding='utf-8') as _fh:
     ENGINE_VERSION = re.search(r'^version\s*=\s*"([^"]+)"', _fh.read(), re.M).group(1)
-INDEX_FILE = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance-FS', 'search-index.bin')
+# The index the app under test uses: e2e.py points it at a sweep-only file (this check deletes and rebuilds it).
+INDEX_FILE = os.environ.get('WINHANCE_FS_INDEX') or os.path.join(os.environ['LOCALAPPDATA'], 'Winhance-FS', 'search-index.bin')
+
 
 
 def build(sb):
@@ -59,6 +61,8 @@ def install(e2e):
         return wait(lambda: re.search(pattern, ui('texts', Value='Indexed|failed')) is not None, timeout=180, step=1)
 
     def search_tab():
+        if 'WINHANCE_FS_INDEX' not in os.environ:
+            raise SystemExit("e2e_v15: refusing to run the Search check against the user's own search index")
         root = build(SB)
         if os.path.exists(INDEX_FILE):
             os.remove(INDEX_FILE)

@@ -21,6 +21,11 @@ os.makedirs(SHOTS, exist_ok=True)
 # The app under test keeps its own content index (Search > Inside files), never the user's.
 os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.bin')
 os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
+# The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
+# (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
+REAL_INDEX_MODES = {'colours'}
+if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
+    os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
 results = []
 
 
@@ -285,6 +290,7 @@ def organizer():
 
 def space_recovery():
     ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+    ui('radio', Name='Analyze drive'); time.sleep(0.8)  # 2.0: the tab opens on the Drive Atlas
     ui('btnname', Value='Analyze')
     ok = wait(lambda: 'Found' in ui('texts', Value='Found|No recovery'), timeout=150, step=3)
     t = ui('texts', Value='Recoverable|Found')
@@ -349,6 +355,7 @@ if __name__ == '__main__':
             'help': ('help_v20',),
             'guide': ('guide_a8',),
             'colours': ('colours_v20',),
+            'c78': ('c78_v20',),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

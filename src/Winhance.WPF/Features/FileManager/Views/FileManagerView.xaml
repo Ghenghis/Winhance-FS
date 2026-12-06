@@ -10,6 +10,25 @@
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:FileManagerViewModel}" mc:Ignorable="d" Loaded="View_Loaded" Unloaded="View_Unloaded">
 
   <UserControl.Resources>
+    <!-- 2.0 polish: inside the File Manager the main action of a view has the same size and font as the buttons
+         beside it (the app-wide style is 16 pt Futura at a fixed 80 px), sizes to its text with room on both sides,
+         and keeps its accent outline. -->
+    <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+      <Setter Property="FontFamily" Value="Segoe UI" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Width" Value="Auto" />
+      <Setter Property="MinWidth" Value="80" />
+      <Setter Property="Padding" Value="14,0" />
+    </Style>
+
+    <!-- 2.0 polish: drop-downs match the buttons and fields beside them (card colour, light border); the app's
+         accent line on the left stays. -->
+    <Style TargetType="ComboBox" BasedOn="{StaticResource ModernComboBoxStyle}">
+      <Setter Property="Background" Value="{DynamicResource CardBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="ToolTip" Value="{x:Null}" />
+    </Style>
+
     <Style x:Key="FileManagerTabStyle" TargetType="RadioButton">
       <Setter Property="GroupName" Value="FileManagerTabs" />
       <Setter Property="Cursor" Value="Hand" />

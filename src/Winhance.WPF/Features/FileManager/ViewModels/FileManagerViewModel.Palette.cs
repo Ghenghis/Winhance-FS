@@ -18,6 +18,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             _serviceProvider == null ? null : CommandPaletteViewModel.DefaultRecentFile)
         {
             Report = message => StatusMessage = message,
+            MoreForText = MorePaletteCommandsForText,
         };
 
         /// <summary>All actions, built when the palette opens so titles say what a toggle will do now.</summary>
@@ -71,6 +72,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var b = BrowserViewModel;
             if (b == null)
             {
+                AddMoreCommands(list);
                 return list;
             }
 
@@ -139,6 +141,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 IsHelpOpen = true;
             }, keywords: "keys help hotkeys shortcuts guide getting started index administrator"));
 
+            AddMoreCommands(list);
             foreach (var item in b.QuickAccessItems.Where(i => !string.IsNullOrEmpty(i.Path)))
             {
                 list.Add(new PaletteCommand("Folder", item.Name, () => OpenInBrowser(item.Path), keywords: "go open", detail: item.Path));

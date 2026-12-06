@@ -313,4 +313,93 @@ public sealed class ActivityTests
         await vm.RefreshAsync();
         vm.Items[0].When.Should().Be("Yesterday 14:55");
     }
+
+    [Fact]
+    public async Task Changes_Are_Grouped_By_Day()
+    {
+        var events = new[]
+        {
+            Change(NexusActivityKind.Created, @"C:\Users\Me\a.txt", minutesAgo: 1),
+            Change(NexusActivityKind.Created, @"C:\Users\Me\b.txt", minutesAgo: 60 * 20),
+            Change(NexusActivityKind.Created, @"C:\Users\Me\c.txt", minutesAgo: 60 * 24 * 3),
+        };
+        var (vm, _, _) = ViewModel(new NexusActivityReport(events, 3, null, true));
+        await vm.RefreshAsync(force: true);
+        vm.Items.Select(r => r.Day).Should().Equal("Today", "Yesterday", Now.AddDays(-3).ToString("dddd d MMMM yyyy"));
+    }
+
+    [Fact]
+    public async Task A_Drive_Or_Folder_Narrows_The_Query_And_Live_Drives_Become_Choices()
+    {
+        var (vm, _, queries) = ViewModel(NexusActivityReport.Empty);
+        await vm.RefreshAsync(force: true);
+        queries.Last().Under.Should().BeEmpty("all drives by default");
+        vm.PlaceChoices.Should().Equal(ActivityViewModel.AllPlaces, @"C:\");
+
+        vm.Place = @"C:\";
+        await vm.RefreshAsync(force: true);
+        queries.Last().Under.Should().Be(@"C:\");
+
+        // "What changed here" from the File Browser: that folder, every kind, at least a week.
+        vm.KindFilter = "Deleted";
+        vm.FilterText = "x";
+        vm.ShowFolder(@"C:\Users\Me\Projects");
+        await vm.RefreshAsync(force: true);
+        var q = queries.Last();
+        q.Under.Should().Be(@"C:\Users\Me\Projects");
+        vm.StatusMessage.Should().EndWith(@" Showing C:\Users\Me\Projects only.");
+        q.Kinds.Should().BeNull();
+        q.Text.Should().BeEmpty();
+        vm.Period.Should().Be("Last 7 days");
+        vm.ShowFolder(@"C:\Users\Me\Music");
+        vm.PlaceChoices.Should().Equal(ActivityViewModel.AllPlaces, @"C:\", @"C:\Users\Me\Music");
+    }
+
+    [Fact]
+    public async Task The_Shown_Changes_Save_As_Csv()
+    {
+        var events = new[]
+        {
+            Change(NexusActivityKind.Renamed, @"C:\Users\Me\final, v2.docx", @"C:\Users\Me\draft.docx", 1),
+            Change(NexusActivityKind.Deleted, @"C:\Users\Me\old.txt", minutesAgo: 2),
+        };
+        var (vm, _, _) = ViewModel(new NexusActivityReport(events, 2, null, true));
+        await vm.RefreshAsync(force: true);
+        var file = Path.Combine(Path.GetTempPath(), $"wfs-activity-{Guid.NewGuid():N}.csv");
+        string? suggested = null;
+        vm.PickSaveFile = name => { suggested = name; return file; };
+        try
+        {
+            vm.SaveCsvCommand.Execute(null);
+            suggested.Should().Be("activity-2026-11-30.csv");
+            var lines = File.ReadAllLines(file);
+            lines[0].Should().Be("time,change,path,old_path,folder,bytes");
+            lines[1].Should().Be(@"2026-11-30 14:59:00,renamed,""C:\Users\Me\final, v2.docx"",C:\Users\Me\draft.docx,no,2048");
+            lines.Should().HaveCount(3);
+            vm.StatusMessage.Should().StartWith("Saved 2 changes to ");
+
+            vm.PickSaveFile = _ => null; // cancelled: nothing written, nothing said
+            vm.StatusMessage = "x";
+            vm.SaveCsvCommand.Execute(null);
+            vm.StatusMessage.Should().Be("x");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public void What_Changed_Here_Opens_Activity_On_The_Folder()
+    {
+        var browser = new DualPaneBrowserViewModel { LeftPanePath = @"C:\Users\Me", IsLeftPaneActive = true };
+        string? shown = null;
+        browser.ShowChanges = f => shown = f;
+        browser.ShowChangesHereCommand.Execute(new FileItemViewModel { Name = "Projects", FullPath = @"C:\Users\Me\Projects", IsDirectory = true });
+        shown.Should().Be(@"C:\Users\Me\Projects");
+        browser.ShowChangesHereCommand.Execute(new FileItemViewModel { Name = "a.txt", FullPath = @"C:\Users\Me\Docs\a.txt" });
+        shown.Should().Be(@"C:\Users\Me\Docs", "a file: its folder");
+        browser.ShowChangesHereCommand.Execute(null);
+        shown.Should().Be(@"C:\Users\Me", "nothing selected: the active pane's folder");
+    }
 }

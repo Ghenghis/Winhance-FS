@@ -12,6 +12,12 @@
         <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
         <ResourceDictionary Source="/Features/Common/Resources/Styles/TableViewStyles.xaml"/>
       </ResourceDictionary.MergedDictionaries>
+      <!-- 2.0 (plan C7): changes grouped by day, newest first (the list is already in that order). -->
+      <CollectionViewSource x:Key="ByDay" Source="{Binding Items}">
+        <CollectionViewSource.GroupDescriptions>
+          <PropertyGroupDescription PropertyName="Day" />
+        </CollectionViewSource.GroupDescriptions>
+      </CollectionViewSource>
     </ResourceDictionary>
   </UserControl.Resources>
 
@@ -40,7 +46,8 @@
     <WrapPanel Grid.Row="1" Margin="0,0,0,8">
       <TextBlock Text="Show:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
       <ComboBox ItemsSource="{Binding PeriodChoices}" SelectedItem="{Binding Period}" Width="120" Height="28" Margin="0,0,8,0" AutomationProperties.Name="Time period" />
-      <ComboBox ItemsSource="{Binding KindChoices}" SelectedItem="{Binding KindFilter}" Width="150" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Kind of change" />
+      <ComboBox ItemsSource="{Binding KindChoices}" SelectedItem="{Binding KindFilter}" Width="150" Height="28" Margin="0,0,8,0" AutomationProperties.Name="Kind of change" />
+      <ComboBox ItemsSource="{Binding PlaceChoices}" SelectedItem="{Binding Place}" MinWidth="170" MaxWidth="360" Padding="8,0,26,0" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Drive or folder" ToolTip="Only changes on this drive or in this folder" />
       <TextBlock Text="Name or folder:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
       <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged, Delay=300}" Width="220" Height="28" VerticalContentAlignment="Center" Margin="0,0,12,0" AutomationProperties.Name="Filter activity" />
       <CheckBox Content="Only my files" IsChecked="{Binding MyFilesOnly}" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="Hide Windows, program, app-data and temporary files" />
@@ -48,10 +55,11 @@
       <Button Margin="0,0,6,0" Content="Open" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenCommand}" />
       <Button Margin="0,0,6,0" Content="Show in Folder" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding ShowInFolderCommand}" />
       <Button Margin="0,0,6,0" Content="Open in File Browser" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenFolderInBrowserCommand}" />
+      <Button Margin="0,0,6,0" Content="Save as CSV" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding SaveCsvCommand}" ToolTip="Save the changes shown as a CSV file" />
     </WrapPanel>
 
     <!-- Changes -->
-    <ListView x:Name="List" Grid.Row="2" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Recent changes" MouseDoubleClick="List_MouseDoubleClick" KeyDown="List_KeyDown">
+    <ListView x:Name="List" Grid.Row="2" ItemsSource="{Binding Source={StaticResource ByDay}}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True" AutomationProperties.Name="Recent changes" MouseDoubleClick="List_MouseDoubleClick" KeyDown="List_KeyDown">
       <ListView.ContextMenu>
         <ContextMenu>
           <MenuItem Header="Open" Command="{Binding OpenCommand}" />
@@ -60,6 +68,18 @@
           <MenuItem Header="Copy Path" Command="{Binding CopyPathCommand}" />
         </ContextMenu>
       </ListView.ContextMenu>
+      <ListView.GroupStyle>
+        <GroupStyle>
+          <GroupStyle.HeaderTemplate>
+            <DataTemplate>
+              <StackPanel Orientation="Horizontal" Margin="4,10,0,4" AutomationProperties.Name="{Binding Name}">
+                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                <TextBlock Text="{Binding ItemCount, StringFormat=' · {0:N0}'}" FontSize="14" Foreground="{DynamicResource SubTextColor}" />
+              </StackPanel>
+            </DataTemplate>
+          </GroupStyle.HeaderTemplate>
+        </GroupStyle>
+      </ListView.GroupStyle>
       <ListView.View>
         <GridView>
           <GridViewColumn Header="When" Width="130" DisplayMemberBinding="{Binding When}" />
