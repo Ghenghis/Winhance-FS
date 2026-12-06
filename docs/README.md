@@ -6,6 +6,7 @@ Start with the [main README](../README.md): it lists every feature that ships, w
 
 | Page | What it covers |
 |------|----------------|
+| [Illustrated guide (index.html)](index.html) | The HTML user guide: every 2.0 feature with screenshots, colour legends, diagrams and step-by-step instructions. Open it in a browser; it works offline. Pages are in `guide/`, shared style in `assets/`; after adding or renaming a page or screenshot run `python docs/assets/update_nav.py` |
 | [README](../README.md) | Installation, every feature, keyboard shortcuts |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Error messages and their fixes: SmartScreen warning, missing engine, damaged index, OCR languages, Administrator rights |
 | [DESTRUCTIVE_ACTIONS.md](DESTRUCTIVE_ACTIONS.md) | Every action that deletes, overwrites or ends something: what it asks, where the data goes, undo, test |
@@ -25,7 +26,7 @@ Start with the [main README](../README.md): it lists every feature that ships, w
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Building and testing |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
 | [CODE_QUALITY_STANDARDS_V2.md](CODE_QUALITY_STANDARDS_V2.md) | Coding standards |
-| [PERFORMANCE.md](PERFORMANCE.md) | Performance notes (measured numbers are still to come) |
+| [PERFORMANCE.md](PERFORMANCE.md) | Measured speed, memory and limits, with the machine and date |
 | [UPDATE-RELEASE-GUIDE.md](UPDATE-RELEASE-GUIDE.md) | How the in-app update check finds a release |
 
 ## Planning and history

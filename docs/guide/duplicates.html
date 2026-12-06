@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Duplicates · Winhance-FS 2.0</title>
+<meta name="description" content="Find files with exactly the same content, confirmed with SHA-256, in folders or across every indexed drive; keep rules mark the extra copies, and every copy is checked again before it goes to the Recycle Bin.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html" aria-current="page"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · tab 8 of 9</p>
+  <h1><span class="grad-text">Duplicates</span></h1>
+  <p class="lede">Files with exactly the same content, compared byte for byte, and the space removing the extra copies gives back. A file is never shown as its own duplicate, and a set always keeps one copy.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">SHA-256 confirmed</span><span class="badge info">Recycle Bin</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#how">How files are compared</a></li>
+  <li><a href="#steps">Find and clean</a></li>
+  <li><a href="#index">Whole drives from the index</a></li>
+  <li><a href="#safety">Safety checks</a></li>
+</ul>
+
+<figure class="shot"><a class="zoom" href="../images/duplicates.png"><img src="../images/duplicates.png" alt="The Duplicates tab with folders, size filter, keep rule, and sets of identical files grouped with their size and paths." loading="lazy"></a><figcaption><strong>Identical files grouped in sets</strong>, with the space each set wastes.</figcaption></figure>
+
+<h2 id="how">How files are compared</h2>
+<figure class="diagram reveal">
+<svg viewBox="0 0 860 150" role="img" aria-labelledby="d-d-t d-d-d">
+  <title id="d-d-t">Three steps to confirm a duplicate</title>
+  <desc id="d-d-d">Files are first grouped by size, then by a quick hash of the start and end of each file, and finally confirmed with a full SHA-256 hash. Only files that pass all three are listed as duplicates.</desc>
+  <rect class="box" x="10" y="30" width="240" height="90" rx="14"/>
+  <text class="title" x="130" y="68" text-anchor="middle">1. Same size</text>
+  <text class="small" x="130" y="92" text-anchor="middle">cheap: from the folder list or index</text>
+  <rect class="box" x="310" y="30" width="240" height="90" rx="14"/>
+  <text class="title" x="430" y="68" text-anchor="middle">2. Quick hash</text>
+  <text class="small" x="430" y="92" text-anchor="middle">start and end of each file</text>
+  <rect class="box hl" x="610" y="30" width="240" height="90" rx="14"/>
+  <text class="title" x="730" y="68" text-anchor="middle">3. SHA-256</text>
+  <text class="small" x="730" y="92" text-anchor="middle">every byte: confirmed duplicate</text>
+  <path class="wire flow" d="M250 75 H310"/>
+  <path class="wire flow" d="M550 75 H610"/>
+</svg>
+<figcaption>Each step reads more of the file, but only for the files left from the step before.</figcaption>
+</figure>
+<p>Junctions and symbolic links are never followed, overlapping folders list a file once, and hard links (one file with two names) are not reported. Online-only OneDrive files are not downloaded to compare them.</p>
+
+<h2 id="steps">Find and clean</h2>
+<ol class="steps">
+  <li><strong>Add folders</strong>One or more folders to compare against each other.</li>
+  <li><strong>Set filters</strong><strong>Size:</strong> Any size, 100 KB and larger (default), 1 MB, 10 MB or 100 MB and larger; file types; whether to include hidden files.</li>
+  <li><strong>Find Duplicates</strong>Sets of identical files appear with their size and paths.</li>
+  <li><strong>Mark the Others</strong>A keep rule picks one copy per set and marks the rest: <strong>Keep the newest copy</strong> (default), the oldest, the shortest path, or the copy in the first folder listed. Tick or untick copies by hand; <strong>Clear Marks</strong> starts over.</li>
+  <li><strong>Delete Marked...</strong>Asks first and names what it deletes. Files go to the Recycle Bin.</li>
+</ol>
+<figure class="shot"><a class="zoom" href="../images/duplicates-marked.png"><img src="../images/duplicates-marked.png" alt="Duplicate sets with the extra copies ticked by the keep rule and one copy kept in each set." loading="lazy"></a><figcaption><strong>Keep rule applied</strong>: the extra copies are marked, one copy per set is kept.</figcaption></figure>
+
+<h2 id="index">Whole drives from the index</h2>
+<p>Tick <strong>Use the search index</strong> (off by default) and file sizes come from the <a href="search.html">file-name index</a>, so whole drives are searched without listing every folder first. With no folder listed, every indexed drive is searched.</p>
+<figure class="shot"><a class="zoom" href="../images/duplicates-index.png"><img src="../images/duplicates-index.png" alt="Duplicates found using the search index." loading="lazy"></a><figcaption><strong>Use the search index</strong> for drive-wide results.</figcaption></figure>
+
+<h2 id="safety">Safety checks before each delete</h2>
+<ul class="ticks">
+  <li>Right before each delete the file is checked again: it must still exist, must not be a hard link to the kept copy, and must match the kept copy byte for byte (SHA-256).</li>
+  <li>A set always keeps at least one copy.</li>
+  <li>Files go to the Recycle Bin. On network and removable drives, which have no Recycle Bin, the files are kept and the tab says why.</li>
+</ul>
+<div class="callout plan"><p class="title">Planned (plan items D10 and Z6)</p><p>Similar pictures (resized or re-saved photos), keep-newest and keep-in-folder rules across sets, and a quiet watch that lists new downloads that are byte-for-byte copies of files already on the PC.</p></div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="environment.html"><span class="dir">Previous</span>Environment Doctor</a><a class="next" href="forensics.html"><span class="dir">Next</span>Forensics and deleted files</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

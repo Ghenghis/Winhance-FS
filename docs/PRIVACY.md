@@ -40,6 +40,7 @@ Nothing below is encrypted. All of it stays in these folders until you delete it
 | `%LOCALAPPDATA%\Winhance-FS\search-index.lock` | Nothing. An empty lock file used while saving. | Not sensitive. | Delete it with the index. |
 | `%LOCALAPPDATA%\Winhance-FS\search-index.activity.jsonl` | Up to 50,000 file events from the last 30 days: time, kind, full path, old path for renames and moves, size. | It is a history of what you created, changed, renamed and deleted. | Close the app, then delete the file. The Activity tab starts empty. |
 | `%LOCALAPPDATA%\Winhance-FS\content-index.bin` | For each file in your chosen folders: path, size, time and every word in it with a count. For PDFs and OCR'd pictures, also the text itself (compressed, up to 8 MB per file). | Words and text from your documents can be read out of this file. | Close the app, then delete the file. Inside files has no index and no folder list until you add folders and build again. |
+| `%LOCALAPPDATA%\Winhance-FS\memory-history\` | Memory Cleaner history: memory, CPU, handles, threads and GPU memory of programs every 30 seconds, kept 7 days in daily files (about 11 MB a week). | It shows which programs ran and when. | Turn recording off in Memory Cleaner → History and Leaks, then delete the folder. |
 
 Close the app before deleting. While it is open, live updates save the search index and the activity log again
 about once a minute.
@@ -57,6 +58,7 @@ If you set `WINHANCE_FS_INDEX` or `WINHANCE_CONTENT_INDEX`, the files are at the
 | `%LOCALAPPDATA%\Winhance-FS\memory-cleaner.json` | Memory Cleaner settings. | Delete the file. Settings go back to defaults. |
 | `%LOCALAPPDATA%\Winhance\browser-session.json` | The folders open in File Browser tabs. | Delete the file. Tabs are not restored. |
 | `%LOCALAPPDATA%\Winhance\saved-searches.json` | Searches you pinned. | Delete the file, or remove a pinned search with a right-click. |
+| `%LOCALAPPDATA%\Winhance\welcome-shown` | Only the date the File Manager welcome was shown. | Delete it to see the welcome again. |
 | `%LOCALAPPDATA%\Winhance\FileManager\rename-transactions\` | Batch Rename undo records: old and new names. | Delete the folder. Earlier batches can no longer be undone. |
 | `%LOCALAPPDATA%\Winhance\FileManager\organize-transactions\` | Smart Organizer undo records: where files were moved from and to. | Delete the folder. Earlier moves can no longer be undone. |
 | `%LOCALAPPDATA%\Winhance\EnvironmentBackups\` | Environment Doctor backups of your environment variables. A backup has to hold the values to restore them, so treat this folder like the variables themselves. | Delete the folder. Earlier repairs can no longer be rolled back from the app. |
@@ -69,6 +71,7 @@ Other parts of the app keep small preference files under `%LOCALAPPDATA%\Winhanc
 |----------------|-------|---------------|
 | `%ProgramData%\Winhance\Logs\` | The app log (one `Winhance_Log_<date>_<time>.log` per run) and `WinhanceStartupLog.txt`. Log lines can include paths, for example the drives that were indexed or a file that failed. | Close the app and delete the files. |
 | `%LOCALAPPDATA%\Winhance\CrashLogs\` | A text file for each crash report. | Delete the files. |
+| `%LOCALAPPDATA%\Winhance\Reports\` | Zip files saved with **Save report** from an error notice: the app's logs and the error, no file contents. | Delete the files. |
 
 The MCP server writes no log file. Its messages go to the assistant's own MCP log.
 

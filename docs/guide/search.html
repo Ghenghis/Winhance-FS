@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Search by name · Winhance-FS 2.0</title>
+<meta name="description" content="Find any file or folder on whole drives as you type: the Rust engine reads the NTFS file table, keeps itself current from the change journal, and understands words, phrases, wildcards, size, date and type filters.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html" aria-current="page"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · tab 2 of 9</p>
+  <h1><span class="grad-text">Search</span> by name</h1>
+  <p class="lede">Any file or folder on whole drives, with results while you type, typically in tens of milliseconds across millions of files. The index keeps itself current from the NTFS change journal.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">Rust engine</span><span class="badge info">Live updates</span><span class="badge info">Read-only</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#how">How it works</a></li>
+  <li><a href="#build">Build the index</a></li>
+  <li><a href="#use">Search and open</a></li>
+  <li><a href="#syntax">Query syntax</a></li>
+  <li><a href="#live">Live updates</a></li>
+  <li><a href="#selfcheck">Self-check and repair</a></li>
+</ul>
+
+<figure class="shot"><a class="zoom" href="../images/search.png"><picture><source srcset="../images/search-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/search.png" alt="The Search tab in File names mode: the query winhance-docs-demo backslash 2026, the C: drive ticked and kept up to date, and results with Name, Folder, Size and Modified columns and file icons coloured by kind." loading="lazy"></picture></a><figcaption><strong>Search → File names</strong> on a 7-million-item drive, limited to one folder with a path term: 17 matches in 44 ms, file icons in their kind colours, and the line saying the drive is kept up to date.</figcaption></figure>
+
+<h2 id="how">How it works</h2>
+<figure class="diagram reveal">
+<svg viewBox="0 0 860 230" role="img" aria-labelledby="s-d-t s-d-d">
+  <title id="s-d-t">How the file-name index is built and kept current</title>
+  <desc id="s-d-d">Whole NTFS drives are read from their Master File Table; other drives and added folders are walked folder by folder. Both feed the name index in memory, which is saved to search-index.bin. The NTFS change journal feeds live updates into the index every two seconds, and the same changes are written to the activity log.</desc>
+  <rect class="box" x="10" y="20" width="220" height="80" rx="14"/>
+  <text class="title" x="120" y="54" text-anchor="middle">NTFS drive table (MFT)</text>
+  <text class="small" x="120" y="76" text-anchor="middle">whole drives, as Administrator</text>
+  <rect class="box" x="10" y="130" width="220" height="80" rx="14"/>
+  <text class="title" x="120" y="164" text-anchor="middle">Folder walk</text>
+  <text class="small" x="120" y="186" text-anchor="middle">folders, FAT32, exFAT, network</text>
+  <rect class="box hl" x="320" y="70" width="220" height="90" rx="14"/>
+  <text class="title" x="430" y="108" text-anchor="middle">Name index</text>
+  <text class="small" x="430" y="130" text-anchor="middle">in memory, parallel search</text>
+  <rect class="box" x="630" y="10" width="220" height="64" rx="14"/>
+  <text class="title" x="740" y="38" text-anchor="middle">search-index.bin</text>
+  <text class="small" x="740" y="58" text-anchor="middle">saved at most once a minute</text>
+  <rect class="box" x="630" y="90" width="220" height="64" rx="14"/>
+  <text class="title" x="740" y="118" text-anchor="middle">NTFS change journal</text>
+  <text class="small" x="740" y="138" text-anchor="middle">read every 2 seconds</text>
+  <rect class="box" x="630" y="170" width="220" height="50" rx="14"/>
+  <text class="title" x="740" y="200" text-anchor="middle">Activity log (30 days)</text>
+  <path class="wire flow" d="M230 60 C280 60 270 100 320 100"/>
+  <path class="wire flow" d="M230 170 C280 170 270 130 320 130"/>
+  <path class="wire" d="M540 100 C590 100 580 42 630 42"/>
+  <path class="wire flow" d="M630 122 H540"/>
+  <path class="wire" d="M740 154 V170"/>
+</svg>
+<figcaption>Build once; after that, new, renamed, moved and deleted files show up within seconds.</figcaption>
+</figure>
+<p>On whole NTFS drives the engine reads the drive's Master File Table directly, the way "Everything" does: every file's size and date, and every name of a hard-linked file, in seconds. Other drives (FAT32, exFAT, network, cloud) and added folders are walked folder by folder, never following junctions or links. Nothing is written to the drives.</p>
+
+<h2 id="build">Build the index</h2>
+<ol class="steps">
+  <li><strong>Pick what to index</strong>The <strong>Index:</strong> row has a box per drive, labelled like <code>C: (NTFS)</code>. Fixed NTFS drives are ticked for you; removable and non-NTFS drives are not. Type a folder and click <strong>Add Folder</strong>, or click it with an empty box to pick several folders.</li>
+  <li><strong>Click Build Index</strong><strong>Cancel</strong> stops it. A summary says how many items, which roots and how (<em>drive table</em> or folder walk), and how long it took.</li>
+  <li><strong>Done</strong>The index is saved to <code>%LOCALAPPDATA%\Winhance-FS\search-index.bin</code> and loaded at the next start (about a second for 7 million items). The MCP server shares it.</li>
+</ol>
+
+<h2 id="use">Search and open</h2>
+<ul>
+  <li><strong>Type.</strong> The best name matches come first: the exact name, then names that start with the text, then names where it starts a word.</li>
+  <li><strong>Sort</strong> by <strong>Best match</strong>, <strong>Largest first</strong> or <strong>Newest first</strong>. With an empty box, Largest and Newest list the biggest or latest files on every indexed drive; <code>folder:</code> with Largest first lists the biggest folders. Folder results show the total size of everything inside.</li>
+  <li><strong>Open</strong> with <kbd>Enter</kbd> or a double-click; <strong>Open Location</strong> shows it in Explorer; <strong>Copy Path</strong>. Items deleted or moved since the index was built are dimmed and marked "deleted or moved".</li>
+  <li>File icons take their kind's colour (see <a href="file-browser.html#colours">colours by kind</a>). Up to 500 results are listed.</li>
+</ul>
+
+<h2 id="syntax">Query syntax</h2>
+<p>All words must appear, in any order, in any case. Combine any of these:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Query</th><th>Finds</th></tr></thead>
+<tbody>
+<tr><td><code>tax 2024</code></td><td>names containing both words</td></tr>
+<tr><td><code>"annual report"</code></td><td>the exact phrase</td></tr>
+<tr><td><code>*.iso</code>, <code>IMG_????.jpg</code></td><td>wildcard match on the whole name</td></tr>
+<tr><td><code>projects\ readme</code></td><td><code>readme</code> in any path containing <code>projects\</code></td></tr>
+<tr><td><code>report !draft</code></td><td>excludes names containing <code>draft</code></td></tr>
+<tr><td><code>ext:pdf;docx</code></td><td>only those types</td></tr>
+<tr><td><code>file:</code> / <code>folder:</code></td><td>only files / only folders</td></tr>
+<tr><td><code>size:&gt;1gb</code>, <code>size:&lt;10kb</code>, <code>size:10mb..2gb</code>, <code>size:empty</code></td><td>by size (folders by the total size of everything inside)</td></tr>
+<tr><td><code>dm:today</code>, <code>dm:yesterday</code>, <code>dm:thisweek</code>, <code>dm:7d</code>, <code>dm:&gt;30d</code></td><td>modified today, yesterday, this week, in the last 7 days, more than 30 days ago</td></tr>
+<tr><td><code>dm:2024</code>, <code>dm:2024-03</code>, <code>dm:&gt;2024-01-15</code>, <code>dm:2024-01..2024-06</code></td><td>modified in, after or between dates</td></tr>
+<tr><td><code>regex:^IMG_\d+\.jpe?g$</code>, <code>!regex:copy</code></td><td>the name matches (or does not match) a regular expression</td></tr>
+</tbody></table></div>
+<figure class="shot"><a class="zoom" href="../images/search-syntax.png"><img src="../images/search-syntax.png" alt="A search combining a folder path term, three file types and a minimum size, listing pictures and a video with their sizes." loading="lazy"></a><figcaption><strong>Filters combine</strong>: here a path term, three file types and a size, <code>winhance-docs-demo\ ext:jpg;png;mp4 size:&gt;1mb</code>.</figcaption></figure>
+
+<h2 id="live">Live updates</h2>
+<p>Whole NTFS drives indexed from their drive table stay up to date by themselves from the NTFS change journal: new, renamed, moved and deleted files show up within seconds, and changes made while the app was closed are picked up at the next start. The line under the index row says which drives are live ("Kept up to date as files change: C:\ ...") and why the others are not.</p>
+<ul>
+  <li>Live updates need the drive's change journal. Windows keeps one on system drives.</li>
+  <li>Folders and non-NTFS drives are updated by building the index again.</li>
+  <li>If Windows discarded changes the index needed (for example after the app was closed for a long time), the index is built again quietly in the background, shown on the <a href="getting-started.html#background">background work strip</a>, and live updates turn on again by themselves.</li>
+  <li>The same changes feed the <a href="activity.html">Activity</a> tab.</li>
+</ul>
+
+<h2 id="selfcheck">Self-check and repair at start</h2>
+<p>A few seconds after the window opens, the saved file-name index and the inside-files index are checked: every saved file ends with a checksum, half-written files from an interrupted save are removed, and a damaged index is set aside and built again in the background from the drives and folders it named, with no window or question. Search is ready before you open the tab. To turn the check off, set <code>WINHANCE_INDEX_GUARD=0</code>.</p>
+<figure class="shot"><a class="zoom" href="../images/index-self-check.png"><img src="../images/index-self-check.png" alt="The Search tab saying the saved search index was damaged and is being built again in the background." loading="lazy"></a><figcaption><strong>Repair in the background</strong> after a damaged index was found at start.</figcaption></figure>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="file-browser.html"><span class="dir">Previous</span>File Browser</a><a class="next" href="inside-files.html"><span class="dir">Next</span>Search inside files</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

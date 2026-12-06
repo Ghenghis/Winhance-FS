@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Batch Rename and Smart Organizer · Winhance-FS 2.0</title>
+<meta name="description" content="Rename many files at once with a live preview and undo, and sort a folder into subfolders by type, date, project or size with a preview first and undo.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html" aria-current="page"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · tabs 4 and 5 of 9</p>
+  <h1><span class="grad-text">Batch Rename</span> and Smart Organizer</h1>
+  <p class="lede">Two tidy-up tools with the same promise: you see the result before anything changes, and one click puts everything back.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">Preview first</span><span class="badge info">Undo</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#rename">Batch Rename</a></li>
+  <li><a href="#rules">Rename rules</a></li>
+  <li><a href="#organizer">Smart Organizer</a></li>
+  <li><a href="#undo">Undo records</a></li>
+</ul>
+
+<h2 id="rename">Batch Rename</h2>
+<figure class="shot"><a class="zoom" href="../images/batch-rename.png"><img src="../images/batch-rename.png" alt="Batch Rename with a source folder, a file filter of star dot jpg, a Find and Replace rule, and a numbered preview listing old and new names." loading="lazy"></a><figcaption><strong>Live preview.</strong> The new names update as you type; conflicts are flagged before anything is renamed.</figcaption></figure>
+<ol class="steps">
+  <li><strong>Pick the files</strong>Type a folder (and a filter such as <code>*.jpg</code>), or use <strong>Add Files...</strong>. The panel says how many files are selected; a missing folder is reported clearly.</li>
+  <li><strong>Add rules</strong>Add one or more rules; they apply in order and can be reordered. <strong>Clear All</strong> starts over.</li>
+  <li><strong>Check the preview</strong>Every file is listed with its new name, numbered. Names that would collide are flagged.</li>
+  <li><strong>Apply Rename</strong>Changed your mind? <strong>Undo Last Batch</strong> restores the original names.</li>
+</ol>
+
+<h3 id="rules">Rename rules</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Rule</th><th>Options</th></tr></thead>
+<tbody>
+<tr><td>Find &amp; Replace</td><td>Plain text or regular expression, match case</td></tr>
+<tr><td>Add Text</td><td>Prefix, suffix or at a character position</td></tr>
+<tr><td>Remove Text</td><td>Remove every match of a regular expression</td></tr>
+<tr><td>Counter</td><td>Start, step, digits, separator, prefix or suffix</td></tr>
+<tr><td>Change Case</td><td>lower, UPPER, Title, Sentence, tOGGLE</td></tr>
+<tr><td>Change Extension</td><td>A new extension for every file</td></tr>
+<tr><td>Date</td><td>File modified, file created or today's date, in any .NET date format</td></tr>
+<tr><td>Regex</td><td>Pattern → replacement</td></tr>
+</tbody></table></div>
+<figure class="shot"><a class="zoom" href="../images/batch-rename-regex.png"><img src="../images/batch-rename-regex.png" alt="Batch Rename with a regular-expression rule and its preview." loading="lazy"></a><figcaption><strong>A regex rule</strong> with its preview.</figcaption></figure>
+
+<h2 id="organizer">Smart Organizer</h2>
+<p>Sorts a folder's files into category subfolders, after showing you exactly what will move where.</p>
+<div class="shots-2">
+<figure class="shot"><a class="zoom" href="../images/smart-organizer.png"><img src="../images/smart-organizer.png" alt="Smart Organizer after Analyze: Found 9 files in 5 categories, each category with its file count and destination." loading="lazy"></a><figcaption><strong>Analyze first:</strong> every category, its file count and destination.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/smart-organizer-strategies.png"><img src="../images/smart-organizer-strategies.png" alt="The Smart Organizer strategy choices." loading="lazy"></a><figcaption><strong>Strategies:</strong> type, date, project, size or AI category.</figcaption></figure>
+</div>
+<ol class="steps">
+  <li><strong>Choose the folder</strong>Type or browse to it.</li>
+  <li><strong>Pick a strategy</strong>By file type (Documents, Images, Audio, Archives, Code...), date, project, size, or AI category.</li>
+  <li><strong>Analyze</strong>Shows every category, file count and destination before anything moves.</li>
+  <li><strong>Choose the destination</strong><strong>Same folder with subfolders</strong>, or <strong>Move to</strong> another folder.</li>
+  <li><strong>Apply Organization</strong><strong>Undo</strong> restores every file and removes the folders it created. A second Apply needs a new Analyze.</li>
+</ol>
+
+<h2 id="undo">Undo records</h2>
+<p>Both tools keep a record of what they did so it can be undone, in <code>%LOCALAPPDATA%\Winhance\FileManager\rename-transactions\</code> and <code>organize-transactions\</code>. Deleting those folders removes the ability to undo earlier batches (see <a href="privacy.html#stored">Privacy</a>).</p>
+<div class="callout plan"><p class="title">Planned (plan item D9)</p><p>Watch-folder rules ("PDFs in Downloads go to Documents\PDF") and folder compare and one-way sync, with a preview and undo. The services exist; their screens do not yet.</p></div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="activity.html"><span class="dir">Previous</span>Activity</a><a class="next" href="space-recovery.html"><span class="dir">Next</span>Space Recovery and Drive Atlas</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

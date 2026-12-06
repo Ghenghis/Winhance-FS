@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Forensics and deleted files · Winhance-FS 2.0</title>
+<meta name="description" content="Hidden NTFS streams, disguised and encrypted files, previous versions from Windows snapshots, Recycle Bin restore, and files deleted for good that can still be recovered, with an honest verdict for each.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html" aria-current="page"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · tab 9 of 9</p>
+  <h1><span class="grad-text">Forensics</span> and deleted files</h1>
+  <p class="lede">Look under the surface of a file or folder: what Explorer never shows, what a file really is, its earlier copies, and files you deleted for good that can still come back.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">Checks are read-only</span><span class="badge info">Removing or restoring always asks</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#use">How to use it</a></li>
+  <li><a href="#streams">Hidden Streams</a></li>
+  <li><a href="#content">Content Check</a></li>
+  <li><a href="#versions">Previous Versions</a></li>
+  <li><a href="#bin">Recycle Bin</a></li>
+  <li><a href="#deleted">Deleted Files</a></li>
+  <li><a href="#verdicts">What the verdicts mean</a></li>
+  <li><a href="#ssd">SSDs and busy drives</a></li>
+</ul>
+
+<h2 id="use">How to use it</h2>
+<ol class="steps">
+  <li><strong>Pick what to check</strong>Type a path after <strong>Check:</strong> or use <strong>Folder...</strong> or <strong>File...</strong>. Tick <strong>Include subfolders</strong> for a whole tree, and <strong>List every file (not only suspicious)</strong> to see clean files too.</li>
+  <li><strong>Run a check</strong><strong>Find Hidden Streams</strong>, <strong>Check Contents</strong>, <strong>Find Versions</strong> or <strong>Recycle Bin</strong>. <strong>Cancel</strong> stops a long check.</li>
+  <li><strong>Read the sections</strong>Results land in five sections, each with its count: Hidden Streams, Content Check, Previous Versions, Recycle Bin, Deleted Files. <kbd>Ctrl</kbd>+<kbd>K</kbd> jumps to any of them.</li>
+</ol>
+
+<h2 id="streams">Hidden Streams</h2>
+<figure class="shot"><a class="zoom" href="../images/forensics-streams.png"><img src="../images/forensics-streams.png" alt="Hidden Streams results listing download markers, hidden data and a program hidden inside a stream, each with its kind and size." loading="lazy"></a><figcaption><strong>Hidden Streams</strong> of sandbox test files.</figcaption></figure>
+<p>NTFS files can carry extra "alternate data streams" that Explorer never shows. Each one is listed with its kind and the first bytes of its content:</p>
+<ul class="legend">
+  <li><span class="sw" style="background:#4FC3F7"></span>Download marker: the Zone.Identifier with the site a file came from</li>
+  <li><span class="sw" style="background:#9E9E9E"></span>Metadata written by Windows and sync apps</li>
+  <li><span class="sw" style="background:#F5A623"></span>Hidden data that is not recognized</li>
+  <li><span class="sw" style="background:#FF6B6B"></span>A Windows program hidden inside a stream (a malware trick)</li>
+</ul>
+<p><strong>Remove Selected</strong> deletes streams without touching the file. Removing a download marker is the same as <strong>Unblock</strong> in the file's Properties.</p>
+
+<h2 id="content">Content Check</h2>
+<figure class="shot"><a class="zoom" href="../images/forensics-content.png"><img src="../images/forensics-content.png" alt="Content Check results with verdicts such as disguised program, likely encrypted and wrong extension, and each file's entropy." loading="lazy"></a><figcaption><strong>Content Check</strong> by header and entropy.</figcaption></figure>
+<p>Reads each file's header and measures its entropy: how random its bytes are, from 0 to 8 bits per byte. Encrypted and compressed data is close to 8.</p>
+<ul class="legend">
+  <li><span class="sw" style="background:#FF6B6B"></span>Disguised program: <code>holiday.jpg</code> that is really an <code>.exe</code></li>
+  <li><span class="sw" style="background:#FF6B6B"></span>Likely encrypted: a <code>.docx</code>, <code>.pdf</code> or <code>.txt</code> with no valid header and random content, or a known ransomware extension</li>
+  <li><span class="sw" style="background:#F5A623"></span>Wrong extension: a <code>.png</code> that is really a JPEG</li>
+  <li><span class="sw" style="background:#4FC3F7"></span>Compressed: random content that is expected for its type</li>
+  <li><span class="sw" style="background:#66BB6A"></span>Normal</li>
+</ul>
+
+<h2 id="versions">Previous Versions</h2>
+<figure class="shot"><a class="zoom" href="../images/forensics-versions.png"><img src="../images/forensics-versions.png" alt="Previous Versions listing earlier copies of a file from Windows snapshots, compared with the current file, and which drives have snapshots." loading="lazy"></a><figcaption><strong>Previous Versions</strong> from Windows snapshots.</figcaption></figure>
+<p>Lists earlier copies of a file or folder kept in Windows snapshots (Volume Shadow Copies, made by System Restore and backups), one row per distinct version, compared with the current file. <strong>Restore a Copy</strong> saves it next to the original; <strong>Replace Current</strong> asks first. The section shows which drives have snapshots and opens <strong>System Protection</strong> to turn them on.</p>
+
+<h2 id="bin">Recycle Bin</h2>
+<figure class="shot"><a class="zoom" href="../images/forensics-recycle-bin.png"><img src="../images/forensics-recycle-bin.png" alt="The Recycle Bin section listing deleted items with their original location, date and size." loading="lazy"></a><figcaption><strong>Recycle Bin</strong> of every drive, searchable.</figcaption></figure>
+<p>Lists deleted items for every drive with their original location, date and size; filter by name. <strong>Restore</strong> puts items back where they were (recreating the folder); <strong>Restore To</strong> puts them elsewhere. It never overwrites an existing file.</p>
+
+<h2 id="deleted">Deleted Files</h2>
+<figure class="shot"><a class="zoom" href="../images/forensics-deleted-files.png"><img src="../images/forensics-deleted-files.png" alt="Deleted Files: files deleted for good with their old folder, size, date and a Can it come back column." loading="lazy"></a><figcaption><strong>Deleted Files</strong>: deleted for good, but still in the drive's file table.</figcaption></figure>
+<p>Files deleted for good (Shift+Delete, an emptied Recycle Bin) whose entries are still in an NTFS drive's file table (MFT), newest first, with the folder they were in (rebuilt through deleted folders too), size, date and whether they can come back.</p>
+<ol class="steps">
+  <li><strong>Scan a drive</strong>Needs Administrator rights, which Winhance has. The scanned drive is only read.</li>
+  <li><strong>Read the verdict</strong>The column "Can it come back?" says how much of each file is still there (see below).</li>
+  <li><strong>Recover To...</strong>Tick files and pick a folder <strong>on another drive</strong>. Recovery re-checks that the entry still describes the same file, never overwrites, and refuses a copy that would be all blank.</li>
+</ol>
+
+<h3 id="verdicts">What the verdicts mean</h3>
+<p>The link <strong>What do these verdicts mean?</strong> under the list explains each one in place.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Verdict</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><span class="badge ok">Recoverable</span></td><td>Nothing has used the file's space since it was deleted (or the file is so small that it lives inside the drive table itself). Recovering it gives back the whole file.</td></tr>
+<tr><td><span class="badge warn">Partly recoverable</span></td><td>Some of its space now holds other files, or reads back blank. The copy gets the rest; the missing parts come back as zeros. Check the copy before you rely on it.</td></tr>
+<tr><td><span class="badge bad">Overwritten</span></td><td>All of its space now holds other files. Only its name, folder, size and date are left. Listed only when "Include overwritten" is ticked.</td></tr>
+<tr><td><span class="badge bad">Erased by the drive</span></td><td>The drive (usually an SSD) wiped the freed space soon after the delete (TRIM). Nothing is left to read; this is normal for SSDs.</td></tr>
+<tr><td><span class="badge plan">Cannot recover</span></td><td>The file was compressed or encrypted by Windows, or its description is split over several records. Winhance does not rebuild those; the Why column says which.</td></tr>
+<tr><td><span class="badge info">Recovered</span></td><td>Saved into the recovery folder you chose. "May be damaged" means parts were reused or erased: open the copy to check it.</td></tr>
+<tr><td>Folder deleted too</td><td>The folder it was in was deleted as well; the path shows where it was.</td></tr>
+<tr><td>Unknown folder</td><td>The record of its folder has been reused, so only the file's own name is known.</td></tr>
+<tr><td>Recovery is a copy</td><td>Recovering never changes the drive it reads: files are copied to a folder on another drive, and never over an existing file. Recover as soon as possible: every new file written to that drive can reuse the space.</td></tr>
+</tbody></table></div>
+<figure class="shot"><a class="zoom" href="../images/deleted-verdicts-help.png"><img src="../images/deleted-verdicts-help.png" alt="The in-place help explaining each Deleted Files verdict." loading="lazy"></a><figcaption><strong>What do these verdicts mean?</strong> One click under the list.</figcaption></figure>
+
+<h3 id="ssd">SSDs and busy drives</h3>
+<div class="callout warn"><p class="title">About SSDs</p><p>After a delete, Windows tells an SSD the space is free (TRIM), and most SSDs erase it within seconds. Deleted Files says so instead of handing back a file of blank bytes. Recovery works best on hard drives, USB sticks and memory cards, right after the delete. Files with an earlier copy in Windows snapshots can also be found in <a href="#versions">Previous Versions</a>.</p></div>
+<div class="callout danger"><p class="title">Recover while the drive is idle</p><p>Windows cannot lock a drive that is in use (such as the system drive), so while a file is copied another program can take freed space. Recovery checks the drive's allocation map before and after the copy and discards a copy whose space changed, but space taken and freed again in between cannot be seen. On a busy drive, a copy that looks complete can hold some of another file's data: open it and check it before you rely on it.</p></div>
+<div class="callout plan"><p class="title">Planned (plan items B4, D5, D6)</p><p>Recovery from a Volume Shadow Copy made for the purpose, so space reused during the copy cannot leak in; FAT32 and exFAT (USB sticks, SD cards); finding files by their signature when the table entry is gone.</p></div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="duplicates.html"><span class="dir">Previous</span>Duplicates</a><a class="next" href="memory-cleaner.html"><span class="dir">Next</span>Memory Cleaner</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

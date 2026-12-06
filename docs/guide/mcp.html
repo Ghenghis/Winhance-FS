@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>MCP server for AI assistants · Winhance-FS 2.0</title>
+<meta name="description" content="Winhance-FS-MCP.exe: a read-only Model Context Protocol server that gives Claude, VS Code, Windsurf and Cursor instant file search, search inside files, recent changes, duplicates, forensics and memory status.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep">User guide</a><a href="mcp.html" aria-current="page">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html" aria-current="page"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">Reference</p>
+  <h1><span class="grad-text">MCP server</span> for AI assistants</h1>
+  <p class="lede">One small program, <code>Winhance-FS-MCP.exe</code>, gives Claude Desktop, Claude Code, VS Code, Windsurf, Cursor and other assistants the same search and inspection tools as the app. It is read-only and stays on your PC.</p>
+  <div class="meta"><span class="badge ok">Available in 2.0</span><span class="badge info">14 tools</span><span class="badge info">Read-only</span><span class="badge info">No network</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#what">What it is</a></li>
+  <li><a href="#download">Download</a></li>
+  <li><a href="#connect">Connect your assistant</a></li>
+  <li><a href="#tools">The 14 tools</a></li>
+  <li><a href="#index">The search index</a></li>
+  <li><a href="#privacy">What the assistant sees</a></li>
+  <li><a href="#trouble">Troubleshooting</a></li>
+  <li><a href="#source">Build from source</a></li>
+</ul>
+
+<h2 id="what">What it is</h2>
+<p>The <a href="https://modelcontextprotocol.io">Model Context Protocol</a> lets an AI assistant call tools on your PC. <code>Winhance-FS-MCP.exe</code> is such a tool server: the assistant asks it "find my 2024 tax return PDF" or "what is using the space on C:?" and gets the answer from the same Rust engine and search index the app uses.</p>
+
+<figure class="diagram reveal">
+<svg viewBox="0 0 860 250" role="img" aria-labelledby="mcp-d-t mcp-d-d">
+  <title id="mcp-d-t">How the MCP server fits in</title>
+  <desc id="mcp-d-d">The AI assistant talks to Winhance-FS-MCP.exe over standard input and output on the same PC. The server reads the search index and the content index that the Winhance-FS app builds, and uses the same engine. It writes nothing except the search index when asked to build it.</desc>
+  <rect class="box" x="14" y="70" width="210" height="104" rx="14"/>
+  <text class="title" x="119" y="112" text-anchor="middle">AI assistant</text>
+  <text class="small" x="119" y="136" text-anchor="middle">Claude, VS Code, Windsurf,</text>
+  <text class="small" x="119" y="154" text-anchor="middle">Cursor and others</text>
+  <rect class="box hl" x="322" y="70" width="230" height="104" rx="14"/>
+  <text class="title" x="437" y="112" text-anchor="middle">Winhance-FS-MCP.exe</text>
+  <text class="small" x="437" y="136" text-anchor="middle">14 read-only tools</text>
+  <text class="small" x="437" y="154" text-anchor="middle">engine built in</text>
+  <rect class="box" x="650" y="20" width="196" height="88" rx="14"/>
+  <text class="title" x="748" y="56" text-anchor="middle">search-index.bin</text>
+  <text class="small" x="748" y="80" text-anchor="middle">names, sizes, dates</text>
+  <rect class="box" x="650" y="138" width="196" height="88" rx="14"/>
+  <text class="title" x="748" y="174" text-anchor="middle">content-index.bin</text>
+  <text class="small" x="748" y="198" text-anchor="middle">words inside files</text>
+  <path class="wire flow" d="M224 112 H322"/>
+  <path class="wire flow" d="M322 136 H224"/>
+  <text class="small" x="273" y="100" text-anchor="middle">stdio</text>
+  <path class="wire" d="M552 104 C600 104 600 64 650 64"/>
+  <path class="wire" d="M552 140 C600 140 600 182 650 182"/>
+  <text class="small" x="437" y="214" text-anchor="middle">Both index files are built by the app (File Manager → Search)</text>
+</svg>
+<figcaption>The server shares the app's index files. When the app saves a newer index, the server uses it on the next search.</figcaption>
+</figure>
+
+<ul class="ticks">
+  <li><strong>One file, nothing to install.</strong> A self-contained exe with the Rust search engine inside. No Python, no .NET install.</li>
+  <li><strong>Read-only.</strong> It never changes, moves or deletes your files. The only file it writes is the search index, and only when the assistant calls <code>build_search_index</code>.</li>
+  <li><strong>Local.</strong> It talks to your assistant over standard input and output on your PC and opens no network connection.</li>
+</ul>
+
+<h2 id="download">Download</h2>
+<ol class="steps">
+  <li><strong>Get the zip</strong>From <a href="https://github.com/Ghenghis/Winhance-FS/releases">GitHub Releases</a>, download <code>Winhance-FS-MCP-x64-vX.Y.Z.zip</code> (or the <code>-ARM64-</code> file for ARM PCs) and the <code>.sha256</code> file next to it.</li>
+  <li><strong>Check it</strong>In PowerShell, compare the hash with the one in the <code>.sha256</code> file:
+<pre><code>(Get-FileHash .\Winhance-FS-MCP-x64-vX.Y.Z.zip -Algorithm SHA256).Hash</code></pre></li>
+  <li><strong>Unzip it anywhere</strong>For example <code>C:\Tools\Winhance-FS-MCP\</code>. Double-clicking the exe, or running it with <code>--help</code>, prints a configuration with its own path, ready to paste.</li>
+</ol>
+
+<h2 id="connect">Connect your assistant</h2>
+<p>Replace the path with the folder you unzipped to. In JSON, every backslash is doubled. Restart the assistant after you change its configuration.</p>
+
+<h3>Claude Desktop</h3>
+<p>Settings → Developer → Edit Config opens <code>%APPDATA%\Claude\claude_desktop_config.json</code>:</p>
+<pre><code>{
+  "mcpServers": {
+    "winhance-fs": { "command": "C:\\Tools\\Winhance-FS-MCP\\Winhance-FS-MCP.exe" }
+  }
+}</code></pre>
+
+<h3>Claude Code</h3>
+<pre><code>claude mcp add winhance-fs -- "C:\Tools\Winhance-FS-MCP\Winhance-FS-MCP.exe"</code></pre>
+
+<h3>VS Code</h3>
+<p>In <code>.vscode/mcp.json</code> of a project, or in your user <code>mcp.json</code>:</p>
+<pre><code>{
+  "servers": {
+    "winhance-fs": { "type": "stdio", "command": "C:\\Tools\\Winhance-FS-MCP\\Winhance-FS-MCP.exe" }
+  }
+}</code></pre>
+
+<h3>Windsurf and Cursor</h3>
+<p>Windsurf (<code>%USERPROFILE%\.codeium\windsurf\mcp_config.json</code>) and Cursor (<code>%USERPROFILE%\.cursor\mcp.json</code>) use the same <code>mcpServers</code> block as Claude Desktop.</p>
+
+<h2 id="tools">The 14 tools</h2>
+<p>Every tool only reads. To delete duplicates, remove hidden streams, restore or recover files, use the app (Duplicates and Forensics tabs): it previews, asks first and uses the Recycle Bin.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Tool</th><th>What it does</th><th>Try asking</th></tr></thead>
+<tbody>
+<tr><td><code>search_files</code></td><td>Finds files and folders by name on every indexed drive in milliseconds. All words must appear; <code>"quoted text"</code>, wildcards (<code>*.iso</code>, <code>IMG_????.jpg</code>), path terms with <code>\</code>, <code>!exclude</code>, <code>ext:pdf;docx</code>, <code>file:</code> / <code>folder:</code>, <code>size:&gt;1gb</code>, <code>dm:7d</code>, <code>regex:</code>. Sort by relevance, size or date.</td><td>"Find my 2024 tax return PDF"</td></tr>
+<tr><td><code>search_file_contents</code></td><td>Finds files by the words inside them in the folders indexed in the app (Search → Inside files): documents, PDFs, text and code, and pictures or scans read with on-device OCR. Exact phrases, kinds (<code>text</code>, <code>html</code>, <code>rtf</code>, <code>office</code>, <code>pdf</code>, <code>image</code>), a folder filter. Returns paths with the text around the match. Never builds the index.</td><td>"Which PDF mentions the Acme warranty?"</td></tr>
+<tr><td><code>memory_status</code></td><td>How memory is used, the programs using the most, hung or suspended programs, stuck services, leak suspects from the recorded history, and what the Memory Cleaner suggests. Changes nothing.</td><td>"Why is my PC slow? What is eating my RAM?"</td></tr>
+<tr><td><code>recent_changes</code></td><td>Files created, changed, renamed, moved or deleted recently on drives the app keeps live, newest first, with Windows and program churn hidden.</td><td>"Where did the PDF I just downloaded go?"</td></tr>
+<tr><td><code>folder_sizes</code></td><td>What takes the space in a folder or drive, largest first, or the largest folders anywhere below it. From the index, no disk scan.</td><td>"What is using the space on C:?"</td></tr>
+<tr><td><code>largest_files</code></td><td>The largest files on all indexed drives or under one folder, optionally of one type.</td><td>"What are the 20 biggest videos in my Downloads?"</td></tr>
+<tr><td><code>search_index_status</code></td><td>Which drives and folders are indexed, how many items, and when.</td><td>"Is my D: drive in the search index?"</td></tr>
+<tr><td><code>build_search_index</code></td><td>Builds or rebuilds the index for drives (<code>C:\</code>) or folders. Refuses to drop drives or folders the current index covers unless told <code>replace=true</code>.</td><td>"Index C: and D:\Projects"</td></tr>
+<tr><td><code>find_duplicates</code></td><td>Files with identical content (SHA-256) in one or more folders, with the space they waste.</td><td>"Find duplicate photos in Pictures and D:\Backup"</td></tr>
+<tr><td><code>hidden_streams</code></td><td>NTFS alternate data streams: download markers with the site a file came from, hidden data, programs hidden inside files.</td><td>"Did anything in Downloads come with a hidden payload?"</td></tr>
+<tr><td><code>check_file_contents</code></td><td>Programs disguised as documents, files that look encrypted (a ransomware sign), wrong extensions.</td><td>"Check Documents for encrypted or disguised files"</td></tr>
+<tr><td><code>previous_versions</code></td><td>Earlier copies of a file or folder in Windows snapshots (System Restore, backups).</td><td>"Are there older versions of report.docx?"</td></tr>
+<tr><td><code>recycle_bin</code></td><td>Deleted items on every drive with their original location, date and size.</td><td>"What did I delete yesterday?"</td></tr>
+<tr><td><code>deleted_files</code></td><td>Files deleted for good that are still in an NTFS drive's file table, with their old path and whether they can come back (<code>recoverable</code>, <code>partial</code>, <code>erased</code>, <code>overwritten</code>, <code>unsupported</code>). Needs Administrator rights.</td><td>"Can I still get back the report I Shift+Deleted from E: this morning?"</td></tr>
+</tbody></table></div>
+
+<h2 id="index">The search index</h2>
+<p>The server and the app share one index file: <code>%LOCALAPPDATA%\Winhance-FS\search-index.bin</code>. The fastest way to build it is in the app: <strong>File Manager → Search → Build Index</strong>. The app runs as Administrator, so whole NTFS drives are read straight from the drive's file table: seconds for millions of files (see <a href="performance.html">Performance</a>).</p>
+<p>The server can build it too (<code>build_search_index</code>). It runs with the rights of the assistant that started it, so without Administrator rights it walks folders one by one, which can take minutes for a whole drive. Give it folders, or run the assistant as Administrator.</p>
+<div class="callout tip"><p class="title">A separate index</p><p>Set <code>WINHANCE_FS_INDEX</code> to a file path in the server's environment, for example <code>"env": { "WINHANCE_FS_INDEX": "D:\\Indexes\\work.bin" }</code> in the client configuration.</p></div>
+
+<h2 id="privacy">What the assistant sees</h2>
+<p>The server opens no network connection, but whatever its tools return goes to your assistant, and most assistants send tool results to their provider as part of the conversation. Tool results can include:</p>
+<ul>
+  <li>file and folder names and full paths;</li>
+  <li>text around a match from inside your documents (<code>search_file_contents</code>);</li>
+  <li>recent file activity (<code>recent_changes</code>);</li>
+  <li>hashes, original paths of deleted items, and the download source addresses Windows records on downloaded files;</li>
+  <li>running programs and services (<code>memory_status</code>).</li>
+</ul>
+<p>If that matters for some folders, do not index them, or do not connect the server. More in <a href="privacy.html#mcp">Privacy</a>.</p>
+
+<h2 id="trouble">Troubleshooting</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>What you see</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>"No search index yet"</td><td>Build one in the app (File Manager → Search), or ask the assistant to call <code>build_search_index</code>.</td></tr>
+<tr><td>The server does not appear in the assistant</td><td>Run the exe with <code>--version</code> in a terminal to check that it starts. The client's MCP log shows the server's error output.</td></tr>
+<tr><td>A drive shows "folder scan" instead of "NTFS file table"</td><td>The index was built without Administrator rights, or the drive is not NTFS. FAT32, exFAT, network and cloud drives are always walked folder by folder.</td></tr>
+<tr><td>The same file is listed under several names</td><td>Files with several names (hard links), mostly Windows system files, are listed under every name.</td></tr>
+<tr><td>"The search engine (nexus_core.dll) is not available" or "could not be loaded"</td><td>Download the server again: the engine is inside the exe. See <a href="troubleshooting.html#engine">Troubleshooting</a>.</td></tr>
+<tr><td>"Reading a drive's file table needs Administrator rights and an NTFS drive."</td><td>Use Forensics → Deleted Files in the app, or run the assistant as Administrator.</td></tr>
+</tbody></table></div>
+
+<h2 id="source">Build from source</h2>
+<pre><code>cargo build --release --manifest-path src/Cargo.toml
+dotnet publish src/Winhance.Mcp -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+python tests/e2e/mcp_smoke.py path\to\Winhance-FS-MCP.exe</code></pre>
+<p>The earlier Python server in <code>src/nexus_mcp</code> is experimental and not packaged; it needs a full Python machine-learning environment.</p>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="memory-cleaner.html"><span class="dir">Previous</span>Memory Cleaner</a><a class="next" href="performance.html"><span class="dir">Next</span>Performance and memory</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

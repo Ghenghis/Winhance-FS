@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>File Browser · Winhance-FS 2.0</title>
+<meta name="description" content="The Winhance-FS dual-pane File Browser: tabs, copy and move with pause and undo, drive bars and file icons coloured by kind of file, the command palette, preview, Quick Access and quick search from any program.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html" aria-current="page"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · tab 1 of 9</p>
+  <h1><span class="grad-text">File Browser</span></h1>
+  <p class="lede">Two folders side by side, each with its own tabs. Copy and move between them with progress, pause and undo; see at a glance what fills each drive and what kind each file is.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">Keyboard first</span><span class="badge info">Explorer-compatible clipboard</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#tour">Tour</a></li>
+  <li><a href="#colours">Colours by kind</a></li>
+  <li><a href="#tabs">Tabs and path bar</a></li>
+  <li><a href="#transfers">Copy, move, undo</a></li>
+  <li><a href="#palette">Command palette</a></li>
+  <li><a href="#preview">Preview and Quick View</a></li>
+  <li><a href="#quick">Quick Access and quick search</a></li>
+  <li><a href="#keys">All shortcuts</a></li>
+</ul>
+
+<h2 id="tour">Tour</h2>
+<figure class="shot"><a class="zoom" href="../images/file-browser.png"><picture><source srcset="../images/file-browser-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/file-browser.png" alt="The File Browser with two panes on a demo folder, each with tabs, a path bar, drive chips with coloured bars, and a file list whose icons are coloured by kind." loading="lazy"></picture></a><figcaption><strong>Two panes.</strong> Each has its own drive selector, path bar, tabs and list. <kbd>F5</kbd> copies the selection to the other pane, <kbd>F6</kbd> moves it.</figcaption></figure>
+<ul class="ticks">
+  <li><strong>Open</strong> a file or enter a folder with a double-click or <kbd>Enter</kbd>; go up with <kbd>Backspace</kbd>.</li>
+  <li><strong>Multi-select</strong> with <kbd>Ctrl</kbd> and <kbd>Shift</kbd>, or <kbd>Ctrl</kbd>+<kbd>A</kbd> for everything.</li>
+  <li><strong>Right-click</strong> for the full menu: open, cut, copy, paste, rename, delete, copy or move to the other pane, new folder, open in Explorer, open a terminal or VS Code here, copy as path, properties.</li>
+  <li><strong>Filter</strong> the folder by name with <kbd>Ctrl</kbd>+<kbd>F</kbd>; show hidden files with <kbd>Ctrl</kbd>+<kbd>H</kbd>.</li>
+  <li>The search box at the top of the File Manager jumps to the first item in the active pane whose name starts with what you type.</li>
+</ul>
+
+<div class="shots-2">
+<figure class="shot"><a class="zoom" href="../images/file-browser-context-menu.png"><img src="../images/file-browser-context-menu.png" alt="The right-click menu of the File Browser with Open, Cut, Copy, Paste, Rename, Delete, Copy to left pane, Move to left pane, New folder, Refresh, Open in Explorer and Properties." loading="lazy"></a><figcaption><strong>Right-click menu.</strong> Every action is also in the command palette.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/file-browser-rename-validation.png"><img src="../images/file-browser-rename-validation.png" alt="The Rename dialog refusing a name with a colon, saying the character is not allowed." loading="lazy"></a><figcaption><strong>F2 rename</strong> rejects invalid names before anything changes.</figcaption></figure>
+</div>
+
+<h2 id="colours">Colours by kind of file</h2>
+<p>New in 2.0: the File Browser uses the <a href="space-recovery.html#atlas">Drive Atlas</a> colours from the start.</p>
+<div class="split">
+  <div>
+    <h3>Drive bars</h3>
+    <p>In each pane's drive selector, every drive has a thin bar under its letter:</p>
+    <ul>
+      <li><strong>An indexed drive</strong> shows its used space split by kind of file, largest first, then any space not sorted by kind (grey), then free space.</li>
+      <li><strong>A drive that is not indexed</strong> shows how full it is: green below 75 %, amber from 75 %, red from 90 %.</li>
+      <li><strong>Hover</strong> for "X free of Y" and the five biggest kinds with their sizes. A click opens the drive.</li>
+    </ul>
+    <h3>File icons</h3>
+    <p>File icons in the File Browser and in Search results take their kind's colour; hover an icon to see the kind's name. Folders keep the normal colour.</p>
+  </div>
+  <figure class="shot"><a class="zoom" href="../images/drive-bars.png"><picture><source srcset="../images/drive-bars-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/drive-bars.png" alt="One File Browser pane, enlarged: the C: and G: drive chips with their bars (C: split by kind of file, G: a green fullness bar because it is not indexed) and files whose icons are coloured by kind." loading="lazy"></picture></a><figcaption><strong>Drive bars and kind icons</strong> in the File Browser.</figcaption></figure>
+</div>
+
+<div class="atlas" role="img" aria-label="Example drive bar: data, apps, disk images, other, archives, code, pictures, system, video, documents, music and fonts, then free space.">
+  <div class="drive"><span class="name">Example</span><div class="bar"><span style="width:19%;background:var(--k-data)"></span><span style="width:15%;background:var(--k-apps)"></span><span style="width:11%;background:var(--k-diskimages)"></span><span style="width:7.5%;background:var(--k-other)"></span><span style="width:7.4%;background:var(--k-archives)"></span><span style="width:5.8%;background:var(--k-code)"></span><span style="width:3.2%;background:var(--k-pictures)"></span><span style="width:2.3%;background:var(--k-system)"></span><span style="width:1.1%;background:var(--k-video)"></span><span style="width:.8%;background:var(--k-documents)"></span><span style="width:.4%;background:var(--k-music)"></span></div><span class="size">65 % used</span></div>
+  <p class="note" style="margin:.4rem 0 0;color:var(--muted);font-size:.85rem">An illustration of one drive bar, drawn with the app's colours; the light part at the end is free space.</p>
+</div>
+
+<h3 id="legend">The twelve kinds</h3>
+<ul class="legend">
+  <li><span class="sw" style="background:var(--k-documents)"></span>Documents<span class="hex">#4C8DF6</span></li>
+  <li><span class="sw" style="background:var(--k-pictures)"></span>Pictures<span class="hex">#F2A93B</span></li>
+  <li><span class="sw" style="background:var(--k-video)"></span>Video<span class="hex">#E5534B</span></li>
+  <li><span class="sw" style="background:var(--k-music)"></span>Music<span class="hex">#C77DFF</span></li>
+  <li><span class="sw" style="background:var(--k-archives)"></span>Archives<span class="hex">#B08968</span></li>
+  <li><span class="sw" style="background:var(--k-code)"></span>Code<span class="hex">#3FB950</span></li>
+  <li><span class="sw" style="background:var(--k-apps)"></span>Apps<span class="hex">#2BB3C0</span></li>
+  <li><span class="sw" style="background:var(--k-diskimages)"></span>Disk images<span class="hex">#8E7CF8</span></li>
+  <li><span class="sw" style="background:var(--k-data)"></span>Data<span class="hex">#F778BA</span></li>
+  <li><span class="sw" style="background:var(--k-fonts)"></span>Fonts<span class="hex">#D4C24A</span></li>
+  <li><span class="sw" style="background:var(--k-system)"></span>System<span class="hex">#6E7C8C</span></li>
+  <li><span class="sw" style="background:var(--k-other)"></span>Other<span class="hex">#9AA4AF</span></li>
+</ul>
+<details>
+<summary>Which kind is a file? (examples that may surprise you)</summary>
+<p>The kind comes from the file's extension, using the engine's table. Extensions that are not listed count as Other. A few examples:</p>
+<ul>
+  <li><code>.txt</code>, <code>.md</code>, <code>.log</code>, <code>.csv</code> are Documents.</li>
+  <li><code>.xml</code>, <code>.json</code>, <code>.ini</code>, <code>.lock</code>, <code>.pdb</code>, <code>.obj</code> are Code.</li>
+  <li><code>.bak</code>, <code>.dat</code>, <code>.cache</code>, <code>.safetensors</code>, <code>.gguf</code> (AI models) are Data.</li>
+  <li><code>.bin</code> is a Disk image; <code>.lnk</code> and <code>.url</code> shortcuts are Apps; <code>.tmp</code> is System.</li>
+  <li><code>.ts</code> counts as Video (MPEG transport stream); <code>.tsx</code> is Code.</li>
+  <li>In the Drive Atlas, Windows system files with an unlisted extension count as System; the File Browser cannot see that flag, so it shows them as Other.</li>
+</ul>
+</details>
+
+<h2 id="tabs">Tabs and the path bar</h2>
+<figure class="shot"><a class="zoom" href="../images/file-browser-tabs.png"><img src="../images/file-browser-tabs.png" alt="The File Browser with several tabs open in a pane." loading="lazy"></a><figcaption><strong>Tabs in each pane.</strong> They come back the next time you start.</figcaption></figure>
+<ul>
+  <li><kbd>Ctrl</kbd>+<kbd>T</kbd> opens a tab, <kbd>Ctrl</kbd>+<kbd>W</kbd> or a middle-click closes one, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> switch, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens the last closed tab.</li>
+  <li>In the path bar, click a folder to open it, or its <strong>›</strong> to pick one of its subfolders. <kbd>Ctrl</kbd>+<kbd>L</kbd>, <kbd>Alt</kbd>+<kbd>D</kbd> or <kbd>F4</kbd> lets you type a path.</li>
+  <li><kbd>Alt</kbd>+<kbd>Left</kbd>, <kbd>Alt</kbd>+<kbd>Right</kbd> and <kbd>Alt</kbd>+<kbd>Up</kbd> go back, forward and up.</li>
+</ul>
+
+<h2 id="transfers">Copy, move, delete and undo</h2>
+<p>Copies and moves run in the <strong>Transfers</strong> panel with progress, a pause button per transfer, and cancel.</p>
+<ul class="ticks">
+  <li><strong>Nothing is overwritten in place.</strong> When a name already exists you choose <strong>Replace</strong> (the old file goes to the Recycle Bin), <strong>Keep both</strong> (<code>name (1).ext</code>) or <strong>Skip</strong>.</li>
+  <li><strong>Safe moves.</strong> Moving a folder to another drive copies first and removes the source only after the copy is verified. Pasting a folder into itself is refused.</li>
+  <li><strong>Explorer-compatible clipboard.</strong> <kbd>Ctrl</kbd>+<kbd>X</kbd>, <kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>V</kbd> follow the Windows convention, so files cut or copied in Explorer paste correctly here and the other way round.</li>
+  <li><strong>Delete asks first</strong> and names what it deletes. Items go to the Recycle Bin. Network and removable drives have no Recycle Bin: there the question says the delete is permanent, by name.</li>
+  <li><strong>Undo</strong> the last copy, move, paste, rename, new folder or delete with <kbd>Ctrl</kbd>+<kbd>Z</kbd> or the Undo button; its tooltip says what it undoes.</li>
+  <li>Long paths (over 260 characters) and names ending in a dot or a space copy correctly; a copied case-sensitive folder stays case-sensitive.</li>
+</ul>
+<div class="shots-2">
+<figure class="shot"><a class="zoom" href="../images/transfer-conflict.png"><img src="../images/transfer-conflict.png" alt="The Transfers panel under the two panes, showing a copy of a folder into itself refused, and a status line saying which rename was undone." loading="lazy"></a><figcaption><strong>Transfers panel.</strong> A folder copied into itself is refused; the status line says what Undo just did.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/file-browser-delete-confirm.png"><img src="../images/file-browser-delete-confirm.png" alt="A confirmation asking whether to move the named file to the Recycle Bin." loading="lazy"></a><figcaption><strong>Delete asks first</strong> and names its target.</figcaption></figure>
+</div>
+
+<h2 id="palette">Command palette</h2>
+<figure class="shot"><a class="zoom" href="../images/command-palette.png"><picture><source srcset="../images/command-palette-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/command-palette.png" alt="The command palette over the File Manager with a typed query and matching actions, each with its group and shortcut." loading="lazy"></picture></a><figcaption><strong>Ctrl+K</strong>: type part of a name, press Enter.</figcaption></figure>
+<p>Press <kbd>Ctrl</kbd>+<kbd>K</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> on any File Manager tab. It finds the start of words ("new f"), initials ("nf" for New Folder), other words for an action ("trash" for Delete) and letters in order. <kbd>Esc</kbd> or a click outside closes it.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Group</th><th>What it offers</th></tr></thead>
+<tbody>
+<tr><td>Go to</td><td>The nine tabs, and Search Inside Files</td></tr>
+<tr><td>Forensics</td><td>Find Deleted Files, Recycle Bin, Previous Versions, Hidden Streams, Content Check</td></tr>
+<tr><td>Activity</td><td>What changed today</td></tr>
+<tr><td>File Browser</td><td>About 47 actions, each with its shortcut shown so you learn it</td></tr>
+<tr><td>Help</td><td>Tabs and keyboard shortcuts</td></tr>
+<tr><td>Folder</td><td>Your Quick Access folders</td></tr>
+<tr><td>Path</td><td>A typed path such as <code>C:\Projects</code> or <code>%USERPROFILE%</code>: opens it; a file opens its folder with the file selected</td></tr>
+<tr><td>Search</td><td>Anything else of two or more letters: "Search all files for ..." (file names, in the Search tab)</td></tr>
+</tbody></table></div>
+<p>With an empty box, the actions you used most recently come first (up to 30, remembered in <code>%LOCALAPPDATA%\Winhance-FS\command-palette.json</code>).</p>
+<div class="callout plan"><p class="title">Planned (plan item C8)</p><p>Recent files and folders, "Search inside files for ...", Memory Cleaner and settings actions, and quick answers such as the size of a folder are not in the palette yet.</p></div>
+
+<h2 id="preview">Preview pane and Quick View</h2>
+<ul>
+  <li><strong>Preview pane</strong> (<kbd>Alt</kbd>+<kbd>P</kbd> or the <strong>Preview</strong> box): a column on the right showing pictures (JPEG, PNG, BMP, GIF, ICO, TIFF, WebP) and the first 64 KB of text and code files, plus the size and date of the selection. Off by default.</li>
+  <li><strong>Quick View</strong> (<kbd>F3</kbd>): opens the selected file in its default Windows program. Close that program to return. Nothing happens for folders.</li>
+</ul>
+
+<h2 id="quick">Quick Access and quick search from any program</h2>
+<p><strong>Quick search:</strong> press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> anywhere in Windows, even with Winhance in the background, and type part of a name. <kbd>Enter</kbd> opens, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> shows it in Explorer. If another program owns that key, Winhance uses <kbd>Win</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>; the Help panel shows which. It uses the saved file-name index.</p>
+<p><strong>Quick Access:</strong> <kbd>Ctrl</kbd>+<kbd>D</kbd> adds or removes the current folder. <kbd>Ctrl</kbd>+<kbd>S</kbd> (or the pin button) in quick search saves the search there, where one click runs it again; right-click a pinned search to remove it.</p>
+
+<h2 id="keys">All shortcuts</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Keys</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td>Command palette</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd></td><td>Quick search by name from any program</td></tr>
+<tr><td><kbd>Enter</kbd></td><td>Open the selected file or folder</td></tr>
+<tr><td><kbd>Backspace</kbd> or <kbd>Alt</kbd>+<kbd>Up</kbd></td><td>Up one folder</td></tr>
+<tr><td><kbd>Alt</kbd>+<kbd>Left</kbd> / <kbd>Alt</kbd>+<kbd>Right</kbd></td><td>Back / forward</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>L</kbd>, <kbd>Alt</kbd>+<kbd>D</kbd> or <kbd>F4</kbd></td><td>Type a path in the address bar</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Filter the current folder by name</td></tr>
+<tr><td><kbd>F2</kbd></td><td>Rename</td></tr>
+<tr><td><kbd>F3</kbd></td><td>Quick View: open in the default program</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select everything in the folder</td></tr>
+<tr><td><kbd>F5</kbd> / <kbd>F6</kbd></td><td>Copy / move the selection to the other side</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Copy / cut / paste</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td><td>Copy the full path of the selection</td></tr>
+<tr><td><kbd>Del</kbd></td><td>Delete (to the Recycle Bin)</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last copy, move, rename or delete</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></td><td>New folder</td></tr>
+<tr><td><kbd>Alt</kbd>+<kbd>Enter</kbd></td><td>Properties</td></tr>
+<tr><td><kbd>Alt</kbd>+<kbd>P</kbd></td><td>Show or hide the preview</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>H</kbd></td><td>Show or hide hidden files</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Add or remove the folder from favorites</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd></td><td>Refresh</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd></td><td>New tab / close tab</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd></td><td>Reopen the last closed tab</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Next / previous tab</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Close the help panel, the palette, or a search box</td></tr>
+</tbody></table></div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="getting-started.html"><span class="dir">Previous</span>Getting started</a><a class="next" href="search.html"><span class="dir">Next</span>Search by name</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

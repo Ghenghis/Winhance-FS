@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Getting started · Winhance-FS 2.0</title>
+<meta name="description" content="Install Winhance-FS 2.0, check the download, pass the SmartScreen warning, build the file-name and search-inside-files indexes, and find your way with Help, the command palette and the background work strip.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html" aria-current="page"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">Start here</p>
+  <h1><span class="grad-text">Getting started</span></h1>
+  <p class="lede">From download to your first search in about five minutes: install, check the file, open the File Manager, build the two indexes.</p>
+  <div class="meta"><span class="badge info">Windows 10 or 11</span><span class="badge info">x64</span><span class="badge info">Runs as Administrator</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#need">What you need</a></li>
+  <li><a href="#download">Download</a></li>
+  <li><a href="#check">Check the download</a></li>
+  <li><a href="#first">First start</a></li>
+  <li><a href="#indexes">The two indexes</a></li>
+  <li><a href="#help">Help and shortcuts</a></li>
+  <li><a href="#palette">Command palette</a></li>
+  <li><a href="#background">Background work</a></li>
+  <li><a href="#next">Where next</a></li>
+</ul>
+
+<h2 id="need">What you need</h2>
+<ul>
+  <li><strong>Windows 10 or 11</strong>, x64.</li>
+  <li>The <a href="https://dotnet.microsoft.com/download/dotnet/9.0">.NET 9 Desktop Runtime</a>, only for the smaller "framework-dependent" portable zip. The installer and the self-contained zip include it.</li>
+  <li><strong>Administrator rights.</strong> Winhance asks for them when it starts, as stock Winhance does. They let it read a drive's file table directly: a whole drive is indexed in seconds, changes are followed live, and deleted files can be found.</li>
+</ul>
+
+<h2 id="download">Download</h2>
+<p>All files are on <a href="https://github.com/Ghenghis/Winhance-FS/releases">GitHub Releases</a>. Pick one:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>File</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td><code>Winhance-FS-Setup-vX.Y.Z.exe</code></td><td>Installer with a Start Menu entry and an uninstaller</td></tr>
+<tr><td><code>Winhance-x64-Portable-vX.Y.Z.zip</code></td><td>Self-contained portable: unzip into an empty folder and run <code>Winhance.exe</code></td></tr>
+<tr><td><code>Winhance-x64-FrameworkDependent-Portable-vX.Y.Z.zip</code></td><td>Smaller portable; needs the .NET 9 Desktop Runtime</td></tr>
+<tr><td><code>Winhance-FS-MCP-x64-vX.Y.Z.zip</code></td><td>The MCP server for AI assistants, one exe (<a href="mcp.html">setup</a>)</td></tr>
+</tbody></table></div>
+
+<h2 id="check">Check the download and pass SmartScreen</h2>
+<p>The files are <strong>not code-signed</strong>, so Windows SmartScreen may say "Windows protected your PC" the first time. Check the file first, then run it.</p>
+<ol class="steps">
+  <li><strong>Get the matching <code>.sha256</code></strong>Each release file has a <code>.sha256</code> file next to it on the release page.</li>
+  <li><strong>Hash your download</strong>In PowerShell, in the folder you downloaded to:
+<pre><code>(Get-FileHash .\Winhance-x64-Portable-vX.Y.Z.zip -Algorithm SHA256).Hash</code></pre></li>
+  <li><strong>Compare</strong>The result must match the <code>.sha256</code> file character for character (letter case does not matter). If it does not, delete the file and download again.</li>
+  <li><strong>Run it</strong>In the SmartScreen window choose <strong>More info</strong>, then <strong>Run anyway</strong>. Accept the Administrator prompt.</li>
+</ol>
+<div class="callout"><p class="title">Why unsigned?</p><p>A project decision for every release. The hash proves the file is the one on the release page, but not who made it. More in <a href="troubleshooting.html#smartscreen">Troubleshooting</a>.</p></div>
+
+<h2 id="first">First start: the welcome</h2>
+<p>Open <strong>File Manager</strong> in the left menu. The first time, a welcome panel opens in place (once per Windows user). It explains the two indexes, says whether each one is built yet and whether Winhance runs as Administrator, and has a button for each index that takes you straight to where it is built: <strong>Go to file-name search</strong> and <strong>Go to search inside files</strong>.</p>
+<figure class="shot"><a class="zoom" href="../images/welcome.png"><img src="../images/welcome.png" alt="The File Manager with the welcome panel open: Getting started, with the file-name index, the search-inside-files index, Administrator rights and Nothing leaves your PC, each with a short explanation, and two buttons to go to each search." loading="lazy"></a><figcaption><strong>Welcome to the File Manager.</strong> Shown once; the same text is always under the Help button. Esc, a click outside or Close dismisses it.</figcaption></figure>
+
+<h2 id="indexes">The two indexes</h2>
+<div class="split">
+  <div>
+    <h3>1. File-name index</h3>
+    <p>A list of every file and folder name on the drives you choose, so Search finds them as you type. Build it once; after that it is kept up to date as files change.</p>
+    <ol class="steps">
+      <li><strong>Open File Manager → Search</strong>Leave the switch on <strong>File names</strong>.</li>
+      <li><strong>Tick drives</strong>Fixed NTFS drives are ticked for you. Add folders with <strong>Add Folder</strong> if you like.</li>
+      <li><strong>Click Build Index</strong>A whole NTFS drive takes seconds (6.2 million items in 4.5 s on the test PC).</li>
+    </ol>
+  </div>
+  <div>
+    <h3>2. Search-inside-files index</h3>
+    <p>The words in your documents and PDFs, and the text in pictures and scans (OCR). Slower to build, so start with your own folders.</p>
+    <ol class="steps">
+      <li><strong>Switch to Inside files</strong>On the same Search tab.</li>
+      <li><strong>Click Add My Folders</strong>Adds Documents, Desktop, Downloads and Pictures. <strong>Read pictures and scans (OCR)</strong> is on.</li>
+      <li><strong>Click Build Index</strong>Later updates read only new and changed files, by themselves, about a minute after you save.</li>
+    </ol>
+  </div>
+</div>
+<div class="callout tip"><p class="title">Nothing leaves your PC</p><p>Both indexes are files in your own profile folder (<code>%LOCALAPPDATA%\Winhance-FS</code>). Winhance sends nothing anywhere and changes no file while indexing. See <a href="privacy.html">Privacy</a>.</p></div>
+
+<h2 id="help">Help and keyboard shortcuts</h2>
+<p>The <strong>Help</strong> button at the top right of the File Manager opens the same panel with two more parts: every tab and what it is for, and every keyboard shortcut the File Manager handles.</p>
+<figure class="shot"><a class="zoom" href="../images/help-panel.png"><picture><source srcset="../images/help-panel-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/help-panel.png" alt="The File Manager help panel listing Getting started, the nine tabs with one line each, and the keyboard shortcuts." loading="lazy"></picture></a><figcaption><strong>File Manager help</strong>, in place: no message box, nothing to close but the panel.</figcaption></figure>
+<p>The nine File Manager tabs, in the order of the tab bar:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Tab</th><th>What it is for</th></tr></thead>
+<tbody>
+<tr><td><a href="file-browser.html">File Browser</a></td><td>Two folders side by side, with tabs in each. Copy or move between them, preview files, keep favorites. Your tabs come back the next time you start.</td></tr>
+<tr><td><a href="search.html">Search</a></td><td>Find any file or folder by name on whole drives, as you type. Switch to <a href="inside-files.html">Inside files</a> to find words in documents, PDFs, and text in pictures and scans.</td></tr>
+<tr><td><a href="activity.html">Activity</a></td><td>What changed on your drives: files created, changed, renamed, moved or deleted, newest first.</td></tr>
+<tr><td><a href="rename-organize.html">Batch Rename</a></td><td>Rename many files at once with a live preview of the new names; undo puts the old names back.</td></tr>
+<tr><td><a href="rename-organize.html#organizer">Smart Organizer</a></td><td>Sort a folder's files into subfolders by kind (pictures, documents, music...), with a preview first.</td></tr>
+<tr><td><a href="space-recovery.html">Space Recovery</a></td><td>What fills your drives: Drive Atlas by kind of file, largest folders and files, a space map, temp files, caches and model folders you can clear.</td></tr>
+<tr><td><a href="environment.html">Environment</a></td><td>Check and repair environment variables and PATH: missing folders, duplicates, entries too long.</td></tr>
+<tr><td><a href="duplicates.html">Duplicates</a></td><td>Files with exactly the same content, compared byte for byte, and the space removing the extra copies gives back.</td></tr>
+<tr><td><a href="forensics.html">Forensics</a></td><td>Deleted files that can still be recovered, the Recycle Bin, previous versions, hidden streams, and files whose content does not match their name.</td></tr>
+</tbody></table></div>
+
+<h2 id="palette">The command palette</h2>
+<p>On any File Manager tab, press <kbd>Ctrl</kbd>+<kbd>K</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), type a few letters and press <kbd>Enter</kbd>. It reaches every File Browser action (with its shortcut, so you learn it), every tab and Forensics section, your Quick Access folders, a typed path, and otherwise offers to search all file names for the text. Details on the <a href="file-browser.html#palette">File Browser page</a>.</p>
+
+<h2 id="background">Background work, and how to pause it</h2>
+<p>Some work happens by itself, hidden and silent, with no window or question. When any of it runs, a strip appears under the page saying what the app is doing and how far it got. It is hidden when nothing runs.</p>
+<figure class="shot"><a class="zoom" href="../images/background-strip.png"><img src="../images/background-strip.png" alt="The background work strip under the page, with a job title, a progress bar and a Resume button, showing that background work is paused." loading="lazy"></a><figcaption><strong>Background work strip</strong>, here paused: index updates wait until you click Resume.</figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th>What the strip can show</th><th>When</th></tr></thead>
+<tbody>
+<tr><td>Updating the search index (changes were missed while it was not watching)</td><td>Windows discarded drive changes the index needed, for example after the app was closed for a long time. The index is built again and live updates turn back on.</td></tr>
+<tr><td>Rebuilding the search index (the saved one was damaged)</td><td>The start-up self-check found the saved index damaged.</td></tr>
+<tr><td>Rebuilding the inside-files index (the saved one was damaged)</td><td>The same, for the content index.</td></tr>
+<tr><td>Updating the inside-files index</td><td>Files in your indexed folders changed; only those files are read.</td></tr>
+</tbody></table></div>
+<p><strong>Pause</strong> stops the running jobs and holds new ones until you click <strong>Resume</strong> (or restart the app). Paused repairs start over after Resume. Builds you start yourself with Build Index, File Browser transfers (they have their own pause button) and the Memory Cleaner's history recorder are not on the strip.</p>
+
+<h2 id="next">Where next</h2>
+<div class="cards reveal">
+  <a class="card" href="file-browser.html"><span class="stripe" style="background:var(--k-documents)"></span><div class="body"><h3>File Browser</h3><p>Dual pane, tabs, transfers with undo, colours by kind.</p><span class="more">Read the guide →</span></div></a>
+  <a class="card" href="search.html"><span class="stripe" style="background:var(--k-diskimages)"></span><div class="body"><h3>Search by name</h3><p>Results while you type across whole drives, and the full query syntax.</p><span class="more">Read the guide →</span></div></a>
+  <a class="card" href="space-recovery.html"><span class="stripe" style="background:var(--k-pictures)"></span><div class="body"><h3>Drive Atlas</h3><p>Every drive in colour by kind of file, from the index, in a tenth of a second.</p><span class="more">Read the guide →</span></div></a>
+</div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="next" href="file-browser.html"><span class="dir">Next</span>File Browser</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>
