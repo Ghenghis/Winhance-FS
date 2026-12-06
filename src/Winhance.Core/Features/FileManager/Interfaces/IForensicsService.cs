@@ -125,7 +125,11 @@ public sealed record RecycleBinItem(
     public string Name => System.IO.Path.GetFileName(OriginalPath.TrimEnd('\\'));
 }
 
-public sealed record RestoreResult(bool Success, string? RestoredPath, string? Error);
+public sealed record RestoreResult(bool Success, string? RestoredPath, string? Error)
+{
+    /// <summary>Where the file that was replaced is kept (renamed next to it), when one was replaced (2.0, plan B6).</summary>
+    public string? KeptPath { get; init; }
+}
 
 /// <summary>
 /// File forensics: hidden NTFS streams, content/entropy checks (encrypted or disguised files), previous versions

@@ -254,6 +254,13 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-06: destructive-action open items (Claude Code, user-authorized edits in WPF)
+- `RestoreResult.KeptPath`; `ForensicsService.RestorePreviousVersionAsync` keeps a replaced file renamed next to it.
+- `IEnvironmentDoctorService.PlanRestoreAsync` (default member null); `EnvironmentDoctorViewModel.Ask` and
+  `DescribeChanges`; the Restore backup question lists the variables.
+- `ForensicsViewModel.RemoveSelectedStreamsAsync` names streams in the question and the result.
+- `SpaceRecoveryViewModel.CleanTempFolder` is internal (tested). `WimUtilService.KeepExisting`.
+
 ### 2026-12-06: inside-files results say why (Claude Code, user-authorized edits in WPF)
 - `ContentHit.Page`, records `ContentPlace` and `ContentPreview`, `IContentSearchService.PreviewAsync` (default member
   returns null). Engine: `nexus_content_preview`; PDF pages are joined with a form feed.

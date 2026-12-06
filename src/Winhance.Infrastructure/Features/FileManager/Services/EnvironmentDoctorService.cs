@@ -1345,16 +1345,28 @@ public sealed partial class EnvironmentDoctorService : IEnvironmentDoctorService
 
     public async Task<EnvApplyResult> RestoreBackupAsync(string backupId, CancellationToken cancellationToken = default)
     {
+        var (plan, error) = await RestorePlanAsync(backupId, cancellationToken).ConfigureAwait(false);
+        return plan == null
+            ? new EnvApplyResult(false, null, 0, false, new[] { error! })
+            : await ApplyAsync(plan, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<EnvRepairPlan?> PlanRestoreAsync(string backupId, CancellationToken cancellationToken = default) =>
+        (await RestorePlanAsync(backupId, cancellationToken).ConfigureAwait(false)).Plan;
+
+    private async Task<(EnvRepairPlan? Plan, string? Error)> RestorePlanAsync(string backupId, CancellationToken cancellationToken)
+    {
         var backup = ListBackups().FirstOrDefault(b => b.Id == backupId);
         if (backup == null)
         {
-            return new EnvApplyResult(false, null, 0, false, new[] { $"Backup {backupId} was not found." });
+            return (null, $"Backup {backupId} was not found.");
         }
 
         var file = JsonSerializer.Deserialize<BackupFile>(await File.ReadAllTextAsync(backup.JsonPath, cancellationToken).ConfigureAwait(false));
         if (file == null || !file.Variables.Any(v => v.Scope == EnvScope.Machine && v.Name.Equals("Path", StringComparison.OrdinalIgnoreCase)))
         {
-            return new EnvApplyResult(false, null, 0, false, new[] { "The backup is unreadable or has no System PATH; refusing to restore it." });
+            return (null, "The backup is unreadable or has no System PATH; refusing to restore it.");
         }
 
         var current = TakeSnapshot();
@@ -1376,8 +1388,7 @@ public sealed partial class EnvironmentDoctorService : IEnvironmentDoctorService
             }
         }
 
-        var plan = new EnvRepairPlan(changes, Array.Empty<string>(), changes.Any(c => c.Scope == EnvScope.Machine));
-        return await ApplyAsync(plan, cancellationToken).ConfigureAwait(false);
+        return (new EnvRepairPlan(changes, Array.Empty<string>(), changes.Any(c => c.Scope == EnvScope.Machine)), null);
     }
 
     /// <summary>Regedit-compatible export of both keys (REG_EXPAND_SZ as hex(2) so %VARIABLES% survive).</summary>

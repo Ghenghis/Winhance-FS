@@ -743,7 +743,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// Deletes files older than <paramref name="minAge"/> under a temp folder (recursively, without
         /// following junctions), then removes folders left empty. Files in use are skipped.
         /// </summary>
-        private static (long Bytes, int Deleted, int Kept) CleanTempFolder(string root, TimeSpan minAge)
+        internal static (long Bytes, int Deleted, int Kept) CleanTempFolder(string root, TimeSpan minAge)
         {
             long bytes = 0;
             int deleted = 0, kept = 0;

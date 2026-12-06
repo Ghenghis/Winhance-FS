@@ -373,7 +373,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var motw = chosen.Count(r => r.Stream.Kind == StreamKind.MarkOfTheWeb);
-            var message = $"Remove {chosen.Count} hidden stream(s) from {chosen.Select(r => r.Stream.FilePath).Distinct().Count()} file(s)?\n\n" +
+            var named = string.Join("\n", chosen.Take(10).Select(r => $"{Path.GetFileName(r.Stream.FilePath)} : {r.Stream.StreamName}"))
+                        + (chosen.Count > 10 ? $"\nand {chosen.Count - 10} more" : string.Empty);
+            var message = $"Remove {chosen.Count} hidden stream(s) from {chosen.Select(r => r.Stream.FilePath).Distinct().Count()} file(s)?\n\n{named}\n\n" +
                           "The files themselves are not changed - only the extra data attached to them.\n" +
                           (motw > 0 ? $"\n{motw} are download markers: Windows will stop warning before opening those files. Only do this for files you trust.\n" : string.Empty) +
                           "\nThis cannot be undone.";
@@ -404,7 +406,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     return; // superseded: the newer operation owns the status
                 }
 
-                StatusMessage = $"Removed {result.Succeeded} stream(s)" + (result.Failed > 0 ? $"; {result.Failed} not removed: {result.Errors[0]}" : ".");
+                var gone = chosen.Where(r => !Streams.Contains(r)).Select(r => $"{r.Stream.StreamName} from {Path.GetFileName(r.Stream.FilePath)}").ToList();
+                StatusMessage = $"Removed {result.Succeeded} stream(s)"
+                    + (gone.Count > 0 ? ": " + string.Join(", ", gone.Take(3)) + (gone.Count > 3 ? $" and {gone.Count - 3} more" : string.Empty) : string.Empty)
+                    + (result.Failed > 0 ? $"; {result.Failed} not removed: {result.Errors[0]}" : ".");
             }
             catch (Exception ex)
             {
@@ -646,7 +651,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var message = $"Replace the current\n{v.OriginalPath}\nwith the version from {v.Snapshot.Created:g} ({FormatBytes(v.Size)}, modified {v.Modified:g})?\n\n" +
-                          "The current file will be overwritten. If unsure, use Restore a Copy instead.";
+                          "The current file is kept next to it, renamed \"(before restore ...)\", so nothing is lost.";
             if (System.Windows.MessageBox.Show(message, "Replace with previous version", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning) != System.Windows.MessageBoxResult.Yes)
             {
                 StatusMessage = "Cancelled - nothing was changed";
@@ -667,7 +672,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     return; // superseded: the newer operation owns the status
                 }
 
-                StatusMessage = result.Success ? $"Restored to {result.RestoredPath}" : $"Not restored: {result.Error}";
+                StatusMessage = !result.Success ? $"Not restored: {result.Error}"
+                    : result.KeptPath != null ? $"Restored to {result.RestoredPath}. The file it replaced is kept as {Path.GetFileName(result.KeptPath)}."
+                    : $"Restored to {result.RestoredPath}";
             }
             catch (Exception ex)
             {

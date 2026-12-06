@@ -325,6 +325,13 @@ public interface IEnvironmentDoctorService
     Task<EnvApplyResult> RestoreBackupAsync(string backupId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// What <see cref="RestoreBackupAsync"/> would change, variable by variable, so the question can name them
+    /// (2.0, plan B6). Changes nothing. Null when the backup cannot be read or must not be restored.
+    /// </summary>
+    Task<EnvRepairPlan?> PlanRestoreAsync(string backupId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<EnvRepairPlan?>(null);
+
+    /// <summary>
     /// Fixes that make <paramref name="matchPath"/> the copy of <paramref name="command"/> that runs (moves its
     /// folder ahead of the current winner; across scopes, adds it to the front of the Machine PATH and removes
     /// it from the User PATH). Empty if it already wins or cannot be made to win safely.

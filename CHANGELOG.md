@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use).
 
+### Safety (2026-12-06)
+- **Replace with previous version** (Forensics) no longer overwrites the current file: it is kept next to it as
+  "name (before restore date time).ext".
+- **Remove hidden streams** names each stream in its question and says which were removed; **Restore backup**
+  (Environment) names every variable that will change, be removed or come back, and says when there is nothing to
+  restore.
+- Downloading **autounattend.xml** in WIM Util keeps a different file that was already there, as
+  "autounattend (before download date time).xml".
+- Opening the File Manager no longer fails when a drive disappears while its name is read.
+
 ### Safety (2026-12-05)
 - Deleting on a network or removable drive is no longer called "to the Recycle Bin": those drives have none and
   Windows deletes there for good. The File Browser asks for a permanent delete by name; Cleanup, Space Map and

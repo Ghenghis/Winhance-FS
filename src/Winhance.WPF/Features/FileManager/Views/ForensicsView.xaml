@@ -269,7 +269,7 @@
             <TextBlock Grid.Row="0" Text="{Binding VersionsNote}" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource SubTextColor}" />
             <WrapPanel Grid.Row="1" Margin="0,0,0,8">
               <Button Margin="0,0,6,0" Content="Restore a Copy..." Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding RestoreVersionCopyCommand}" ToolTip="Save the selected version next to the original (the current file is not touched)" />
-              <Button Margin="0,0,6,0" Content="Replace Current..." Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding ReplaceWithVersionCommand}" ToolTip="Overwrite the current file with the selected version (asks first)" />
+              <Button Margin="0,0,6,0" Content="Replace Current..." Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding ReplaceWithVersionCommand}" ToolTip="Put the selected version in place of the current file (asks first; the current file is kept next to it, renamed)" />
             </WrapPanel>
             <ListView Grid.Row="2" ItemsSource="{Binding Versions}" SelectedItem="{Binding SelectedVersion}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" AutomationProperties.Name="Previous versions list">
               <ListView.View>

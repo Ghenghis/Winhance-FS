@@ -1239,6 +1239,30 @@ catch {{
             }
         }
 
+        /// <summary>
+        /// Renames a different file at <paramref name="path"/> to "name (before download yyyy-MM-dd HHmm).ext" and
+        /// returns its new path; null when there is none or it already holds <paramref name="content"/>.
+        /// </summary>
+        internal static string? KeepExisting(string path, string content, DateTime now)
+        {
+            if (!File.Exists(path) || File.ReadAllText(path) == content)
+            {
+                return null;
+            }
+
+            var dir = Path.GetDirectoryName(path) ?? string.Empty;
+            var stem = Path.GetFileNameWithoutExtension(path);
+            var ext = Path.GetExtension(path);
+            var kept = Path.Combine(dir, $"{stem} (before download {now:yyyy-MM-dd HHmm}){ext}");
+            for (var n = 2; File.Exists(kept); n++)
+            {
+                kept = Path.Combine(dir, $"{stem} (before download {now:yyyy-MM-dd HHmm}) {n}{ext}");
+            }
+
+            File.Move(path, kept);
+            return kept;
+        }
+
         public async Task<string> DownloadUnattendedWinstallXmlAsync(
             string destinationPath,
             IProgress<TaskProgressDetail>? progress = null,
@@ -1258,6 +1282,19 @@ catch {{
                 if (!string.IsNullOrEmpty(destDir))
                 {
                     Directory.CreateDirectory(destDir);
+                }
+
+                // 2.0 (plan B6): an answer file already there (perhaps made by hand) is kept, renamed next to it,
+                // unless it is the same as the one downloaded.
+                var kept = KeepExisting(destinationPath, xmlContent, DateTime.Now);
+                if (kept != null)
+                {
+                    progress?.Report(new TaskProgressDetail
+                    {
+                        StatusText = _localization.GetString("Progress_DownloadingXml"),
+                        TerminalOutput = $"Kept the previous file as: {kept}",
+                    });
+                    _logService.LogInformation($"Kept the previous autounattend.xml as {kept}");
                 }
 
                 await File.WriteAllTextAsync(destinationPath, xmlContent, cancellationToken);
