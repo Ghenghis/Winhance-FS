@@ -122,7 +122,9 @@ public sealed class NexusIndexerService : INexusIndexerService
     {
         try
         {
-            var signature = Signature(GetLiveStatus());
+            var status = GetLiveStatus();
+            RebuildIfFallenBehind(status);
+            var signature = Signature(status);
             if (signature != _lastLiveSignature)
             {
                 _lastLiveSignature = signature;
@@ -133,6 +135,60 @@ public sealed class NexusIndexerService : INexusIndexerService
         {
             _liveWatch?.Dispose();
         }
+    }
+
+    private DateTime _lastCatchUp = DateTime.MinValue;
+
+    /// <summary>Gets the background rebuild started because live updates fell behind, if any (tests wait on it).</summary>
+    internal Task? CatchUpBuild { get; private set; }
+
+    /// <summary>The shortest time between two rebuilds started because live updates fell behind.</summary>
+    internal static TimeSpan CatchUpGap { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// The folders to build again because a drive's change journal moved on (Windows discarded the changes since
+    /// the index was last read, for example after the app was closed for a long time): all of the index's roots,
+    /// so the new index covers the same folders. Empty when no drive needs it.
+    /// </summary>
+    internal static IReadOnlyList<string> RootsToCatchUp(NexusLiveStatus status, NexusIndexInfo? current) =>
+        current != null && status.Running && status.Roots.Any(r => r.NeedsRebuild)
+            ? current.Roots.Select(r => r.Path).Where(p => p.Length > 0).ToList()
+            : Array.Empty<string>();
+
+    /// <summary>
+    /// When live updates fell behind, builds the index again quietly in the background (shown in the status strip)
+    /// instead of waiting for Build Index (2.0). Only the app does this, at most once per <see cref="CatchUpGap"/>.
+    /// </summary>
+    private void RebuildIfFallenBehind(NexusLiveStatus status)
+    {
+        if (!RepairDamagedIndex || _isBuilding || CatchUpBuild is { IsCompleted: false }
+            || DateTime.UtcNow - _lastCatchUp < CatchUpGap)
+        {
+            return;
+        }
+
+        var roots = RootsToCatchUp(status, _current);
+        if (roots.Count == 0)
+        {
+            return;
+        }
+
+        _lastCatchUp = DateTime.UtcNow;
+        var why = status.Roots.First(r => r.NeedsRebuild);
+        _log?.Log(LogLevel.Info, $"Live search index updates fell behind on {why.Path} ({why.Reason}); building {string.Join(", ", roots)} again in the background.");
+        CatchUpBuild = Task.Run(async () =>
+        {
+            try
+            {
+                await BackgroundWork.WhenAppShownAsync(Work, TimeSpan.FromMinutes(2), CancellationToken.None).ConfigureAwait(false);
+                var info = await RebuildAsync(roots, "Updating the search index (changes were missed while it was not watching)").ConfigureAwait(false);
+                _log?.Log(LogLevel.Info, $"Search index caught up: {info.Entries:N0} items; live updates are on again.");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or IOException or ArgumentException)
+            {
+                _log?.Log(LogLevel.Warning, $"Search index could not be built again after live updates fell behind: {ex.Message}");
+            }
+        });
     }
 
     /// <inheritdoc />
@@ -178,7 +234,8 @@ public sealed class NexusIndexerService : INexusIndexerService
                 ? r.EnumerateArray().Select(x => new NexusLiveRoot(
                     x.GetProperty("path").GetString() ?? string.Empty,
                     x.GetProperty("live").GetBoolean(),
-                    x.TryGetProperty("reason", out var why) ? why.GetString() : null)).ToList()
+                    x.TryGetProperty("reason", out var why) ? why.GetString() : null,
+                    x.TryGetProperty("rebuild", out var rb) && rb.ValueKind == JsonValueKind.True)).ToList()
                 : new List<NexusLiveRoot>();
             return new NexusLiveStatus(
                 root.TryGetProperty("running", out var run) && run.GetBoolean(),
@@ -406,7 +463,7 @@ public sealed class NexusIndexerService : INexusIndexerService
         {
             try
             {
-                var info = await RebuildAsync(roots).ConfigureAwait(false);
+                var info = await RebuildAsync(roots, "Rebuilding the search index (the saved one was damaged)").ConfigureAwait(false);
                 RepairNote = null;
                 _log?.Log(LogLevel.Info, $"Search index self-check: rebuilt {info.Entries:N0} items after the damaged file.");
                 IndexChanged?.Invoke(this, EventArgs.Empty);
@@ -421,11 +478,11 @@ public sealed class NexusIndexerService : INexusIndexerService
 
     /// <summary>The repair build, shown in the status strip. Pause stops it; it starts over after Resume (the
     /// damaged file was set aside, so nothing else would build it).</summary>
-    private async Task<NexusIndexInfo> RebuildAsync(IReadOnlyList<string> roots)
+    private async Task<NexusIndexInfo> RebuildAsync(IReadOnlyList<string> roots, string title)
     {
         while (true)
         {
-            using var job = Work?.Begin("Rebuilding the search index (the saved one was damaged)");
+            using var job = Work?.Begin(title);
             var progress = job == null ? null : new InlineProgress(n => job.Report(null, $"{n:N0} items so far"));
             try
             {

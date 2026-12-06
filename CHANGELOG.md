@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Search index catches up by itself**: when Windows has discarded the drive changes the index needed (for
+  example after the app was closed for a long time), the index is built again quietly in the background, shown in
+  the status strip, and live updates turn on again. Before, the Search tab asked you to click Build Index.
 - **Error notice and reports**: when something fails and the app recovers, a notice under the page says so,
   with Save report (the app's logs and the error, no file contents) and Dismiss. After a crash, the next start
   says the app closed unexpectedly. Errors were silently ignored before.

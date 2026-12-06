@@ -426,6 +426,10 @@ struct LiveRoot {
     live: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
+    /// The journal moved on (its changes since the index were discarded, or it was recreated): only a new
+    /// build turns live updates on again, so the app may start one by itself (2.0).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    rebuild: bool,
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -585,6 +589,7 @@ fn live_loop(
                     path: root.path.clone(),
                     live: reader.is_some(),
                     reason,
+                    rebuild: false,
                 });
                 readers.push(reader);
             }
@@ -611,6 +616,7 @@ fn live_loop(
                     let mut st = status.lock();
                     if let Some(root) = st.roots.get_mut(pos) {
                         root.live = false;
+                        root.rebuild = matches!(e, crate::NexusError::Index(_));
                         root.reason = Some(format!(
                             "{e}: rebuild the index to turn live updates on again"
                         ));

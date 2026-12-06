@@ -212,7 +212,9 @@ public sealed record NexusLiveStatus(bool Running, IReadOnlyList<NexusLiveRoot> 
 }
 
 /// <summary>One root's live state.</summary>
-public sealed record NexusLiveRoot(string Path, bool Live, string? Reason);
+/// <param name="NeedsRebuild">The drive's change journal moved on (its changes since the index were discarded, or
+/// it was recreated): only a new build turns live updates on again. The app then rebuilds by itself (2.0).</param>
+public sealed record NexusLiveRoot(string Path, bool Live, string? Reason, bool NeedsRebuild = false);
 
 /// <summary>What happened to a file or folder.</summary>
 public enum NexusActivityKind

@@ -231,6 +231,11 @@ WPF edits, please pull before editing these files:
   `ConfigurationService`, `ThemeStudioService` and `UserPreferencesService` (WPF Common, user-authorized) use it.
   No interface or ViewModel change.
 
+### 2026-12-05: search index catches up by itself (Claude Code)
+- `NexusLiveRoot.NeedsRebuild` (optional, default false): the drive's change journal moved on. The app's
+  `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
+- `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
+
 ### 2026-12-05: content index self-check (Claude Code)
 - `IContentSearchService.CheckIndexAsync(setAside)` (default member: returns `ContentIndexCheck.Unchecked`) and the
   record `ContentIndexCheck`. While a damaged content index is being built again, `GetStatusAsync` reports a note

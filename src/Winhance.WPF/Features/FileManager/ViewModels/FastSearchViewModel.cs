@@ -136,7 +136,9 @@ public partial class FastSearchViewModel : ObservableObject
             : "Not kept up to date automatically";
         if (off.Count > 0)
         {
-            text += live.Count > 0 ? $" · not {string.Join(", ", off.Select(r => r.Path))} ({off[0].Reason})" : $" ({off[0].Reason})";
+            // A journal that moved on is rebuilt by itself in the background (2.0); say so instead of "rebuild".
+            var why = off[0].NeedsRebuild ? "changes were missed while it was not watching; it is being built again in the background" : off[0].Reason;
+            text += live.Count > 0 ? $" · not {string.Join(", ", off.Select(r => r.Path))} ({why})" : $" ({why})";
         }
 
         return text + (status.Error != null ? $" · {status.Error}" : string.Empty);

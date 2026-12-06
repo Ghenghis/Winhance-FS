@@ -141,4 +141,28 @@ public sealed class LiveIndexTests : IDisposable
             mine.StopLiveUpdates();
         }
     }
+
+    [Fact]
+    public void A_Drive_Whose_Journal_Moved_On_Is_Built_Again_With_All_Roots()
+    {
+        var index = new NexusIndexInfo(10, 8, 2, DateTime.UtcNow, 5, new[]
+        {
+            new NexusRootInfo(@"C:\", "mft", 8, null),
+            new NexusRootInfo(@"D:\Data", "scan", 2, null),
+        });
+        var behind = new NexusLiveStatus(true, new[]
+        {
+            new NexusLiveRoot(@"C:\", false, "the drive's change journal can no longer be read from where the index left off: rebuild the index to turn live updates on again", NeedsRebuild: true),
+            new NexusLiveRoot(@"D:\Data", false, "live updates need a whole NTFS drive"),
+        }, 0, null, null, null);
+
+        NexusIndexerService.RootsToCatchUp(behind, index).Should().Equal(@"C:\", @"D:\Data");
+        NexusIndexerService.RootsToCatchUp(behind with { Running = false }, index).Should().BeEmpty("live updates were stopped");
+        NexusIndexerService.RootsToCatchUp(behind, null).Should().BeEmpty("there is no index to rebuild");
+        var scanOnly = behind with { Roots = new[] { behind.Roots[1] } };
+        NexusIndexerService.RootsToCatchUp(scanOnly, index).Should().BeEmpty("a folder that is not live for another reason is not rebuilt");
+
+        FastSearchViewModel.DescribeLive(behind).Should()
+            .Contain("being built again in the background").And.NotContain("rebuild the index");
+    }
 }
