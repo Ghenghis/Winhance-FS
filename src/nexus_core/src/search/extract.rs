@@ -189,9 +189,12 @@ const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff", "jfif", "webp", "heic",
 ];
 
-/// The kind of a file by its extension, or None when its contents are not indexed.
+/// The kind of a file by its extension, or None when its contents are not indexed. A name ending in dots or
+/// spaces ("notes.txt.", made by Linux, WSL or an archive) has the kind of the extension before them (plan B12).
 pub fn kind_of(path: &Path) -> Option<Kind> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let name = path.file_name()?.to_str()?;
+    let trimmed = name.trim_end_matches(['.', ' ']);
+    let ext = Path::new(trimmed).extension()?.to_str()?.to_ascii_lowercase();
     let e = ext.as_str();
     if TEXT_EXTENSIONS.contains(&e) {
         Some(Kind::Text)
@@ -284,7 +287,32 @@ pub fn open_local(path: &Path) -> Result<std::fs::File, String> {
         const FILE_FLAG_OPEN_NO_RECALL: u32 = 0x0010_0000;
         options.custom_flags(FILE_FLAG_OPEN_NO_RECALL);
     }
-    options.open(path).map_err(|e| e.to_string())
+    options.open(exact(path)).map_err(|e| e.to_string())
+}
+
+/// The path to open: Windows strips a trailing dot or space from every part of a normal path, so such a file is
+/// opened by its `\\?\` form, which is taken as-is (plan B12). Other paths are returned unchanged.
+pub fn exact(path: &Path) -> std::borrow::Cow<'_, Path> {
+    #[cfg(windows)]
+    {
+        use std::path::Component;
+        let text = path.to_string_lossy();
+        let odd = path.components().any(|c| match c {
+            Component::Normal(part) => {
+                let part = part.to_string_lossy();
+                part.ends_with('.') || part.ends_with(' ')
+            }
+            _ => false,
+        });
+        if odd && path.is_absolute() && !text.starts_with(r"\\?\") && !text.starts_with(r"\\.\") {
+            let exact = match text.strip_prefix(r"\\") {
+                Some(rest) => format!(r"\\?\UNC\{rest}"),
+                None => format!(r"\\?\{text}"),
+            };
+            return std::borrow::Cow::Owned(std::path::PathBuf::from(exact));
+        }
+    }
+    std::borrow::Cow::Borrowed(path)
 }
 
 /// Up to `max` bytes of a file, without recalling it from the cloud.
@@ -823,6 +851,26 @@ fn pdf_error(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_ending_in_dots_or_spaces_keep_their_kind_and_open() {
+        assert_eq!(kind_of(Path::new(r"C:\x\notes.txt.")), Some(Kind::Text));
+        assert_eq!(kind_of(Path::new(r"C:\x\notes.txt ")), Some(Kind::Text));
+        assert_eq!(kind_of(Path::new(r"C:\x\trailing.")), None);
+        #[cfg(windows)]
+        {
+            assert_eq!(exact(Path::new(r"C:\x\notes.txt.")).to_string_lossy(), r"\\?\C:\x\notes.txt.");
+            assert_eq!(exact(Path::new(r"\\srv\share\a \b.txt")).to_string_lossy(), r"\\?\UNC\srv\share\a \b.txt");
+            assert_eq!(exact(Path::new(r"C:\x\plain.txt")).to_string_lossy(), r"C:\x\plain.txt");
+            let dir = std::env::temp_dir().join(format!("nexus-exact-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let odd = dir.join("odd.txt.");
+            std::fs::write(exact(&odd), b"pelican").unwrap();
+            assert_eq!(read_text(&odd).unwrap().trim(), "pelican");
+            std::fs::remove_file(exact(&odd)).unwrap();
+            std::fs::remove_dir(&dir).unwrap();
+        }
+    }
 
     #[test]
     fn kinds_by_extension() {

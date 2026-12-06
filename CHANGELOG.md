@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - All actions that delete, overwrite or end something are listed in `docs/DESTRUCTIVE_ACTIONS.md`.
 - Search inside files keeps itself current: a saved or deleted file in an indexed folder is reflected within about
   a minute, without clicking Build. It runs silently, reads only changed files, and waits while on battery.
+- Paths real drives have (`docs/PATH_EDGE_CASES.md`): Space Recovery no longer counts files again through a
+  junction that points back up (it counted 384 files for 8), copying works for paths over 260 characters and for
+  names ending in a dot or a space, a copied case-sensitive folder stays case-sensitive, and Duplicates no longer
+  downloads online-only OneDrive files to compare them.
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
