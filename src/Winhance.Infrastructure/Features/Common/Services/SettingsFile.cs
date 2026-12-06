@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -18,11 +19,29 @@ namespace Winhance.Infrastructure.Features.Common.Services;
 /// and otherwise the caller gets null and uses its defaults. A file that is merely locked or not accessible is
 /// left alone (the I/O error reaches the caller). A deleted file is not brought back from its <c>.bak</c>:
 /// deleting a settings file is how people reset it.</para>
+/// <para>Upgrades: the first time a new version of the app replaces a file an older version wrote, the old file is
+/// kept as <c>&lt;file&gt;.before-&lt;version&gt;</c>, so going back to the older version finds its settings as it
+/// left them. Which version last wrote each file is noted in <c>.settings-versions</c> in the same folder.</para>
 /// </summary>
 public static class SettingsFile
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
     private static int _saves;
+
+    private static readonly string EntryVersion =
+        System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0";
+
+    private static readonly AsyncLocal<string?> VersionOverride = new();
+
+    /// <summary>Gets or sets the app version that writes settings now: the app's own version. Setting it changes it
+    /// for the calling flow only (tests), so tests running side by side do not see each other's version.</summary>
+    public static string AppVersion
+    {
+        get => VersionOverride.Value ?? EntryVersion;
+        set => VersionOverride.Value = value;
+    }
+
+    private static readonly object VersionsGate = new();
 
     /// <summary>Gets or sets where problems are logged when a caller passes no log (the app's log service).</summary>
     public static ILogService? FallbackLog { get; set; }
@@ -94,9 +113,11 @@ public static class SettingsFile
             if (!File.Exists(path))
             {
                 File.Move(temp, path);
+                NoteWrittenBy(path, keepOld: false);
                 return;
             }
 
+            NoteWrittenBy(path, keepOld: true);
             try
             {
                 File.Replace(temp, path, path + ".bak", ignoreMetadataErrors: true);
@@ -111,6 +132,54 @@ public static class SettingsFile
         finally
         {
             TryDelete(temp);
+        }
+    }
+
+    /// <summary>
+    /// Notes that this version writes <paramref name="path"/>; when an older version (or a version from before these
+    /// notes) wrote it, keeps that file first as <c>.before-&lt;this version&gt;</c> (once). Never fails a save.
+    /// </summary>
+    private static void NoteWrittenBy(string path, bool keepOld)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            var notes = Path.Combine(dir, ".settings-versions");
+            var name = Path.GetFileName(path);
+            lock (VersionsGate)
+            {
+                var lines = File.Exists(notes) ? new List<string>(File.ReadAllLines(notes)) : new List<string>();
+                var at = lines.FindIndex(l => l.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase));
+                var before = at >= 0 ? lines[at][(name.Length + 1)..] : null;
+                if (before == AppVersion)
+                {
+                    return;
+                }
+
+                var kept = $"{path}.before-{AppVersion}";
+                if (keepOld && !File.Exists(kept))
+                {
+                    File.Copy(path, kept);
+                    (FallbackLog)?.Log(LogLevel.Info, $"Settings file {name} was written by {before ?? "an older version"}; kept as {Path.GetFileName(kept)} before this version changes it.");
+                }
+
+                var line = $"{name}={AppVersion}";
+                if (at >= 0)
+                {
+                    lines[at] = line;
+                }
+                else
+                {
+                    lines.Add(line);
+                }
+
+                File.WriteAllLines(notes, lines);
+                File.SetAttributes(notes, File.GetAttributes(notes) | FileAttributes.Hidden);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The save itself matters more than the note.
         }
     }
 

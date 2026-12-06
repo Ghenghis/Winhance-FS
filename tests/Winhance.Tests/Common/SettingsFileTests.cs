@@ -46,7 +46,7 @@ public sealed class SettingsFileTests : IDisposable
 
         SettingsFile.Load(File_, Parse)!["size"].Should().Be(2);
         Parse(File.ReadAllText(File_ + ".bak"))!["size"].Should().Be(1);
-        Directory.GetFiles(_dir).Select(Path.GetFileName).Should().BeEquivalentTo("prefs.json", "prefs.json.bak");
+        Directory.GetFiles(_dir).Select(Path.GetFileName).Should().BeEquivalentTo("prefs.json", "prefs.json.bak", ".settings-versions");
     }
 
     [Theory]
@@ -137,5 +137,34 @@ public sealed class SettingsFileTests : IDisposable
 
         reopened.All.Select(s => s.Query).Should().Equal("ext:pdf invoice");
         File.Exists(file + ".damaged").Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_Upgrade_Keeps_The_Older_Versions_File_Before_Changing_It()
+    {
+        var was = SettingsFile.AppVersion;
+        try
+        {
+            SettingsFile.AppVersion = "1.9.0";
+            SettingsFile.Save(File_, Json(1));
+            SettingsFile.Save(File_, Json(2));
+            File.Exists(File_ + ".before-1.9.0").Should().BeFalse("the same version changing its own file keeps no copy");
+
+            SettingsFile.AppVersion = "2.0.0";
+            SettingsFile.Save(File_, Json(3));
+            SettingsFile.Save(File_, Json(4));
+            Parse(File.ReadAllText(File_ + ".before-2.0.0"))!["size"].Should().Be(2, "the file as 1.9.0 left it, kept once");
+            SettingsFile.Load(File_, Parse)!["size"].Should().Be(4);
+
+            // A file from before these notes (no entry) counts as written by an older version.
+            var other = Path.Combine(_dir, "old.json");
+            File.WriteAllText(other, Json(7));
+            SettingsFile.Save(other, Json(8));
+            Parse(File.ReadAllText(other + ".before-2.0.0"))!["size"].Should().Be(7);
+        }
+        finally
+        {
+            SettingsFile.AppVersion = was;
+        }
     }
 }
