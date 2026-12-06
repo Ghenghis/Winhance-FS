@@ -194,7 +194,10 @@ const IMAGE_EXTENSIONS: &[&str] = &[
 pub fn kind_of(path: &Path) -> Option<Kind> {
     let name = path.file_name()?.to_str()?;
     let trimmed = name.trim_end_matches(['.', ' ']);
-    let ext = Path::new(trimmed).extension()?.to_str()?.to_ascii_lowercase();
+    let ext = Path::new(trimmed)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase();
     let e = ext.as_str();
     if TEXT_EXTENSIONS.contains(&e) {
         Some(Kind::Text)
@@ -859,9 +862,18 @@ mod tests {
         assert_eq!(kind_of(Path::new(r"C:\x\trailing.")), None);
         #[cfg(windows)]
         {
-            assert_eq!(exact(Path::new(r"C:\x\notes.txt.")).to_string_lossy(), r"\\?\C:\x\notes.txt.");
-            assert_eq!(exact(Path::new(r"\\srv\share\a \b.txt")).to_string_lossy(), r"\\?\UNC\srv\share\a \b.txt");
-            assert_eq!(exact(Path::new(r"C:\x\plain.txt")).to_string_lossy(), r"C:\x\plain.txt");
+            assert_eq!(
+                exact(Path::new(r"C:\x\notes.txt.")).to_string_lossy(),
+                r"\\?\C:\x\notes.txt."
+            );
+            assert_eq!(
+                exact(Path::new(r"\\srv\share\a \b.txt")).to_string_lossy(),
+                r"\\?\UNC\srv\share\a \b.txt"
+            );
+            assert_eq!(
+                exact(Path::new(r"C:\x\plain.txt")).to_string_lossy(),
+                r"C:\x\plain.txt"
+            );
             let dir = std::env::temp_dir().join(format!("nexus-exact-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let odd = dir.join("odd.txt.");

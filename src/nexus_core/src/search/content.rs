@@ -697,8 +697,7 @@ impl ContentIndex {
         // build), then renumbered in sorted order.
         let prev_vocab = previous.map(|p| p.vocab.as_slice()).unwrap_or(&[]);
         let mut moved: Vec<Option<u32>> = vec![None; prev_vocab.len()]; // last build's number -> this build's
-        let mut pending: Vec<(Doc, Vec<(u32, u32)>)> =
-            Vec::with_capacity(reuse.len() + read.len());
+        let mut pending: Vec<(Doc, Vec<(u32, u32)>)> = Vec::with_capacity(reuse.len() + read.len());
         for d in reuse {
             let counts = d
                 .terms
