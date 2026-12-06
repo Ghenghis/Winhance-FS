@@ -310,6 +310,13 @@ const TABLE: [(u8, &[&str]); 11] = [
     ),
 ];
 
+/// Every listed extension with its kind's name, for colouring single files the way Drive Atlas counts them.
+pub fn table() -> impl Iterator<Item = (&'static str, &'static str)> {
+    TABLE
+        .iter()
+        .flat_map(|(kind, exts)| exts.iter().map(move |e| (*e, KINDS[*kind as usize])))
+}
+
 /// The kind id of a lower-case extension (without the dot). `system_file`: Windows marks the file as a system file.
 pub fn kind_of(ext: &str, system_file: bool) -> u8 {
     static MAP: once_cell::sync::Lazy<std::collections::HashMap<&'static str, u8>> =
@@ -390,6 +397,16 @@ mod tests {
         assert_eq!(name("", false), "other");
         // A listed extension keeps its kind even on a system file.
         assert_eq!(name("dll", true), "apps");
+    }
+
+    #[test]
+    fn the_table_gives_each_listed_extension_its_kind() {
+        let all: Vec<_> = table().collect();
+        assert!(all.contains(&("pdf", "documents")));
+        assert!(all.contains(&("mp4", "video")));
+        for (ext, kind) in &all {
+            assert_eq!(KINDS[kind_of(ext, false) as usize], *kind, "{ext}");
+        }
     }
 
     #[test]

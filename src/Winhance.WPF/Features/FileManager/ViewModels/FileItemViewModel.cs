@@ -24,6 +24,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         // Base properties from FileItem with ObservableProperty
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(KindBrush), nameof(HasKindBrush), nameof(KindTitle))]
         private string _name = string.Empty;
 
         [ObservableProperty]
@@ -45,6 +46,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private FileAttributes _attributes;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(KindBrush), nameof(HasKindBrush), nameof(KindTitle))]
         private bool _isDirectory;
 
         [ObservableProperty]
@@ -58,6 +60,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         [ObservableProperty]
         private bool _isParentDirectory;
+
+        /// <summary>Gets the colour of this file's kind, as in Drive Atlas (2.0); null for folders.</summary>
+        public Brush? KindBrush => FileKinds.BrushOf(Name, IsDirectory);
+
+        public bool HasKindBrush => KindBrush != null;
+
+        /// <summary>Gets the title of this file's kind ("Video"), empty for folders.</summary>
+        public string KindTitle => FileKinds.TitleOf(Name, IsDirectory);
 
         // UI-specific properties
         [ObservableProperty]

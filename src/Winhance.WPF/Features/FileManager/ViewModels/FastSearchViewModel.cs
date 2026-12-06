@@ -621,6 +621,13 @@ public sealed class FastSearchRow
 
     public string Icon => Entry.IsDirectory ? "Folder" : "FileOutline";
 
+    /// <summary>Gets the colour of this file's kind, as in Drive Atlas (2.0); null for folders.</summary>
+    public System.Windows.Media.Brush? KindBrush => FileKinds.BrushOf(Entry.Name, Entry.IsDirectory);
+
+    public bool HasKindBrush => KindBrush != null;
+
+    public string KindTitle => FileKinds.TitleOf(Entry.Name, Entry.IsDirectory);
+
     public string SizeText => Entry.IsDirectory ? string.Empty : DuplicateFinderViewModel.FormatBytes(Entry.Size);
 
     public string ModifiedText => Entry.Missing ? "deleted or moved" : Entry.Modified?.ToString("yyyy-MM-dd HH:mm") ?? string.Empty;

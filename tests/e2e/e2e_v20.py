@@ -481,6 +481,35 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
               'a large standby is good' in said and 'Standby plus Free' in said, out)
         shot('memory-figures-help')
 
+    def colours_v20() -> None:
+        """2.0: kind colours where they are seen first: a bar under each drive in the File Browser split by kind of
+        file, Space Recovery opening on the Drive Atlas, and file icons in their kind's colour."""
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        kinds = r'^(Documents|Pictures|Video|Music|Archives|Code|Apps|Disk images|Data|Fonts|System|Other): '
+
+        def parts():
+            return [n for n in ui('names', Value='').splitlines() if re.match(kinds, n) or n.startswith(('Used: ', 'Free: ', 'Not sorted by kind'))]
+        bars = [n for n in ui('names', Value='').splitlines() if n.startswith('Space on ') and n.endswith(' by kind of file')]
+        check('every drive in the File Browser has a space bar', len(bars) > 0, bars[:3])
+        split = wait(lambda: any(re.match(kinds, n) for n in parts()), timeout=90, step=2)
+        check('the bar of an indexed drive is split by kind of file in the Drive Atlas colours', split, parts()[:6])
+        check('the bar ends with the free space', any(n.startswith('Free: ') for n in parts()), parts()[-2:])
+        shot('drive-bars-by-kind')
+
+        ui('clicktext', Value='Space Recovery'); time.sleep(1.5)
+        said = r'read from the index|no search index|search engine|has no drives'
+        shown = wait(lambda: ui('texts', Value=said).strip() != '', timeout=60, step=2)
+        check('Space Recovery opens on the Drive Atlas, with no extra click', shown, ui('texts', Value=said)[:160])
+        shot('space-recovery-opens-on-atlas')
+
+        ui('tab', Value='Search'); time.sleep(3)
+        ui('setnamed', Name='Search files', Value='ext:pdf;mp4;jpg;zip;dll;ttf'); time.sleep(4)
+        found = rows('Search results')
+        check('search results are listed (icons in kind colours: see the screenshot)', len(found) > 0, found[:3])
+        shot('search-icons-by-kind')
+        ui('setnamed', Name='Search files', Value='')
+
     def guide_a8() -> None:
         """Plan A8: a first-run welcome explains the two indexes and Administrator rights, once; Help lists every
         tab and shortcut in place (no message box)."""
@@ -512,4 +541,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20]

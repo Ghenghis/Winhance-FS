@@ -5,9 +5,70 @@
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:services="clr-namespace:Winhance.WPF.Features.FileManager.Services"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:DualPaneBrowserViewModel}" mc:Ignorable="d" PreviewKeyDown="View_PreviewKeyDown">
 
   <UserControl.Resources>
+    <!-- 2.0: a drive button with a thin bar under its name: the used space split by kind of file in the Drive Atlas
+         colours (or coloured by how full the drive is, before it is indexed), then the free space. -->
+    <DataTemplate x:Key="DriveBarTemplate">
+      <StackPanel Width="84">
+        <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+        <Border Height="7" Margin="0,3,0,0" CornerRadius="3.5" Background="#33808080" ClipToBounds="True">
+          <ItemsControl ItemsSource="{Binding Bar}" Focusable="False" AutomationProperties.Name="{Binding Name, StringFormat='Space on {0} by kind of file'}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <controls:ProportionPanel />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemContainerStyle>
+              <Style TargetType="ContentPresenter">
+                <Setter Property="controls:ProportionPanel.Weight" Value="{Binding Share}" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+              </Style>
+            </ItemsControl.ItemContainerStyle>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="{Binding Brush}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+    </DataTemplate>
+
+    <Style x:Key="DriveBarButton" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="{DynamicResource MainContainerBorderBrush}" BorderThickness="1" BorderBrush="Transparent">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 2.0: a file's icon in its kind's colour (as in Drive Atlas); folders keep the text colour. -->
+    <Style x:Key="KindIcon" TargetType="iconPacks:PackIconMaterial">
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding HasKindBrush}" Value="True">
+          <Setter Property="Foreground" Value="{Binding KindBrush}" />
+          <Setter Property="ToolTip" Value="{Binding KindTitle}" />
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
+
     <!-- Tabs: a list of folder tabs per pane, drawn as tabs. -->
     <Style x:Key="PaneTabStrip" TargetType="ListBox">
       <Setter Property="Background" Value="Transparent" />
@@ -199,7 +260,7 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Content="{Binding Name}" MinWidth="50" Height="28" Margin="0,0,4,0" Command="{Binding DataContext.NavigateLeftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Name}" Style="{DynamicResource DriveButtonStyle}" ToolTip="{Binding SpaceDisplay}" />
+                <Button Content="{Binding}" ContentTemplate="{StaticResource DriveBarTemplate}" Height="34" Padding="6,3" Margin="0,0,4,0" Command="{Binding DataContext.NavigateLeftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Name}" Style="{StaticResource DriveBarButton}" ToolTip="{Binding BarTip}" AutomationProperties.Name="{Binding Name, StringFormat='Drive {0}'}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -261,7 +322,7 @@
               <GridViewColumn Header="" Width="30">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Foreground="{DynamicResource PrimaryTextColor}" />
+                    <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Style="{StaticResource KindIcon}" />
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
@@ -411,7 +472,7 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Content="{Binding Name}" MinWidth="50" Height="28" Margin="0,0,4,0" Command="{Binding DataContext.NavigateRightCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Name}" Style="{DynamicResource DriveButtonStyle}" ToolTip="{Binding SpaceDisplay}" />
+                <Button Content="{Binding}" ContentTemplate="{StaticResource DriveBarTemplate}" Height="34" Padding="6,3" Margin="0,0,4,0" Command="{Binding DataContext.NavigateRightCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Name}" Style="{StaticResource DriveBarButton}" ToolTip="{Binding BarTip}" AutomationProperties.Name="{Binding Name, StringFormat='Drive {0}'}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -473,7 +534,7 @@
               <GridViewColumn Header="" Width="30">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Foreground="{DynamicResource PrimaryTextColor}" />
+                    <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Style="{StaticResource KindIcon}" />
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>

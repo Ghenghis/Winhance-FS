@@ -51,7 +51,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup", "Map" or "Atlas".</summary>
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap), nameof(ShowAtlas))]
-        private string _mode = "Analyze";
+        private string _mode = "Atlas"; // 2.0: opens on the coloured Drive Atlas
 
         // The section buttons are RadioButtons bound TwoWay to these, so keyboard, screen readers and UI Automation
         // (which check a radio button without clicking it) switch the section too.

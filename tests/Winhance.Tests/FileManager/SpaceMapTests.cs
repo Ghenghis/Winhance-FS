@@ -149,7 +149,7 @@ public sealed class SpaceMapTests : IDisposable
     public void Space_Recovery_Sections_Switch_From_Their_Radio_Buttons()
     {
         var vm = new SpaceRecoveryViewModel(null) { SpaceMap = new SpaceMapViewModel(null, null, null) };
-        vm.ShowAnalyze.Should().BeTrue();
+        vm.ShowAtlas.Should().BeTrue("Space Recovery opens on the Drive Atlas (2.0)");
 
         vm.ShowCleanup = true; // what checking the radio button by keyboard or UI Automation does
         vm.Mode.Should().Be("Cleanup");

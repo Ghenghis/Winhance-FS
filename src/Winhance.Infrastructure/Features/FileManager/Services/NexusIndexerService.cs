@@ -657,6 +657,43 @@ public sealed class NexusIndexerService : INexusIndexerService
         return ParseKinds(reply);
     }
 
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, string> GetKindTable()
+    {
+        if (!IsAvailable)
+        {
+            return new Dictionary<string, string>();
+        }
+
+        try
+        {
+            return ParseKindTable(Call(Native.nexus_kind_table()));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or EntryPointNotFoundException or JsonException)
+        {
+            return new Dictionary<string, string>();
+        }
+    }
+
+    /// <summary>Reads a <c>nexus_kind_table</c> reply.</summary>
+    internal static IReadOnlyDictionary<string, string> ParseKindTable(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        var table = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Ok(doc, out _) && doc.RootElement.TryGetProperty("extensions", out var exts) && exts.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var e in exts.EnumerateObject())
+            {
+                if (e.Value.ValueKind == JsonValueKind.String)
+                {
+                    table[e.Name] = e.Value.GetString() ?? "other";
+                }
+            }
+        }
+
+        return table;
+    }
+
     /// <summary>Reads a <c>nexus_index_kinds</c> reply; throws <see cref="InvalidOperationException"/> with the engine's error.</summary>
     internal static NexusKindReport ParseKinds(string reply)
     {
@@ -866,6 +903,9 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_kinds([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_kind_table();
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_size_groups([MarshalAs(UnmanagedType.LPUTF8Str)] string request);

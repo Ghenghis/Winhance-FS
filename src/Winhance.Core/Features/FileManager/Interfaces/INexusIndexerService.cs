@@ -120,6 +120,13 @@ public interface INexusIndexerService
     /// and file; the indexed drives when null), read in one pass: what the space map is coloured by.
     /// </summary>
     Task<NexusKindReport> GetChildKindsAsync(string? folder, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The kind ("documents", "video", ...) of every extension the engine knows, lower case without the dot, so
+    /// single files are coloured the way Drive Atlas counts them. Extensions not listed are "other". Needs no
+    /// index; empty when the engine is not available.
+    /// </summary>
+    IReadOnlyDictionary<string, string> GetKindTable();
 }
 
 /// <summary>Size and number of files of one kind ("documents", "pictures", ...).</summary>

@@ -24,12 +24,12 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
 
-    <!-- 1.9.0: drive analysis or cleanup suggestions -->
+    <!-- 1.9.0: drive analysis or cleanup suggestions; 2.0: opens on the Drive Atlas -->
     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
+      <RadioButton Content="Drive Atlas" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowAtlas, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Drive Atlas" />
       <RadioButton Content="Analyze drive" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowAnalyze, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Analyze drive" />
       <RadioButton Content="Cleanup suggestions" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowCleanup, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Cleanup suggestions" />
       <RadioButton Content="Space map" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowSpaceMap, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Space map" />
-      <RadioButton Content="Drive Atlas" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowAtlas, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Drive Atlas" />
     </StackPanel>
 
     <views:CleanupView Grid.Row="1" behaviors:MotionBehaviors.SlideInWhenShown="True" DataContext="{Binding Cleanup}" Visibility="{Binding DataContext.ShowCleanup, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />

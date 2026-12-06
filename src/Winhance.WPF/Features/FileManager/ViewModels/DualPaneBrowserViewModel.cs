@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Winhance.Core.Features.FileManager.Interfaces;
@@ -593,9 +594,40 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
+        /// <summary>Reads the kinds of file on every indexed drive (set by the File Manager; null: bars show fullness).</summary>
+        public Func<Task<IReadOnlyList<NexusKindScope>>>? DriveKinds { get; set; }
+
+        /// <summary>Colours each drive's bar by the kinds of file on it, from the search index (2.0).</summary>
+        public async Task ColourDrivesAsync()
+        {
+            if (DriveKinds == null || Drives.Count == 0)
+            {
+                return;
+            }
+
+            IReadOnlyList<NexusKindScope> scopes;
+            try
+            {
+                scopes = await DriveKinds();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                return; // no index yet: the bars keep showing how full each drive is
+            }
+
+            foreach (var drive in Drives.ToList())
+            {
+                drive.SetKinds(scopes.FirstOrDefault(s => SameRoot(s.Path, drive.Name)));
+            }
+        }
+
+        private static bool SameRoot(string a, string b) =>
+            string.Equals(a.TrimEnd(System.IO.Path.DirectorySeparatorChar), b.TrimEnd(System.IO.Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+
         private async Task InitializeAsync()
         {
             await LoadDrivesAsync();
+            await ColourDrivesAsync();
             if (_favoritesService != null)
             {
                 try
@@ -1809,6 +1841,94 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public double UsedPercentage => TotalSize > 0 ? (double)UsedSpace / TotalSize * 100 : 0;
 
         public string SpaceDisplay => $"{FormatSize(FreeSpace)} free of {FormatSize(TotalSize)}";
+
+        private IReadOnlyList<MeterPart>? _bar;
+        private string? _barTip;
+
+        /// <summary>A light grey for used space the index has no kind for (files not indexed, the system's own).</summary>
+        private static readonly Brush UnsortedBrush = Frozen("#5A6470");
+
+        /// <summary>
+        /// Gets the drive's bar (2.0): the used space split into kinds of file in the Drive Atlas colours when the
+        /// search index has the drive, otherwise coloured by how full it is; then the free space.
+        /// </summary>
+        public IReadOnlyList<MeterPart> Bar => _bar ??= BuildBar(null);
+
+        /// <summary>Gets the tooltip: free space, then the kinds taking the most space.</summary>
+        public string BarTip => _barTip ?? SpaceDisplay;
+
+        public bool HasKinds { get; private set; }
+
+        /// <summary>Colours the bar by the kinds of file in <paramref name="scope"/> (null: by how full the drive is).</summary>
+        public void SetKinds(NexusKindScope? scope)
+        {
+            _bar = BuildBar(scope);
+            HasKinds = scope is { Size: > 0 };
+            _barTip = HasKinds
+                ? SpaceDisplay + Environment.NewLine + string.Join(
+                    Environment.NewLine,
+                    scope!.Kinds.Where(k => k.Size > 0).OrderByDescending(k => k.Size).Take(5)
+                        .Select(k => $"{DriveAtlasViewModel.TitleOf(k.Kind)}: {FormatSize(k.Size)}"))
+                : null;
+            OnPropertyChanged(nameof(Bar));
+            OnPropertyChanged(nameof(BarTip));
+            OnPropertyChanged(nameof(HasKinds));
+        }
+
+        partial void OnTotalSizeChanged(long value) => ResetBar();
+
+        partial void OnFreeSpaceChanged(long value) => ResetBar();
+
+        private void ResetBar()
+        {
+            _bar = null;
+            OnPropertyChanged(nameof(Bar));
+            OnPropertyChanged(nameof(SpaceDisplay));
+            OnPropertyChanged(nameof(BarTip));
+        }
+
+        private IReadOnlyList<MeterPart> BuildBar(NexusKindScope? scope)
+        {
+            if (TotalSize <= 0)
+            {
+                return Array.Empty<MeterPart>();
+            }
+
+            double total = TotalSize;
+            var used = Math.Clamp(UsedSpace, 0, TotalSize);
+            var parts = new List<MeterPart>();
+            if (scope is { Size: > 0 })
+            {
+                // Hard links and compressed files can make the indexed total larger than the used space.
+                var scale = scope.Size > used && used > 0 ? (double)used / scope.Size : 1;
+                long shown = 0;
+                foreach (var k in scope.Kinds.Where(k => k.Size > 0).OrderByDescending(k => k.Size))
+                {
+                    var size = (long)(k.Size * scale);
+                    shown += size;
+                    parts.Add(new MeterPart(size / total, DriveAtlasViewModel.BrushOf(k.Kind), $"{DriveAtlasViewModel.TitleOf(k.Kind)}: {FormatSize(k.Size)}"));
+                }
+
+                if (used - shown > 0)
+                {
+                    parts.Add(new MeterPart((used - shown) / total, UnsortedBrush, $"Not sorted by kind: {FormatSize(used - shown)}"));
+                }
+            }
+            else if (used > 0)
+            {
+                parts.Add(new MeterPart(used / total, DriveAtlasViewModel.FullnessBrush(used / total), $"Used: {FormatSize(used)}"));
+            }
+
+            parts.Add(new MeterPart(Math.Max(0, TotalSize - used) / total, Brushes.Transparent, $"Free: {FormatSize(FreeSpace)}"));
+            return parts;
+        }
+
+        private static Brush Frozen(string color)
+        {
+            var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+            b.Freeze();
+            return b;
+        }
 
         private static string FormatSize(long bytes)
         {

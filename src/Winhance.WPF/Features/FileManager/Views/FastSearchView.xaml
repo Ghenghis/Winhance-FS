@@ -187,7 +187,20 @@
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal" Opacity="{Binding Opacity}">
-                      <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                      <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center">
+                        <!-- 2.0: in its kind's colour, as in Drive Atlas -->
+                        <iconPacks:PackIconMaterial.Style>
+                          <Style TargetType="iconPacks:PackIconMaterial">
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding HasKindBrush}" Value="True">
+                                <Setter Property="Foreground" Value="{Binding KindBrush}" />
+                                <Setter Property="ToolTip" Value="{Binding KindTitle}" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </iconPacks:PackIconMaterial.Style>
+                      </iconPacks:PackIconMaterial>
                       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.Path}" />
                     </StackPanel>
                   </DataTemplate>

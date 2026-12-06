@@ -254,6 +254,15 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-06: kind colours from the start (Claude Code, user-authorized edits in WPF)
+- `INexusIndexerService.GetKindTable()` (extension → kind, from the new engine export `nexus_kind_table`).
+- New `ViewModels/FileKinds.cs`; `FileItemViewModel` and `FastSearchRow` gain `KindBrush`, `HasKindBrush`,
+  `KindTitle`; `DriveItemViewModel` gains `Bar`, `BarTip`, `HasKinds`, `SetKinds`; `DualPaneBrowserViewModel`
+  gains `DriveKinds` and `ColourDrivesAsync` (set and called by `FileManagerViewModel` when it is first shown).
+- `DualPaneBrowserView.xaml`: drive buttons use `DriveBarTemplate`/`DriveBarButton` (the missing
+  `DriveButtonStyle` is no longer referenced); file icons use `KindIcon`. `FastSearchView.xaml`: result icons coloured.
+- `SpaceRecoveryViewModel` opens on "Atlas"; the Drive Atlas radio button comes first.
+
 ### 2026-12-05: content index self-check (Claude Code)
 - `IContentSearchService.CheckIndexAsync(setAside)` (default member: returns `ContentIndexCheck.Unchecked`) and the
   record `ContentIndexCheck`. While a damaged content index is being built again, `GetStatusAsync` reports a note

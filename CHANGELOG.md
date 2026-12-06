@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Colours from the start**: in the File Browser each drive has a bar under its name showing its used space split
+  by kind of file (documents, pictures, video, ...) in the Drive Atlas colours, then its free space; hover for the
+  sizes. A drive that is not indexed yet shows how full it is (green, amber, red). File icons in the File Browser
+  and in Search results take their kind's colour. Space Recovery now opens on the Drive Atlas.
 - **Help in the File Manager**: the Help button opens a panel in place (it was a message box) with every tab, every
   keyboard shortcut, and how to get started. The first time the File Manager opens, a welcome explains the
   file-name index, the search-inside-files index and why Winhance runs as Administrator, says whether each index

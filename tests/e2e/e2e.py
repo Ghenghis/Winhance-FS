@@ -348,6 +348,7 @@ if __name__ == '__main__':
             'errors': ('errors_v20',),
             'help': ('help_v20',),
             'guide': ('guide_a8',),
+            'colours': ('colours_v20',),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

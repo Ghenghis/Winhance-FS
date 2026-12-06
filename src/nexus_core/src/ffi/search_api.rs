@@ -416,6 +416,19 @@ pub unsafe extern "C" fn nexus_index_kinds(request: *const c_char) -> *mut c_cha
     })
 }
 
+/// The kind of every listed extension, so the app colours single files the way Drive Atlas counts them.
+/// Reply: `{"ok":true,"kinds":["documents",..],"extensions":{"pdf":"documents",..}}`. Unlisted extensions are
+/// "other". Needs no index.
+#[no_mangle]
+pub extern "C" fn nexus_kind_table() -> *mut c_char {
+    guarded(|| {
+        let extensions: serde_json::Map<String, Value> = crate::search::kinds::table()
+            .map(|(e, k)| (e.to_owned(), json!(k)))
+            .collect();
+        json!({ "ok": true, "kinds": crate::search::kinds::KINDS, "extensions": extensions })
+    })
+}
+
 // ------------------------------------------------------------------ live updates (1.9.0)
 
 /// How live updates are doing, per root.
@@ -1581,6 +1594,8 @@ mod tests {
         );
         assert!(kinds["scopes"][0]["files"].as_u64().unwrap() > 0);
         assert_eq!(call(nexus_index_kinds, "nope")["ok"], false);
+        let table = call_none(nexus_kind_table);
+        assert_eq!(table["extensions"]["mkv"], "video", "{table}");
         assert_eq!(call(nexus_undelete_scan, "nope")["ok"], false);
         let activity = call(nexus_activity, r#"{"kinds":["created"],"limit":5}"#);
         assert_eq!(activity["ok"], true, "{activity}");

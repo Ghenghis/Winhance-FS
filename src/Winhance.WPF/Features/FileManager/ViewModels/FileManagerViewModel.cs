@@ -118,6 +118,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     BrowserMoves++;
                 }
             };
+            // 2.0: files are coloured by kind and drive bars split by kind, in the Drive Atlas colours.
+            // DriveKinds is set when the File Manager is first shown, so building it never loads the index.
+            FileKinds.Use(_nexusIndexer);
+            if (_nexusIndexer != null)
+            {
+                _nexusIndexer.IndexChanged += (_, _) =>
+                {
+                    if (_onScreen)
+                    {
+                        System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => BrowserViewModel.ColourDrivesAsync());
+                    }
+                };
+            }
+
             BatchRenameViewModel = new BatchRenameViewModel(_batchRenameService);
             OrganizerViewModel = new OrganizerViewModel(_organizerService);
             SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService)
@@ -190,6 +204,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             IsBatchRenameTabSelected = ReferenceEquals(view, BatchRenameViewModel);
             IsOrganizerTabSelected = ReferenceEquals(view, OrganizerViewModel);
             IsSpaceRecoveryTabSelected = ReferenceEquals(view, SpaceRecoveryViewModel);
+            if (IsSpaceRecoveryTabSelected && SpaceRecoveryViewModel is { ShowAtlas: true, Atlas: { IsBusy: false } atlas })
+            {
+                // Space Recovery opens on the Drive Atlas (2.0), read again each time the tab is shown.
+                _ = atlas.RefreshCommand.ExecuteAsync(null);
+            }
             IsEnvironmentTabSelected = ReferenceEquals(view, EnvironmentDoctorViewModel);
             IsDuplicatesTabSelected = ReferenceEquals(view, DuplicateFinderViewModel);
             IsForensicsTabSelected = ReferenceEquals(view, ForensicsViewModel);
@@ -218,7 +237,28 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (onScreen)
             {
                 ShowWelcomeOnce();
+                if (BrowserViewModel != null)
+                {
+                    BrowserViewModel.DriveKinds ??= ReadDriveKindsAsync;
+                    _ = BrowserViewModel.ColourDrivesAsync();
+                }
             }
+        }
+
+        /// <summary>The kinds of file on every indexed drive, loading the saved index when it is not loaded yet.</summary>
+        private async Task<IReadOnlyList<NexusKindScope>> ReadDriveKindsAsync()
+        {
+            if (_nexusIndexer is not { IsAvailable: true })
+            {
+                return Array.Empty<NexusKindScope>();
+            }
+
+            if (!_nexusIndexer.HasIndex)
+            {
+                await _nexusIndexer.LoadSavedIndexAsync();
+            }
+
+            return _nexusIndexer.HasIndex ? (await _nexusIndexer.GetKindsAsync(null, 1)).Scopes : Array.Empty<NexusKindScope>();
         }
 
         [RelayCommand]
