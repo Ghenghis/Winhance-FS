@@ -458,4 +458,25 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         time.sleep(3)
         check('after a normal exit there is no notice', ui('texts', Value='closed unexpectedly|went wrong').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20]
+    def help_v20() -> None:
+        """Every term on screen is explained one click away (plan A9): Deleted Files verdicts, Memory Cleaner figures."""
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2)
+        ui('tab', Value='Forensics'); time.sleep(1.5)
+        ui('radio', Name='Deleted files'); time.sleep(1)
+        hidden = ui('texts', Value='Nothing has used the file').strip() == ''
+        out = ui('tab', Value='What do these verdicts mean?'); time.sleep(1)
+        shown = 'Nothing has used the file' in ui('texts', Value='Nothing has used the file')
+        check('Deleted Files: "What do these verdicts mean?" opens the explanations in place', hidden and shown, out)
+        shot('deleted-verdicts-help')
+        ui('tab', Value='What do these verdicts mean?'); time.sleep(0.5)
+        check('a second click closes them again', ui('texts', Value='Nothing has used the file').strip() == '')
+
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Advanced  Tools'); time.sleep(1.5)
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Memory Cleaner'); time.sleep(3)
+        out = ui('tab', Value='What do these figures mean?'); time.sleep(1)
+        said = ui('texts', Value='a large standby is good|Standby plus Free')
+        check('Memory Cleaner: "What do these figures mean?" explains Standby and Available',
+              'a large standby is good' in said and 'Standby plus Free' in said, out)
+        shot('memory-figures-help')
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20]

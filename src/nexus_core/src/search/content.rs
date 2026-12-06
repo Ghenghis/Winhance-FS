@@ -13,7 +13,7 @@
 use crate::search::extract::{self, Kind};
 use crate::{NexusError, Result};
 use rayon::prelude::*;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -218,6 +218,8 @@ pub struct BuildReport {
     pub failed: u64,
     /// Online-only cloud files (OneDrive and others), not downloaded.
     pub online_only: u64,
+    /// Files over the size read for their kind (`Kind::max_size`), left out (plan B9: limits say so).
+    pub too_large: u64,
     /// Files read with OCR in this build.
     pub ocr_read: u64,
     /// Files kept as they were because their folder could not be read this time.
@@ -471,28 +473,39 @@ impl ContentIndex {
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         let limit = if q.limit == 0 { 100 } else { q.limit.min(5000) };
 
-        // Exact phrases: every candidate is checked against its text. The text (and where the phrase is) is kept
-        // only for the hits that will be returned, for their previews.
-        // Only the short preview of each phrase hit is kept, never its whole text.
+        // Exact phrases: every candidate is checked against its text, on all cores (reading the files is where the
+        // time goes; plan B9 measured it). Only the short preview of each phrase hit is kept, never its whole text,
+        // and only for the hits that will be returned.
         let mut previews: HashMap<u32, String> = HashMap::new();
         if !parsed.phrases.is_empty() {
+            let checked: Vec<Option<String>> = ranked
+                .par_iter()
+                .map(|(d, _)| {
+                    if stopped() {
+                        return None;
+                    }
+                    let text = self.text_of(*d as usize)?;
+                    let norm = normalized(&text);
+                    parsed
+                        .phrases
+                        .iter()
+                        .all(|p| contains_words(&norm, p))
+                        .then(|| snippet_at(&text, &parsed, find_phrase(&text, &parsed.phrases[0])))
+                })
+                .collect();
             let mut kept = 0usize;
-            ranked.retain(|(d, _)| {
-                if stopped() {
-                    return false;
-                }
-                let Some(text) = self.text_of(*d as usize) else {
-                    return false;
-                };
-                let norm = normalized(&text);
-                let ok = parsed.phrases.iter().all(|p| contains_words(&norm, p));
-                if ok && kept < limit {
-                    kept += 1;
-                    let at = find_phrase(&text, &parsed.phrases[0]);
-                    previews.insert(*d, snippet_at(&text, &parsed, at));
-                }
-                ok
-            });
+            ranked = ranked
+                .into_iter()
+                .zip(checked)
+                .filter_map(|((d, score), preview)| {
+                    let preview = preview?;
+                    if kept < limit {
+                        kept += 1;
+                        previews.insert(d, preview);
+                    }
+                    Some((d, score))
+                })
+                .collect();
         }
 
         let total = ranked.len();
@@ -653,8 +666,11 @@ impl ContentIndex {
             ocr: opts.ocr,
             max_ocr_pages: 30,
         };
-        // Each worker turns its file into word counts at once, so a build never holds all the files' text.
-        let read: Vec<(usize, Processed)> = todo
+        // Each worker turns its file into word counts at once, so a build never holds all the files' text, and its
+        // words into numbers from one shared list of distinct words, so a build holds each word once (plan B9:
+        // 100,000 documents peaked at about 1 GB while every document kept its own copy of its words).
+        let words = Interner::default();
+        let read: Vec<(usize, Processed, WordIds)> = todo
             .par_iter()
             .filter_map(|&i| {
                 if ctrl.cancel.load(Ordering::Relaxed) {
@@ -662,29 +678,36 @@ impl ContentIndex {
                 }
                 let f = &found[i];
                 // A reader that panics on one file fails that file only, never the build.
-                let p = std::panic::catch_unwind(|| process(&f.path, f.kind, &ex_opts))
+                let mut p = std::panic::catch_unwind(|| process(&f.path, f.kind, &ex_opts))
                     .unwrap_or_else(|_| Processed {
                         note: Some("the reader crashed on this file".into()),
                         state: ReadState::Failed,
                         ..Default::default()
                     });
+                let counts = words.intern(std::mem::take(&mut p.counts));
                 ctrl.done.fetch_add(1, Ordering::Relaxed);
-                Some((i, p))
+                Some((i, p, counts))
             })
             .collect();
         if ctrl.cancel.load(Ordering::Relaxed) {
             return Err(cancelled());
         }
 
-        // Words of every document as strings, then ids in sorted order.
+        // Every document's words as numbers in this build's list (unchanged files bring theirs from the last
+        // build), then renumbered in sorted order.
         let prev_vocab = previous.map(|p| p.vocab.as_slice()).unwrap_or(&[]);
-        let mut pending: Vec<(Doc, Vec<(String, u32)>)> =
+        let mut moved: Vec<Option<u32>> = vec![None; prev_vocab.len()]; // last build's number -> this build's
+        let mut pending: Vec<(Doc, Vec<(u32, u32)>)> =
             Vec::with_capacity(reuse.len() + read.len());
         for d in reuse {
             let counts = d
                 .terms
                 .iter()
-                .filter_map(|&(t, c)| prev_vocab.get(t as usize).map(|w| (w.clone(), c)))
+                .filter_map(|&(t, c)| {
+                    let word = prev_vocab.get(t as usize)?;
+                    let id = *moved[t as usize].get_or_insert_with(|| words.intern_one(word));
+                    Some((id, c))
+                })
                 .collect();
             pending.push((
                 Doc {
@@ -694,7 +717,7 @@ impl ContentIndex {
                 counts,
             ));
         }
-        for (i, p) in read {
+        for (i, p, counts) in read {
             let f = &found[i];
             let doc = Doc {
                 path: f.path.to_string_lossy().into_owned(),
@@ -721,36 +744,24 @@ impl ContentIndex {
                 report.ocr_read += 1;
             }
             report.read += 1;
-            pending.push((doc, p.counts));
+            pending.push((doc, counts));
         }
         if ctrl.cancel.load(Ordering::Relaxed) {
             return Err(cancelled());
         }
 
         ctrl.phase.store(2, Ordering::Relaxed);
-        let vocab: Vec<String> = pending
-            .iter()
-            .flat_map(|(_, c)| c.iter().map(|(w, _)| w.as_str()))
-            .collect::<BTreeSet<&str>>()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        let ids: HashMap<&str, u32> = vocab
-            .iter()
-            .enumerate()
-            .map(|(i, w)| (w.as_str(), i as u32))
-            .collect();
+        let (vocab, renumber) = words.sorted();
         let mut docs = Vec::with_capacity(pending.len());
         for (mut doc, counts) in pending {
             doc.terms = counts
-                .iter()
-                .filter_map(|(w, c)| ids.get(w.as_str()).map(|&id| (id, *c)))
+                .into_iter()
+                .map(|(id, c)| (renumber[id as usize], c))
                 .collect();
             doc.terms.sort_unstable();
             report.words += doc.words as u64;
             docs.push(doc);
         }
-        drop(ids);
         docs.sort_by_cached_key(|d| d.path.to_lowercase());
         report.files = docs.len() as u64;
         let kept: HashSet<&str> = docs.iter().map(|d| d.path.as_str()).collect();
@@ -999,6 +1010,60 @@ struct Found {
 }
 
 /// One file turned into what the index keeps.
+/// A document's words as (word number, count).
+type WordIds = Vec<(u32, u32)>;
+
+/// The distinct words of one build, numbered in the order they were first seen; shared by the reading workers.
+#[derive(Default)]
+struct Interner {
+    ids: std::sync::Mutex<HashMap<String, u32>>,
+}
+
+impl Interner {
+    /// One document's word counts as numbers (one lock per document).
+    fn intern(&self, counts: Vec<(String, u32)>) -> Vec<(u32, u32)> {
+        let mut ids = self.ids.lock().unwrap_or_else(|e| e.into_inner());
+        counts
+            .into_iter()
+            .map(|(word, c)| {
+                let next = ids.len() as u32;
+                (*ids.entry(word).or_insert(next), c)
+            })
+            .collect()
+    }
+
+    fn intern_one(&self, word: &str) -> u32 {
+        let mut ids = self.ids.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&id) = ids.get(word) {
+            return id;
+        }
+        let next = ids.len() as u32;
+        ids.insert(word.to_owned(), next);
+        next
+    }
+
+    /// The words in sorted order, and for each number given out, its place in that order.
+    fn sorted(self) -> (Vec<String>, Vec<u32>) {
+        let mut all: Vec<(String, u32)> = self
+            .ids
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner())
+            .into_iter()
+            .collect();
+        all.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut renumber = vec![0u32; all.len()];
+        let vocab = all
+            .into_iter()
+            .enumerate()
+            .map(|(pos, (word, id))| {
+                renumber[id as usize] = pos as u32;
+                word
+            })
+            .collect();
+        (vocab, renumber)
+    }
+}
+
 #[derive(Default)]
 struct Processed {
     counts: Vec<(String, u32)>,
@@ -1329,7 +1394,11 @@ fn walk(
                 continue;
             }
             let size = meta.len();
-            if size == 0 || size > kind.max_size() || (kind == Kind::Image && size < 2048) {
+            if size > kind.max_size() {
+                report.too_large += 1;
+                continue;
+            }
+            if size == 0 || (kind == Kind::Image && size < 2048) {
                 continue;
             }
             out.push(Found {
@@ -1459,6 +1528,18 @@ mod tests {
         // The crashed file is not read again while it is unchanged.
         let (_, again) = build(dir.path(), Some(&idx));
         assert_eq!(again.read, 0);
+    }
+
+    #[test]
+    fn files_over_the_size_limit_are_counted_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("small.txt"), "the harbour ledger").unwrap();
+        let big = fs::File::create(dir.path().join("huge.log")).unwrap();
+        big.set_len(Kind::Text.max_size() + 1).unwrap(); // sparse: no 32 MB written
+        let (idx, report) = build(dir.path(), None);
+        assert_eq!(report.too_large, 1);
+        assert_eq!(report.files, 1);
+        assert_eq!(names(&idx, "harbour"), vec!["small.txt"]);
     }
 
     #[test]

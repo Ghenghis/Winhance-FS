@@ -271,7 +271,10 @@ public sealed class ContentSearchService : IContentSearchService
                 Long(r, "ocrRead"),
                 r.TryGetProperty("seconds", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetDouble() : 0,
                 Strings(r, "problems"),
-                Bool(r, "ok") ? null : Str(r, "error") ?? "The index could not be built");
+                Bool(r, "ok") ? null : Str(r, "error") ?? "The index could not be built")
+            {
+                TooLarge = Long(r, "tooLarge"),
+            };
         }
         catch (JsonException)
         {

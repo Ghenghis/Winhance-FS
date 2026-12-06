@@ -86,7 +86,12 @@ public sealed record ContentBuildResult(
     long OcrRead,
     double Seconds,
     IReadOnlyList<string> Problems,
-    string? Error);
+    string? Error)
+{
+    /// <summary>Gets the files left out because they are larger than what is read for their kind (32 MB of text,
+    /// 200 MB for Office files and PDFs, 60 MB for pictures).</summary>
+    public long TooLarge { get; init; }
+}
 
 /// <summary>What the content index self-check found (plan B8, Z4).</summary>
 /// <param name="State">fine, missing, damaged, unreadable (another version, no access), building, or unchecked.</param>

@@ -4,6 +4,8 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:common="clr-namespace:Winhance.WPF.Features.Common.Controls"
+  xmlns:commonVm="clr-namespace:Winhance.WPF.Features.Common.ViewModels"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:ForensicsViewModel}" mc:Ignorable="d">
 
   <UserControl.Resources>
@@ -401,7 +403,11 @@
             <iconPacks:PackIconMaterial Kind="FileRestore" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
             <TextBlock Text="Choose a drive and click Find Deleted Files" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
           </StackPanel>
-          <TextBlock Grid.Row="2" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding DeletedNote}" />
+          <StackPanel Grid.Row="2" Margin="0,8,0,0">
+            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding DeletedNote}" />
+            <!-- Plan A9: what each verdict means -->
+            <common:TermsHelp Margin="0,6,0,0" Title="What do these verdicts mean?" Terms="{x:Static commonVm:HelpTerms.DeletedVerdicts}" />
+          </StackPanel>
         </Grid>
       </Grid>
     </Border>

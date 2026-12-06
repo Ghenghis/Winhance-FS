@@ -7,6 +7,8 @@
              xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
              xmlns:controls="clr-namespace:Winhance.WPF.Features.AdvancedTools.Controls"
              xmlns:behaviors="clr-namespace:Winhance.WPF.Features.Common.Behaviors"
+             xmlns:common="clr-namespace:Winhance.WPF.Features.Common.Controls"
+             xmlns:commonVm="clr-namespace:Winhance.WPF.Features.Common.ViewModels"
              d:DataContext="{d:DesignInstance Type=viewModels:MemoryCleanerViewModel}"
              mc:Ignorable="d" Loaded="View_Loaded" Unloaded="View_Unloaded">
 
@@ -161,6 +163,8 @@
               <TextBlock Style="{StaticResource Label}" Text="Kernel" /><TextBlock Style="{StaticResource Value}" Text="{Binding KernelText}" />
             </WrapPanel>
             <TextBlock Style="{StaticResource Label}" Text="{Binding CountsText}" />
+            <!-- Plan A9: what each memory figure means -->
+            <common:TermsHelp Margin="0,6,0,0" Title="What do these figures mean?" Terms="{x:Static commonVm:HelpTerms.MemoryFigures}" />
             <TextBlock Text="{Binding ElevationNote}" Foreground="#F59E0B" TextWrapping="Wrap" Margin="0,4,0,0" />
             <TextBlock Text="{Binding LeakNotice}" Foreground="#F59E0B" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
 

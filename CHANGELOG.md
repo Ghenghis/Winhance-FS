@@ -31,6 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **What the words mean**: Deleted Files explains each verdict ("Partly recoverable", "Erased by the drive", ...)
+  and Memory Cleaner each figure ("Standby", "Committed", ...), one click away, under the list.
+- **Measured performance** (`docs/PERFORMANCE.md`, `tests/perf/scale.py`): 1,000,000 names and 100,000
+  documents, and a real 6-million-file drive. The test found and fixed two problems: exact-phrase search inside
+  files is 5 times faster (8.3 s to 1.7 s in the worst case), and building the inside-files index needs less than
+  half the memory (1,064 MB to 401 MB) and half the time. Files too large to read are now counted and named in the
+  build summary instead of being left out silently.
 - **Search index catches up by itself**: when Windows has discarded the drive changes the index needed (for
   example after the app was closed for a long time), the index is built again quietly in the background, shown in
   the status strip, and live updates turn on again. Before, the Search tab asked you to click Build Index.

@@ -384,6 +384,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 parts.Add($"{r.OnlineOnly:N0} online-only cloud files skipped (not downloaded)");
             }
 
+            if (r.TooLarge > 0)
+            {
+                parts.Add($"{r.TooLarge:N0} too large to read, left out (over 32 MB of text, 200 MB for Office files and PDFs, 60 MB for pictures)");
+            }
+
             return string.Join("; ", parts) + ".";
         }
 

@@ -19,7 +19,12 @@ namespace Winhance.Tests.FileManager;
 public class FileManagerDependencyInjectionTests
 {
     /// <summary>Builds the exact host the app uses (CompositionRoot.CreateWinhanceHost).</summary>
-    private static IHost BuildAppHost() => CompositionRoot.CreateWinhanceHost().Build();
+    /// <summary>The app's container, except that the File Browser's tabs are kept in a temporary file: resolving the
+    /// browser restores and saves its tabs, which must never touch the user's own session file.</summary>
+    private static IHost BuildAppHost() => CompositionRoot.CreateWinhanceHost()
+        .ConfigureServices(services => services.AddSingleton<IBrowserSessionStore>(
+            new BrowserSessionStore(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "winhance-di-" + Guid.NewGuid().ToString("N"), "browser-session.json"))))
+        .Build();
 
     [Fact]
     [Trait("Category", "Backend")]

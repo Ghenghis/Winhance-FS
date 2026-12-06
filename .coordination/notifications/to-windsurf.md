@@ -231,6 +231,12 @@ WPF edits, please pull before editing these files:
   `ConfigurationService`, `ThemeStudioService` and `UserPreferencesService` (WPF Common, user-authorized) use it.
   No interface or ViewModel change.
 
+### 2026-12-06: term explanations (Claude Code, user-authorized edits in WPF)
+- New `Common/Controls/TermsHelp` (a link that opens a term list in place) and `Common/ViewModels/HelpTerms`.
+- Used in `ForensicsView.xaml` (Deleted Files, row 2 is now a StackPanel with the note and the help) and
+  `MemoryCleanerView.xaml` (under the counts). UI check: `e2e.py help`.
+- `ContentBuildResult.TooLarge` (init property); `ContentSearchViewModel` names it in the build summary.
+
 ### 2026-12-05: search index catches up by itself (Claude Code)
 - `NexusLiveRoot.NeedsRebuild` (optional, default false): the drive's change journal moved on. The app's
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
