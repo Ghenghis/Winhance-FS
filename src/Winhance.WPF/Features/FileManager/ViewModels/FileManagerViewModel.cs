@@ -117,6 +117,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 {
                     BrowserMoves++;
                 }
+
+                if (e.PropertyName == nameof(DualPaneBrowserViewModel.LeftPanePath))
+                {
+                    NoteRecentFolder(BrowserViewModel.LeftPanePath);
+                }
+                else if (e.PropertyName == nameof(DualPaneBrowserViewModel.RightPanePath))
+                {
+                    NoteRecentFolder(BrowserViewModel.RightPanePath);
+                }
             };
             // 2.0: files are coloured by kind and drive bars split by kind, in the Drive Atlas colours.
             // DriveKinds is set when the File Manager is first shown, so building it never loads the index.
@@ -176,6 +185,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     ShowTab(BrowserViewModel);
                     OnTabNavigationRequested(this, folder);
                 },
+            };
+            BrowserViewModel.ShowChanges = folder =>
+            {
+                ShowTab(ActivityViewModel);
+                ActivityViewModel.ShowFolder(folder);
             };
             TabContainerViewModel = _serviceProvider?.GetRequiredService<TabContainerViewModel>() ?? new TabContainerViewModel();
             SearchResultsViewModel = _serviceProvider?.GetRequiredService<SearchResultsViewModel>() ?? new SearchResultsViewModel();

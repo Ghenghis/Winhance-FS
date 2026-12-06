@@ -251,9 +251,10 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         ui('radio', Name='Space map'); time.sleep(1)
         def legend_names():
             return [n for n in ui('names', Value='').splitlines() if n.endswith('%)') and ': ' in n]
-        coloured = wait(lambda: len(legend_names()) > 0, timeout=60, step=2)
+        no_index = 'read from the index' not in line  # a sweep keeps its own index, which may be empty
+        coloured = wait(lambda: len(legend_names()) > 0 or (no_index and bool(ui('texts', Value='no search index'))), timeout=60, step=2)
         legend = legend_names()
-        check('the space map is coloured by kind and shows what the colours mean', coloured, legend[:4])
+        check('the space map is coloured by kind and shows what the colours mean (or says it needs the index)', coloured, legend[:4])
         shot('space-map-kinds')
         # Real motion: a section slides up into place when it is shown.
         out = ui('slide', Name='Drive Atlas', Value='Refresh Drive Atlas')
@@ -510,6 +511,41 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         shot('search-icons-by-kind')
         ui('setnamed', Name='Search files', Value='')
 
+    def c78_v20() -> None:
+        """Plans C7 and C8: Activity's drive or folder filter and CSV export, "What changed here", and the palette's
+        inside-files search, folder answers and other pages."""
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        ui('tab', Value='Activity'); time.sleep(1.5)
+        here = names('')
+        check('Activity has a drive or folder filter and Save as CSV', 'Drive or folder' in here and 'Save as CSV' in here)
+        check('changes are grouped by day (or the list is empty)',
+              not rows('Recent changes') or bool(ui('texts', Value=r'^(Today|Yesterday)$|^[A-Z][a-z]+day ')))
+
+        ui('tab', Value='File Browser'); time.sleep(1)
+        palette('what changed in this folder')
+        ui('keys', Value='{ENTER}'); time.sleep(2)
+        place = ui('texts', Value='Showing .* only[.]$')
+        check('"What changed here" opens Activity on the File Browser folder',
+              'Time period' in names('Time period') and 'Showing ' in place, place[:200])
+        shot('activity-folder')
+
+        palette('invoice report')
+        offered = [r[0] for r in rows('Matching actions') if r]
+        check('typed words offer "Search inside files for ..."', 'Search inside files for "invoice report"' in offered, offered[:6])
+        ui('keys', Value='{ESC}'); time.sleep(0.5)
+
+        palette(SB)
+        offered = [r[0] for r in rows('Matching actions') if r]
+        check('a typed folder offers its size and its recent changes',
+              f'Size of {SB}' in offered and f'What changed in {SB}' in offered, offered[:6])
+        ui('keys', Value='{ESC}'); time.sleep(0.5)
+
+        palette('memory cleaner')
+        offered = [r[0] for r in rows('Matching actions') if r]
+        check('other Winhance pages are in the palette (Memory Cleaner)', 'Memory Cleaner' in offered, offered[:6])
+        ui('keys', Value='{ESC}'); time.sleep(0.5)
+
     def guide_a8() -> None:
         """Plan A8: a first-run welcome explains the two indexes and Administrator rights, once; Help lists every
         tab and shortcut in place (no message box)."""
@@ -541,4 +577,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20]

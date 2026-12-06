@@ -137,14 +137,14 @@ right. High defects block every gate. Lower ones are listed in the release notes
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| C1 | Theme pass: every 2.0 view in light and dark; contrast at least 4.5:1 for text | Screenshots reviewed for all views |
+| C1 | **Started 2026-12-06:** the missing button styles (Secondary, Accent, Danger, SmallIcon) and theme brushes (AccentBrush, CardBackground, BorderBrush, AccentColorLight, PrimaryHueLightBrush) are defined for light and dark; the primary style honours Padding; colour keys used as brushes fixed. Theme pass: every 2.0 view in light and dark; contrast at least 4.5:1 for text | Screenshots reviewed for all views |
 | C2 | Keyboard: every action reachable, tab order logical, focus returns after dialogs | Keyboard-only walk of all ten tabs and Memory Cleaner |
 | C3 | Screen reader: names, roles and live status announcements | Narrator walk; no unnamed control |
 | C4 | Scaling 100 to 200 % and 1280x720: no clipped label, button or list | Screenshots at four scales |
 | C5 | States: every list has empty, loading, error and "needs Administrator"; every long action shows progress and Cancel | Table of views and states, each seen |
 | C6 | Inside files results: highlight matched words, sort (relevance, date, name), group by folder, page number for PDFs, preview pane | Search "invoice" shows why each file matched |
-| C7 | Activity: group by day, export CSV, filter by drive, "what changed in this folder" from the File Browser | Right-click a folder shows its recent changes |
-| C8 | Command palette: recent files and folders, "Search inside files for ...", Memory Cleaner and settings actions, calculator-style quick answers (size of folder) | Every tab's main action is in the palette |
+| C7 | **Done 2026-12-06:** grouped by day, drive or folder filter (engine `under`), Save as CSV, "What changed here" in the File Browser menu and the palette. Activity: group by day, export CSV, filter by drive, "what changed in this folder" from the File Browser | Right-click a folder shows its recent changes |
+| C8 | **Done 2026-12-06:** recent folders, each tab's main action, Memory Cleaner / Settings / other pages, "Search inside files for ...", a typed folder's size (from the index, else walked) and recent changes. Recent *files* are not listed yet. Command palette: recent files and folders, "Search inside files for ...", Memory Cleaner and settings actions, calculator-style quick answers (size of folder) | Every tab's main action is in the palette |
 | C9 | Wording pass: labels, status lines and errors in one voice; all strings in the localization files | No hard-coded user text in 2.0 views |
 | C10 | Windows 11 look: rounded controls, Mica where available, theme follows Windows, accent colour | Side-by-side with a Windows 11 system app |
 | C11 | **Done 2026-12-05:** a strip under every page shows what runs by itself (search index repair with its count, inside-files index updates and repair with their progress) and has one Pause/Resume button; Pause stops running jobs and holds new ones until Resume or the next start. Jobs that start by themselves now wait until the main window is up. `IBackgroundWork`, UI check `e2e.py background`. Automatic memory cleaning is not on the strip yet (memory session). Status bar: what is running in the background (index update, auto-clean), with a way to pause | The user always knows why the disk or CPU is busy |

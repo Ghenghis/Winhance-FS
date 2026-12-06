@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -21,6 +22,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public static readonly string[] Periods = { "Last hour", "Today", "Last 7 days", "Last 30 days" };
 
         public static readonly string[] KindFilters = { "Everything", "New files", "Changed", "Renamed or moved", "Deleted" };
+
+        /// <summary>The place choice that shows every drive.</summary>
+        public const string AllPlaces = "All drives";
 
         private readonly INexusIndexerService? _index;
         private readonly Timer? _timer;
@@ -50,6 +54,16 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public IReadOnlyList<string> KindChoices => KindFilters;
 
+        /// <summary>Gets where changes are shown from: all drives, each live drive, and a folder chosen in the File Browser.</summary>
+        public ObservableCollection<string> PlaceChoices { get; } = new() { AllPlaces };
+
+        /// <summary>Asks where to save a file (suggested name: chosen path, or null when cancelled; replaced in tests).</summary>
+        internal Func<string, string?> PickSaveFile { get; set; } = suggested =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = suggested, Filter = "CSV (*.csv)|*.csv", DefaultExt = ".csv" };
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        };
+
         /// <summary>Opens a folder in the File Browser (set by the File Manager).</summary>
         public Action<string>? OpenInBrowser { get; set; }
 
@@ -75,6 +89,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private string _filterText = string.Empty;
 
+        /// <summary>Only changes on this drive or in this folder (<see cref="AllPlaces"/> for everywhere).</summary>
+        [ObservableProperty]
+        private string _place = AllPlaces;
+
         [ObservableProperty]
         private bool _myFilesOnly = true;
 
@@ -97,6 +115,57 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         partial void OnKindFilterChanged(string value) => _ = RefreshAsync(force: true);
 
         partial void OnFilterTextChanged(string value) => _ = RefreshAsync(force: true);
+
+        partial void OnPlaceChanged(string value) => _ = RefreshAsync(force: true);
+
+        /// <summary>Shows what changed in <paramref name="folder"/> (from the File Browser): all kinds, at least the last 7 days.</summary>
+        public void ShowFolder(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                return;
+            }
+
+            if (!PlaceChoices.Contains(folder, StringComparer.OrdinalIgnoreCase))
+            {
+                // one chosen folder at a time, after the drives
+                foreach (var old in PlaceChoices.Where(p => p != AllPlaces && !IsDriveRoot(p)).ToList())
+                {
+                    PlaceChoices.Remove(old);
+                }
+
+                PlaceChoices.Add(folder);
+            }
+
+            KindFilter = KindFilters[0];
+            FilterText = string.Empty;
+            if (Period is "Last hour" or "Today")
+            {
+                Period = "Last 7 days";
+            }
+
+            Place = PlaceChoices.First(p => string.Equals(p, folder, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool IsDriveRoot(string path) => path.Length is 2 or 3 && path[1] == ':';
+
+        /// <summary>Adds each live drive to the place choices (they stay once seen).</summary>
+        private void AddLiveDrives(NexusLiveStatus live)
+        {
+            foreach (var root in live.Roots.Where(r => r.Live).Select(r => r.Path))
+            {
+                if (!PlaceChoices.Contains(root, StringComparer.OrdinalIgnoreCase))
+                {
+                    var at = 1;
+                    while (at < PlaceChoices.Count && IsDriveRoot(PlaceChoices[at]) && string.Compare(PlaceChoices[at], root, StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        at++;
+                    }
+
+                    PlaceChoices.Insert(at, root);
+                }
+            }
+        }
 
         partial void OnMyFilesOnlyChanged(bool value) => _ = RefreshAsync(force: true);
 
@@ -174,7 +243,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
-        private string FilterKey() => $"{Period}|{KindFilter}|{FilterText.Trim()}|{MyFilesOnly}";
+        private string FilterKey() => $"{Period}|{KindFilter}|{FilterText.Trim()}|{MyFilesOnly}|{Place}";
 
         private async Task RefreshOnceAsync(bool force)
         {
@@ -186,6 +255,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     Since = Since(),
                     Kinds = Kinds(),
                     Text = FilterText.Trim(),
+                    Under = Place == AllPlaces ? string.Empty : Place,
                     MyFilesOnly = MyFilesOnly,
                     Limit = 2000,
                 };
@@ -216,6 +286,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         _shownDate = today;
                     }
 
+                    AddLiveDrives(live);
                     Summary = report.Total == 0 ? string.Empty : Describe(report);
                     StatusMessage = Explain(report, live);
                 });
@@ -247,7 +318,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 + (report.Total > report.Events.Count ? $" (newest {report.Events.Count:N0} shown)" : string.Empty);
         }
 
-        internal string Explain(NexusActivityReport report, NexusLiveStatus live)
+        internal string Explain(NexusActivityReport report, NexusLiveStatus live) =>
+            ExplainFeed(report, live) + (Place == AllPlaces ? string.Empty : $" Showing {Place} only.");
+
+        private string ExplainFeed(NexusActivityReport report, NexusLiveStatus live)
         {
             var liveRoots = live.Roots.Where(r => r.Live).Select(r => r.Path).ToList();
             if (!live.Running || liveRoots.Count == 0)
@@ -295,6 +369,51 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             OpenInBrowser?.Invoke(folder);
         }
 
+        /// <summary>Saves the shown changes as CSV (time, change, path, old path, folder, size).</summary>
+        [RelayCommand]
+        private void SaveCsv()
+        {
+            if (Items.Count == 0)
+            {
+                StatusMessage = "There are no changes to save.";
+                return;
+            }
+
+            var file = PickSaveFile($"activity-{Now():yyyy-MM-dd}.csv");
+            if (string.IsNullOrEmpty(file))
+            {
+                return;
+            }
+
+            try
+            {
+                File.WriteAllText(file, Csv(Items.Select(r => r.Event)), new UTF8Encoding(true));
+                StatusMessage = $"Saved {Items.Count:N0} change{(Items.Count == 1 ? string.Empty : "s")} to {file}";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                StatusMessage = $"Could not save the file: {ex.Message}";
+            }
+        }
+
+        internal static string Csv(IEnumerable<NexusActivity> events)
+        {
+            static string Cell(string? s) => s is null ? string.Empty
+                : s.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
+            var sb = new StringBuilder("time,change,path,old_path,folder,bytes\r\n");
+            foreach (var e in events)
+            {
+                sb.Append(e.Time.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+                    .Append(e.Kind.ToString().ToLowerInvariant()).Append(',')
+                    .Append(Cell(e.Path)).Append(',')
+                    .Append(Cell(e.OldPath)).Append(',')
+                    .Append(e.IsFolder ? "yes" : "no").Append(',')
+                    .Append(e.Size.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append("\r\n");
+            }
+
+            return sb.ToString();
+        }
+
         [RelayCommand(CanExecute = nameof(HasSelection))]
         private void CopyPath()
         {
@@ -328,11 +447,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             When = e.Time.Date == now.Date ? e.Time.ToString("HH:mm")
                 : e.Time.Date == now.Date.AddDays(-1) ? "Yesterday " + e.Time.ToString("HH:mm")
                 : e.Time.ToString("yyyy-MM-dd HH:mm");
+            Day = e.Time.Date == now.Date ? "Today"
+                : e.Time.Date == now.Date.AddDays(-1) ? "Yesterday"
+                : e.Time.ToString("dddd d MMMM yyyy", System.Globalization.CultureInfo.CurrentCulture);
         }
 
         public NexusActivity Event { get; }
 
         public string When { get; }
+
+        /// <summary>Gets the day the list groups this change under: "Today", "Yesterday", or the weekday and date.</summary>
+        public string Day { get; }
 
         public string What => Event.Kind switch
         {

@@ -31,6 +31,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Activity**: changes are grouped by day ("Today", "Yesterday", then the date), can be narrowed to one drive or
+  folder, and the list shown saves as a CSV file. Right-click a folder in the File Browser and choose **What changed
+  here** to see its recent changes.
+- **Command palette** (Ctrl+K): recent folders, every tab's main action (find duplicates, check PATH, build the
+  index, analyze a drive, the Drive Atlas, ...), Memory Cleaner, Settings and the other Winhance pages; typing words
+  offers **Search inside files for ...**, and typing a folder offers its size and its recent changes.
+- **Consistent buttons and colours**: 90 buttons in the File Manager asked for a button style that did not exist, so
+  they showed the plain grey Windows look with text against the edges (Batch Rename's rule buttons, Forensics'
+  checks, ...). They now share one rounded, padded style in the theme's colours; delete actions are red and the main
+  action of a view is outlined in the accent colour, in the same size and font as the buttons beside it. Five theme
+  colours the views used (accent, card background, borders, selection) are now defined for light and dark, so
+  accent icons, card shading and list selection show.
 - **Colours from the start**: in the File Browser each drive has a bar under its name showing its used space split
   by kind of file (documents, pictures, video, ...) in the Drive Atlas colours, then its free space; hover for the
   sizes. A drive that is not indexed yet shows how full it is (green, amber, red). File icons in the File Browser

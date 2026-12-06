@@ -147,7 +147,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Pin Icon (if pinned) -->
-                <iconPacks:PackIconMaterial Grid.Column="0" Kind="Pin" Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AccentColor}" Visibility="{Binding IsPinned, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <iconPacks:PackIconMaterial Grid.Column="0" Kind="Pin" Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding IsPinned, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
                 <!-- Folder Icon (if not pinned) -->
                 <iconPacks:PackIconMaterial Grid.Column="0" Kind="Folder" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding IsPinned, Converter={StaticResource BooleanToVisibilityConverter}, ConverterParameter=Inverse}"/>
@@ -156,7 +156,7 @@
                 <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" TextTrimming="CharacterEllipsis" ToolTip="{Binding CurrentPath}"/>
 
                 <!-- Loading Indicator -->
-                <iconPacks:PackIconMaterial Grid.Column="2" Kind="Loading" Width="12" Height="12" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentColor}" Spin="True" Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                <iconPacks:PackIconMaterial Grid.Column="2" Kind="Loading" Width="12" Height="12" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" Spin="True" Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
                 <!-- Close Button (when not loading) -->
                 <Button Grid.Column="2" Style="{StaticResource TabCloseButtonStyle}" Margin="6,0,0,0" Command="{Binding RequestCloseCommand}" Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}, ConverterParameter=Inverse}">
@@ -177,7 +177,7 @@
                 </DataTrigger.Binding>
                 <Setter TargetName="TabBorder" Property="Background" Value="{DynamicResource AccentColorLight}"/>
                 <Setter TargetName="TabBorder" Property="BorderThickness" Value="0,2,0,0"/>
-                <Setter TargetName="TabBorder" Property="BorderBrush" Value="{DynamicResource AccentColor}"/>
+                <Setter TargetName="TabBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
               </DataTrigger>
             </DataTemplate.Triggers>
           </DataTemplate>

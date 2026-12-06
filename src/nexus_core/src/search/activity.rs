@@ -72,6 +72,9 @@ pub struct Query {
     /// Case-insensitive part of the path (or old path).
     #[serde(default)]
     pub text: String,
+    /// Only events inside this folder or drive (its path or old path), any case; empty for everywhere.
+    #[serde(default)]
+    pub under: String,
     /// Hide Windows, program and temporary churn (default true).
     #[serde(default = "yes")]
     pub my_files_only: bool,
@@ -95,6 +98,7 @@ impl Default for Query {
             since: 0,
             kinds: Vec::new(),
             text: String::new(),
+            under: String::new(),
             my_files_only: true,
             include_folders: false,
             limit: default_limit(),
@@ -165,6 +169,16 @@ pub fn is_noise(path: &str, hidden: bool) -> bool {
         || rest.starts_with("\\pagefile.sys")
         || rest.starts_with("\\hiberfil.sys")
         || rest.starts_with("\\swapfile.sys")
+}
+
+/// A folder as a lower-case prefix ending in `\` (`D:` and `d:\` both give `d:\`); empty stays empty.
+fn folder_prefix(folder: &str) -> String {
+    let f = folder.trim().replace('/', "\\").to_lowercase();
+    if f.is_empty() {
+        return f;
+    }
+    let f = f.trim_end_matches('\\');
+    format!("{f}\\")
 }
 
 impl Log {
@@ -248,6 +262,11 @@ impl Log {
 
     pub fn query(&self, q: &Query) -> Answer {
         let text = q.text.trim().to_lowercase();
+        let under = folder_prefix(&q.under);
+        let inside = |p: &str| {
+            let p = p.to_lowercase();
+            p.starts_with(&under) || p == under.trim_end_matches('\\')
+        };
         let mut total = 0usize;
         let limit = q.limit.clamp(1, 10_000);
         let mut events = Vec::new();
@@ -258,6 +277,9 @@ impl Log {
             if (!q.kinds.is_empty() && !q.kinds.contains(&e.kind))
                 || (e.is_dir && !q.include_folders)
                 || (q.my_files_only && is_noise(&e.path, e.hidden))
+                || (!under.is_empty()
+                    && !inside(&e.path)
+                    && !e.old_path.as_deref().is_some_and(inside))
                 || (!text.is_empty()
                     && !e.path.to_lowercase().contains(&text)
                     && !e
@@ -448,6 +470,13 @@ mod tests {
             q(&|q| q.text = "DRAFT".into()).total,
             1,
             "the old name matches too"
+        );
+        assert_eq!(q(&|q| q.under = "d:".into()).total, 1, "a drive");
+        assert_eq!(q(&|q| q.under = r"D:\Photos\".into()).total, 1, "a folder");
+        assert_eq!(
+            q(&|q| q.under = r"D:\Photo".into()).total,
+            0,
+            "a folder is not a prefix of a name"
         );
         assert_eq!(q(&|q| q.my_files_only = false).total, 4);
         assert_eq!(q(&|q| q.include_folders = true).total, 4);

@@ -254,6 +254,19 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-06: Activity, palette and button polish (Claude Code, user-authorized edits in WPF)
+- Styles defined in `Common/Resources/Styles/ButtonStyles.xaml`: `SecondaryButtonStyle`, `AccentButtonStyle`,
+  `DangerButtonStyle`, `SmallIconButtonStyle` (they were referenced but missing). `PrimaryButtonStyle` now honours
+  `Padding` (default 0). `FileManagerView.xaml` overrides `PrimaryButtonStyle` for the File Manager (13 pt Segoe UI,
+  auto width, padding 14).
+- `ThemeManager` publishes `AccentBrush`, `CardBackground`, `BorderBrush`, `AccentColorLight`, `PrimaryHueLightBrush`
+  (defaults in `ColorDictionary.xaml`). `{DynamicResource AccentColor}` (a Color key) replaced by `AccentBrush`.
+- Activity: `Place`/`PlaceChoices`, `ShowFolder`, `SaveCsvCommand`, `ActivityRow.Day`; the view groups by day.
+  `NexusActivityQuery.Under` (engine `under`).
+- `DualPaneBrowserViewModel.ShowChanges` + `ShowChangesHereCommand` ("What changed here" in both pane menus).
+- Palette: `FileManagerViewModel.PaletteMore.cs`; `CommandPaletteViewModel.MoreForText`.
+- `BatchRenameView.xaml`: the rule buttons wrap and have even spacing.
+
 ### 2026-12-06: kind colours from the start (Claude Code, user-authorized edits in WPF)
 - `INexusIndexerService.GetKindTable()` (extension → kind, from the new engine export `nexus_kind_table`).
 - New `ViewModels/FileKinds.cs`; `FileItemViewModel` and `FastSearchRow` gain `KindBrush`, `HasKindBrush`,

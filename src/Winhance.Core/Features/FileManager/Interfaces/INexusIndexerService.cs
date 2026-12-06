@@ -253,6 +253,9 @@ public sealed record NexusActivityQuery
     /// <summary>Part of the path (or the old path), any case.</summary>
     public string Text { get; init; } = string.Empty;
 
+    /// <summary>Only changes inside this folder or drive (path or old path); empty for everywhere.</summary>
+    public string Under { get; init; } = string.Empty;
+
     /// <summary>Hide Windows, program, app-data and temporary-file churn.</summary>
     public bool MyFilesOnly { get; init; } = true;
 

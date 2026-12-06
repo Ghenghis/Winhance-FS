@@ -104,7 +104,7 @@
                                         <iconPacks:PackIconLucide Kind="SquareArrowOutUpRight"
                                                                   Width="16"
                                                                   Height="16"
-                                                                  Foreground="{DynamicResource AccentColor}"/>
+                                                                  Foreground="{DynamicResource AccentBrush}"/>
                                     </Button>
                                 </StackPanel>
                             </DataTemplate>

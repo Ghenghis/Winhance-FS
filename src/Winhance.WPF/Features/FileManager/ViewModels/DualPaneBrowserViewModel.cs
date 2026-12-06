@@ -594,6 +594,25 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
+        /// <summary>Shows the recent changes in a folder in the Activity tab (set by the File Manager).</summary>
+        public Action<string>? ShowChanges { get; set; }
+
+        /// <summary>
+        /// "What changed here" (plan C7): a folder's own changes, the changes in a file's folder, or the active
+        /// pane's folder when nothing is selected.
+        /// </summary>
+        [RelayCommand]
+        private void ShowChangesHere(FileItemViewModel? item)
+        {
+            var folder = item is { IsParentDirectory: false } && !string.IsNullOrEmpty(item.FullPath)
+                ? item.IsDirectory ? item.FullPath : System.IO.Path.GetDirectoryName(item.FullPath)
+                : IsLeftPaneActive ? LeftPanePath : RightPanePath;
+            if (!string.IsNullOrEmpty(folder))
+            {
+                ShowChanges?.Invoke(folder);
+            }
+        }
+
         /// <summary>Reads the kinds of file on every indexed drive (set by the File Manager; null: bars show fullness).</summary>
         public Func<Task<IReadOnlyList<NexusKindScope>>>? DriveKinds { get; set; }
 

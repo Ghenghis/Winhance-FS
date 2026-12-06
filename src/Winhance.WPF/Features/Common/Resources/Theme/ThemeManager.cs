@@ -60,6 +60,8 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             { "ScrollBarThumbColor", Color.FromRgb(255, 222, 0) },
             { "ScrollBarThumbHoverColor", Color.FromRgb(255, 233, 76) },
             { "ScrollBarThumbPressedColor", Color.FromRgb(255, 240, 102) },
+            { "CardBackgroundColor", Color.FromRgb(37, 38, 40) },
+            { "SubtleBorderColor", Color.FromRgb(62, 64, 68) },
         };
 
         private static readonly Dictionary<string, Color> LightThemeColors = new()
@@ -93,6 +95,8 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             { "ScrollBarThumbColor", Color.FromRgb(66, 66, 66) },
             { "ScrollBarThumbHoverColor", Color.FromRgb(102, 102, 102) },
             { "ScrollBarThumbPressedColor", Color.FromRgb(34, 34, 34) },
+            { "CardBackgroundColor", Color.FromRgb(246, 248, 252) },
+            { "SubtleBorderColor", Color.FromRgb(214, 218, 226) },
         };
 
         private readonly ILogService? _logService;
@@ -157,6 +161,14 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     ("ScrollBarThumbBrush", new SolidColorBrush(themeColors["ScrollBarThumbColor"])),
                     ("ScrollBarThumbHoverBrush", new SolidColorBrush(themeColors["ScrollBarThumbHoverColor"])),
                     ("ScrollBarThumbPressedBrush", new SolidColorBrush(themeColors["ScrollBarThumbPressedColor"])),
+
+                    // 2.0: keys the File Manager views use that the theme did not define (they fell back to nothing:
+                    // no card shading, no accent on icons, no list selection colour).
+                    ("AccentBrush", new SolidColorBrush(themeColors["AccentColor"])),
+                    ("CardBackground", new SolidColorBrush(themeColors["CardBackgroundColor"])),
+                    ("BorderBrush", new SolidColorBrush(themeColors["SubtleBorderColor"])),
+                    ("AccentColorLight", new SolidColorBrush(WithAlpha(themeColors["AccentColor"], 0x33))),
+                    ("PrimaryHueLightBrush", new SolidColorBrush(WithAlpha(themeColors["AccentColor"], 0x2E))),
                 };
 
                 foreach (var (key, brush) in brushes)
@@ -189,6 +201,8 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                 _logService?.LogWarning($"Failed to apply theme: {ex.Message}");
             }
         }
+
+        private static Color WithAlpha(Color color, byte alpha) => Color.FromArgb(alpha, color.R, color.G, color.B);
 
         private void SaveThemePreference()
         {
