@@ -197,12 +197,16 @@ public static class M {
     # section that slides in starts lower and settles.
     $rb = $root.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Name)))
     if (-not $rb) { "NOT FOUND $Name"; break }
+    # Search only the section's own part of the window (the radio's grandparent), find the element once, then
+    # sample its position: a whole-window search takes longer than the slide in a full sweep.
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $scope = $walker.GetParent($walker.GetParent($rb)); if (-not $scope) { $scope = $root }
     (Pat $rb ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
     $cond = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Value)
-    $samples = @(); $sw = [Diagnostics.Stopwatch]::StartNew()
+    $samples = @(); $sw = [Diagnostics.Stopwatch]::StartNew(); $e = $null
     while ($sw.ElapsedMilliseconds -lt 900) {
-      $e = $root.FindFirst($TS::Descendants, $cond)
-      $top = if ($e) { [math]::Round($e.Current.BoundingRectangle.Top, 1) } else { 'none' }
+      if (-not $e) { $e = $scope.FindFirst($TS::Descendants, $cond) }
+      $top = if ($e) { try { [math]::Round($e.Current.BoundingRectangle.Top, 1) } catch { 'none' } } else { 'none' }
       $samples += "$top@$($sw.ElapsedMilliseconds)"
     }
     $samples -join ' '

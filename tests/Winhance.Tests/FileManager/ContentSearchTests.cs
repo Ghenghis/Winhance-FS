@@ -121,6 +121,13 @@ public sealed class ContentSearchTests : IDisposable
         lease.Kind.Should().Be(ContentKind.Office);
         lease.Snippet.Should().Contain("Baker Street");
 
+        // Plan C6: why a file matched, from the engine: every place its words appear.
+        var preview = await service.PreviewAsync(Path.Combine(docs, "meeting.txt"), "orion budget");
+        preview.Should().NotBeNull();
+        preview!.Matches.Should().Be(2);
+        preview.Places.Should().ContainSingle("both words are within one snippet").Which.Text.Should().Contain("budget");
+        (await service.PreviewAsync(Path.Combine(docs, "not-indexed.txt"), "orion")).Should().BeNull();
+
         var status = await service.GetStatusAsync();
         status.Exists.Should().BeTrue();
         status.Files.Should().Be(4);

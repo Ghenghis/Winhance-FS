@@ -282,6 +282,58 @@ public sealed class ContentSearchService : IContentSearchService
         }
     }
 
+    /// <inheritdoc />
+    public async Task<ContentPreview?> PreviewAsync(string path, string query, int max = 5, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(query))
+        {
+            return null;
+        }
+
+        var request = JsonSerializer.Serialize(new { indexFile = IndexFilePath, path, query, max = Math.Clamp(max, 1, 50) });
+        try
+        {
+            // Reads the one file again (a few milliseconds; a large PDF longer), off the UI thread.
+            var json = await Task.Run(() => Call(Native.nexus_content_preview(request)), ct).ConfigureAwait(false);
+            return ParsePreview(json);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    internal static ContentPreview? ParsePreview(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            if (!Bool(r, "ok"))
+            {
+                return null;
+            }
+
+            var places = new List<ContentPlace>();
+            if (r.TryGetProperty("places", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var p in list.EnumerateArray())
+                {
+                    places.Add(new ContentPlace(Str(p, "text") ?? string.Empty, Page(p)));
+                }
+            }
+
+            return new ContentPreview(places, Int(r, "matches"));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static int? Page(JsonElement e) =>
+        e.TryGetProperty("page", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var n) && n > 0 ? n : null;
+
     internal static ContentSearchResult ParseSearch(string json)
     {
         try
@@ -306,7 +358,10 @@ public sealed class ContentSearchService : IContentSearchService
                         Enum.TryParse<ContentKind>(Str(h, "kind"), true, out var kind) ? kind : ContentKind.Text,
                         h.TryGetProperty("score", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetDouble() : 0,
                         Str(h, "snippet") ?? string.Empty,
-                        Str(h, "note")));
+                        Str(h, "note"))
+                    {
+                        Page = Page(h),
+                    });
                 }
             }
 
@@ -381,6 +436,9 @@ public sealed class ContentSearchService : IContentSearchService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_content_search([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_content_preview([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_content_status([MarshalAs(UnmanagedType.LPUTF8Str)] string request);

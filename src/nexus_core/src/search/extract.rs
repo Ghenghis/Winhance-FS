@@ -777,7 +777,7 @@ pub fn pdf_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
             .any(|t| letters(t) < 20)
             .then(|| "scanned pages were not read: OCR is off".to_string());
         return Ok(Extracted {
-            text: pages.join("\n"),
+            text: pages.join(crate::search::content::PAGE_BREAK_STR),
             note,
         });
     }
@@ -797,7 +797,7 @@ pub fn pdf_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
     };
     if scanned.as_ref().is_some_and(|s| s.is_empty()) {
         return Ok(Extracted {
-            text: pages.join("\n"),
+            text: pages.join(crate::search::content::PAGE_BREAK_STR),
             note: None,
         });
     }
@@ -830,12 +830,12 @@ pub fn pdf_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
                 (false, None) => None,
             };
             Ok(Extracted {
-                text: pages.join("\n"),
+                text: pages.join(crate::search::content::PAGE_BREAK_STR),
                 note,
             })
         }
         Err(e) if typed > 0 => Ok(Extracted {
-            text: pages.join("\n"),
+            text: pages.join(crate::search::content::PAGE_BREAK_STR),
             note: Some(format!("OCR failed: {e}")),
         }),
         Err(e) => Err(e),

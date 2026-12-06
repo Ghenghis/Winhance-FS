@@ -70,6 +70,12 @@
       </ListView.ContextMenu>
       <ListView.GroupStyle>
         <GroupStyle>
+          <!-- Each day group has a name for screen readers and UI Automation ("Changes Today", ...). -->
+          <GroupStyle.ContainerStyle>
+            <Style TargetType="GroupItem">
+              <Setter Property="AutomationProperties.Name" Value="{Binding Name, StringFormat='Changes {0}'}" />
+            </Style>
+          </GroupStyle.ContainerStyle>
           <GroupStyle.HeaderTemplate>
             <DataTemplate>
               <StackPanel Orientation="Horizontal" Margin="4,10,0,4" AutomationProperties.Name="{Binding Name}">

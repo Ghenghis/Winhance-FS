@@ -4,6 +4,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:ContentSearchViewModel}" mc:Ignorable="d"
   DataContextChanged="OnDataContextChanged">
 
@@ -99,10 +100,19 @@
           <Button Content="Open" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenCommand}" ToolTip="Open the selected file (Enter or double-click)" Style="{DynamicResource SecondaryButtonStyle}" />
           <Button Content="Show in Folder" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding ShowInFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
           <Button Content="Open in File Browser" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenFolderInBrowserCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="Copy Path" Height="28" Padding="10,0" Command="{Binding CopyPathCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="Copy Path" Height="28" Padding="10,0" Margin="0,0,16,0" Command="{Binding CopyPathCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <!-- 2.0 (plan C6): order and group the results -->
+          <TextBlock Text="Sort:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+          <ComboBox ItemsSource="{Binding SortChoices}" SelectedItem="{Binding SortBy}" Width="130" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Sort results" />
+          <CheckBox Content="Group by folder" IsChecked="{Binding GroupByFolder}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Group by folder" />
         </WrapPanel>
 
-        <ListBox x:Name="ResultsList" Grid.Row="1" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Files containing the words" MouseDoubleClick="OnResultDoubleClick">
+        <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <ListBox x:Name="ResultsList" Grid.Column="0" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Files containing the words" MouseDoubleClick="OnResultDoubleClick">
           <ListBox.InputBindings>
             <KeyBinding Key="Enter" Command="{Binding OpenCommand}" />
           </ListBox.InputBindings>
@@ -142,6 +152,12 @@
           </ListBox.ItemContainerStyle>
           <ListBox.ItemTemplate>
             <DataTemplate>
+              <StackPanel>
+                <!-- 2.0: the folder, above its first file, when grouped by folder -->
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,6" Visibility="{Binding HasFolderHeader, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{Binding FolderHeader, StringFormat='Folder {0}'}">
+                  <iconPacks:PackIconMaterial Kind="Folder" Width="14" Height="14" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
+                  <TextBlock Text="{Binding FolderHeader}" Margin="6,0,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*" />
@@ -156,12 +172,48 @@
                 <TextBlock Grid.Column="1" FontSize="12" Opacity="0.8" Margin="12,0,0,0">
                   <Run Text="{Binding KindText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding SizeText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding ModifiedText, Mode=OneWay}" />
                 </TextBlock>
-                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Snippet}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{Binding Folder}" FontSize="11" Opacity="0.7" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                <!-- 2.0: the searched words are marked, so it is clear why the file matched -->
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" controls:HighlightText.Parts="{Binding SnippetParts}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding Snippet}" />
+                <TextBlock Grid.Row="2" Grid.ColumnSpan="2" FontSize="11" Opacity="0.7" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
+                  <Run Text="{Binding Folder, Mode=OneWay}" /><Run Text="{Binding PageSuffix, Mode=OneWay}" />
+                </TextBlock>
               </Grid>
+              </StackPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+
+        <!-- 2.0 (plan C6): why the selected file matched: every place its words appear, with the PDF page -->
+        <Border Grid.Column="1" Width="360" Margin="10,0,0,0" Padding="12,10" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}" Visibility="{Binding PreviewPlaces.Count, Converter={StaticResource ZeroToVisibilityConverter}}" AutomationProperties.Name="Where it matched">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource PrimaryTextColor}" />
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding PreviewPlaces}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Margin="0,0,0,8" Padding="8,6" CornerRadius="4" BorderThickness="3,0,0,0" BorderBrush="{DynamicResource AccentBrush}" Background="{DynamicResource CardBackground}">
+                      <StackPanel>
+                        <TextBlock Text="{Binding PageText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,2">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding Page}" Value="{x:Null}">
+                                  <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock controls:HighlightText.Parts="{Binding Parts}" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource PrimaryTextColor}" />
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+        </Grid>
 
         <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding Results.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
           <iconPacks:PackIconMaterial Kind="TextBoxSearchOutline" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />

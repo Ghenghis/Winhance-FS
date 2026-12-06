@@ -445,6 +445,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         return;
                     }
 
+                    KeepResults(Array.Empty<ContentHit>(), Array.Empty<string>());
                     Results.Clear();
                     Summary = string.Empty;
                 });
@@ -460,6 +461,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     return;
                 }
 
+                KeepResults(Array.Empty<ContentHit>(), Array.Empty<string>());
                 Results.Clear();
                 if (!result.HasIndex && !result.EngineUnavailable)
                 {
@@ -475,12 +477,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     return;
                 }
 
-                foreach (var hit in result.Hits)
-                {
-                    Results.Add(new ContentRow(hit));
-                }
-
-                Selected = Results.FirstOrDefault();
+                KeepResults(result.Hits, result.Words);
+                ShowResults();
                 Summary = result.Total == 0 ? "No files" : result.Total > Results.Count
                     ? $"{Results.Count} of {result.Total:N0} files"
                     : $"{result.Total:N0} file{(result.Total == 1 ? string.Empty : "s")}";
@@ -541,9 +539,27 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     }
 
     /// <summary>A file in the results.</summary>
-    public sealed class ContentRow(ContentHit hit)
+    public sealed class ContentRow(ContentHit hit, IReadOnlyList<string>? words = null)
     {
+        private IReadOnlyList<TextPart>? _parts;
+
         public ContentHit Hit { get; } = hit;
+
+        /// <summary>Gets the folder to show above this file when results are grouped by folder (first file of it).</summary>
+        public string? FolderHeader { get; init; }
+
+        public bool HasFolderHeader => FolderHeader != null;
+
+        /// <summary>Gets the snippet with the searched words marked.</summary>
+        public IReadOnlyList<TextPart> SnippetParts => _parts ??= ContentSearchViewModel.Highlight(Hit.Snippet, words ?? Array.Empty<string>());
+
+        /// <summary>Gets "page 3" for a PDF whose match is on a known page.</summary>
+        public string PageText => Hit.Page is { } p ? $"page {p}" : string.Empty;
+
+        public bool HasPage => Hit.Page != null;
+
+        /// <summary>Gets "  ·  page 3" after the folder, or nothing.</summary>
+        public string PageSuffix => Hit.Page is { } p ? $"  ·  page {p}" : string.Empty;
 
         public string Name => Hit.Name;
 

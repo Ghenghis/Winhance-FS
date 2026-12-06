@@ -98,13 +98,23 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             // Add drives
             foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
             {
+                string label;
+                try
+                {
+                    label = drive.VolumeLabel;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    continue; // removed or disconnected while the list was read (DriveNotFoundException is an IOException)
+                }
+
                 Favorites.Add(new FavoriteItem
                 {
                     Id = Guid.NewGuid().ToString(),
                     Path = drive.Name,
-                    Name = string.IsNullOrEmpty(drive.VolumeLabel)
+                    Name = string.IsNullOrEmpty(label)
                         ? $"Local Disk ({drive.Name.TrimEnd('\\')})"
-                        : $"{drive.VolumeLabel} ({drive.Name.TrimEnd('\\')})",
+                        : $"{label} ({drive.Name.TrimEnd('\\')})",
                     Group = "Drives",
                     IsDefault = true,
                     AddedAt = DateTime.UtcNow,

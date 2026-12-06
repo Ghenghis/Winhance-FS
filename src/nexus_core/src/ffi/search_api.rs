@@ -1268,6 +1268,52 @@ pub unsafe extern "C" fn nexus_content_search(request: *const c_char) -> *mut c_
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ContentPreviewRequest {
+    index_file: String,
+    path: String,
+    query: String,
+    #[serde(default)]
+    max: usize,
+}
+
+/// Why a file matched (plan C6): up to `max` (default 5) places where the words of `query` appear in the file at
+/// `path`, each with its PDF page. Request: `{"indexFile":..,"path":..,"query":..,"max":5}`. Reply:
+/// `{"ok":true,"places":[{"text":"…","page":2}],"matches":7}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_preview(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ContentPreviewRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let index = match content_index(Path::new(&req.index_file)) {
+            Ok(Some(i)) => i,
+            Ok(None) => return failure("There is no content index yet."),
+            Err(e) => return failure(e),
+        };
+        let max = if req.max == 0 { 5 } else { req.max.min(50) };
+        match index.preview(&req.path, &req.query, max) {
+            Some(preview) => {
+                let mut out = serde_json::to_value(preview).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            None => {
+                failure("That file is not in the inside-files index, or it cannot be read now.")
+            }
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ContentStatusRequest {
     index_file: String,
     #[serde(default)]

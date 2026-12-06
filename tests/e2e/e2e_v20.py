@@ -511,6 +511,42 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         shot('search-icons-by-kind')
         ui('setnamed', Name='Search files', Value='')
 
+    def c6_v20() -> None:
+        """Plan C6: inside-files results show why each file matched (marked words, a preview of every place) and can
+        be sorted and grouped by folder."""
+        word = 'zq' + uuid.uuid4().hex[:8]
+        folder = os.path.join(SB, 'inside-files-c6')
+        for sub, name, text in (('Reports', 'q3-report.txt', f'Summary: {word} sales rose. ' + 'filler ' * 80 + f'Appendix: {word} by region.'),
+                                ('Notes', 'call-notes.txt', f'Call about {word} pricing.')):
+            os.makedirs(os.path.join(folder, sub), exist_ok=True)
+            with open(os.path.join(folder, sub, name), 'w', encoding='utf-8') as fh:
+                fh.write(text)
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        ui('tab', Value='Search'); time.sleep(1.5)
+        ui('radio', Name='Search inside files'); time.sleep(1.5)
+        ui('setnamed', Name='Folder to add', Value=folder)
+        ui('btnname', Value='Add Folder...'); time.sleep(0.5)
+        ui('btnname', Value='Build content index')
+        wait(lambda: 'Indexed ' in ui('texts', Value='^Indexed |could not be built'), timeout=120, step=2)
+        ui('setnamed', Name='Words to find inside files', Value=word)
+        found = wait(lambda: len(names_under(folder)) >= 2, timeout=20, step=1)
+        check('both files are found', found, names_under(folder)[:4])
+        here = names('')
+        check('results can be sorted and grouped by folder', 'Sort results' in here and 'Group by folder' in here)
+        preview = wait(lambda: bool(ui('texts', Value=r'match(es)? in ')), timeout=15, step=1)
+        title = ui('texts', Value=r'match(es)? in ').strip()
+        check('the preview says where the selected file matched', preview and ' in ' in title, title[:120])
+        shot('inside-files-why')
+        ui('check', Name='Group by folder', Value='on'); time.sleep(1)
+        subs = {os.path.join(folder, 'Reports').lower(), os.path.join(folder, 'Notes').lower()}
+        shown = [t for t in ui('texts', Value='inside-files-c6').splitlines() if t.strip().lower() in subs]
+        # each file's own folder line, plus one heading per folder
+        check('grouped by folder: each folder is shown above its files', len(shown) == 4, shown)
+        shot('inside-files-grouped')
+        ui('check', Name='Group by folder', Value='off'); time.sleep(0.5)
+        ui('setnamed', Name='Words to find inside files', Value='')
+
     def c78_v20() -> None:
         """Plans C7 and C8: Activity's drive or folder filter and CSV export, "What changed here", and the palette's
         inside-files search, folder answers and other pages."""
@@ -519,8 +555,8 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         ui('tab', Value='Activity'); time.sleep(1.5)
         here = names('')
         check('Activity has a drive or folder filter and Save as CSV', 'Drive or folder' in here and 'Save as CSV' in here)
-        check('changes are grouped by day (or the list is empty)',
-              not rows('Recent changes') or bool(ui('texts', Value=r'^(Today|Yesterday)$|^[A-Z][a-z]+day ')))
+        days = [n for n in here if n.startswith('Changes ')]
+        check('changes are grouped by day (or the list is empty)', not rows('Recent changes') or bool(days), days[:3])
 
         ui('tab', Value='File Browser'); time.sleep(1)
         palette('what changed in this folder')
@@ -541,8 +577,13 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
               f'Size of {SB}' in offered and f'What changed in {SB}' in offered, offered[:6])
         ui('keys', Value='{ESC}'); time.sleep(0.5)
 
+        time.sleep(0.8)
         palette('memory cleaner')
         offered = [r[0] for r in rows('Matching actions') if r]
+        if not offered:  # opened while the last one was still closing: once more
+            ui('keys', Value='{ESC}'); time.sleep(1)
+            palette('memory cleaner')
+            offered = [r[0] for r in rows('Matching actions') if r]
         check('other Winhance pages are in the palette (Memory Cleaner)', 'Memory Cleaner' in offered, offered[:6])
         ui('keys', Value='{ESC}'); time.sleep(0.5)
 
@@ -577,4 +618,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20]

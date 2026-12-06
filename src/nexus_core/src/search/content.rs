@@ -333,6 +333,9 @@ pub struct ContentHit {
     /// Text around the first match, on one line.
     pub snippet: String,
     pub note: Option<String>,
+    /// The page of a PDF the snippet is on (1 is the first), when the text knows its pages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -573,9 +576,9 @@ impl ContentIndex {
         // Exact phrases: every candidate is checked against its text, on all cores (reading the files is where the
         // time goes; plan B9 measured it). Only the short preview of each phrase hit is kept, never its whole text,
         // and only for the hits that will be returned.
-        let mut previews: HashMap<u32, String> = HashMap::new();
+        let mut previews: HashMap<u32, (String, Option<u32>)> = HashMap::new();
         if !parsed.phrases.is_empty() {
-            let checked: Vec<Option<String>> = ranked
+            let checked: Vec<Option<(String, Option<u32>)>> = ranked
                 .par_iter()
                 .map(|(d, _)| {
                     if stopped() {
@@ -587,7 +590,9 @@ impl ContentIndex {
                         .phrases
                         .iter()
                         .all(|p| contains_words(&norm, p))
-                        .then(|| snippet_at(&text, &parsed, find_phrase(&text, &parsed.phrases[0])))
+                        .then(|| {
+                            snippet_and_page(&text, &parsed, find_phrase(&text, &parsed.phrases[0]))
+                        })
                 })
                 .collect();
             let mut kept = 0usize;
@@ -614,9 +619,9 @@ impl ContentIndex {
                     return None;
                 }
                 let doc = &self.docs[d as usize];
-                let preview = previews.remove(&d).unwrap_or_else(|| {
+                let (preview, page) = previews.remove(&d).unwrap_or_else(|| {
                     self.text_of(d as usize)
-                        .map(|t| snippet(&t, &parsed))
+                        .map(|t| snippet_and_page(&t, &parsed, None))
                         .unwrap_or_default()
                 });
                 Some(ContentHit {
@@ -628,6 +633,7 @@ impl ContentIndex {
                     score: (score * 1000.0).round() / 1000.0,
                     snippet: preview,
                     note: doc.note.clone(),
+                    page,
                 })
             })
             .collect();
@@ -643,6 +649,17 @@ impl ContentIndex {
 
     /// The text of a document for previews and phrases: stored for PDFs and pictures, read again for the rest (never
     /// running the PDF reader or OCR, and never reading a file that has become online-only, which would download it).
+    /// Every place (up to `max`) where the words of `query` appear in the file at `path`, each with its page:
+    /// why the file matched. `None` when the file is not in the index or cannot be read now.
+    pub fn preview(&self, path: &str, query: &str, max: usize) -> Option<Preview> {
+        let d = self
+            .docs
+            .iter()
+            .position(|doc| doc.path.eq_ignore_ascii_case(path))?;
+        let text = self.text_of(d)?;
+        Some(places(&text, &parse_query(query), max))
+    }
+
     fn text_of(&self, d: usize) -> Option<String> {
         let doc = &self.docs[d];
         if doc.text_z.is_some() {
@@ -1377,13 +1394,89 @@ fn find_phrase(text: &str, phrase: &str) -> Option<usize> {
     found
 }
 
-/// About 200 characters around the first place a searched word (or phrase) appears, on one line.
-pub fn snippet(text: &str, q: &ParsedQuery) -> String {
-    snippet_at(text, q, None)
+/// What separates the pages of a PDF in its text (a form feed: not a word, read as a space).
+pub const PAGE_BREAK: char = '\u{c}';
+pub const PAGE_BREAK_STR: &str = "\u{c}";
+
+/// The page `at` (a byte offset) is on, 1 for the first, when `text` knows its pages.
+pub fn page_at(text: &str, at: usize) -> Option<u32> {
+    text.contains(PAGE_BREAK)
+        .then(|| text[..floor_boundary(text, at)].matches(PAGE_BREAK).count() as u32 + 1)
 }
 
-/// [`snippet`] around `at` (the byte offset of a verified phrase match) when given.
-pub fn snippet_at(text: &str, q: &ParsedQuery, at: Option<usize>) -> String {
+/// [`snippet_at`] and the page the match is on.
+pub fn snippet_and_page(text: &str, q: &ParsedQuery, at: Option<usize>) -> (String, Option<u32>) {
+    let at = match_at(text, q, at);
+    (snippet_at(text, q, Some(at)), page_at(text, at))
+}
+
+/// One place a file matched: the text around it and its page.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Place {
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+}
+
+/// Why a file matched: the places its words appear, and how many matches there are in all.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct Preview {
+    pub places: Vec<Place>,
+    pub matches: usize,
+}
+
+/// Up to `max` places where the words or phrases of `q` appear in `text`, in reading order; matches closer than a
+/// snippet apart share one place.
+pub fn places(text: &str, q: &ParsedQuery, max: usize) -> Preview {
+    const MOST: usize = 10_000;
+    let scan = &text[..floor_boundary(text, 8 << 20)];
+    let mut found: Vec<usize> = Vec::new();
+    let next = |s: &str, i: usize| i + s[i..].chars().next().map_or(1, char::len_utf8);
+    for p in &q.phrases {
+        let mut from = 0;
+        while from < scan.len() && found.len() < MOST {
+            let Some(i) = find_phrase(&scan[from..], p) else {
+                break;
+            };
+            found.push(from + i);
+            from = next(scan, from + i);
+        }
+    }
+    // Words that are part of a quoted phrase are shown where the phrase is, not on their own.
+    let in_phrase = |t: &str| q.phrases.iter().any(|p| p.split(' ').any(|w| w == t));
+    for (t, _) in q.terms.iter().filter(|(t, _)| !in_phrase(t)) {
+        let mut from = 0;
+        while from < scan.len() && found.len() < MOST {
+            let Some(i) = find_word_ci(&scan[from..], t) else {
+                break;
+            };
+            found.push(from + i);
+            from = next(scan, from + i);
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    let matches = found.len();
+    let mut places = Vec::new();
+    let mut last: Option<usize> = None;
+    for at in found {
+        if places.len() >= max {
+            break;
+        }
+        if last.is_some_and(|l| at < l + 150) {
+            continue;
+        }
+        last = Some(at);
+        places.push(Place {
+            text: snippet_at(text, q, Some(at)),
+            page: page_at(text, at),
+        });
+    }
+    Preview { places, matches }
+}
+
+/// Where the snippet is centred: `at` when given, else the first place a searched word appears.
+fn match_at(text: &str, q: &ParsedQuery, at: Option<usize>) -> usize {
     let scan = &text[..floor_boundary(text, 4 << 20)];
     let mut needles: Vec<&str> = q
         .phrases
@@ -1391,13 +1484,23 @@ pub fn snippet_at(text: &str, q: &ParsedQuery, at: Option<usize>) -> String {
         .map(|p| p.split(' ').next().unwrap_or(""))
         .collect();
     needles.extend(q.terms.iter().map(|(t, _)| t.as_str()));
-    let at = at.filter(|&a| text.is_char_boundary(a)).unwrap_or_else(|| {
+    at.filter(|&a| text.is_char_boundary(a)).unwrap_or_else(|| {
         needles
             .iter()
             .filter(|n| !n.is_empty())
             .find_map(|n| find_word_ci(scan, n))
             .unwrap_or(0)
-    });
+    })
+}
+
+/// About 200 characters around the first place a searched word (or phrase) appears, on one line.
+pub fn snippet(text: &str, q: &ParsedQuery) -> String {
+    snippet_at(text, q, None)
+}
+
+/// [`snippet`] around `at` (the byte offset of a verified phrase match) when given.
+pub fn snippet_at(text: &str, q: &ParsedQuery, at: Option<usize>) -> String {
+    let at = match_at(text, q, at);
     let start = floor_boundary(text, at.saturating_sub(70));
     // Begin at a word: just after the first whitespace character (of any width) before the match.
     let start = if start > 0 {
@@ -1877,6 +1980,28 @@ mod tests {
     }
 
     #[test]
+    fn places_list_every_match_with_its_page() {
+        let filler = "x ".repeat(200);
+        let text =
+            format!("Invoice 1{filler}\u{c}more{filler} invoice 2 and invoice 3\u{c}{filler}");
+        let q = parse_query("invoice");
+        let p = places(&text, &q, 5);
+        assert_eq!(p.matches, 3);
+        assert_eq!(
+            p.places.len(),
+            2,
+            "two matches close together share a place"
+        );
+        assert_eq!(p.places[0].page, Some(1));
+        assert_eq!(p.places[1].page, Some(2));
+        assert!(p.places[1].text.contains("invoice 2"), "{:?}", p.places[1]);
+        assert_eq!(places(&text, &q, 1).places.len(), 1);
+        let phrase = places(&text, &parse_query("\"invoice 3\""), 5);
+        assert_eq!(phrase.places.len(), 1);
+        assert_eq!(places("nothing", &q, 5).matches, 0);
+    }
+
+    #[test]
     fn phrases_kinds_folders_and_names() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
@@ -2090,6 +2215,18 @@ mod tests {
         assert!(s.contains("The quarterly budget was approved."), "{s}");
         assert!(!s.contains('\n') && !s.contains('\t'));
         assert_eq!(snippet("Budget first", &q), "Budget first");
+
+        // PDF pages are separated by form feeds: the snippet says its page, and every place is listed.
+        let pdf = "Cover page\u{c}Nothing here\u{c}The budget is on page three. More budget text.";
+        let (s, page) = snippet_and_page(pdf, &q, None);
+        assert!(s.contains("budget"), "{s}");
+        assert_eq!(page, Some(3));
+        assert_eq!(
+            snippet_and_page("budget", &q, None).1,
+            None,
+            "plain text has no pages"
+        );
+        assert!(!s.contains('\u{c}'), "a page break reads as a space");
         assert_eq!(find_word_ci("unbudgeted budget", "budget"), Some(11));
         assert_eq!(find_word_ci("unbudgeted", "budget"), Some(2));
     }

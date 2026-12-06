@@ -254,6 +254,14 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-06: inside-files results say why (Claude Code, user-authorized edits in WPF)
+- `ContentHit.Page`, records `ContentPlace` and `ContentPreview`, `IContentSearchService.PreviewAsync` (default member
+  returns null). Engine: `nexus_content_preview`; PDF pages are joined with a form feed.
+- `ContentSearchViewModel.Results.cs`: `SortBy`, `GroupByFolder`, `PreviewPlaces`, `PreviewTitle`, `Highlight`;
+  `ContentRow` gains `SnippetParts`, `FolderHeader`, `PageText`. New `Controls/HighlightText` (attached `Parts`).
+- `ContentSearchView.xaml`: sort and group controls, marked snippets, folder headers, page, preview pane.
+- Drive label reads in `FavoritesPanelViewModel` and `FavoritesService` skip a drive that vanishes mid-read.
+
 ### 2026-12-06: Activity, palette and button polish (Claude Code, user-authorized edits in WPF)
 - Styles defined in `Common/Resources/Styles/ButtonStyles.xaml`: `SecondaryButtonStyle`, `AccentButtonStyle`,
   `DangerButtonStyle`, `SmallIconButtonStyle` (they were referenced but missing). `PrimaryButtonStyle` now honours

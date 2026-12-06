@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Search inside files shows why a file matched**: the searched words are marked in each result, a PDF result
+  says which page the words are on, and a panel beside the list shows every place the words appear in the selected
+  file (with their pages). Results sort by best match, newest, name or size, and can be grouped by folder. PDFs
+  indexed before this version show their page after the next Build Index.
 - **Activity**: changes are grouped by day ("Today", "Yesterday", then the date), can be narrowed to one drive or
   folder, and the list shown saves as a CSV file. Right-click a folder in the File Browser and choose **What changed
   here** to see its recent changes.

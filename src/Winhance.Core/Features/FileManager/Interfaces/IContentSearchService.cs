@@ -23,7 +23,16 @@ public enum ContentKind
 public sealed record ContentHit(string Path, string Name, long Size, DateTime Modified, ContentKind Kind, double Score, string Snippet, string? Note)
 {
     public string Folder => System.IO.Path.GetDirectoryName(Path) ?? string.Empty;
+
+    /// <summary>The PDF page the snippet is on (1 is the first), when known.</summary>
+    public int? Page { get; init; }
 }
+
+/// <summary>One place a file matched: the text around it and its PDF page (2.0, plan C6).</summary>
+public sealed record ContentPlace(string Text, int? Page);
+
+/// <summary>Why a file matched: the places its words appear (in reading order) and how many matches there are.</summary>
+public sealed record ContentPreview(IReadOnlyList<ContentPlace> Places, int Matches);
 
 /// <summary>What to look for. Words must all appear (in the file or its name); "quoted words" must appear in that
 /// order; a word of 3+ letters also finds longer words that start with it.</summary>
@@ -140,4 +149,11 @@ public interface IContentSearchService
     /// </summary>
     Task<ContentIndexCheck> CheckIndexAsync(bool setAside, CancellationToken ct = default) =>
         Task.FromResult(ContentIndexCheck.Unchecked);
+
+    /// <summary>
+    /// Why <paramref name="path"/> matched <paramref name="query"/>: up to <paramref name="max"/> places where its
+    /// words appear, each with its PDF page. Null when the file is not in the index or cannot be read now.
+    /// </summary>
+    Task<ContentPreview?> PreviewAsync(string path, string query, int max = 5, CancellationToken ct = default) =>
+        Task.FromResult<ContentPreview?>(null);
 }

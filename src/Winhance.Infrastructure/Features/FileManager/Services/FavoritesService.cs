@@ -375,7 +375,14 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             // Add drives
             foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady))
             {
-                AddFavorite(drive.RootDirectory.FullName, drive.Name, "Drives");
+                try
+                {
+                    AddFavorite(drive.RootDirectory.FullName, drive.Name, "Drives");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // removed or disconnected while the list was read
+                }
             }
         }
 
