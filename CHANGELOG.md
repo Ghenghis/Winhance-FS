@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is built, and goes to the right place to build it; it is shown once. F3 now opens Quick View, as the command
   palette said; shortcuts the palette listed that did nothing (F4 for Notepad, Tab to switch panes) are no longer
   listed.
+- **Less memory** (`docs/PERFORMANCE.md` → Memory): with both indexes loaded for a million files the app holds
+  321 MB instead of 417 MB. The inside-files index takes a fifth of the memory it did (its file format changed;
+  indexes from earlier 2.0 builds still load); a drive kept up to date live needs 56 MB more instead of 425 MB, and
+  saving it no longer doubles the memory for a moment.
 - **What the words mean**: Deleted Files explains each verdict ("Partly recoverable", "Erased by the drive", ...)
   and Memory Cleaner each figure ("Standby", "Committed", ...), one click away, under the list.
 - **Measured performance** (`docs/PERFORMANCE.md`, `tests/perf/scale.py`): 1,000,000 names and 100,000

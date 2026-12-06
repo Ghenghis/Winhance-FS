@@ -523,6 +523,9 @@ fn glob<T: PartialEq + Copy + From<u8>>(p: &[T], n: &[T], fold: impl Fn(T) -> T)
     pi == p.len()
 }
 
+/// Tables with this many entries (names: eight times as many bytes) grow by a sixteenth instead of doubling.
+const GROW_GENTLY_FROM: usize = 1 << 20;
+
 /// The in-memory name table.
 #[derive(Default, Clone)]
 pub struct NameIndex {
@@ -906,17 +909,27 @@ impl NameIndex {
     }
 
     fn reserve(&mut self, n: usize, bytes: usize) {
-        self.text.reserve(bytes);
-        self.offsets.reserve(n);
-        self.name_len.reserve(n);
-        self.keys.reserve(n);
-        self.parent.reserve(n);
-        self.flags.reserve(n);
-        self.size.reserve(n);
-        self.mtime.reserve(n);
+        self.text.reserve_exact(bytes);
+        self.offsets.reserve_exact(n);
+        self.name_len.reserve_exact(n);
+        self.keys.reserve_exact(n);
+        self.parent.reserve_exact(n);
+        self.flags.reserve_exact(n);
+        self.size.reserve_exact(n);
+        self.mtime.reserve_exact(n);
     }
 
     fn push(&mut self, name: &str, parent: u32, flags: u8, size: u64, mtime: i64, key: u64) -> u32 {
+        // Large tables grow by a sixteenth, not by doubling (plan B14: the first file live updates added to a
+        // loaded 7-million-entry index doubled every table, 400 MB more for a handful of new names).
+        let n = self.offsets.len();
+        if n == self.offsets.capacity() && n >= GROW_GENTLY_FROM {
+            self.reserve(n / 16, 0);
+        }
+        let t = self.text.len();
+        if t + name.len() > self.text.capacity() && t >= GROW_GENTLY_FROM * 8 {
+            self.text.reserve_exact(t / 16 + name.len());
+        }
         let idx = self.offsets.len() as u32;
         // Names are stored back to back; offsets are u32, so the table holds up to 4 GB of names.
         self.offsets
@@ -1595,19 +1608,21 @@ impl NameIndex {
     }
 
     fn write_file(&self, file: &Path) -> Result<()> {
-        // Tombstones and replaced names are dropped on the way out.
-        let compact = self.compacted();
+        // Tombstones and replaced names are dropped on the way out, by writing only the kept entries with their
+        // new positions (plan B14: a compacted copy first doubled the memory at every save, once a minute while
+        // live updates run).
+        let (moved, kept) = self.kept_positions();
         // Per-process temp name: the app and the MCP server can save at the same time without
         // writing into each other's half-finished file.
         let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
         {
             let mut w = Summed::new(BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?));
             w.write_all(MAGIC)?;
-            w.write_all(&compact.built.to_le_bytes())?;
-            w.write_all(&compact.build_ms.to_le_bytes())?;
-            w.write_all(&compact.build_id.to_le_bytes())?;
-            w.write_all(&(compact.roots.len() as u32).to_le_bytes())?;
-            for r in &compact.roots {
+            w.write_all(&self.built.to_le_bytes())?;
+            w.write_all(&self.build_ms.to_le_bytes())?;
+            w.write_all(&self.build_id.to_le_bytes())?;
+            w.write_all(&(self.roots.len() as u32).to_le_bytes())?;
+            for r in &self.roots {
                 write_str(&mut w, &r.path)?;
                 write_str(&mut w, &r.method)?;
                 w.write_all(&r.entries.to_le_bytes())?;
@@ -1616,14 +1631,19 @@ impl NameIndex {
                 w.write_all(&id.to_le_bytes())?;
                 w.write_all(&next.to_le_bytes())?;
             }
-            w.write_all(&(compact.len() as u32).to_le_bytes())?;
-            for i in 0..compact.len() {
-                w.write_all(&compact.parent[i].to_le_bytes())?;
-                w.write_all(&[compact.flags[i]])?;
-                w.write_all(&compact.size[i].to_le_bytes())?;
-                w.write_all(&compact.mtime[i].to_le_bytes())?;
-                w.write_all(&compact.keys[i].to_le_bytes())?;
-                write_str(&mut w, compact.name(i as u32))?;
+            w.write_all(&(kept as u32).to_le_bytes())?;
+            for i in 0..self.len() {
+                if moved[i] == NONE {
+                    continue;
+                }
+                let p = self.parent[i];
+                let parent = if p == NONE { NONE } else { moved[p as usize] };
+                w.write_all(&parent.to_le_bytes())?;
+                w.write_all(&[self.flags[i]])?;
+                w.write_all(&self.size[i].to_le_bytes())?;
+                w.write_all(&self.mtime[i].to_le_bytes())?;
+                w.write_all(&self.keys[i].to_le_bytes())?;
+                write_str(&mut w, self.name(i as u32))?;
             }
             let sum = w.sum.digest();
             let mut w = w.inner;
@@ -1641,7 +1661,11 @@ impl NameIndex {
     /// for their new name over to the new positions.
     pub fn compact_live(&mut self, maps: &mut Vec<KeyMap>) {
         let (compact, moved) = self.compacted_with_positions();
-        let mut fresh = compact.key_maps();
+        // Maps only for the roots that had one (the roots followed live).
+        let wanted: Vec<bool> = (0..compact.roots.len())
+            .map(|r| maps.get(r).is_none_or(|m| !m.is_empty()))
+            .collect();
+        let mut fresh = compact.key_maps_for(&wanted);
         for (old, new) in maps.iter().zip(fresh.iter_mut()) {
             for (&key, &i) in &old.pending {
                 if let Some(&j) = moved.get(i as usize).filter(|&&j| j != NONE) {
@@ -1660,6 +1684,25 @@ impl NameIndex {
     }
 
     /// [`NameIndex::compacted`], and each old position's new one (`NONE` for dropped entries).
+    /// Each entry's position once deleted entries (and everything under a deleted folder) are left out, or NONE
+    /// when left out; and how many are kept. The same rule as [`compacted_with_positions`](Self::compacted_with_positions).
+    fn kept_positions(&self) -> (Vec<u32>, usize) {
+        let mut moved = vec![NONE; self.len()];
+        let mut kept = 0u32;
+        for i in 0..self.len() {
+            if self.deleted(i as u32) {
+                continue;
+            }
+            let p = self.parent[i];
+            if p != NONE && moved[p as usize] == NONE {
+                continue; // under a deleted folder
+            }
+            moved[i] = kept;
+            kept += 1;
+        }
+        (moved, kept as usize)
+    }
+
     fn compacted_with_positions(&self) -> (NameIndex, Vec<u32>) {
         let live = self.live_len();
         let mut out = NameIndex {
@@ -1710,8 +1753,10 @@ impl NameIndex {
     /// Loads an index saved by [`NameIndex::save`]. A file that ends early, holds something else or fails its
     /// checksum gives a [`NexusError::Index`] error that says it is damaged (see [`is_damage`]).
     pub fn load(file: &Path) -> Result<NameIndex> {
-        let mut r = Summed::new(BufReader::with_capacity(1 << 20, fs::File::open(file)?));
-        Self::read_from(&mut r).map_err(|e| match e {
+        let f = fs::File::open(file)?;
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut r = Summed::new(BufReader::with_capacity(1 << 20, f));
+        Self::read_from(&mut r, len).map_err(|e| match e {
             NexusError::Io(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => {
                 NexusError::Index(format!("{DAMAGED} (it ends too early)"))
             }
@@ -1764,12 +1809,19 @@ impl NameIndex {
         Ok((index, v2))
     }
 
-    fn read_from<R: Read>(r: &mut Summed<R>) -> Result<NameIndex> {
+    /// Reads the entries; `file_len` sizes the tables up front (each entry takes at least 25 bytes on disk), so a
+    /// loaded index holds no spare room (plan B14: tables that grew by doubling held 70% more than the entries).
+    fn read_from<R: Read>(r: &mut Summed<R>, file_len: u64) -> Result<NameIndex> {
         let (mut index, v2) = Self::read_head(r)?;
         let count = read_u32(r)? as usize;
         if count > 200_000_000 {
             return Err(NexusError::Index(DAMAGED.into()));
         }
+        let fits = (file_len / 25) as usize;
+        index.reserve(
+            count.min(fits),
+            (file_len as usize).saturating_sub(count.min(fits) * 25),
+        );
         for i in 0..count {
             let parent = read_u32(r)?;
             let mut flags = [0u8; 1];
@@ -1783,6 +1835,7 @@ impl NameIndex {
             }
             index.push(&name, parent, flags[0], size, mtime, key);
         }
+        index.text.shrink_to_fit();
         // Format 2 files saved since the self-check end with a checksum; earlier ones end here.
         let sum = r.sum.digest();
         let mut tail = Vec::with_capacity(17);
@@ -1806,9 +1859,18 @@ impl NameIndex {
 }
 
 /// Entries of one root by file reference number (a file with several hard links has several entries).
+///
+/// Plan B14: the entries present when the map is made are a list of positions sorted by file number (4 bytes per
+/// file, found by binary search in the index's own numbers); only entries added since (new files, moved or
+/// renamed ones) are in a table. A table of every file cost about 67 bytes per file (480 MB for a 7-million-file
+/// drive) and briefly twice that each time it grew. An entry removed since is marked deleted in the index, which
+/// `get` skips. Compaction makes the maps again, which empties the table.
 #[derive(Default)]
 pub struct KeyMap {
-    by_key: HashMap<u64, Vec<u32>>,
+    /// Positions of the entries present when the map was made, sorted by file number (then position).
+    base: Vec<u32>,
+    /// Entries added since, by file number.
+    added: HashMap<u64, Vec<u32>>,
     /// Renames whose old-name record has been seen but not the new one yet (a read can end between them).
     pending: HashMap<u64, u32>,
     /// Paths before a rename, kept until the rename's close record (activity log).
@@ -1817,51 +1879,72 @@ pub struct KeyMap {
 
 impl KeyMap {
     fn add(&mut self, key: u64, i: u32) {
-        self.by_key.entry(key).or_default().push(i);
+        self.added.entry(key).or_default().push(i);
     }
 
+    /// Forgets entry `i` (the caller marks it deleted in the index, which hides it in `base`).
     fn remove(&mut self, key: u64, i: u32) {
         if self.pending.get(&key) == Some(&i) {
             self.pending.remove(&key);
         }
-        if let Some(v) = self.by_key.get_mut(&key) {
+        if let Some(v) = self.added.get_mut(&key) {
             v.retain(|&x| x != i);
             if v.is_empty() {
-                self.by_key.remove(&key);
+                self.added.remove(&key);
             }
         }
     }
 
+    /// Entry `old` moved to position `new` (the caller marks `old` deleted).
     fn replace(&mut self, key: u64, old: u32, new: u32) {
         if self.pending.get(&key) == Some(&old) {
             self.pending.insert(key, new);
         }
-        if let Some(v) = self.by_key.get_mut(&key) {
-            for x in v.iter_mut() {
-                if *x == old {
-                    *x = new;
-                }
-            }
+        let list = self.added.entry(key).or_default();
+        match list.iter_mut().find(|x| **x == old) {
+            Some(x) => *x = new,
+            None => list.push(new),
         }
     }
 
-    fn get(&self, key: u64) -> &[u32] {
-        self.by_key.get(&key).map_or(&[], |v| v.as_slice())
+    fn is_empty(&self) -> bool {
+        self.base.is_empty() && self.added.is_empty()
+    }
+
+    /// The live entries with file number `key`, oldest first.
+    fn get(&self, index: &NameIndex, key: u64) -> Vec<u32> {
+        let keys = &index.keys;
+        let from = self.base.partition_point(|&i| keys[i as usize] < key);
+        let mut out: Vec<u32> = self.base[from..]
+            .iter()
+            .copied()
+            .take_while(|&i| keys[i as usize] == key)
+            .filter(|&i| !index.deleted(i))
+            .collect();
+        if let Some(more) = self.added.get(&key) {
+            out.extend(more.iter().copied().filter(|&i| !index.deleted(i)));
+        }
+        out
     }
 }
 
 impl NameIndex {
     /// One [`KeyMap`] per root (in `roots` order), for applying change-journal records.
     pub fn key_maps(&self) -> Vec<KeyMap> {
+        self.key_maps_for(&vec![true; self.roots.len()])
+    }
+
+    /// Like [`key_maps`](Self::key_maps), but only roots marked in `wanted` are filled (plan B14: a root that is
+    /// not followed live needs no map).
+    pub fn key_maps_for(&self, wanted: &[bool]) -> Vec<KeyMap> {
         let mut maps: Vec<KeyMap> = (0..self.roots.len()).map(|_| KeyMap::default()).collect();
-        let mut root_of = vec![usize::MAX; self.len()];
-        let mut next_root = 0usize;
+        let mut root_of = vec![u32::MAX; self.len()];
+        let mut next_root = 0u32;
         for i in 0..self.len() {
             let flags = self.flags[i];
             let r = if flags & FLAG_ROOT != 0 {
-                let r = next_root;
                 next_root += 1;
-                r
+                next_root - 1
             } else {
                 let p = self.parent[i];
                 if p == NONE {
@@ -1870,9 +1953,27 @@ impl NameIndex {
                 root_of[p as usize]
             };
             root_of[i] = r;
-            if r < maps.len() && flags & FLAG_DELETED == 0 {
-                maps[r].add(self.keys[i], i as u32);
+        }
+        let mut counts = vec![0usize; maps.len()];
+        for &r in &root_of {
+            if let Some(c) = counts.get_mut(r as usize) {
+                *c += 1;
             }
+        }
+        for (r, (m, n)) in maps.iter_mut().zip(counts).enumerate() {
+            if wanted.get(r) == Some(&true) {
+                m.base.reserve_exact(n);
+            }
+        }
+        for (i, &r) in root_of.iter().enumerate() {
+            let r = r as usize;
+            if r < maps.len() && wanted.get(r) == Some(&true) && self.flags[i] & FLAG_DELETED == 0 {
+                maps[r].base.push(i as u32);
+            }
+        }
+        drop(root_of);
+        for m in &mut maps {
+            m.base.sort_unstable_by_key(|&i| (self.keys[i as usize], i));
         }
         maps
     }
@@ -1892,8 +1993,8 @@ impl NameIndex {
         parent: Option<u32>,
         name: Option<&str>,
     ) -> Option<u32> {
-        let candidates = map.get(key);
-        candidates.iter().copied().find(|&i| {
+        let candidates = map.get(self, key);
+        candidates.into_iter().find(|&i| {
             !self.deleted(i)
                 && parent.is_none_or(|p| self.parent[i as usize] == p)
                 && name.is_none_or(|n| self.name(i).eq_ignore_ascii_case(n))
@@ -2232,7 +2333,7 @@ impl NameIndex {
                 .filter(|&i| !self.deleted(i))
                 .or_else(|| {
                     // Without the old name only a file with one name can be identified safely.
-                    let links = map.get(c.frn);
+                    let links = map.get(self, c.frn);
                     (c.reason & usn::REASON_FILE_CREATE == 0 && links.len() == 1)
                         .then(|| links[0])
                         .filter(|&i| !self.deleted(i))
@@ -2258,12 +2359,13 @@ impl NameIndex {
             return applied;
         }
         if c.reason & (usn::REASON_DATA | usn::REASON_BASIC_INFO_CHANGE) != 0 {
-            for &i in map.get(c.frn) {
+            let links = map.get(self, c.frn);
+            for &i in &links {
                 if !self.deleted(i) {
                     touched.push(i);
                 }
             }
-            if let Some(&i) = map.get(c.frn).first() {
+            if let Some(&i) = links.first() {
                 self.set_attributes(i, c.attrs);
             }
         }

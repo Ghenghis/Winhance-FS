@@ -572,7 +572,6 @@ fn live_loop(
         };
         if Arc::as_ptr(&current) != seen {
             // A new index (built, loaded, or compacted here): open each drive's journal again.
-            maps = current.key_maps();
             readers.clear();
             let mut roots = Vec::new();
             for root in &current.roots {
@@ -593,6 +592,9 @@ fn live_loop(
                 });
                 readers.push(reader);
             }
+            // File numbers only for the drives followed live.
+            let wanted: Vec<bool> = readers.iter().map(Option::is_some).collect();
+            maps = current.key_maps_for(&wanted);
             {
                 let mut st = status.lock();
                 st.roots = roots;

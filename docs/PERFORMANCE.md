@@ -14,8 +14,10 @@ The owner's C: drive, read from its file table as Administrator.
 |---------|--------|
 | Build from the drive table | 4.5 s for 6,157,524 items |
 | Index file on disk | 306 MB (about 52 bytes per item) |
-| Load the saved index at start | 1.0 s |
-| Memory the loaded index holds | 425 MB |
+| Load the saved index at start | 1.1 s (7,261,035 items on the day of the memory test) |
+| Memory the loaded index holds | 394 MB (was 425 MB) |
+| More memory while it is kept up to date live | 56 MB (was 425 MB) |
+| Highest memory while live, including a save | 587 MB (was 1,365 MB) |
 | Search "invoice" | 34 ms |
 | Search "readme" (40,743 found) | 37 ms |
 | Search "ext:pdf tax" | 52 ms |
@@ -44,12 +46,13 @@ A generated sandbox: 1,000,000 empty files with real-looking names in 1,000-file
 | Content index: build, files in the disk cache | 2.8 s |
 | Content index: update with nothing changed | 0.7 s |
 | Content index: file on disk | 29 MB |
-| Content index: peak memory during the build | 401 MB |
+| Content index: peak memory during the build | 270 MB |
 | Search inside files, one word (99,116 found) | 23 ms |
 | Search inside files, two words (98,310 found) | 45 ms |
 | Search inside files, a word found nowhere | 10 ms |
 | Search inside files, an exact phrase (worst case, see below) | 1.7 s |
-| Whole process with both indexes loaded | 420 MB |
+| Engine with both indexes loaded, after searches | 118 MB (was 348 MB) |
+| The app (Winhance.exe) with both indexes loaded, a minute after searching | 321 MB private, 396 MB working set (was 417 MB private) |
 
 **The first content build** is slow mainly because it reads every file from disk for the first time; on this
 machine the files had just been written, so antivirus scanning of new files is included. Later builds read only
@@ -67,6 +70,28 @@ Plan B9 found two problems, both fixed on 2026-12-06:
 - **Content index build memory** peaked at 1,064 MB, because every document kept its own copy of each of its
   words until the end. Words now get a number when a file is read, so each is held once: 401 MB, and the build is
   twice as fast (5.6 s to 2.8 s warm; an update with nothing changed 3.4 s to 0.7 s).
+
+## Memory (plan B14)
+
+Budget: the app under 400 MB with both indexes loaded for 1,000,000 files. Measured with the app started on the
+sandbox indexes (`WINHANCE_FS_INDEX`, `WINHANCE_CONTENT_INDEX`), the File Manager's Search tab used for both
+kinds of search; without any index the app holds about 200 MB. Five things were fixed on 2026-12-06:
+
+- **Content index words were held twice**: a list per document (needed only to save) and a list per word, both
+  8 bytes per pair. Now only the lists per word are kept, packed as variable-length numbers, and saved in that
+  form: 217 MB became 45 MB for 100,000 documents, and searches are as fast or faster. Indexes saved by the
+  previous version still load (and are saved in the new form at the next update).
+- **Name tables kept spare room**: loading grew every table by doubling. They are now sized from the file:
+  122 MB became 64 MB for 1.1 million names.
+- **Live updates mapped every file number** in a hash table (about 67 bytes per file, 480 MB for a 7-million-item
+  drive), even for folders that cannot be followed live. Now only drives followed live get a map, and it is a
+  sorted list of positions (4 bytes per file) plus a small table of changes since.
+- **The first new file doubled every table** of a loaded index (400 MB more on the 7-million-item drive). Large
+  tables now grow by a sixteenth.
+- **Each save made a compacted copy** of the whole index first (once a minute while live). It now writes the
+  kept entries straight from the index.
+
+Not yet measured: memory and handles over 8 hours (the soak test S8).
 
 ## Limits
 

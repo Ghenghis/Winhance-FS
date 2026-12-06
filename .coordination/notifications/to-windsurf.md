@@ -231,6 +231,9 @@ WPF edits, please pull before editing these files:
   `ConfigurationService`, `ThemeStudioService` and `UserPreferencesService` (WPF Common, user-authorized) use it.
   No interface or ViewModel change.
 
+### 2026-12-06: engine memory (Claude Code, Rust only)
+- Content index file format 4 (word lists saved packed); format 3 files still load. No FFI or C# change.
+
 ### 2026-12-06: File Manager help and first-run welcome (Claude Code, user-authorized edits in WPF)
 - New `FileManagerViewModel.Help.cs` (partial): `IsHelpOpen`, `IsWelcomeOpen`, `IsGuideOpen`, `TabGuide`,
   `ShortcutGuide`, `GettingStarted`, `ShowHelp`/`CloseHelp`/`StartIndex` commands, `ShowWelcomeOnce` (called from
