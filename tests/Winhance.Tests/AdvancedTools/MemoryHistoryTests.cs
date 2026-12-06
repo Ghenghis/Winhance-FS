@@ -214,19 +214,22 @@ public sealed class MemoryHistoryTests : IDisposable
         try
         {
             var watch = Stopwatch.StartNew();
-            var slowest = TimeSpan.Zero;
+            var took = new List<TimeSpan>();
             for (var i = 0; i < 45; i++)
             {
                 var started = watch.Elapsed;
                 service.Tick().Should().NotBeNull();
                 if (i > 0) // the first sample includes loading the code
                 {
-                    slowest = TimeSpan.FromTicks(Math.Max(slowest.Ticks, (watch.Elapsed - started).Ticks));
+                    took.Add(watch.Elapsed - started);
                 }
                 await Task.Delay(1000);
             }
 
-            slowest.Should().BeLessThan(TimeSpan.FromMilliseconds(150), "a sample is cheap (one kernel snapshot, no process opened): under 0.5 % of one core at one sample every 30 seconds");
+            // The budget is CPU cost, so it is judged on the average; a single sample may be held up by a busy machine
+            // (shared CI runners), which costs time but no CPU.
+            TimeSpan.FromTicks((long)took.Average(t => t.Ticks)).Should().BeLessThan(TimeSpan.FromMilliseconds(150), "a sample is cheap (one kernel snapshot, no process opened): under 0.5 % of one core at one sample every 30 seconds");
+            took.Max().Should().BeLessThan(TimeSpan.FromMilliseconds(500), "no sample stalls");
 
             var range = await service.ReadAsync(DateTime.Now.AddMinutes(-5), DateTime.Now.AddMinutes(1));
             var scaled = LeakDetector.Rules.Default with
