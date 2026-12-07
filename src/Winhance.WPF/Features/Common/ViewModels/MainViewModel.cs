@@ -108,6 +108,9 @@ namespace Winhance.WPF.Features.Common.ViewModels
         public AgentStatusBarViewModel AgentStatusBarViewModel { get; }
         /// <summary>Gets the background work strip (plan C11); null in tests that build this without it.</summary>
         public BackgroundStatusViewModel? BackgroundStatus { get; }
+
+        /// <summary>Gets the notice for finished work (plan C12).</summary>
+        public NoticeBarViewModel? Notices { get; }
         /// <summary>Gets the error notice (plan B11); null in tests that build this without it.</summary>
         public ErrorNoticeViewModel? ErrorNotice { get; }
         public ICommand SaveUnifiedConfigCommand { get; }
@@ -137,7 +140,8 @@ namespace Winhance.WPF.Features.Common.ViewModels
             Winhance.WPF.Features.AdvancedTools.ViewModels.AdvancedToolsMenuViewModel advancedToolsMenuViewModel,
             AgentStatusBarViewModel agentStatusBarViewModel,
             BackgroundStatusViewModel? backgroundStatus = null,
-            ErrorNoticeViewModel? errorNotice = null
+            ErrorNoticeViewModel? errorNotice = null,
+            NoticeBarViewModel? notices = null
         )
         {
             _navigationService = navigationService;
@@ -156,6 +160,7 @@ namespace Winhance.WPF.Features.Common.ViewModels
             AgentStatusBarViewModel = agentStatusBarViewModel;
             BackgroundStatus = backgroundStatus;
             ErrorNotice = errorNotice;
+            Notices = notices;
 
             SaveUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ExportConfigurationAsync());
             ImportUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ImportConfigurationAsync());

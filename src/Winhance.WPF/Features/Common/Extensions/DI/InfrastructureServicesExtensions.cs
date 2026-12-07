@@ -164,6 +164,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(sp =>
                 new Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryHistoryService(sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
 
+            // 2.0 (plan C12): notices for finished work, one switch per kind
+            services.AddSingleton<Winhance.Core.Features.Common.Interfaces.INoticeService>(_ =>
+                new Winhance.Infrastructure.Features.Common.Services.NoticeService());
+
             // File Manager Services
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IFileManagerService,
                 Winhance.Infrastructure.Features.FileManager.Services.FileManagerService>();

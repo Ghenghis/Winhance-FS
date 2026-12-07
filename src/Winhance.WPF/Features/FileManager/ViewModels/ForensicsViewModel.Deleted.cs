@@ -28,6 +28,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public ObservableCollection<DeletedRow> DeletedItems { get; } = new();
 
+        /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>
+        public Action<Winhance.Core.Features.Common.Interfaces.Notice>? Notify { get; set; }
+
         public ObservableCollection<string> DeletedDrives { get; } = new();
 
         [ObservableProperty]
@@ -271,6 +274,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var ct = Begin($"Recovering {usable.Count} file(s) to {folder}...");
             var recovered = new List<DeletedFileRecovery>();
             var errors = new List<string>();
+            var started = System.Diagnostics.Stopwatch.StartNew();
             _leftCopy = null;
             try
             {
@@ -303,6 +307,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     + (damaged > 0 ? $"; {damaged} may be damaged (parts were reused or erased)" : string.Empty)
                     + (skipped > 0 ? $"; {skipped} could not be recovered" : string.Empty)
                     + (errors.Count > 0 ? $"; {errors.Count} failed - {FirstToShow(errors)}" : ".");
+                if (recovered.Count > 0)
+                {
+                    Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
+                        Winhance.Core.Features.Common.Interfaces.NoticeKind.FilesRecovered, "Deleted files recovered", StatusMessage, started.Elapsed)
+                    {
+                        OpenPath = folder,
+                    });
+                }
             }
             catch (OperationCanceledException)
             {

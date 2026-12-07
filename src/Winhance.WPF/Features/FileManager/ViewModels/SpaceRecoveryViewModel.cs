@@ -87,6 +87,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
+        /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>
+        public Action<Winhance.Core.Features.Common.Interfaces.Notice>? Notify { get; set; }
+
         /// <summary>Gets or sets the cleanup suggestions (1.9.0).</summary>
         public CleanupViewModel? Cleanup { get; set; }
 
@@ -599,6 +602,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             IsLoading = true;
+            var started = System.Diagnostics.Stopwatch.StartNew();
             long totalRecovered = 0;
             var filesDeleted = 0;
             var filesKept = 0;
@@ -616,6 +620,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
                 await AnalyzeAsync();
                 StatusMessage = $"Recovered {FormatSize(totalRecovered)} ({filesDeleted} files deleted, {filesKept} kept because recent or in use)";
+                Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
+                    Winhance.Core.Features.Common.Interfaces.NoticeKind.CleanFinished, "Clean-up finished", StatusMessage, started.Elapsed));
             }
             catch (Exception ex)
             {

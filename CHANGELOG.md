@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Notices for finished work**: when a search index build, a clean-up or a recovery of deleted files finishes
+  while Winhance is in the background (or after a long wait), a notice appears under the page, never as a pop-up,
+  and the taskbar button flashes. Routine updates never notify. "Don't show these" on a notice, or Winhance
+  Settings > Notices, turns each kind off.
 - **Search inside files shows why a file matched**: the searched words are marked in each result, a PDF result
   says which page the words are on, and a panel beside the list shows every place the words appear in the selected
   file (with their pages). Results sort by best match, newest, name or size, and can be grouped by folder. PDFs

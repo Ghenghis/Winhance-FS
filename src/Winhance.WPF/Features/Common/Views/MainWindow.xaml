@@ -214,6 +214,7 @@
                                                                 <RowDefinition Height="Auto"/>
                                                                 <RowDefinition Height="Auto"/>
                                                                 <RowDefinition Height="Auto"/>
+                                                                <RowDefinition Height="Auto"/>
                                                         </Grid.RowDefinitions>
 
                                                         <!-- Content Presenter for ViewModel-based navigation -->
@@ -231,6 +232,11 @@
                                                         <controls:ErrorNoticeBar Grid.Row="3" Margin="0,8,0,0" DataContext="{Binding ErrorNotice}"
                                                                                  behaviors:MotionBehaviors.SlideInWhenShown="True"
                                                                                  Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
+
+                                                        <!-- Work that finished while you may have looked away: under the page, no pop-up (plan C12) -->
+                                                        <controls:NoticeBar Grid.Row="4" Margin="0,8,0,0" DataContext="{Binding Notices}"
+                                                                            behaviors:MotionBehaviors.SlideInWhenShown="True"
+                                                                            Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
                                                 </Grid>
                                         </Grid>
 

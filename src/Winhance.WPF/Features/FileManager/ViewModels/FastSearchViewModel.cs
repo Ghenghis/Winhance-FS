@@ -159,6 +159,9 @@ public partial class FastSearchViewModel : ObservableObject
 
     public ObservableCollection<FastSearchRow> Results { get; } = new();
 
+    /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>
+    public Action<Winhance.Core.Features.Common.Interfaces.Notice>? Notify { get; set; }
+
     public ObservableCollection<DriveChoice> Drives { get; } = new();
 
     public ObservableCollection<string> Folders { get; } = new();
@@ -421,6 +424,11 @@ public partial class FastSearchViewModel : ObservableObject
             var notes = info.Roots.Where(r => r.Note != null).Select(r => $"{r.Path}: {r.Note}").ToList();
             StatusMessage = $"Indexed {info.Files + info.Folders:N0} items in {info.BuildMilliseconds / 1000.0:0.0} s." +
                             (notes.Count > 0 ? " " + string.Join(" ", notes) : string.Empty);
+            Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
+                Winhance.Core.Features.Common.Interfaces.NoticeKind.SearchIndexBuilt,
+                "Search index built",
+                $"{info.Files + info.Folders:N0} items in {string.Join(", ", roots)}",
+                started.Elapsed));
             await RunSearchAsync(Query);
         }
         catch (OperationCanceledException)

@@ -191,6 +191,27 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 ShowTab(ActivityViewModel);
                 ActivityViewModel.ShowFolder(folder);
             };
+            // 2.0 (plan C12): finished work worth a notice.
+            if (_serviceProvider?.GetService<Winhance.Core.Features.Common.Interfaces.INoticeService>() is { } notices)
+            {
+                FastSearchViewModel.Notify = notices.Post;
+                if (FastSearchViewModel.Content != null)
+                {
+                    FastSearchViewModel.Content.Notify = notices.Post;
+                }
+
+                if (SpaceRecoveryViewModel != null)
+                {
+                    SpaceRecoveryViewModel.Notify = notices.Post;
+                    if (SpaceRecoveryViewModel.Cleanup != null)
+                    {
+                        SpaceRecoveryViewModel.Cleanup.Notify = notices.Post;
+                    }
+                }
+
+                ForensicsViewModel.Notify = notices.Post;
+            }
+
             TabContainerViewModel = _serviceProvider?.GetRequiredService<TabContainerViewModel>() ?? new TabContainerViewModel();
             SearchResultsViewModel = _serviceProvider?.GetRequiredService<SearchResultsViewModel>() ?? new SearchResultsViewModel();
 

@@ -46,6 +46,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public ObservableCollection<ContentRow> Results { get; } = new();
 
         /// <summary>Folders whose files are indexed (saved with the index when it is built).</summary>
+        /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>
+        public Action<Winhance.Core.Features.Common.Interfaces.Notice>? Notify { get; set; }
+
         public ObservableCollection<string> Folders { get; } = new();
 
         public IReadOnlyList<string> KindChoices => KindFilters;
@@ -295,6 +298,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             _buildCts = new CancellationTokenSource();
+            var started = Stopwatch.StartNew();
             IsBuilding = true;
             Progress = 0;
             StatusMessage = "Finding files...";
@@ -318,6 +322,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     if (result.Ok)
                     {
                         ApplyStatus(status, replaceFolders: false);
+                        Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
+                            Winhance.Core.Features.Common.Interfaces.NoticeKind.ContentIndexBuilt,
+                            "Inside-files index built",
+                            StatusMessage,
+                            started.Elapsed));
                     }
                 });
                 if (result.Ok && !string.IsNullOrWhiteSpace(Query))

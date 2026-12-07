@@ -254,6 +254,13 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-06: notices for finished work, plan C12 (Claude Code, user-authorized edits in WPF)
+- Core `INoticeService`, `Notice`, `NoticeKind`; Infrastructure `NoticeService` (registered in
+  `InfrastructureServicesExtensions`). WPF `NoticeBarViewModel` + `Controls/NoticeBar` (row 4 under the page in
+  `MainWindow.xaml`, `MainViewModel.Notices`), `NoticeSettingRow` and a Notices section in `WinhanceSettingsView`.
+- `Notify` (Action<Notice>) on FastSearch, ContentSearch, SpaceRecovery, Cleanup and Forensics view models, set by
+  `FileManagerViewModel`. The Settings texts are English only for now (C9).
+
 ### 2026-12-06: destructive-action open items (Claude Code, user-authorized edits in WPF)
 - `RestoreResult.KeptPath`; `ForensicsService.RestorePreviousVersionAsync` keeps a replaced file renamed next to it.
 - `IEnvironmentDoctorService.PlanRestoreAsync` (default member null); `EnvironmentDoctorViewModel.Ask` and

@@ -107,6 +107,26 @@ public class FileManagerDependencyInjectionTests
 
     [Fact]
     [Trait("Category", "Backend")]
+    public void CompositionRoot_Notices_Reach_The_Notice_Bar()
+    {
+        using var host = BuildAppHost();
+        var fileManager = host.Services.GetRequiredService<FileManagerViewModel>();
+        var bar = host.Services.GetRequiredService<Winhance.WPF.Features.Common.ViewModels.NoticeBarViewModel>();
+        fileManager.FastSearchViewModel!.Notify.Should().NotBeNull("the File Manager hands the jobs the notice service");
+        fileManager.FastSearchViewModel.Content!.Notify.Should().NotBeNull();
+        fileManager.ForensicsViewModel!.Notify.Should().NotBeNull();
+        fileManager.SpaceRecoveryViewModel!.Notify.Should().NotBeNull();
+        fileManager.SpaceRecoveryViewModel.Cleanup!.Notify.Should().NotBeNull();
+
+        bar.AppIsActive = () => false;
+        bar.FlashTaskbar = () => { };
+        fileManager.FastSearchViewModel.Content.Notify!(new Winhance.Core.Features.Common.Interfaces.Notice(
+            Winhance.Core.Features.Common.Interfaces.NoticeKind.ContentIndexBuilt, "Inside-files index built", "x", TimeSpan.Zero));
+        bar.IsVisible.Should().BeTrue("a posted notice reaches the bar under the page");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public async Task CompositionRoot_EnvironmentTab_GetsAWorkingDoctor()
     {
         using var host = BuildAppHost();

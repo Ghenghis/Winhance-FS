@@ -2,6 +2,7 @@
 (imported by e2e.py)."""
 import os
 import re
+import shutil
 import subprocess
 import time
 import uuid
@@ -511,6 +512,45 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         shot('search-icons-by-kind')
         ui('setnamed', Name='Search files', Value='')
 
+    def notices_c12() -> None:
+        """Plan C12: work that finished while Winhance was in the background leaves a notice under the page (no
+        pop-up); each kind has a switch in Winhance Settings."""
+        # Enough new files that the build takes a few seconds, so another window can come to the front meanwhile
+        # (pressing a button through UI Automation brings Winhance to the front).
+        folder = os.path.join(SB, 'inside-files-c12')
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder)
+        stamp = uuid.uuid4().hex[:6]
+        for n in range(6000):
+            with open(os.path.join(folder, f'note-{n:05d}.txt'), 'w', encoding='utf-8') as fh:
+                fh.write(f'Note {n} {stamp} for the notice check.')
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        ui('tab', Value='Search'); time.sleep(1.5)
+        ui('radio', Name='Search inside files'); time.sleep(1.5)
+        ui('setnamed', Name='Folder to add', Value=folder)
+        ui('btnname', Value='Add Folder...'); time.sleep(0.5)
+        ui('invokename', Value='Build content index')
+        other = subprocess.Popen(['notepad.exe'])  # another window takes the front while the index builds
+        try:
+            shown = wait(lambda: bool(ui('texts', Value='^Inside-files index built$')), timeout=120, step=2)
+            check('an index built while Winhance was in the background leaves a notice', shown)
+        finally:
+            other.kill()
+            subprocess.run(['taskkill', '/IM', 'Notepad.exe', '/F'], capture_output=True)  # Windows 11 Notepad runs as its own process
+        time.sleep(1)
+        here = names('')
+        check('the notice can be dismissed or turned off, and is not a pop-up',
+              'Dismiss notice' in here and 'Turn off notices like this' in here and ui('window', Value='Inside-files').startswith('closed'))
+        shot('notice-under-the-page')
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Dismiss notice'); time.sleep(1)
+        check('Dismiss removes it', not ui('texts', Value='^Inside-files index built$'))
+
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Settings'); time.sleep(2.5)
+        switches = [n for n in names('Notice: ') if n.startswith('Notice: ')]
+        check('Winhance Settings has a switch for each kind of notice', len(switches) == 4, switches)
+        shot('notice-settings')
+
     def c6_v20() -> None:
         """Plan C6: inside-files results show why each file matched (marked words, a preview of every place) and can
         be sorted and grouped by folder."""
@@ -618,4 +658,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12]

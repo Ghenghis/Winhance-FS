@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -29,6 +30,9 @@ namespace Winhance.WPF.Features.Common.ViewModels
         [ObservableProperty]
         private string _selectedTheme;
 
+        /// <summary>Gets one switch per kind of notice (plan C12).</summary>
+        public System.Collections.Generic.IReadOnlyList<NoticeSettingRow> NoticeSettings { get; }
+
         public ICommand ImportConfigCommand { get; }
         public ICommand ExportConfigCommand { get; }
         public ICommand ToggleThemeCommand { get; }
@@ -38,8 +42,12 @@ namespace Winhance.WPF.Features.Common.ViewModels
             IWindowManagementService windowManagementService,
             IConfigurationService configurationService,
             IUserPreferencesService preferencesService,
-            IDialogService dialogService)
+            IDialogService dialogService,
+            INoticeService? notices = null)
         {
+            NoticeSettings = notices == null
+                ? System.Array.Empty<NoticeSettingRow>()
+                : notices.Kinds.Select(k => new NoticeSettingRow(notices, k)).ToList();
             _localizationService = localizationService;
             _windowManagementService = windowManagementService;
             _configurationService = configurationService;

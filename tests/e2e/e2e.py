@@ -28,6 +28,12 @@ if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
     os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
 results = []
 
+# Keep the display on while a check runs: with the screen in power saving Windows draws nothing, so screenshots come
+# back blank and on-screen checks see nothing (2026-12-06). Released when this process ends.
+if sys.platform == 'win32':
+    import ctypes
+    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000002 | 0x00000001)  # continuous, display, system
+
 
 def ps(script, *args, timeout=90):
     r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
@@ -357,6 +363,7 @@ if __name__ == '__main__':
             'colours': ('colours_v20',),
             'c78': ('c78_v20',),
             'c6': ('c6_v20',),
+            'c12': ('notices_c12',),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

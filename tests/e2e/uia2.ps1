@@ -67,6 +67,12 @@ switch ($Action) {
     }
     "NOT SEEN '$Value'"; exit 1
   }
+  'invokename' {
+    # Press the button named $Value without focusing it, so the window in front stays in front.
+    $b = All $root $CT::Button | Where-Object { $_.Current.Name -eq $Value -and -not $_.Current.IsOffscreen } | Select-Object -First 1
+    if (-not $b) { "NOT FOUND button '$Value'"; exit 1 }
+    (Pat $b ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "invoked '$Value' (not focused)"
+  }
   'btnname' {
     $bs = @(All $root $CT::Button | Where-Object { $_.Current.Name -eq $Value })
     # Prefer buttons that are on screen (a collapsed template, e.g. a finished transfer's conflict choices, can still be listed)

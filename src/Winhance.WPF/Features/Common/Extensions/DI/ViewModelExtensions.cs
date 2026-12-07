@@ -96,6 +96,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
         {
             services.AddSingleton<AgentStatusBarViewModel>();
             services.AddSingleton(_ => new ErrorNoticeViewModel(Winhance.Infrastructure.Features.Common.Services.ErrorReporter.Shared));
+            services.AddSingleton(sp => new NoticeBarViewModel(sp.GetRequiredService<Winhance.Core.Features.Common.Interfaces.INoticeService>()));
             services.AddSingleton(sp => new BackgroundStatusViewModel(
                 sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>()
                 ?? new Winhance.Infrastructure.Features.FileManager.Services.BackgroundWork()));
