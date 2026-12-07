@@ -80,6 +80,9 @@ public sealed class DeletedFilesTests
         var file = scan.Files[0];
         var ok = DeletedFileService.ParseRecovery(file, """{"ok":true,"path":"E:\\r\\a.txt","bytes":10,"verdict":"partial","reusedClusters":0,"blankClusters":1}""");
         ok.Should().Be(new DeletedFileRecovery(true, "E:\\r\\a.txt", 10, DeletedFileVerdict.Partial, 0, 1, null));
+        ok.DriveLocked.Should().BeFalse("an engine that does not say is treated as a drive in use");
+        DeletedFileService.ParseRecovery(file, """{"ok":true,"path":"E:\\r\\a.txt","bytes":10,"verdict":"recoverable","reusedClusters":0,"blankClusters":0,"driveLocked":true}""")
+            .DriveLocked.Should().BeTrue();
         DeletedFileService.ParseRecovery(file, """{"ok":false,"error":"record was reused"}""").Error.Should().Be("record was reused");
     }
 
@@ -190,11 +193,11 @@ public sealed class DeletedFilesTests
         service.Verify(s => s.RecoverAsync(It.IsAny<string>(), It.IsAny<DeletedFile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 
         service.Setup(s => s.RecoverAsync("D:\\", kept, "E:\\Rescue", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new DeletedFileRecovery(true, "E:\\Rescue\\kept.docx", 100, DeletedFileVerdict.Recoverable, 0, 0, null));
+            .ReturnsAsync(new DeletedFileRecovery(true, "E:\\Rescue\\kept.docx", 100, DeletedFileVerdict.Recoverable, 0, 0, null) { DriveLocked = true });
         vm.ChooseRecoveryFolder = () => "E:\\Rescue";
         await vm.RecoverDeletedCommand.ExecuteAsync(null);
         service.Verify(s => s.RecoverAsync("D:\\", erased, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        vm.StatusMessage.Should().Be("Recovered 1 of 2 file(s) to E:\\Rescue; 1 could not be recovered.");
+        vm.StatusMessage.Should().Be("Recovered 1 of 2 file(s) to E:\\Rescue; the drive was locked during the copy, so nothing else changed it; 1 could not be recovered.");
         vm.DeletedItems[0].RecoveredTo.Should().Be("E:\\Rescue\\kept.docx");
         vm.OpenRecoveryFolderCommand.CanExecute(null).Should().BeTrue();
     }
@@ -227,7 +230,7 @@ public sealed class DeletedFilesTests
             .ReturnsAsync(new DeletedFileRecovery(true, "E:\\R\\half.mp4", 100, DeletedFileVerdict.Partial, 1, 0, null));
         vm.ChooseRecoveryFolder = () => "E:\\R";
         await vm.RecoverDeletedCommand.ExecuteAsync(null);
-        vm.StatusMessage.Should().Be("Recovered 1 of 1 file(s) to E:\\R; 1 may be damaged (parts were reused or erased).");
+        vm.StatusMessage.Should().Be("Recovered 1 of 1 file(s) to E:\\R; 1 may be damaged (parts were reused or erased); 1 copied while the drive was in use: check them, as space freed during the copy could hold other data.");
     }
 
     [Fact]

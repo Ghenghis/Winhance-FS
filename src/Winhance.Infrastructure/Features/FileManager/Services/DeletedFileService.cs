@@ -237,7 +237,10 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             ParseVerdict(r.GetProperty("verdict").GetString()),
             r.GetProperty("reusedClusters").GetInt64(),
             r.GetProperty("blankClusters").GetInt64(),
-            null);
+            null)
+        {
+            DriveLocked = r.TryGetProperty("driveLocked", out var locked) && locked.GetBoolean(),
+        };
     }
 
     internal static DeletedFileVerdict ParseVerdict(string? text) => text switch

@@ -30,6 +30,8 @@ namespace Winhance.WPF.Features.Common.ViewModels
         [ObservableProperty]
         private string _selectedTheme;
 
+        private readonly Winhance.WPF.Features.Common.Resources.Theme.IThemeManager? _themeManager;
+
         /// <summary>Gets one switch per kind of notice (plan C12).</summary>
         public System.Collections.Generic.IReadOnlyList<NoticeSettingRow> NoticeSettings { get; }
 
@@ -43,8 +45,10 @@ namespace Winhance.WPF.Features.Common.ViewModels
             IConfigurationService configurationService,
             IUserPreferencesService preferencesService,
             IDialogService dialogService,
-            INoticeService? notices = null)
+            INoticeService? notices = null,
+            Winhance.WPF.Features.Common.Resources.Theme.IThemeManager? themeManager = null)
         {
+            _themeManager = themeManager;
             NoticeSettings = notices == null
                 ? System.Array.Empty<NoticeSettingRow>()
                 : notices.Kinds.Select(k => new NoticeSettingRow(notices, k)).ToList();
@@ -71,7 +75,7 @@ namespace Winhance.WPF.Features.Common.ViewModels
             _selectedLanguage = currentLang ?? "en";
 
             // Initialize theme selection
-            _selectedTheme = _windowManagementService.IsDarkTheme ? "Dark" : "Light";
+            _selectedTheme = themeManager?.FollowsWindows == true ? "Windows" : _windowManagementService.IsDarkTheme ? "Dark" : "Light";
 
             ImportConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ImportConfigurationAsync());
             ExportConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ExportConfigurationAsync());
@@ -89,6 +93,7 @@ namespace Winhance.WPF.Features.Common.ViewModels
             {
                 Themes = new ObservableCollection<ComboBoxOption>
                 {
+                    new ComboBoxOption { DisplayText = _localizationService.GetString("Theme_FollowWindows"), Value = "Windows" },
                     new ComboBoxOption { DisplayText = _localizationService.GetString("Theme_Dark"), Value = "Dark" },
                     new ComboBoxOption { DisplayText = _localizationService.GetString("Theme_Light"), Value = "Light" }
                 };
@@ -101,6 +106,8 @@ namespace Winhance.WPF.Features.Common.ViewModels
                         theme.DisplayText = _localizationService.GetString("Theme_Dark");
                     else if (theme.Value?.ToString() == "Light")
                         theme.DisplayText = _localizationService.GetString("Theme_Light");
+                    else if (theme.Value?.ToString() == "Windows")
+                        theme.DisplayText = _localizationService.GetString("Theme_FollowWindows");
                 }
             }
         }
@@ -108,6 +115,13 @@ namespace Winhance.WPF.Features.Common.ViewModels
         partial void OnSelectedThemeChanged(string value)
         {
             if (string.IsNullOrEmpty(value)) return;
+
+            // Plan C10: Dark (black), Light (white), or the Windows setting, followed live.
+            if (value == "Windows")
+            {
+                _themeManager?.FollowWindows();
+                return;
+            }
 
             bool isDark = value == "Dark";
             if (_windowManagementService.IsDarkTheme != isDark)

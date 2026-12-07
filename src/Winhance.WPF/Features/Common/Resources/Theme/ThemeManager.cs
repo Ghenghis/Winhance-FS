@@ -109,6 +109,53 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
 
             LoadThemePreference();
             ApplyTheme();
+
+            // Plan C10: follow Windows while the user has not picked a theme here, and pick up a new accent colour.
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnWindowsPreferenceChanged;
+        }
+
+        private void OnWindowsPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+        {
+            if (e.Category is not (Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color or Microsoft.Win32.UserPreferenceCategory.VisualStyle))
+            {
+                return;
+            }
+
+            Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                try
+                {
+                    if (!Settings.Default.ThemeSetByUser && ForcedTheme == null)
+                    {
+                        IsDarkTheme = _windowsThemeQueryService.IsDarkModeEnabled();
+                    }
+
+                    ApplyTheme();
+                }
+                catch (Exception ex)
+                {
+                    _logService?.LogWarning($"Failed to follow the Windows theme: {ex.Message}");
+                }
+            });
+        }
+
+        /// <inheritdoc />
+        public bool FollowsWindows => !Settings.Default.ThemeSetByUser && ForcedTheme == null;
+
+        /// <inheritdoc />
+        public void FollowWindows()
+        {
+            try
+            {
+                Settings.Default.ThemeSetByUser = false;
+                Settings.Default.Save();
+                IsDarkTheme = _windowsThemeQueryService.IsDarkModeEnabled();
+                ApplyTheme();
+            }
+            catch (Exception ex)
+            {
+                _logService?.LogWarning($"Failed to follow the Windows theme: {ex.Message}");
+            }
         }
 
         public void ToggleTheme()
@@ -124,9 +171,16 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             {
                 var themeColors = IsDarkTheme ? DarkThemeColors : LightThemeColors;
 
+                // Plan C10: the light theme takes the Windows accent colour (darkened if needed so white text on it
+                // stays readable); the dark theme keeps Winhance's yellow.
+                var accent = IsDarkTheme
+                    ? themeColors["AccentColor"]
+                    : Winhance.WPF.Features.Common.Utilities.WindowsLook.Readable(
+                        Winhance.WPF.Features.Common.Utilities.WindowsLook.AccentColor() ?? themeColors["AccentColor"]);
+
                 var brushes = new List<(string key, SolidColorBrush brush)>
                 {
-                    ("WindowBackground", new SolidColorBrush(themeColors["BackgroundColor"])),
+                    ("WindowBackground", new SolidColorBrush(Winhance.WPF.Features.Common.Utilities.WindowsLook.Background(themeColors["BackgroundColor"]))),
                     ("PrimaryTextColor", new SolidColorBrush(themeColors["PrimaryTextColor"])),
                     ("SecondaryTextColor", new SolidColorBrush(themeColors["SecondaryTextColor"])),
                     ("TertiaryTextColor", new SolidColorBrush(themeColors["TertiaryTextColor"])),
@@ -139,8 +193,8 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     ("SettingsItemBackground", new SolidColorBrush(themeColors["SettingsItemBackgroundColor"])),
                     ("NavigationButtonBackground", new SolidColorBrush(themeColors["NavigationButtonBackgroundColor"])),
                     ("NavigationButtonForeground", new SolidColorBrush(themeColors["NavigationButtonForegroundColor"])),
-                    ("ButtonBorderBrush", new SolidColorBrush(themeColors["AccentColor"])),
-                    ("ButtonHoverBackground", new SolidColorBrush(themeColors["AccentColor"])),
+                    ("ButtonBorderBrush", new SolidColorBrush(accent)),
+                    ("ButtonHoverBackground", new SolidColorBrush(accent)),
                     ("ButtonHoverTextColor", new SolidColorBrush(themeColors["ButtonHoverTextColor"])),
                     ("PrimaryButtonForeground", new SolidColorBrush(themeColors["PrimaryButtonForegroundColor"])),
                     ("ButtonDisabledForeground", new SolidColorBrush(themeColors["ButtonDisabledForegroundColor"])),
@@ -156,7 +210,7 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     ("ToggleKnobBrush", new SolidColorBrush(themeColors["ToggleKnobColor"])),
                     ("ToggleKnobCheckedBrush", new SolidColorBrush(themeColors["ToggleKnobCheckedColor"])),
                     ("SliderTrackBackground", new SolidColorBrush(themeColors["SliderTrackColor"])),
-                    ("SliderAccentColor", new SolidColorBrush(IsDarkTheme ? themeColors["AccentColor"] : Color.FromRgb(240, 240, 240))),
+                    ("SliderAccentColor", new SolidColorBrush(IsDarkTheme ? accent : Color.FromRgb(240, 240, 240))),
                     ("TickBarForeground", new SolidColorBrush(themeColors["PrimaryTextColor"])),
                     ("ScrollBarThumbBrush", new SolidColorBrush(themeColors["ScrollBarThumbColor"])),
                     ("ScrollBarThumbHoverBrush", new SolidColorBrush(themeColors["ScrollBarThumbHoverColor"])),
@@ -164,11 +218,15 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
 
                     // 2.0: keys the File Manager views use that the theme did not define (they fell back to nothing:
                     // no card shading, no accent on icons, no list selection colour).
-                    ("AccentBrush", new SolidColorBrush(themeColors["AccentColor"])),
+                    ("AccentBrush", new SolidColorBrush(accent)),
+                    // Plan C1: red for actions that delete, readable at 4.5:1 on each theme's background; white text on
+                    // the filled (hover) red reads at 5:1.
+                    ("DangerBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0xFF, 0x6B, 0x66) : Color.FromRgb(0xC4, 0x2B, 0x1C))),
+                    ("DangerFillBrush", new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C))),
                     ("CardBackground", new SolidColorBrush(themeColors["CardBackgroundColor"])),
                     ("BorderBrush", new SolidColorBrush(themeColors["SubtleBorderColor"])),
-                    ("AccentColorLight", new SolidColorBrush(WithAlpha(themeColors["AccentColor"], 0x33))),
-                    ("PrimaryHueLightBrush", new SolidColorBrush(WithAlpha(themeColors["AccentColor"], 0x2E))),
+                    ("AccentColorLight", new SolidColorBrush(WithAlpha(accent, 0x1A))), // plan C1: light enough that grey text on a selected row reads at 4.5:1
+                    ("PrimaryHueLightBrush", new SolidColorBrush(WithAlpha(accent, 0x1A))),
                 };
 
                 foreach (var (key, brush) in brushes)
@@ -218,11 +276,18 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             }
         }
 
+        /// <summary>Checks only: WINHANCE_THEME=light or dark starts the app in that theme (plan C1 contrast sweep).</summary>
+        private static string? ForcedTheme => Environment.GetEnvironmentVariable("WINHANCE_THEME") is "light" or "dark" ? Environment.GetEnvironmentVariable("WINHANCE_THEME") : null;
+
         public void LoadThemePreference()
         {
             try
             {
-                if (!Settings.Default.ThemeSetByUser)
+                if (ForcedTheme is { } forced)
+                {
+                    IsDarkTheme = forced == "dark";
+                }
+                else if (!Settings.Default.ThemeSetByUser)
                 {
                     IsDarkTheme = _windowsThemeQueryService.IsDarkModeEnabled();
                 }
@@ -240,6 +305,7 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
 
         public void Dispose()
         {
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnWindowsPreferenceChanged;
         }
 
         public void ResetThemePreference()

@@ -1,4 +1,5 @@
-<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.DualPaneBrowserView"
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.DualPaneBrowserView"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:common="clr-namespace:Winhance.WPF.Features.Common.Controls"
@@ -16,7 +17,7 @@
       <StackPanel Width="84">
         <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
         <Border Height="7" Margin="0,3,0,0" CornerRadius="3.5" Background="#33808080" ClipToBounds="True">
-          <ItemsControl ItemsSource="{Binding Bar}" Focusable="False" AutomationProperties.Name="{Binding Name, StringFormat='Space on {0} by kind of file'}">
+          <ItemsControl ItemsSource="{Binding Bar}" Focusable="False" AutomationProperties.Name="{loc:LocFormat FM_DualPaneBrowser_SpaceOn0ByKindOf, Path=Name}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <controls:ProportionPanel />
@@ -86,7 +87,7 @@
       <Setter Property="ItemContainerStyle">
         <Setter.Value>
           <Style TargetType="ListBoxItem">
-            <Setter Property="AutomationProperties.Name" Value="{Binding Title, StringFormat='Tab {0}'}" />
+            <Setter Property="AutomationProperties.Name" Value="{loc:LocFormat FM_DualPaneBrowser_Tab0, Path=Title}" />
             <Setter Property="ToolTip" Value="{Binding Path}" />
             <Setter Property="Template">
               <Setter.Value>
@@ -98,7 +99,7 @@
                     <StackPanel Orientation="Horizontal">
                       <iconPacks:PackIconMaterial Kind="Folder" Width="12" Height="12" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
                       <TextBlock Text="{Binding Title}" Margin="5,0,4,0" MaxWidth="150" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-                      <Button Width="18" Height="18" Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="Close tab (Ctrl+W, or middle-click the tab)" AutomationProperties.Name="Close tab">
+                      <Button Width="18" Height="18" Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_CloseTabCtrlWOrMiddle}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_CloseTab}">
                         <iconPacks:PackIconMaterial Kind="Close" Width="8" Height="8" />
                       </Button>
                     </StackPanel>
@@ -120,10 +121,10 @@
     <!-- Path bar: each folder opens on click; the arrow after it lists its subfolders. -->
     <DataTemplate x:Key="CrumbTemplate">
       <StackPanel Orientation="Horizontal">
-        <Button Height="24" Command="{Binding DataContext.NavigateCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Name, StringFormat='Open {0}'}">
+        <Button Height="24" Command="{Binding DataContext.NavigateCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Path}" AutomationProperties.Name="{loc:LocFormat FM_DualPaneBrowser_Open0, Path=Name}">
           <TextBlock Text="{Binding Name}" Margin="5,0" FontSize="13" VerticalAlignment="Center" />
         </Button>
-        <Button Width="16" Height="24" Click="CrumbChevron_Click" Tag="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Name, StringFormat='Folders in {0}'}" AutomationProperties.Name="{Binding Name, StringFormat='Folders in {0}'}">
+        <Button Width="16" Height="24" Click="CrumbChevron_Click" Tag="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:LocFormat FM_DualPaneBrowser_FoldersIn0, Path=Name}" AutomationProperties.Name="{loc:LocFormat FM_DualPaneBrowser_FoldersIn0, Path=Name}">
           <TextBlock Text="&#x203A;" FontSize="14" Foreground="{DynamicResource SubTextColor}" />
         </Button>
       </StackPanel>
@@ -177,10 +178,10 @@
 
         <!-- Left Pane Tabs -->
         <DockPanel Grid.Row="0" Margin="6,4,6,0">
-          <Button DockPanel.Dock="Right" Width="26" Height="24" Margin="4,0,0,2" VerticalAlignment="Bottom" Command="{Binding NewTabCommand}" CommandParameter="Left" Style="{DynamicResource IconButtonStyle}" ToolTip="New tab (Ctrl+T)" AutomationProperties.Name="New tab">
+          <Button DockPanel.Dock="Right" Width="26" Height="24" Margin="4,0,0,2" VerticalAlignment="Bottom" Command="{Binding NewTabCommand}" CommandParameter="Left" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_NewTabCtrlT}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_NewTab}">
             <iconPacks:PackIconMaterial Kind="Plus" Width="12" Height="12" />
           </Button>
-          <ListBox ItemsSource="{Binding LeftTabs}" SelectedItem="{Binding SelectedLeftTab}" Style="{StaticResource PaneTabStrip}" AutomationProperties.Name="Left pane tabs" />
+          <ListBox ItemsSource="{Binding LeftTabs}" SelectedItem="{Binding SelectedLeftTab}" Style="{StaticResource PaneTabStrip}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_LeftPaneTabs}" />
         </DockPanel>
 
         <!-- Left Pane Toolbar -->
@@ -194,22 +195,22 @@
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Button Grid.Column="0" Width="32" Height="32" Command="{Binding GoBackLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Back" AutomationProperties.Name="Go Back">
+            <Button Grid.Column="0" Width="32" Height="32" Command="{Binding GoBackLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_GoBack}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_GoBack}">
               <iconPacks:PackIconMaterial Kind="ArrowLeft" Width="16" Height="16" />
             </Button>
-            <Button Grid.Column="1" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding GoForwardLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Forward (Alt+Right)" AutomationProperties.Name="Go Forward">
+            <Button Grid.Column="1" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding GoForwardLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_GoForwardAltRight}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_GoForward}">
               <iconPacks:PackIconMaterial Kind="ArrowRight" Width="16" Height="16" />
             </Button>
-            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding NavigateUpLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Up" AutomationProperties.Name="Go Up">
+            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding NavigateUpLeftCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_GoUp}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_GoUp}">
               <iconPacks:PackIconMaterial Kind="ArrowUp" Width="16" Height="16" />
             </Button>
-            <Button Grid.Column="3" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding LoadLeftPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Refresh" AutomationProperties.Name="Refresh">
+            <Button Grid.Column="3" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding LoadLeftPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_Refresh}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Refresh}">
               <iconPacks:PackIconMaterial Kind="Refresh" Width="16" Height="16" />
             </Button>
 
             <!-- Path: the clickable path bar covers the path box until the box has the keyboard focus. -->
             <Grid Grid.Column="4" Margin="8,0,0,0">
-              <TextBox x:Name="LeftPathBox" Text="{Binding LeftPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter (Ctrl+L)" AutomationProperties.Name="Left pane path" KeyDown="PathBox_KeyDown">
+              <TextBox x:Name="LeftPathBox" Text="{Binding LeftPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="{loc:Localize FM_DualPaneBrowser_TypeAPathAndPressEnter}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_LeftPanePath}" KeyDown="PathBox_KeyDown">
                 <TextBox.InputBindings>
                   <KeyBinding Key="Enter" Command="{Binding LoadLeftPaneCommand}" />
                 </TextBox.InputBindings>
@@ -239,7 +240,7 @@
                     </Style.Triggers>
                   </Style>
                 </Border.Style>
-                <ItemsControl ItemsSource="{Binding LeftCrumbs}" AutomationProperties.Name="Left pane folders in the path" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
+                <ItemsControl ItemsSource="{Binding LeftCrumbs}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_LeftPaneFoldersInThePath}" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                       <StackPanel Orientation="Horizontal" />
@@ -253,7 +254,7 @@
 
         <!-- Drive Selector -->
         <Border Grid.Row="2" Background="{DynamicResource CardBackground}" Padding="8,4">
-          <ItemsControl ItemsSource="{Binding Drives}" AutomationProperties.Name="Drives">
+          <ItemsControl ItemsSource="{Binding Drives}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Drives}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <WrapPanel Orientation="Horizontal" />
@@ -261,14 +262,14 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Content="{Binding}" ContentTemplate="{StaticResource DriveBarTemplate}" Height="34" Padding="6,3" Margin="0,0,4,0" Command="{Binding DataContext.NavigateLeftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Name}" Style="{StaticResource DriveBarButton}" ToolTip="{Binding BarTip}" AutomationProperties.Name="{Binding Name, StringFormat='Drive {0}'}" />
+                <Button Content="{Binding}" ContentTemplate="{StaticResource DriveBarTemplate}" Height="34" Padding="6,3" Margin="0,0,4,0" Command="{Binding DataContext.NavigateLeftCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Name}" Style="{StaticResource DriveBarButton}" ToolTip="{Binding BarTip}" AutomationProperties.Name="{loc:LocFormat FM_DualPaneBrowser_Drive0, Path=Name}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </Border>
 
         <!-- File List -->
-        <ListView x:Name="LeftPaneList" Grid.Row="3" ItemsSource="{Binding LeftPaneItems}" SelectedItem="{Binding SelectedLeftItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Left pane files">
+        <ListView x:Name="LeftPaneList" Grid.Row="3" Foreground="{DynamicResource PrimaryTextColor}" ItemsSource="{Binding LeftPaneItems}" SelectedItem="{Binding SelectedLeftItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_LeftPaneFiles}">
           <ListView.InputBindings>
               <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedLeftItem}" />
               <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedLeftItem}" />
@@ -292,31 +293,31 @@
           </ListView.InputBindings>
             <ListView.ContextMenu>
               <ContextMenu>
-                <MenuItem Header="Open" InputGestureText="Enter" Command="{Binding PlacementTarget.DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Open in new tab" Command="{Binding PlacementTarget.DataContext.OpenInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="What changed here" Command="{Binding PlacementTarget.DataContext.ShowChangesHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="Recent changes in this folder (Activity)" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Open}" InputGestureText="Enter" Command="{Binding PlacementTarget.DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_OpenInNewTab}" Command="{Binding PlacementTarget.DataContext.OpenInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_WhatChangedHere}" Command="{Binding PlacementTarget.DataContext.ShowChangesHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedLeftItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{loc:Localize FM_DualPaneBrowser_RecentChangesInThisFolderActivity}" />
                 <Separator />
-                <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Command="{Binding PlacementTarget.DataContext.UndoLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{Binding PlacementTarget.DataContext.UndoToolTip, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Undo}" InputGestureText="Ctrl+Z" Command="{Binding PlacementTarget.DataContext.UndoLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{Binding PlacementTarget.DataContext.UndoToolTip, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
-                <MenuItem Header="Cut" InputGestureText="Ctrl+X" Command="{Binding PlacementTarget.DataContext.CutToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Copy" InputGestureText="Ctrl+C" Command="{Binding PlacementTarget.DataContext.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Paste" InputGestureText="Ctrl+V" Command="{Binding PlacementTarget.DataContext.PasteFromClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Cut}" InputGestureText="Ctrl+X" Command="{Binding PlacementTarget.DataContext.CutToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Copy}" InputGestureText="Ctrl+C" Command="{Binding PlacementTarget.DataContext.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Paste}" InputGestureText="Ctrl+V" Command="{Binding PlacementTarget.DataContext.PasteFromClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
-                <MenuItem Header="Rename" InputGestureText="F2" Click="Rename_Click" />
-                <MenuItem Header="Delete" InputGestureText="Del" Command="{Binding PlacementTarget.DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Rename}" InputGestureText="F2" Click="Rename_Click" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Delete}" InputGestureText="Del" Command="{Binding PlacementTarget.DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
-                <MenuItem Header="Copy to right pane" InputGestureText="F5" Command="{Binding PlacementTarget.DataContext.CopyToOtherPaneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Move to right pane" InputGestureText="F6" Command="{Binding PlacementTarget.DataContext.MoveToOtherPaneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_CopyToRightPane}" InputGestureText="F5" Command="{Binding PlacementTarget.DataContext.CopyToOtherPaneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_MoveToRightPane}" InputGestureText="F6" Command="{Binding PlacementTarget.DataContext.MoveToOtherPaneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
-                <MenuItem Header="New folder" InputGestureText="Ctrl+Shift+N" Command="{Binding PlacementTarget.DataContext.NewFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Refresh" InputGestureText="Ctrl+R" Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Add folder to Quick Access / remove" InputGestureText="Ctrl+D" Command="{Binding PlacementTarget.DataContext.ToggleFavoriteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Open in Explorer" Command="{Binding PlacementTarget.DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Copy path" InputGestureText="Ctrl+Shift+C" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Copy as quoted path" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="Quoted" />
-                <MenuItem Header="Open terminal here" Command="{Binding PlacementTarget.DataContext.OpenTerminalHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Open in VS Code" Command="{Binding PlacementTarget.DataContext.OpenInVsCodeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Properties" InputGestureText="Alt+Enter" Command="{Binding PlacementTarget.DataContext.ShowPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_NewFolder}" InputGestureText="Ctrl+Shift+N" Command="{Binding PlacementTarget.DataContext.NewFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Refresh}" InputGestureText="Ctrl+R" Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_AddFolderToQuickAccessRemove}" InputGestureText="Ctrl+D" Command="{Binding PlacementTarget.DataContext.ToggleFavoriteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_OpenInExplorer}" Command="{Binding PlacementTarget.DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_CopyPath}" InputGestureText="Ctrl+Shift+C" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_CopyAsQuotedPath}" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="Quoted" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_OpenTerminalHere}" Command="{Binding PlacementTarget.DataContext.OpenTerminalHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_OpenInVSCode}" Command="{Binding PlacementTarget.DataContext.OpenInVsCodeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Properties}" InputGestureText="Alt+Enter" Command="{Binding PlacementTarget.DataContext.ShowPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
               </ContextMenu>
             </ListView.ContextMenu>
           <ListView.View>
@@ -330,7 +331,7 @@
               </GridViewColumn>
               <GridViewColumn Width="320">
                 <GridViewColumn.Header>
-                  <GridViewColumnHeader Content="{Binding DataContext.NameHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Name" ToolTip="Sort by name" />
+                  <GridViewColumnHeader Content="{Binding DataContext.NameHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Name" ToolTip="{loc:Localize FM_DualPaneBrowser_SortByName}" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
@@ -350,12 +351,12 @@
               </GridViewColumn>
               <GridViewColumn Width="80" DisplayMemberBinding="{Binding SizeDisplay}">
                 <GridViewColumn.Header>
-                  <GridViewColumnHeader Content="{Binding DataContext.SizeHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Size" ToolTip="Sort by size (folder sizes come from the search index)" />
+                  <GridViewColumnHeader Content="{Binding DataContext.SizeHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Size" ToolTip="{loc:Localize FM_DualPaneBrowser_SortBySizeFolderSizesCome}" />
                 </GridViewColumn.Header>
               </GridViewColumn>
               <GridViewColumn Width="130" DisplayMemberBinding="{Binding DateModified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}">
                 <GridViewColumn.Header>
-                  <GridViewColumnHeader Content="{Binding DataContext.DateHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Date" ToolTip="Sort by date modified" />
+                  <GridViewColumnHeader Content="{Binding DataContext.DateHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Date" ToolTip="{loc:Localize FM_DualPaneBrowser_SortByDateModified}" />
                 </GridViewColumn.Header>
               </GridViewColumn>
             </GridView>
@@ -390,10 +391,10 @@
 
         <!-- Right Pane Tabs -->
         <DockPanel Grid.Row="0" Margin="6,4,6,0">
-          <Button DockPanel.Dock="Right" Width="26" Height="24" Margin="4,0,0,2" VerticalAlignment="Bottom" Command="{Binding NewTabCommand}" CommandParameter="Right" Style="{DynamicResource IconButtonStyle}" ToolTip="New tab (Ctrl+T)" AutomationProperties.Name="New tab">
+          <Button DockPanel.Dock="Right" Width="26" Height="24" Margin="4,0,0,2" VerticalAlignment="Bottom" Command="{Binding NewTabCommand}" CommandParameter="Right" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_NewTabCtrlT}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_NewTab}">
             <iconPacks:PackIconMaterial Kind="Plus" Width="12" Height="12" />
           </Button>
-          <ListBox ItemsSource="{Binding RightTabs}" SelectedItem="{Binding SelectedRightTab}" Style="{StaticResource PaneTabStrip}" AutomationProperties.Name="Right pane tabs" />
+          <ListBox ItemsSource="{Binding RightTabs}" SelectedItem="{Binding SelectedRightTab}" Style="{StaticResource PaneTabStrip}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_RightPaneTabs}" />
         </DockPanel>
 
         <!-- Right Pane Toolbar -->
@@ -407,22 +408,22 @@
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Button Grid.Column="0" Width="32" Height="32" Command="{Binding GoBackRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Back" AutomationProperties.Name="Go Back">
+            <Button Grid.Column="0" Width="32" Height="32" Command="{Binding GoBackRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_GoBack}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_GoBack}">
               <iconPacks:PackIconMaterial Kind="ArrowLeft" Width="16" Height="16" />
             </Button>
-            <Button Grid.Column="1" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding GoForwardRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Forward (Alt+Right)" AutomationProperties.Name="Go Forward">
+            <Button Grid.Column="1" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding GoForwardRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_GoForwardAltRight}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_GoForward}">
               <iconPacks:PackIconMaterial Kind="ArrowRight" Width="16" Height="16" />
             </Button>
-            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding NavigateUpRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Go Up" AutomationProperties.Name="Go Up">
+            <Button Grid.Column="2" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding NavigateUpRightCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_GoUp}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_GoUp}">
               <iconPacks:PackIconMaterial Kind="ArrowUp" Width="16" Height="16" />
             </Button>
-            <Button Grid.Column="3" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding LoadRightPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Refresh" AutomationProperties.Name="Refresh">
+            <Button Grid.Column="3" Width="32" Height="32" Margin="4,0,0,0" Command="{Binding LoadRightPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_Refresh}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Refresh}">
               <iconPacks:PackIconMaterial Kind="Refresh" Width="16" Height="16" />
             </Button>
 
             <!-- Path: the clickable path bar covers the path box until the box has the keyboard focus. -->
             <Grid Grid.Column="4" Margin="8,0,0,0">
-              <TextBox x:Name="RightPathBox" Text="{Binding RightPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="Type a path and press Enter (Ctrl+L)" AutomationProperties.Name="Right pane path" KeyDown="PathBox_KeyDown">
+              <TextBox x:Name="RightPathBox" Text="{Binding RightPanePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" FontSize="13" Background="{DynamicResource CardBackground}" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" ToolTip="{loc:Localize FM_DualPaneBrowser_TypeAPathAndPressEnter}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_RightPanePath}" KeyDown="PathBox_KeyDown">
                 <TextBox.InputBindings>
                   <KeyBinding Key="Enter" Command="{Binding LoadRightPaneCommand}" />
                 </TextBox.InputBindings>
@@ -452,7 +453,7 @@
                     </Style.Triggers>
                   </Style>
                 </Border.Style>
-                <ItemsControl ItemsSource="{Binding RightCrumbs}" AutomationProperties.Name="Right pane folders in the path" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
+                <ItemsControl ItemsSource="{Binding RightCrumbs}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_RightPaneFoldersInThePath}" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                       <StackPanel Orientation="Horizontal" />
@@ -466,7 +467,7 @@
 
         <!-- Drive Selector -->
         <Border Grid.Row="2" Background="{DynamicResource CardBackground}" Padding="8,4">
-          <ItemsControl ItemsSource="{Binding Drives}" AutomationProperties.Name="Drives">
+          <ItemsControl ItemsSource="{Binding Drives}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Drives}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <WrapPanel Orientation="Horizontal" />
@@ -474,14 +475,14 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Content="{Binding}" ContentTemplate="{StaticResource DriveBarTemplate}" Height="34" Padding="6,3" Margin="0,0,4,0" Command="{Binding DataContext.NavigateRightCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Name}" Style="{StaticResource DriveBarButton}" ToolTip="{Binding BarTip}" AutomationProperties.Name="{Binding Name, StringFormat='Drive {0}'}" />
+                <Button Content="{Binding}" ContentTemplate="{StaticResource DriveBarTemplate}" Height="34" Padding="6,3" Margin="0,0,4,0" Command="{Binding DataContext.NavigateRightCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Name}" Style="{StaticResource DriveBarButton}" ToolTip="{Binding BarTip}" AutomationProperties.Name="{loc:LocFormat FM_DualPaneBrowser_Drive0, Path=Name}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </Border>
 
         <!-- File List -->
-        <ListView x:Name="RightPaneList" Grid.Row="3" ItemsSource="{Binding RightPaneItems}" SelectedItem="{Binding SelectedRightItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Right pane files">
+        <ListView x:Name="RightPaneList" Grid.Row="3" Foreground="{DynamicResource PrimaryTextColor}" ItemsSource="{Binding RightPaneItems}" SelectedItem="{Binding SelectedRightItem}" GotKeyboardFocus="Pane_GotKeyboardFocus" PreviewMouseDown="Pane_PreviewMouseDown" SelectionChanged="Pane_SelectionChanged" KeyDown="Pane_KeyDown" Background="Transparent" BorderThickness="0" SelectionMode="Extended" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_RightPaneFiles}">
           <ListView.InputBindings>
               <MouseBinding MouseAction="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedRightItem}" />
               <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedRightItem}" />
@@ -505,31 +506,31 @@
           </ListView.InputBindings>
             <ListView.ContextMenu>
               <ContextMenu>
-                <MenuItem Header="Open" InputGestureText="Enter" Command="{Binding PlacementTarget.DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Open in new tab" Command="{Binding PlacementTarget.DataContext.OpenInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="What changed here" Command="{Binding PlacementTarget.DataContext.ShowChangesHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="Recent changes in this folder (Activity)" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Open}" InputGestureText="Enter" Command="{Binding PlacementTarget.DataContext.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_OpenInNewTab}" Command="{Binding PlacementTarget.DataContext.OpenInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_WhatChangedHere}" Command="{Binding PlacementTarget.DataContext.ShowChangesHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.DataContext.SelectedRightItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{loc:Localize FM_DualPaneBrowser_RecentChangesInThisFolderActivity}" />
                 <Separator />
-                <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Command="{Binding PlacementTarget.DataContext.UndoLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{Binding PlacementTarget.DataContext.UndoToolTip, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Undo}" InputGestureText="Ctrl+Z" Command="{Binding PlacementTarget.DataContext.UndoLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" ToolTip="{Binding PlacementTarget.DataContext.UndoToolTip, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
-                <MenuItem Header="Cut" InputGestureText="Ctrl+X" Command="{Binding PlacementTarget.DataContext.CutToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Copy" InputGestureText="Ctrl+C" Command="{Binding PlacementTarget.DataContext.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Paste" InputGestureText="Ctrl+V" Command="{Binding PlacementTarget.DataContext.PasteFromClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Cut}" InputGestureText="Ctrl+X" Command="{Binding PlacementTarget.DataContext.CutToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Copy}" InputGestureText="Ctrl+C" Command="{Binding PlacementTarget.DataContext.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Paste}" InputGestureText="Ctrl+V" Command="{Binding PlacementTarget.DataContext.PasteFromClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
-                <MenuItem Header="Rename" InputGestureText="F2" Click="Rename_Click" />
-                <MenuItem Header="Delete" InputGestureText="Del" Command="{Binding PlacementTarget.DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Rename}" InputGestureText="F2" Click="Rename_Click" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Delete}" InputGestureText="Del" Command="{Binding PlacementTarget.DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
-                <MenuItem Header="Copy to left pane" InputGestureText="F5" Command="{Binding PlacementTarget.DataContext.CopyToOtherPaneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Move to left pane" InputGestureText="F6" Command="{Binding PlacementTarget.DataContext.MoveToOtherPaneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_CopyToLeftPane}" InputGestureText="F5" Command="{Binding PlacementTarget.DataContext.CopyToOtherPaneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_MoveToLeftPane}" InputGestureText="F6" Command="{Binding PlacementTarget.DataContext.MoveToOtherPaneCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
-                <MenuItem Header="New folder" InputGestureText="Ctrl+Shift+N" Command="{Binding PlacementTarget.DataContext.NewFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Refresh" InputGestureText="Ctrl+R" Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Add folder to Quick Access / remove" InputGestureText="Ctrl+D" Command="{Binding PlacementTarget.DataContext.ToggleFavoriteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Open in Explorer" Command="{Binding PlacementTarget.DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Copy path" InputGestureText="Ctrl+Shift+C" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Copy as quoted path" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="Quoted" />
-                <MenuItem Header="Open terminal here" Command="{Binding PlacementTarget.DataContext.OpenTerminalHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Open in VS Code" Command="{Binding PlacementTarget.DataContext.OpenInVsCodeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                <MenuItem Header="Properties" InputGestureText="Alt+Enter" Command="{Binding PlacementTarget.DataContext.ShowPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_NewFolder}" InputGestureText="Ctrl+Shift+N" Command="{Binding PlacementTarget.DataContext.NewFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Refresh}" InputGestureText="Ctrl+R" Command="{Binding PlacementTarget.DataContext.RefreshCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_AddFolderToQuickAccessRemove}" InputGestureText="Ctrl+D" Command="{Binding PlacementTarget.DataContext.ToggleFavoriteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_OpenInExplorer}" Command="{Binding PlacementTarget.DataContext.OpenInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_CopyPath}" InputGestureText="Ctrl+Shift+C" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_CopyAsQuotedPath}" Command="{Binding PlacementTarget.DataContext.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="Quoted" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_OpenTerminalHere}" Command="{Binding PlacementTarget.DataContext.OpenTerminalHereCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_OpenInVSCode}" Command="{Binding PlacementTarget.DataContext.OpenInVsCodeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Properties}" InputGestureText="Alt+Enter" Command="{Binding PlacementTarget.DataContext.ShowPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
               </ContextMenu>
             </ListView.ContextMenu>
           <ListView.View>
@@ -543,7 +544,7 @@
               </GridViewColumn>
               <GridViewColumn Width="320">
                 <GridViewColumn.Header>
-                  <GridViewColumnHeader Content="{Binding DataContext.NameHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Name" ToolTip="Sort by name" />
+                  <GridViewColumnHeader Content="{Binding DataContext.NameHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Name" ToolTip="{loc:Localize FM_DualPaneBrowser_SortByName}" />
                 </GridViewColumn.Header>
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
@@ -563,12 +564,12 @@
               </GridViewColumn>
               <GridViewColumn Width="80" DisplayMemberBinding="{Binding SizeDisplay}">
                 <GridViewColumn.Header>
-                  <GridViewColumnHeader Content="{Binding DataContext.SizeHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Size" ToolTip="Sort by size (folder sizes come from the search index)" />
+                  <GridViewColumnHeader Content="{Binding DataContext.SizeHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Size" ToolTip="{loc:Localize FM_DualPaneBrowser_SortBySizeFolderSizesCome}" />
                 </GridViewColumn.Header>
               </GridViewColumn>
               <GridViewColumn Width="130" DisplayMemberBinding="{Binding DateModified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}">
                 <GridViewColumn.Header>
-                  <GridViewColumnHeader Content="{Binding DataContext.DateHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Date" ToolTip="Sort by date modified" />
+                  <GridViewColumnHeader Content="{Binding DataContext.DateHeader, RelativeSource={RelativeSource AncestorType=UserControl}}" Command="{Binding DataContext.SortByColumnCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Date" ToolTip="{loc:Localize FM_DualPaneBrowser_SortByDateModified}" />
                 </GridViewColumn.Header>
               </GridViewColumn>
             </GridView>
@@ -579,16 +580,16 @@
 
     <!-- Action Buttons (between the panes) -->
     <StackPanel Grid.Column="2" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="4,0">
-      <Button Width="40" Height="40" Margin="0,5" Command="{Binding CopyToOtherPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Copy to other pane (F5)" AutomationProperties.Name="Copy to other pane">
+      <Button Width="40" Height="40" Margin="0,5" Command="{Binding CopyToOtherPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_CopyToOtherPaneF5}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_CopyToOtherPane}">
         <iconPacks:PackIconMaterial Kind="ContentCopy" Width="20" Height="20" />
       </Button>
-      <Button Width="40" Height="40" Margin="0,5" Command="{Binding MoveToOtherPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Move to other pane (F6)" AutomationProperties.Name="Move to other pane">
+      <Button Width="40" Height="40" Margin="0,5" Command="{Binding MoveToOtherPaneCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_MoveToOtherPaneF6}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_MoveToOtherPane}">
         <iconPacks:PackIconMaterial Kind="ArrowRightBold" Width="20" Height="20" />
       </Button>
-      <Button Width="40" Height="40" Margin="0,5" Command="{Binding DeleteCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Delete selected (Del)" AutomationProperties.Name="Delete selected">
+      <Button Width="40" Height="40" Margin="0,5" Command="{Binding DeleteCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_DeleteSelectedDel}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_DeleteSelected}">
         <iconPacks:PackIconMaterial Kind="Delete" Width="20" Height="20" />
       </Button>
-      <Button Width="40" Height="40" Margin="0,5" Command="{Binding NewFolderCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="New folder (Ctrl+Shift+N)" AutomationProperties.Name="New folder">
+      <Button Width="40" Height="40" Margin="0,5" Command="{Binding NewFolderCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_NewFolderCtrlShiftN}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_NewFolder}">
         <iconPacks:PackIconMaterial Kind="FolderPlus" Width="20" Height="20" />
       </Button>
     </StackPanel>
@@ -596,22 +597,22 @@
     <!-- Quick Access (left column; after the panes in markup, see the note at the top) -->
     <Border Grid.Column="0" Width="170" Margin="0,0,6,0" Padding="6" CornerRadius="8" Background="{DynamicResource CardBackground}" Visibility="{Binding ShowQuickAccess, Converter={StaticResource BooleanToVisibilityConverter}}">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="Quick Access" FontWeight="SemiBold" Margin="4,2,0,6" Foreground="{DynamicResource PrimaryTextColor}" />
-        <Button DockPanel.Dock="Bottom" Margin="0,6,0,0" Height="28" Command="{Binding ToggleFavoriteFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Add the active pane's folder to Quick Access, or remove it (Ctrl+D)" AutomationProperties.Name="Pin or unpin current folder">
+        <TextBlock DockPanel.Dock="Top" Text="{loc:Localize FM_DualPaneBrowser_QuickAccess}" FontWeight="SemiBold" Margin="4,2,0,6" Foreground="{DynamicResource PrimaryTextColor}" />
+        <Button DockPanel.Dock="Bottom" Margin="0,6,0,0" Height="28" Command="{Binding ToggleFavoriteFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_AddTheActivePaneSFolder}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_PinOrUnpinCurrentFolder}">
           <StackPanel Orientation="Horizontal">
             <iconPacks:PackIconMaterial Kind="Star" Width="12" Height="12" VerticalAlignment="Center" />
-            <TextBlock Text=" Pin / unpin folder" />
+            <TextBlock Text="{loc:Localize FM_DualPaneBrowser_PinUnpinFolder}" />
           </StackPanel>
         </Button>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <ItemsControl ItemsSource="{Binding QuickAccessItems}" AutomationProperties.Name="Quick Access">
+          <ItemsControl ItemsSource="{Binding QuickAccessItems}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_QuickAccess}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Margin="0,1" Padding="6,4" HorizontalAlignment="Stretch" Command="{Binding DataContext.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Name, StringFormat='Quick Access: {0}'}" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <Button Margin="0,1" Padding="6,4" HorizontalAlignment="Stretch" Command="{Binding DataContext.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding Path}" AutomationProperties.Name="{loc:LocFormat FM_DualPaneBrowser_QuickAccess0, Path=Name}" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
                   <Button.ContextMenu>
                     <ContextMenu>
-                      <MenuItem Header="Open" Command="{Binding PlacementTarget.Tag.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
-                      <MenuItem Header="Remove from Quick Access" Visibility="{Binding CanRemove, Converter={StaticResource BooleanToVisibilityConverter}}" Command="{Binding PlacementTarget.Tag.RemoveQuickAccessCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                      <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Open}" Command="{Binding PlacementTarget.Tag.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                      <MenuItem Header="{loc:Localize FM_DualPaneBrowser_RemoveFromQuickAccess}" Visibility="{Binding CanRemove, Converter={StaticResource BooleanToVisibilityConverter}}" Command="{Binding PlacementTarget.Tag.RemoveQuickAccessCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                     </ContextMenu>
                   </Button.ContextMenu>
                   <!-- The icon button template centres its content; a fixed-width panel keeps the list left-aligned. -->
@@ -628,13 +629,13 @@
     </Border>
 
     <!-- Preview (right column) -->
-    <Border Grid.Column="4" Width="300" Margin="6,0,0,0" Padding="10" CornerRadius="8" Background="{DynamicResource CardBackground}" Visibility="{Binding IsPreviewVisible, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="Preview">
+    <Border Grid.Column="4" Width="300" Margin="6,0,0,0" Padding="10" CornerRadius="8" Background="{DynamicResource CardBackground}" Visibility="{Binding IsPreviewVisible, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Preview}">
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewDetails}" Margin="0,2,0,8" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
         <Grid>
           <Image Source="{Binding PreviewImage}" Stretch="Uniform" VerticalAlignment="Top" Visibility="{Binding PreviewImage, Converter={StaticResource InverseNullToVisibilityConverter}}" />
-          <TextBox Text="{Binding PreviewText, Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource PrimaryTextColor}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Visibility="{Binding PreviewText, Converter={StaticResource InverseNullToVisibilityConverter}}" AutomationProperties.Name="Preview text" />
+          <TextBox Text="{Binding PreviewText, Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource PrimaryTextColor}" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Visibility="{Binding PreviewText, Converter={StaticResource InverseNullToVisibilityConverter}}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_PreviewText}" />
         </Grid>
       </DockPanel>
     </Border>
@@ -646,7 +647,7 @@
       <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="FilterVariant" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
       <Grid DockPanel.Dock="Left" Width="220" Margin="6,0,0,0">
         <!-- Placeholder shown while the box is empty (behind the transparent text box). -->
-        <TextBlock Text="Filter this pane (Ctrl+F)" Margin="4,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" IsHitTestVisible="False">
+        <TextBlock Text="{loc:Localize FM_DualPaneBrowser_FilterThisPaneCtrlF}" Margin="4,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" IsHitTestVisible="False">
           <TextBlock.Style>
             <Style TargetType="TextBlock">
               <Setter Property="Visibility" Value="Collapsed" />
@@ -658,44 +659,44 @@
             </Style>
           </TextBlock.Style>
         </TextBlock>
-        <TextBox x:Name="FilterBox" VerticalContentAlignment="Center" Text="{Binding PaneFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=150}" KeyDown="FilterBox_KeyDown" Background="Transparent" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SubTextColor}" ToolTip="Filter the active pane (Ctrl+F): names containing the text, or * and ? patterns. Esc clears." AutomationProperties.Name="Filter active pane" />
+        <TextBox x:Name="FilterBox" VerticalContentAlignment="Center" Text="{Binding PaneFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=150}" KeyDown="FilterBox_KeyDown" Background="Transparent" Foreground="{DynamicResource PrimaryTextColor}" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SubTextColor}" ToolTip="{loc:Localize FM_DualPaneBrowser_FilterTheActivePaneCtrlF}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_FilterActivePane}" />
       </Grid>
-      <Button DockPanel.Dock="Left" Width="24" Height="24" Margin="2,0,0,0" Command="{Binding ClearPaneFilterCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Clear filter (Esc)" AutomationProperties.Name="Clear filter">
+      <Button DockPanel.Dock="Left" Width="24" Height="24" Margin="2,0,0,0" Command="{Binding ClearPaneFilterCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_ClearFilterEsc}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_ClearFilter}">
         <iconPacks:PackIconMaterial Kind="Close" Width="10" Height="10" />
       </Button>
-      <Button DockPanel.Dock="Left" Height="24" Margin="8,0,0,0" Command="{Binding UndoLastCommand}" IsEnabled="{Binding CanUndo}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding UndoToolTip}" AutomationProperties.Name="Undo">
+      <Button DockPanel.Dock="Left" Height="24" Margin="8,0,0,0" Command="{Binding UndoLastCommand}" IsEnabled="{Binding CanUndo}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding UndoToolTip}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Undo}">
         <StackPanel Orientation="Horizontal" Margin="6,0">
           <iconPacks:PackIconMaterial Kind="Undo" Width="12" Height="12" VerticalAlignment="Center" />
-          <TextBlock Text=" Undo" VerticalAlignment="Center" />
+          <TextBlock Text="{loc:Localize FM_DualPaneBrowser_Undo}" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
-      <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowHiddenFiles}" Content="Hidden items" ToolTip="Show hidden and system files and folders (Ctrl+H)" Foreground="{DynamicResource PrimaryTextColor}" />
-      <CheckBox DockPanel.Dock="Left" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowFolderSizes}" Content="Folder sizes" ToolTip="Show folder sizes from the search index (File Manager → Search → Build Index) when it covers the folder" Foreground="{DynamicResource PrimaryTextColor}" />
-      <CheckBox DockPanel.Dock="Left" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding FoldersFirst}" Content="Folders first" ToolTip="List folders before files" Foreground="{DynamicResource PrimaryTextColor}" />
-      <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" common:Compact.HideBelowWidth="1100" Text="{Binding Path=(services:QuickSearchHotkey.Hint)}" ToolTip="Search file names from any app while Winhance is running (needs the search index: Search tab, Build Index)" Foreground="{DynamicResource SubTextColor}" />
-      <CheckBox DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding IsPreviewVisible}" Content="Preview" ToolTip="Show a preview of the selected file (Alt+P)" Foreground="{DynamicResource PrimaryTextColor}" />
-      <CheckBox DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowQuickAccess}" Content="Quick Access" ToolTip="Show the Quick Access list" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowHiddenFiles}" Content="{loc:Localize FM_DualPaneBrowser_HiddenItems}" ToolTip="{loc:Localize FM_DualPaneBrowser_ShowHiddenAndSystemFilesAnd}" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Left" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowFolderSizes}" Content="{loc:Localize FM_DualPaneBrowser_FolderSizes}" ToolTip="{loc:Localize FM_DualPaneBrowser_ShowFolderSizesFromTheSearch}" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Left" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding FoldersFirst}" Content="{loc:Localize FM_DualPaneBrowser_FoldersFirst}" ToolTip="{loc:Localize FM_DualPaneBrowser_ListFoldersBeforeFiles}" Foreground="{DynamicResource PrimaryTextColor}" />
+      <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" common:Compact.HideBelowWidth="1100" Text="{Binding Path=(services:QuickSearchHotkey.Hint)}" ToolTip="{loc:Localize FM_DualPaneBrowser_SearchFileNamesFromAnyApp}" Foreground="{DynamicResource SubTextColor}" />
+      <CheckBox DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding IsPreviewVisible}" Content="{loc:Localize FM_DualPaneBrowser_Preview}" ToolTip="{loc:Localize FM_DualPaneBrowser_ShowAPreviewOfTheSelected}" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowQuickAccess}" Content="{loc:Localize FM_DualPaneBrowser_QuickAccess}" ToolTip="{loc:Localize FM_DualPaneBrowser_ShowTheQuickAccessList}" Foreground="{DynamicResource PrimaryTextColor}" />
     </DockPanel>
   </Border>
 
   <!-- Transfers: copies and moves run here one at a time, with progress, pause, cancel and name conflicts. -->
-  <Border Grid.Row="2" Margin="0,6,0,0" Padding="8,6" CornerRadius="6" Background="{DynamicResource CardBackground}" Visibility="{Binding HasTransfers, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="Transfers">
+  <Border Grid.Row="2" Margin="0,6,0,0" Padding="8,6" CornerRadius="6" Background="{DynamicResource CardBackground}" Visibility="{Binding HasTransfers, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Transfers}">
     <DockPanel>
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-        <Button DockPanel.Dock="Right" Height="22" Command="{Binding ClearFinishedTransfersCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Remove finished transfers from this list" AutomationProperties.Name="Clear finished">
-          <TextBlock Text="Clear finished" Margin="6,0" Foreground="{DynamicResource SubTextColor}" />
+        <Button DockPanel.Dock="Right" Height="22" Command="{Binding ClearFinishedTransfersCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_RemoveFinishedTransfersFromThisList}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_ClearFinished}">
+          <TextBlock Text="{loc:Localize FM_DualPaneBrowser_ClearFinished}" Margin="6,0" Foreground="{DynamicResource SubTextColor}" />
         </Button>
-        <TextBlock Text="Transfers" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+        <TextBlock Text="{loc:Localize FM_DualPaneBrowser_Transfers}" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
       </DockPanel>
       <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
-        <ItemsControl ItemsSource="{Binding Transfers}" AutomationProperties.Name="Transfers">
+        <ItemsControl ItemsSource="{Binding Transfers}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Transfers}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <Border Margin="0,2" Padding="8,6" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}">
                 <StackPanel>
                   <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                      <Button Width="26" Height="24" Command="{Binding TogglePauseCommand}" Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="Pause or resume this transfer" AutomationProperties.Name="Pause or resume transfer">
+                      <Button Width="26" Height="24" Command="{Binding TogglePauseCommand}" Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_PauseOrResumeThisTransfer}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_PauseOrResumeTransfer}">
                         <iconPacks:PackIconMaterial Width="12" Height="12">
                           <iconPacks:PackIconMaterial.Style>
                             <Style TargetType="iconPacks:PackIconMaterial">
@@ -709,27 +710,27 @@
                           </iconPacks:PackIconMaterial.Style>
                         </iconPacks:PackIconMaterial>
                       </Button>
-                      <Button Width="26" Height="24" Command="{Binding CancelCommand}" Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="Cancel this transfer (what is done stays; Undo removes it)" AutomationProperties.Name="Cancel transfer">
+                      <Button Width="26" Height="24" Command="{Binding CancelCommand}" Visibility="{Binding IsActive, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_CancelThisTransferWhatIsDone}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_CancelTransfer}">
                         <iconPacks:PackIconMaterial Kind="Stop" Width="12" Height="12" />
                       </Button>
-                      <Button Width="26" Height="24" Command="{Binding DataContext.DismissTransferCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding IsActive, Converter={StaticResource InverseBooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="Remove from the list" AutomationProperties.Name="Dismiss transfer">
+                      <Button Width="26" Height="24" Command="{Binding DataContext.DismissTransferCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding IsActive, Converter={StaticResource InverseBooleanToVisibilityConverter}}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_RemoveFromTheList}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_DismissTransfer}">
                         <iconPacks:PackIconMaterial Kind="Close" Width="10" Height="10" />
                       </Button>
                     </StackPanel>
                     <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
                   </DockPanel>
-                  <ProgressBar Height="6" Margin="0,4" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" AutomationProperties.Name="Transfer progress" />
+                  <ProgressBar Height="6" Margin="0,4" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_TransferProgress}" />
                   <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Foreground="{DynamicResource SubTextColor}" />
                   <!-- Name conflict: the transfer waits here for a choice. -->
                   <Border Margin="0,6,0,0" Padding="8,6" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" Visibility="{Binding HasConflict, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <StackPanel>
                       <TextBlock Text="{Binding ConflictText}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
                       <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button MinWidth="80" Height="26" Margin="0,0,6,0" Content="Replace" Command="{Binding ResolveCommand}" CommandParameter="Replace" Visibility="{Binding CanReplace, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Send the existing file to the Recycle Bin and put the new one in its place" />
-                        <Button MinWidth="80" Height="26" Margin="0,0,6,0" Content="Keep both" Command="{Binding ResolveCommand}" CommandParameter="KeepBoth" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Give the new one a numbered name: name (1)" />
-                        <Button MinWidth="80" Height="26" Margin="0,0,12,0" Content="Skip" Command="{Binding ResolveCommand}" CommandParameter="Skip" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Leave the existing one and do not transfer this item" />
-                        <CheckBox VerticalAlignment="Center" IsChecked="{Binding ApplyToAll}" Content="Do this for all conflicts" Foreground="{DynamicResource PrimaryTextColor}" />
+                        <Button MinWidth="80" Height="26" Margin="0,0,6,0" Content="{loc:Localize FM_DualPaneBrowser_Replace}" Command="{Binding ResolveCommand}" CommandParameter="Replace" Visibility="{Binding CanReplace, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_SendTheExistingFileToThe}" />
+                        <Button MinWidth="80" Height="26" Margin="0,0,6,0" Content="{loc:Localize FM_DualPaneBrowser_KeepBoth}" Command="{Binding ResolveCommand}" CommandParameter="KeepBoth" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_GiveTheNewOneANumbered}" />
+                        <Button MinWidth="80" Height="26" Margin="0,0,12,0" Content="{loc:Localize FM_DualPaneBrowser_Skip}" Command="{Binding ResolveCommand}" CommandParameter="Skip" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_LeaveTheExistingOneAndDo}" />
+                        <CheckBox VerticalAlignment="Center" IsChecked="{Binding ApplyToAll}" Content="{loc:Localize FM_DualPaneBrowser_DoThisForAllConflicts}" Foreground="{DynamicResource PrimaryTextColor}" />
                       </StackPanel>
                     </StackPanel>
                   </Border>

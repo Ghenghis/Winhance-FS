@@ -281,12 +281,17 @@ public static class M {
     foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
       $c = $e.Current
       if ($c.IsOffscreen -or ($types -notcontains $c.ControlType) -or $c.ClassName -eq 'RepeatButton') { continue }  # scroll bar parts
-      $bad = (-not $c.Name) -or ($c.Name -match '^(Winhance|System|MahApps)\.[\w.`+]+$')
+      $bad = (-not $c.Name) -or ($c.Name -cmatch '^(Winhance|System|MahApps)\.[A-Z][\w`+]*(\.[\w`+]+)+$')  # a type name, not a file such as Winhance.exe
       if (-not $bad) { continue }
       # Context: the nearest ancestor with a name
       $p2 = $walker.GetParent($e); $ctx = ''
       while ($p2 -and -not $ctx) { $ctx = $p2.Current.Name; $p2 = $walker.GetParent($p2) }
       "$($c.ControlType.ProgrammaticName -replace 'ControlType.','') | name='$($c.Name)' | id='$($c.AutomationId)' | class='$($c.ClassName)' | in='$ctx'"
+    }
+    # Plan C9: text whose language-file key is missing shows as [Key] or [NO KEY]
+    foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $c = $e.Current
+      if (-not $c.IsOffscreen -and $c.Name -match '^\[(\w+|NO KEY)\]$|\[(FM|MemoryCleaner)_\w+\]') { "MissingText | name='$($c.Name)' | class='$($c.ClassName)'" }
     }
   }
   'unfocusable' {

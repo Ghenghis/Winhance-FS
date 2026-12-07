@@ -349,7 +349,7 @@ public sealed class NexusIndexerService : INexusIndexerService
             var magic = System.Text.Encoding.ASCII.GetString(header, 0, 8);
             return magic switch
             {
-                "WFSIDX02" when read == 32 => BitConverter.ToUInt64(header, 24).ToString("x16"),
+                "WFSIDX02" or "WFSIDX03" when read == 32 => BitConverter.ToUInt64(header, 24).ToString("x16"), // 03: compact format (plan H6)
                 "WFSIDX01" => ((ulong)BitConverter.ToInt64(header, 8)).ToString("x16"),
                 _ => null,
             };

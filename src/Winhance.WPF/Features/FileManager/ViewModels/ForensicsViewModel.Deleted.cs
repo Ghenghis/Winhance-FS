@@ -303,8 +303,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
                 var damaged = recovered.Count(r => r.Verdict != DeletedFileVerdict.Recoverable);
                 var skipped = chosen.Count - usable.Count;
+                var unlocked = recovered.Count(r => !r.DriveLocked);
                 StatusMessage = $"Recovered {recovered.Count} of {chosen.Count} file(s) to {folder}"
                     + (damaged > 0 ? $"; {damaged} may be damaged (parts were reused or erased)" : string.Empty)
+                    + (recovered.Count > 0 && unlocked == 0 ? "; the drive was locked during the copy, so nothing else changed it" : string.Empty)
+                    + (unlocked > 0 ? $"; {unlocked} copied while the drive was in use: check them, as space freed during the copy could hold other data" : string.Empty)
                     + (skipped > 0 ? $"; {skipped} could not be recovered" : string.Empty)
                     + (errors.Count > 0 ? $"; {errors.Count} failed - {FirstToShow(errors)}" : ".");
                 if (recovered.Count > 0)

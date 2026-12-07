@@ -148,11 +148,11 @@ namespace Winhance.WPF.Features.FileManager.Controls
         private static ContextMenu BuildMenu(ListBox list, ContextMenu? own)
         {
             var menu = new ContextMenu();
-            var open = Item("Open", "Enter", () => Open(list));
-            var show = Item("Show in Folder", null, () => ShowInFolder(list));
-            var browse = Item("Open Folder in File Browser", null, () => OpenFolderInBrowser(list));
-            var copyPath = Item("Copy Path", "Ctrl+C", () => CopyPaths(list));
-            var copyName = Item("Copy Name", null, () => CopyNames(list));
+            var open = Item(T("FM_List_Open", "Open"), "Enter", () => Open(list));
+            var show = Item(T("FM_List_ShowInFolder", "Show in Folder"), null, () => ShowInFolder(list));
+            var browse = Item(T("FM_List_OpenFolderInBrowser", "Open Folder in File Browser"), null, () => OpenFolderInBrowser(list));
+            var copyPath = Item(T("FM_List_CopyPath", "Copy Path"), "Ctrl+C", () => CopyPaths(list));
+            var copyName = Item(T("FM_List_CopyName", "Copy Name"), null, () => CopyNames(list));
             menu.Items.Add(open);
             menu.Items.Add(show);
             menu.Items.Add(browse);
@@ -175,13 +175,13 @@ namespace Winhance.WPF.Features.FileManager.Controls
             {
                 var rows = Selected(list);
                 var n = rows.Count;
-                open.Header = n > 1 ? $"Open {n:N0} Items" : "Open";
+                open.Header = n > 1 ? string.Format(T("FM_List_OpenItems", "Open {0:N0} Items"), n) : T("FM_List_Open", "Open");
                 open.IsEnabled = rows.Any(r => Exists(r.OpenablePath));
                 show.IsEnabled = rows.Any(r => FolderToShow(r) != null);
                 browse.Visibility = list.DataContext is IFileListHost { OpenInBrowser: not null } ? Visibility.Visible : Visibility.Collapsed;
                 browse.IsEnabled = rows.Select(FolderToShow).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1 && FolderToShow(rows[0]) != null;
-                copyPath.Header = n > 1 ? $"Copy {n:N0} Paths" : "Copy Path";
-                copyName.Header = n > 1 ? $"Copy {n:N0} Names" : "Copy Name";
+                copyPath.Header = n > 1 ? string.Format(T("FM_List_CopyPaths", "Copy {0:N0} Paths"), n) : T("FM_List_CopyPath", "Copy Path");
+                copyName.Header = n > 1 ? string.Format(T("FM_List_CopyNames", "Copy {0:N0} Names"), n) : T("FM_List_CopyName", "Copy Name");
                 copyPath.IsEnabled = copyName.IsEnabled = n > 0;
                 foreach (var item in menu.Items.OfType<MenuItem>())
                 {
@@ -189,6 +189,13 @@ namespace Winhance.WPF.Features.FileManager.Controls
                 }
             };
             return menu;
+        }
+
+        /// <summary>Plan C9: menu text from the language file; the English text when no language is loaded (tests).</summary>
+        private static string T(string key, string english)
+        {
+            var text = Winhance.WPF.Features.Common.Services.LocalizationManager.Instance[key];
+            return string.IsNullOrEmpty(text) || text.StartsWith('[') ? english : text;
         }
 
         private static MenuItem Item(string header, string? gesture, Action action)

@@ -410,10 +410,13 @@ seconds. Deleted Files says so instead of handing back a file of blank bytes. Re
 drives, USB sticks and memory cards, and right after the delete. Files with an earlier copy in Windows snapshots
 can also be found in **Previous Versions**.
 
-**Recover while the drive is idle.** Windows cannot lock a drive that is in use (such as the system drive), so while
-a file is copied another program can take freed space. Recovery checks the drive's allocation map before and after
-the copy and discards a copy whose space changed, but space taken and freed again in between cannot be seen: on a
-busy drive, a copy that looks complete can hold some of another file's data.
+**Recover while the drive is idle.** When no program has files open on the drive (a USB stick, a memory card, a
+second disk), Winhance locks it while it copies, so nothing else can write over the freed space, and the status line
+says the drive was locked. Windows does not allow locking a drive in use, such as the system drive. There, recovery
+checks the drive's allocation map before and after the copy and discards a copy whose space changed. Space taken and
+freed again in between cannot be seen, so the status line says the copy was made while the drive was in use: check
+such files. A Windows snapshot (Volume Shadow Copy) does not help here, because it keeps only space in use, never
+free space.
 
 ---
 
@@ -439,6 +442,12 @@ Alt+Tab shows, as Task Manager decides it), suspended, Efficiency mode, the serv
 memory, not responding, suspended, background, apps) and search by name, window title, PID or service. Select any
 number and **Trim Memory**, **End Process**, **End Process Tree** or **Efficiency Mode**; or **End All Not
 Responding**, **Trim All Background**, **Restart Explorer**.
+
+**Is it safe to end?** Each process and service has a coloured answer: **Safe to end** (green: nothing is lost
+and it starts again when needed), **Ask first** (amber: open work or a feature is lost until it starts again),
+**Windows needs it** (red) or **Unknown** (grey: not in the knowledge base, never called safe). The row's tooltip
+says what it is, who makes it, what stops working and how to undo it. The knowledge base ships with the app: 327
+common programs and every Windows 11 service (`docs/KNOWLEDGE_BASE.md` lists its sources and how to update it).
 
 **Services.** Every service with its state, start type, process and memory. **Stop**, **Restart**, and **Force
 Stop**, which ends the process of a service that does not stop in time, only when that process runs this service

@@ -20,6 +20,7 @@ namespace Winhance.WPF.Features.Common.Views
         public MainWindow(IApplicationCloseService applicationCloseService)
         {
             InitializeComponent();
+            Winhance.WPF.Features.Common.Utilities.WindowsLook.Apply(this); // plan C10: Mica and rounded corners
             _applicationCloseService = applicationCloseService;
 
             this.PreviewMouseWheel += MainWindow_PreviewMouseWheel;

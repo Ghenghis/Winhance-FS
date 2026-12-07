@@ -1008,6 +1008,7 @@ dependencies = [
  "criterion",
  "dashmap",
  "flate2",
+ "lz4_flex",
  "notify",
  "num_cpus",
  "once_cell",

@@ -87,7 +87,8 @@
                     HorizontalContentAlignment="Left"
                     Padding="8,8"
                     Height="40"
-                    Margin="0,1">
+                    Margin="0,1"
+                    AutomationProperties.Name="{loc:Localize AdvancedTools_MenuItem_WIMUtil}">
                 <StackPanel Orientation="Horizontal">
                     <iconPacks:PackIconMaterial Kind="DiscPlayer" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,12,0"/>
                     <TextBlock Text="{loc:Localize AdvancedTools_MenuItem_WIMUtil}" VerticalAlignment="Center" FontSize="14"/>
@@ -101,7 +102,8 @@
                     HorizontalContentAlignment="Left"
                     Padding="8,8"
                     Height="40"
-                    Margin="0,1">
+                    Margin="0,1"
+                    AutomationProperties.Name="{loc:Localize AdvancedTools_MenuItem_CreateXML}">
                 <StackPanel Orientation="Horizontal">
                     <iconPacks:PackIconMaterial Kind="FileXmlBox" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,12,0"/>
                     <TextBlock Text="{loc:Localize AdvancedTools_MenuItem_CreateXML}" VerticalAlignment="Center" FontSize="14"/>

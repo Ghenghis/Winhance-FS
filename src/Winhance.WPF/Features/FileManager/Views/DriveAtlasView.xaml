@@ -1,4 +1,5 @@
-<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.DriveAtlasView"
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.DriveAtlasView"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -55,20 +56,20 @@
     </Grid.RowDefinitions>
 
     <DockPanel Grid.Row="0" Margin="0,0,0,8">
-      <Button DockPanel.Dock="Left" Width="32" Height="30" Padding="0" Margin="0,0,8,0" Command="{Binding RefreshCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Read the drives again from the search index" AutomationProperties.Name="Refresh Drive Atlas">
+      <Button DockPanel.Dock="Left" Width="32" Height="30" Padding="0" Margin="0,0,8,0" Command="{Binding RefreshCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ReadTheDrivesAgainFromThe}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_RefreshDriveAtlas}">
         <iconPacks:PackIconMaterial Kind="Refresh" Width="14" Height="14" />
       </Button>
-      <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="Each bar is one indexed drive, coloured by kind of file. Click a colour to see its file types." />
+      <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_DriveAtlas_EachBarIsOneIndexedDrive}" />
     </DockPanel>
 
     <!-- One coloured bar and legend per drive -->
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <ItemsControl x:Name="DriveList" ItemsSource="{Binding Drives}" AutomationProperties.Name="Indexed drives" Focusable="False">
+      <ItemsControl x:Name="DriveList" ItemsSource="{Binding Drives}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_IndexedDrives}" Focusable="False">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <StackPanel Margin="0,0,0,14">
               <DockPanel Margin="0,0,0,4">
-                <Button DockPanel.Dock="Left" Content="{Binding Path}" Padding="8,2" FontWeight="SemiBold" Command="{Binding DataContext.SelectDriveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Show all file types on this drive" AutomationProperties.Name="{Binding Path, StringFormat='All file types on {0}'}" />
+                <Button DockPanel.Dock="Left" Content="{Binding Path}" Padding="8,2" FontWeight="SemiBold" Command="{Binding DataContext.SelectDriveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ShowAllFileTypesOnThis}" AutomationProperties.Name="{loc:LocFormat FM_DriveAtlas_AllFileTypesOn0, Path=Path}" />
                 <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Summary}" Foreground="{DynamicResource PrimaryTextColor}" />
               </DockPanel>
               <!-- 2.0: how full the drive is; grows in, coloured by how full (plan C15). -->
@@ -95,7 +96,7 @@
                 </Border>
                 <TextBlock Margin="0,3,0,0" FontSize="12" Text="{Binding MeterText}" Foreground="{DynamicResource SubTextColor}" />
               </StackPanel>
-              <ItemsControl ItemsSource="{Binding Bar}" Height="26" Focusable="False" AutomationProperties.Name="{Binding Path, StringFormat='Kinds of file on {0}'}">
+              <ItemsControl ItemsSource="{Binding Bar}" Height="26" Focusable="False" AutomationProperties.Name="{loc:LocFormat FM_DriveAtlas_KindsOfFileOn0, Path=Path}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <controls:ProportionPanel />
@@ -112,7 +113,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <ItemsControl ItemsSource="{Binding Legend}" Margin="0,6,0,0" Focusable="False" AutomationProperties.Name="Colour legend">
+              <ItemsControl ItemsSource="{Binding Legend}" Margin="0,6,0,0" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_ColourLegend}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <WrapPanel />
@@ -138,22 +139,22 @@
     </ScrollViewer>
 
     <DockPanel Grid.Row="2" Margin="0,4,0,6">
-      <Button DockPanel.Dock="Right" Content="Copy as CSV" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding CopyCsvCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Copy the listed file types as CSV" AutomationProperties.Name="Copy file types as CSV" />
-      <Button DockPanel.Dock="Right" Content="Show largest" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding ShowLargestCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Show the largest file of the selected type in Explorer" AutomationProperties.Name="Show the largest file of the selected type in Explorer" />
-      <Button DockPanel.Dock="Right" Content="List files in Search" Height="28" Padding="10,0" Command="{Binding SearchFilesCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="List the files of the selected type (or of every listed type) in the Search tab" AutomationProperties.Name="List these files in Search" />
+      <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_CopyAsCSV}" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding CopyCsvCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_CopyTheListedFileTypesAs}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_CopyFileTypesAsCSV}" />
+      <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_ShowLargest}" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding ShowLargestCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ShowTheLargestFileOfThe}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_ShowTheLargestFileOfThe}" />
+      <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_ListFilesInSearch}" Height="28" Padding="10,0" Command="{Binding SearchFilesCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ListTheFilesOfTheSelected}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_ListTheseFilesInSearch}" />
       <TextBlock x:Name="TypesTitle" VerticalAlignment="Center" Text="{Binding TypesTitle}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="{Binding TypesTitle}" />
     </DockPanel>
 
-    <ListView Grid.Row="3" x:Name="TypeList" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="TypeList_MouseDoubleClick" KeyDown="TypeList_KeyDown" AutomationProperties.Name="File types">
+    <ListView Grid.Row="3" x:Name="TypeList" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="TypeList_MouseDoubleClick" KeyDown="TypeList_KeyDown" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_FileTypes}">
       <ListView.ContextMenu>
         <ContextMenu>
-          <MenuItem Header="List files in Search" Command="{Binding PlacementTarget.DataContext.SearchFilesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-          <MenuItem Header="Show largest in Explorer" Command="{Binding PlacementTarget.DataContext.ShowLargestCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+          <MenuItem Header="{loc:Localize FM_DriveAtlas_ListFilesInSearch}" Command="{Binding PlacementTarget.DataContext.SearchFilesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+          <MenuItem Header="{loc:Localize FM_DriveAtlas_ShowLargestInExplorer}" Command="{Binding PlacementTarget.DataContext.ShowLargestCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
         </ContextMenu>
       </ListView.ContextMenu>
       <ListView.View>
         <GridView>
-          <GridViewColumn Header="Type" Width="130">
+          <GridViewColumn Header="{loc:Localize FM_DriveAtlas_Type}" Width="130">
             <GridViewColumn.CellTemplate>
               <DataTemplate>
                 <StackPanel Orientation="Horizontal">
@@ -163,17 +164,17 @@
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header="Kind" Width="110" DisplayMemberBinding="{Binding KindTitle}" />
-          <GridViewColumn Header="Size" Width="100" DisplayMemberBinding="{Binding SizeText}" />
-          <GridViewColumn Header="Share" Width="70" DisplayMemberBinding="{Binding PercentText}" />
-          <GridViewColumn Header="Files" Width="90" DisplayMemberBinding="{Binding FilesText}" />
-          <GridViewColumn Header="Largest" Width="100" DisplayMemberBinding="{Binding LargestText}" />
-          <GridViewColumn Header="Newest" Width="100" DisplayMemberBinding="{Binding NewestText}" />
-          <GridViewColumn Header="Largest file" Width="420" DisplayMemberBinding="{Binding LargestPath}" />
+          <GridViewColumn Header="{loc:Localize FM_DriveAtlas_Kind}" Width="110" DisplayMemberBinding="{Binding KindTitle}" />
+          <GridViewColumn Header="{loc:Localize FM_DriveAtlas_Size}" Width="100" DisplayMemberBinding="{Binding SizeText}" />
+          <GridViewColumn Header="{loc:Localize FM_DriveAtlas_Share}" Width="70" DisplayMemberBinding="{Binding PercentText}" />
+          <GridViewColumn Header="{loc:Localize FM_DriveAtlas_Files}" Width="90" DisplayMemberBinding="{Binding FilesText}" />
+          <GridViewColumn Header="{loc:Localize FM_DriveAtlas_Largest}" Width="100" DisplayMemberBinding="{Binding LargestText}" />
+          <GridViewColumn Header="{loc:Localize FM_DriveAtlas_Newest}" Width="100" DisplayMemberBinding="{Binding NewestText}" />
+          <GridViewColumn Header="{loc:Localize FM_DriveAtlas_LargestFile}" Width="420" DisplayMemberBinding="{Binding LargestPath}" />
         </GridView>
       </ListView.View>
     </ListView>
-    <controls:ListState Grid.Row="3" Count="{Binding Types.Count}" Icon="ChartDonut" IsBusy="{Binding IsBusy}" BusyText="Reading the drive..." EmptyText="Pick a drive to see what kinds of files fill it" NoneFoundText="No files of this kind on this drive" />
+    <controls:ListState Grid.Row="3" Count="{Binding Types.Count}" Icon="ChartDonut" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_DriveAtlas_ReadingTheDrive}" EmptyText="{loc:Localize FM_DriveAtlas_PickADriveToSeeWhat}" NoneFoundText="{loc:Localize FM_DriveAtlas_NoFilesOfThisKindOn}" />
 
     <TextBlock Grid.Row="4" x:Name="AtlasStatus" Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
   </Grid>

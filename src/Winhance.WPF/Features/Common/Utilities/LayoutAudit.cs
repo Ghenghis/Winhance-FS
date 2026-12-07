@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -47,20 +48,26 @@ namespace Winhance.WPF.Features.Common.Utilities
         public static List<string> Audit(Window window)
         {
             var found = new List<string>();
-            Walk(window, window, found);
+            Walk(window, window, found, scrolled: false);
             return found;
         }
 
-        private static void Walk(DependencyObject d, Window window, List<string> found)
+        private static void Walk(DependencyObject d, Window window, List<string> found, bool scrolled)
         {
             if (d is UIElement { IsVisible: false })
             {
                 return;
             }
 
-            if (d is FrameworkElement fe && IsChecked(fe) && Cut(fe) is { } cut)
+            if (!scrolled && d is FrameworkElement fe && IsChecked(fe) && Cut(fe) is { } cut)
             {
                 found.Add($"{fe.GetType().Name} | cut {cut} | '{Describe(fe)}' | in '{Place(fe)}'");
+            }
+
+            // Plan C1: text must read at 4.5:1 against what is behind it (3:1 for large text); disabled text is exempt.
+            if (d is TextBlock tb && tb.Text.Any(char.IsLetter) && tb.IsEnabled && tb.ActualWidth > 0 && LowContrast(tb) is { } low)
+            {
+                found.Add($"LowContrast | {low} | '{Describe(tb)}' | in '{Place(tb)}'");
             }
 
             // Plan C14: a long list builds only the rows on screen (virtualized); otherwise it slows the window.
@@ -69,15 +76,12 @@ namespace Winhance.WPF.Features.Common.Utilities
                 found.Add($"Unvirtualized | {list.Items.Count} rows | '{Describe(list)}' | in '{Place(list)}'");
             }
 
-            // Content scrolled out of view is not cut off.
-            if (d is ScrollContentPresenter)
-            {
-                return;
-            }
+            // Content scrolled out of view is not cut off, but its text must still read well.
+            scrolled |= d is ScrollContentPresenter;
 
             for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
             {
-                Walk(VisualTreeHelper.GetChild(d, i), window, found);
+                Walk(VisualTreeHelper.GetChild(d, i), window, found, scrolled);
             }
         }
 
@@ -196,6 +200,75 @@ namespace Winhance.WPF.Features.Common.Utilities
 
             return null;
         }
+
+        /// <summary>
+        /// The contrast of a text block's colour against the first solid background behind it (see-through layers
+        /// blended in), as "ratio | text on background", or null when it reads well enough.
+        /// </summary>
+        internal static string? LowContrast(TextBlock tb)
+        {
+            if (tb.Foreground is not SolidColorBrush fgBrush)
+            {
+                return null; // gradients and images are judged by eye
+            }
+
+            var layers = new List<Color>();
+            var opacity = tb.Opacity;
+            for (DependencyObject? p = VisualTreeHelper.GetParent(tb); p != null; p = VisualTreeHelper.GetParent(p))
+            {
+                if (p is UIElement ui)
+                {
+                    opacity *= ui.Opacity;
+                }
+
+                // Only panels and borders paint their background behind their children; a control's Background is
+                // painted by its template (a border, found on the way up) or not at all (a check box's box).
+                var brush = p switch
+                {
+                    Panel panel => panel.Background,
+                    Border border => border.Background,
+                    _ => null,
+                };
+                if (brush is SolidColorBrush { Color.A: > 0 } solid)
+                {
+                    var c = solid.Color;
+                    layers.Add(Color.FromArgb((byte)(c.A * solid.Opacity), c.R, c.G, c.B));
+                    if (layers[^1].A == 255)
+                    {
+                        break;
+                    }
+                }
+                else if (brush != null && brush is not SolidColorBrush)
+                {
+                    return null; // a gradient or image behind it
+                }
+            }
+
+            var bg = Application.Current?.Resources["WindowBackground"] is SolidColorBrush w ? Opaque(w.Color) : Colors.Black;
+            for (var i = layers.Count - 1; i >= 0; i--)
+            {
+                bg = Blend(layers[i], bg);
+            }
+
+            var fg = fgBrush.Color;
+            fg = Blend(Color.FromArgb((byte)(fg.A * fgBrush.Opacity * Math.Clamp(opacity, 0, 1)), fg.R, fg.G, fg.B), bg);
+            var ratio = WindowsLook.Contrast(fg, bg);
+            var large = tb.FontSize >= 24 || (tb.FontSize >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
+            return ratio >= (large ? 3.0 : 4.5) ? null : $"{ratio:0.0} | {Hex(fg)} on {Hex(bg)}";
+        }
+
+        private static Color Opaque(Color c) => Color.FromRgb(c.R, c.G, c.B);
+
+        private static Color Blend(Color top, Color under)
+        {
+            var a = top.A / 255.0;
+            return Color.FromRgb(
+                (byte)Math.Round((top.R * a) + (under.R * (1 - a))),
+                (byte)Math.Round((top.G * a) + (under.G * (1 - a))),
+                (byte)Math.Round((top.B * a) + (under.B * (1 - a))));
+        }
+
+        private static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
         private static string Describe(FrameworkElement fe) => fe switch
         {

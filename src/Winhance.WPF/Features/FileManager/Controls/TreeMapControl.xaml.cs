@@ -273,6 +273,11 @@ namespace Winhance.WPF.Features.FileManager.Controls
 
             if (bounds.Width > 60 && bounds.Height > 30)
             {
+                // Plan C1: dark text on light tiles, white on dark ones, whichever reads better.
+                var fill = brush is SolidColorBrush s ? s.Color : Colors.Gray;
+                var text = Winhance.WPF.Features.Common.Utilities.WindowsLook.Contrast(fill, Colors.White) >= Winhance.WPF.Features.Common.Utilities.WindowsLook.Contrast(fill, Color.FromRgb(0x11, 0x11, 0x11))
+                    ? Brushes.White
+                    : new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11));
                 var stack = new StackPanel
                 {
                     VerticalAlignment = VerticalAlignment.Center,
@@ -285,7 +290,7 @@ namespace Winhance.WPF.Features.FileManager.Controls
                     Text = item.Name,
                     FontSize = Math.Min(14, Math.Max(10, bounds.Width / 10)),
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = Brushes.White,
+                    Foreground = text,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     HorizontalAlignment = HorizontalAlignment.Center,
                 });
@@ -296,7 +301,7 @@ namespace Winhance.WPF.Features.FileManager.Controls
                     {
                         Text = FormatSize(item.Size),
                         FontSize = Math.Min(12, Math.Max(9, bounds.Width / 12)),
-                        Foreground = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255)),
+                        Foreground = text,
                         HorizontalAlignment = HorizontalAlignment.Center,
                     });
                 }

@@ -883,7 +883,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
         Processes.Clear();
         foreach (var p in list)
         {
-            Processes.Add(new ProcessRow(p, largest == 0 ? 0 : (double)p.PrivateBytes / largest));
+            Processes.Add(new ProcessRow(p, largest == 0 ? 0 : (double)p.PrivateBytes / largest, Knowledge.DescribeProcess(p.Name, p.Description)));
         }
 
         if (selected.Count > 0)
@@ -1180,7 +1180,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
         Services.Clear();
         foreach (var s in list)
         {
-            Services.Add(new ServiceRow(s));
+            Services.Add(new ServiceRow(s, Knowledge.DescribeService(s.Name, s.DisplayName, s.Description)));
         }
 
         if (selected.Count > 0)
@@ -1411,13 +1411,57 @@ public partial class SuggestionRow : ObservableObject
     private string _result = string.Empty;
 }
 
+public partial class MemoryCleanerViewModel
+{
+    // Plan C1: each colour reads at 4.5:1 on its theme's list background (lighter shades on dark, darker on light).
+    private static readonly System.Windows.Media.Brush[] DarkVerdicts =
+        { Frozen(0x94, 0xA3, 0xB8), Frozen(0x4A, 0xDE, 0x80), Frozen(0xFB, 0xBF, 0x24), Frozen(0xF8, 0x71, 0x71) };
+
+    private static readonly System.Windows.Media.Brush[] LightVerdicts =
+        { Frozen(0x5B, 0x67, 0x7A), Frozen(0x15, 0x80, 0x3D), Frozen(0xB4, 0x53, 0x09), Frozen(0xB9, 0x1C, 0x1C) };
+
+    /// <summary>Plan G2: green for safe, amber for ask first, red for Windows needs it, grey for unknown.</summary>
+    public static System.Windows.Media.Brush VerdictBrush(SafetyVerdict verdict)
+    {
+        var set = System.Windows.Application.Current?.Resources["IsDarkTheme"] is false ? LightVerdicts : DarkVerdicts;
+        return verdict switch
+        {
+            SafetyVerdict.Safe => set[1],
+            SafetyVerdict.Caution => set[2],
+            SafetyVerdict.Never => set[3],
+            _ => set[0],
+        };
+    }
+
+    /// <summary>The knowledge lines added to a row's tooltip.</summary>
+    public static string KnowledgeText(KnowledgeEntry k, string acting) =>
+        $"\n\n{k.WhatItIs}" + (k.Publisher != null ? $" ({k.Publisher})" : string.Empty) +
+        $"\n{acting}: {k.Effect}\nUndo: {k.Undo}" +
+        (k.Source == KnowledgeSource.KnowledgeBase ? string.Empty : "\nNot in the knowledge base: the safety is unknown.");
+
+    private static System.Windows.Media.Brush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+}
+
 public sealed class ProcessRow
 {
-    public ProcessRow(ProcessEntry entry, double share = 0)
+    public ProcessRow(ProcessEntry entry, double share = 0, KnowledgeEntry? knowledge = null)
     {
         Entry = entry;
         (BarFill, BarRest) = MemoryCleanerViewModel.Bar(share);
+        Knowledge = knowledge ?? Winhance.Infrastructure.Features.AdvancedTools.Services.ProgramKnowledgeService.Shared.DescribeProcess(entry.Name, entry.Description);
     }
+
+    /// <summary>Plan G2: what it is, who makes it and whether ending it is safe.</summary>
+    public KnowledgeEntry Knowledge { get; }
+
+    public string SafeText => Winhance.Infrastructure.Features.AdvancedTools.Services.ProgramKnowledgeService.VerdictText(Knowledge.Verdict);
+
+    public System.Windows.Media.Brush SafeBrush => MemoryCleanerViewModel.VerdictBrush(Knowledge.Verdict);
 
     /// <summary>Its memory as a bar, relative to the largest process listed.</summary>
     public System.Windows.GridLength BarFill { get; }
@@ -1450,12 +1494,23 @@ public sealed class ProcessRow
     public string ServicesText => string.Join(", ", Entry.Services);
 
     public string Tooltip => $"{Entry.Path ?? Entry.Name}\nStarted {Entry.Started:g}, {Entry.Threads} threads, {Entry.Handles:N0} handles" +
-        (Entry.Services.Count > 0 ? $"\nServices: {ServicesText}" : string.Empty);
+        (Entry.Services.Count > 0 ? $"\nServices: {ServicesText}" : string.Empty) + MemoryCleanerViewModel.KnowledgeText(Knowledge, "Ending it");
 }
 
 public sealed class ServiceRow
 {
-    public ServiceRow(ServiceEntry entry) => Entry = entry;
+    public ServiceRow(ServiceEntry entry, KnowledgeEntry? knowledge = null)
+    {
+        Entry = entry;
+        Knowledge = knowledge ?? Winhance.Infrastructure.Features.AdvancedTools.Services.ProgramKnowledgeService.Shared.DescribeService(entry.Name, entry.DisplayName, entry.Description);
+    }
+
+    /// <summary>Plan G2: what it is and whether stopping it is safe.</summary>
+    public KnowledgeEntry Knowledge { get; }
+
+    public string SafeText => Winhance.Infrastructure.Features.AdvancedTools.Services.ProgramKnowledgeService.VerdictText(Knowledge.Verdict, service: true);
+
+    public System.Windows.Media.Brush SafeBrush => MemoryCleanerViewModel.VerdictBrush(Knowledge.Verdict);
 
     public ServiceEntry Entry { get; }
 
@@ -1478,7 +1533,7 @@ public sealed class ServiceRow
 
     public string MemoryText => Entry.HostMemory == 0 ? string.Empty : MemoryCleanerViewModel.Size(Entry.HostMemory);
 
-    public string Tooltip => Entry.Description ?? Entry.DisplayName;
+    public string Tooltip => (Entry.Description ?? Entry.DisplayName) + MemoryCleanerViewModel.KnowledgeText(Knowledge, "Stopping it");
 }
 
 /// <summary>

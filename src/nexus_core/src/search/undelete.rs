@@ -626,6 +626,10 @@ pub struct RecoverResult {
     pub reused_clusters: u64,
     /// Clusters that read back blank, probably erased by the drive (TRIM).
     pub blank_clusters: u64,
+    /// Plan B4: the drive was locked for the copy, so nothing else could write to it: the copy holds only what was
+    /// on the drive. When false (the Windows drive, or a drive a program had files open on), freed space taken and
+    /// freed again by another program during the copy cannot be ruled out; the result says so.
+    pub drive_locked: bool,
 }
 
 /// Turns parsed records into the report: verdicts, paths, filter, newest first.
@@ -943,6 +947,11 @@ mod volume {
     ) -> Result<RecoverResult> {
         let root = check_root(root)?;
         let mft = Mft::open(&root)?;
+        // Plan B4: a drive no program is using is locked for the copy (Windows refuses the lock while any file on it
+        // is open, and it is never tried on the Windows drive). Locked, nothing else can write to it, so free space
+        // cannot be reused while it is read. The lock ends when the volume handle closes, also on an error or a
+        // crash. A Volume Shadow Copy does not help here: it preserves only clusters in use, never free ones.
+        let lock = VolumeLock::try_lock(&mft.file, &root);
         let bitmap = load_bitmap(&mft)?;
         let d = reread(&mft, record, expected_name, expected_seq)?;
         let bpc = mft.geo.bytes_per_cluster;
@@ -1000,8 +1009,8 @@ mod volume {
                 )?;
                 // The bitmap can change while the copy runs. A cluster the copy read that is taken now may have
                 // been read after another file wrote to it: the copy is discarded (the caller removes the file).
-                // A cluster taken and freed again between the two bitmap reads cannot be seen: that needs a locked
-                // volume, which Windows does not allow on a drive in use. Recover from a drive that is idle.
+                // A cluster taken and freed again between the two bitmap reads cannot be seen unless the drive was
+                // locked (`drive_locked`); the result says which, per recovery.
                 let after = load_bitmap(&mft)?;
                 let mut changed = 0u64;
                 for (i, c) in data_clusters(runs, *size, *valid, bpc).enumerate() {
@@ -1034,7 +1043,59 @@ mod volume {
             verdict,
             reused_clusters: reused,
             blank_clusters,
+            drive_locked: lock.is_some(),
         })
+    }
+
+    /// A volume locked against every other writer (FSCTL_LOCK_VOLUME), unlocked when dropped.
+    pub(crate) struct VolumeLock(windows::Win32::Foundation::HANDLE);
+
+    impl VolumeLock {
+        pub(crate) fn try_lock(volume: &std::fs::File, root: &str) -> Option<VolumeLock> {
+            use std::os::windows::io::AsRawHandle;
+            use windows::Win32::System::Ioctl::FSCTL_LOCK_VOLUME;
+            use windows::Win32::System::IO::DeviceIoControl;
+            let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+            if root.len() >= 2 && root[..2].eq_ignore_ascii_case(&system) {
+                return None;
+            }
+            let handle = windows::Win32::Foundation::HANDLE(volume.as_raw_handle());
+            let mut returned = 0u32;
+            unsafe {
+                DeviceIoControl(
+                    handle,
+                    FSCTL_LOCK_VOLUME,
+                    None,
+                    0,
+                    None,
+                    0,
+                    Some(&mut returned),
+                    None,
+                )
+            }
+            .ok()
+            .map(|_| VolumeLock(handle))
+        }
+    }
+
+    impl Drop for VolumeLock {
+        fn drop(&mut self) {
+            use windows::Win32::System::Ioctl::FSCTL_UNLOCK_VOLUME;
+            use windows::Win32::System::IO::DeviceIoControl;
+            let mut returned = 0u32;
+            let _ = unsafe {
+                DeviceIoControl(
+                    self.0,
+                    FSCTL_UNLOCK_VOLUME,
+                    None,
+                    0,
+                    None,
+                    0,
+                    Some(&mut returned),
+                    None,
+                )
+            };
+        }
     }
 
     fn volume_name(path: &str) -> Result<String> {
@@ -1707,6 +1768,47 @@ mod tests {
         assert!(err.contains("another drive"), "{err}");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
         assert!(recover("not a drive", 1, "x", None, &p, &Default::default()).is_err());
+    }
+
+    /// Plan B4: on a drive nothing else is using, recovery locks the drive for the copy and says so; on the Windows
+    /// drive it never tries. Needs Administrator rights and an idle NTFS test drive (a small virtual disk):
+    /// `WFS_IDLE_TEST_DRIVE=V: cargo test --release -- --ignored recovery_locks_an_idle_drive`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn recovery_locks_an_idle_drive() {
+        use std::io::Write as _;
+        let drive = std::env::var("WFS_IDLE_TEST_DRIVE").expect("WFS_IDLE_TEST_DRIVE=V:");
+        let name = format!("wfs-lock-{}.bin", std::process::id());
+        let path = format!(r"{drive}\{name}");
+        let data: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8).collect();
+        {
+            let mut f = std::fs::File::create(&path).unwrap();
+            f.write_all(&data).unwrap();
+            f.sync_all().unwrap();
+        }
+        let record = super::super::usn::file_reference(&path).unwrap().unwrap() & MASK;
+        std::fs::remove_file(&path).unwrap();
+        let opts = ScanOptions {
+            query: name.clone(),
+            limit: 10,
+            include_overwritten: true,
+        };
+        let report = scan(&drive, &opts, &Default::default()).unwrap();
+        let f = report.files.iter().find(|f| f.record == record).expect("the deleted file is listed");
+        let mut back = Vec::new();
+        let r = recover_into(&drive, f.record, &name, Some(f.seq), &Default::default(), &mut back).unwrap();
+        assert!(r.drive_locked, "an idle drive is locked for the copy");
+        assert_eq!(r.verdict, Verdict::Recoverable);
+        assert!(back == data, "the copy matches the deleted file");
+        // The lock ended with the copy: the drive can be written again.
+        std::fs::write(format!(r"{drive}\after-{name}"), b"ok").unwrap();
+        std::fs::remove_file(format!(r"{drive}\after-{name}")).unwrap();
+
+        // The Windows drive is never locked.
+        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        let volume = super::super::mft_raw::open_volume(&format!(r"{system}\")).unwrap();
+        assert!(volume::VolumeLock::try_lock(&volume, &format!(r"{system}\")).is_none());
     }
 
     /// Deletes real files on the system drive and reads them back from the drive table. Other programs reuse

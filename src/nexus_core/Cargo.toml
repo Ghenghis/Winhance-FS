@@ -50,6 +50,8 @@ regex = "1.12"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 pdf-extract = "0.12"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# Plan H6: the compact index file compresses its columns (pure Rust, so every target builds).
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 
 [features]
 # Tantivy full-text engine (search::SearchEngine). Off by default: the app uses the name index, and Tantivy

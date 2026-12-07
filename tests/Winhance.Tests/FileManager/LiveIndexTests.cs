@@ -61,13 +61,14 @@ public sealed class LiveIndexTests : IDisposable
         service.GetLiveStatus().Running.Should().BeFalse();
         changes.Should().Be(2);
 
-        // The saved file is format 2 and its header carries the build time used to spot newer builds.
-        File.ReadAllBytes(IndexFile)[..8].Should().Equal("WFSIDX02"u8.ToArray());
+        // The saved file is the compact format 3 (plan H6) and its header carries the build identity used to spot
+        // newer builds.
+        File.ReadAllBytes(IndexFile)[..8].Should().Equal("WFSIDX03"u8.ToArray());
         NexusIndexerService.ReadBuildId(IndexFile).Should().MatchRegex("^[0-9a-f]{16}$");
         NexusIndexerService.ReadBuildId(Path.Combine(_root, "nothing.bin")).Should().BeNull();
         File.WriteAllBytes(Path.Combine(_root, "junk.bin"), "WFSIDX02 too short"u8.ToArray());
         NexusIndexerService.ReadBuildId(Path.Combine(_root, "junk.bin")).Should().BeNull("a damaged header is not a build");
-        (await service.LoadSavedIndexAsync())!.Files.Should().Be(1, "format 2 files load again");
+        (await service.LoadSavedIndexAsync())!.Files.Should().Be(1, "saved files load again");
     }
 
     [Fact]

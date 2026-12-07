@@ -23,6 +23,9 @@ public partial class MemoryCleanerViewModel
     /// <summary>The background recorder (set by the app; none in design mode and most tests).</summary>
     public IMemoryHistoryService? History { get; init; }
 
+    /// <summary>Plan G2: what each process and service is and whether ending it is safe.</summary>
+    public IProgramKnowledgeService Knowledge { get; init; } = Winhance.Infrastructure.Features.AdvancedTools.Services.ProgramKnowledgeService.Shared;
+
     public IReadOnlyList<string> HistoryRangeChoices => HistoryRanges;
 
     [ObservableProperty]

@@ -1,4 +1,5 @@
-<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.ContentSearchView"
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.ContentSearchView"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:common="clr-namespace:Winhance.WPF.Features.Common.Controls" xmlns:motion="clr-namespace:Winhance.WPF.Features.Common.Behaviors"
@@ -40,12 +41,12 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <iconPacks:PackIconMaterial Grid.Column="0" Kind="TextBoxSearchOutline" Width="24" Height="24" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
-        <TextBox x:Name="QueryBox" Grid.Column="1" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Height="36" FontSize="16" VerticalContentAlignment="Center" AutomationProperties.Name="Words to find inside files" ToolTip="Words in the files you are looking for">
+        <TextBox x:Name="QueryBox" Grid.Column="1" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Height="36" FontSize="16" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Localize FM_ContentSearch_WordsToFindInsideFiles}" ToolTip="{loc:Localize FM_ContentSearch_WordsInTheFilesYouAre}">
           <TextBox.InputBindings>
             <KeyBinding Key="Enter" Command="{Binding OpenCommand}" />
           </TextBox.InputBindings>
         </TextBox>
-        <ComboBox Grid.Column="2" ItemsSource="{Binding KindChoices}" SelectedItem="{Binding KindFilter}" Width="210" Height="30" Margin="10,0,0,0" AutomationProperties.Name="Kind of file" />
+        <ComboBox Grid.Column="2" ItemsSource="{Binding KindChoices}" SelectedItem="{Binding KindFilter}" Width="210" Height="30" Margin="10,0,0,0" AutomationProperties.Name="{loc:Localize FM_ContentSearch_KindOfFile}" />
         <TextBlock Grid.Column="3" Text="{Binding Summary}" Margin="14,0,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" MinWidth="120" TextAlignment="Right" />
         <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Text="{x:Static viewModels:ContentSearchViewModel.Help}" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
       </Grid>
@@ -63,27 +64,27 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
-          <TextBlock Text="Folders:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
-          <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" Width="260" Height="28" Margin="0,0,6,0" AutomationProperties.Name="Folders to search inside" ToolTip="Only these folders are read (with their subfolders)" />
-          <Button Content="Remove" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding RemoveFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Remove the selected folder" />
-          <TextBox Text="{Binding NewFolder, UpdateSourceTrigger=PropertyChanged}" Width="220" Height="28" VerticalContentAlignment="Center" Margin="0,0,6,0" AutomationProperties.Name="Folder to add" ToolTip="Type a folder path, or leave empty and click Add Folder to pick one">
+          <TextBlock Text="{loc:Localize FM_ContentSearch_Folders}" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+          <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" Width="260" Height="28" Margin="0,0,6,0" AutomationProperties.Name="{loc:Localize FM_ContentSearch_FoldersToSearchInside}" ToolTip="{loc:Localize FM_ContentSearch_OnlyTheseFoldersAreReadWith}" />
+          <Button Content="{loc:Localize FM_ContentSearch_Remove}" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding RemoveFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_ContentSearch_RemoveTheSelectedFolder}" />
+          <TextBox Text="{Binding NewFolder, UpdateSourceTrigger=PropertyChanged}" Width="220" Height="28" VerticalContentAlignment="Center" Margin="0,0,6,0" AutomationProperties.Name="{loc:Localize FM_ContentSearch_FolderToAdd}" ToolTip="{loc:Localize FM_ContentSearch_TypeAFolderPathOrLeave}">
             <TextBox.InputBindings>
               <KeyBinding Key="Enter" Command="{Binding AddFolderCommand}" />
             </TextBox.InputBindings>
           </TextBox>
-          <Button Content="Add Folder..." Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding AddFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="Add My Folders" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding AddMyFoldersCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Documents, Desktop, Downloads and Pictures" />
-          <CheckBox Content="Read pictures and scans (OCR)" IsChecked="{Binding UseOcr}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="Windows' own text recognition, on this PC. Slower: about a tenth of a second per picture." />
+          <Button Content="{loc:Localize FM_ContentSearch_AddFolder}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding AddFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_ContentSearch_AddMyFolders}" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding AddMyFoldersCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_ContentSearch_DocumentsDesktopDownloadsAndPictures}" />
+          <CheckBox Content="{loc:Localize FM_ContentSearch_ReadPicturesAndScansOCR}" IsChecked="{Binding UseOcr}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_ContentSearch_WindowsOwnTextRecognitionOnThis}" />
         </WrapPanel>
         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0">
           <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding OcrInfo}" Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
-          <TextBlock Text="The folder list changed: click Build Index to read it." Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding FoldersChanged, Converter={StaticResource BooleanToVisibilityConverter}}" />
+          <TextBlock Text="{loc:Localize FM_ContentSearch_TheFolderListChangedClickBuild}" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding FoldersChanged, Converter={StaticResource BooleanToVisibilityConverter}}" />
         </StackPanel>
         <StackPanel Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
           <StackPanel Orientation="Horizontal">
-            <Button Content="Build Index" MinWidth="120" Height="34" Padding="12,0" Command="{Binding BuildCommand}" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="Build content index" ToolTip="Read the folders' files. Later builds read only new and changed files. Read-only; online-only cloud files are not downloaded." />
-            <Button Content="Cancel" MinWidth="70" Height="34" Margin="6,0,0,0" Padding="10,0" Command="{Binding CancelBuildCommand}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" />
+            <Button Content="{loc:Localize FM_ContentSearch_BuildIndex}" MinWidth="120" Height="34" Padding="12,0" Command="{Binding BuildCommand}" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="{loc:Localize FM_ContentSearch_BuildContentIndex}" ToolTip="{loc:Localize FM_ContentSearch_ReadTheFoldersFilesLaterBuilds}" />
+            <Button Content="{loc:Localize FM_ContentSearch_Cancel}" MinWidth="70" Height="34" Margin="6,0,0,0" Padding="10,0" Command="{Binding CancelBuildCommand}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" />
           </StackPanel>
           <ProgressBar Height="4" Margin="0,6,0,0" Maximum="100" Value="{Binding Progress}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" />
         </StackPanel>
@@ -98,14 +99,14 @@
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-          <Button Content="Open" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenCommand}" ToolTip="Open the selected file (Enter or double-click)" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="Show in Folder" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding ShowInFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="Open in File Browser" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenFolderInBrowserCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="Copy Path" Height="28" Padding="10,0" Margin="0,0,16,0" Command="{Binding CopyPathCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_ContentSearch_Open}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenCommand}" ToolTip="{loc:Localize FM_ContentSearch_OpenTheSelectedFileEnterOr}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_ContentSearch_ShowInFolder}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding ShowInFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_ContentSearch_OpenInFileBrowser}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenFolderInBrowserCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_ContentSearch_CopyPath}" Height="28" Padding="10,0" Margin="0,0,16,0" Command="{Binding CopyPathCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
           <!-- 2.0 (plan C6): order and group the results -->
-          <TextBlock Text="Sort:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
-          <ComboBox ItemsSource="{Binding SortChoices}" SelectedItem="{Binding SortBy}" Width="130" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Sort results" />
-          <CheckBox Content="Group by folder" IsChecked="{Binding GroupByFolder}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="Group by folder" />
+          <TextBlock Text="{loc:Localize FM_ContentSearch_Sort}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+          <ComboBox ItemsSource="{Binding SortChoices}" SelectedItem="{Binding SortBy}" Width="130" Height="28" Margin="0,0,12,0" AutomationProperties.Name="{loc:Localize FM_ContentSearch_SortResults}" />
+          <CheckBox Content="{loc:Localize FM_ContentSearch_GroupByFolder}" IsChecked="{Binding GroupByFolder}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_ContentSearch_GroupByFolder}" />
         </WrapPanel>
 
         <Grid Grid.Row="1">
@@ -113,7 +114,7 @@
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <ListBox x:Name="ResultsList" Grid.Column="0" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Files containing the words" controls:FileList.IsEnabled="True">
+        <ListBox x:Name="ResultsList" Grid.Column="0" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_ContentSearch_FilesContainingTheWords}" controls:FileList.IsEnabled="True">
           <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
               <Setter Property="AutomationProperties.Name" Value="{Binding Hit.Path}" /> <Setter Property="motion:MotionBehaviors.ArriveWithList" Value="True" />
@@ -144,7 +145,7 @@
             <DataTemplate>
               <StackPanel>
                 <!-- 2.0: the folder, above its first file, when grouped by folder -->
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,6" Visibility="{Binding HasFolderHeader, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{Binding FolderHeader, StringFormat='Folder {0}'}">
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,6" Visibility="{Binding HasFolderHeader, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{loc:LocFormat FM_ContentSearch_Folder0, Path=FolderHeader}">
                   <iconPacks:PackIconMaterial Kind="Folder" Width="14" Height="14" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
                   <TextBlock Text="{Binding FolderHeader}" Margin="6,0,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
@@ -174,7 +175,7 @@
         </ListBox>
 
         <!-- 2.0 (plan C6): why the selected file matched: every place its words appear, with the PDF page -->
-        <Border Grid.Column="1" Width="360" Margin="10,0,0,0" Padding="12,10" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}" Visibility="{Binding PreviewPlaces.Count, Converter={StaticResource ZeroToVisibilityConverter}}" AutomationProperties.Name="Where it matched">
+        <Border Grid.Column="1" Width="360" Margin="10,0,0,0" Padding="12,10" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}" Visibility="{Binding PreviewPlaces.Count, Converter={StaticResource ZeroToVisibilityConverter}}" AutomationProperties.Name="{loc:Localize FM_ContentSearch_WhereItMatched}">
           <DockPanel>
             <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource PrimaryTextColor}" />
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -205,7 +206,7 @@
         </Border>
         </Grid>
 
-        <controls:ListState Grid.Row="1" Count="{Binding Results.Count}" Icon="TextBoxSearchOutline" IsBusy="{Binding IsBuilding}" BusyText="Reading the files in your folders..." EmptyText="Find documents, PDFs, notes and pictures by the words in them" />
+        <controls:ListState Grid.Row="1" Count="{Binding Results.Count}" Icon="TextBoxSearchOutline" IsBusy="{Binding IsBuilding}" BusyText="{loc:Localize FM_ContentSearch_ReadingTheFilesInYourFolders}" EmptyText="{loc:Localize FM_ContentSearch_FindDocumentsPDFsNotesAndPictures}" />
       </Grid>
     </Border>
 

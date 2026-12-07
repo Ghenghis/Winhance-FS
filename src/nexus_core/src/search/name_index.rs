@@ -37,6 +37,8 @@ const UNKNOWN_TIME: i64 = i64::MIN;
 const MAGIC_V1: &[u8; 8] = b"WFSIDX01";
 /// Format 2 (1.9.0): also each entry's file reference number and each root's change-journal position.
 const MAGIC: &[u8; 8] = b"WFSIDX02";
+/// Plan H6: the compact format. The same header, then the entries as compressed columns (see `write_columns`).
+const MAGIC_V3: &[u8; 8] = b"WFSIDX03";
 /// 2.0: after the last entry, this marker and a checksum of everything before it. Files saved before it have
 /// no footer and are still read; older readers stop after the last entry and never see it.
 const FOOTER: &[u8; 8] = b"WFSEND02";
@@ -1617,7 +1619,7 @@ impl NameIndex {
         let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
         {
             let mut w = Summed::new(BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?));
-            w.write_all(MAGIC)?;
+            w.write_all(MAGIC_V3)?;
             w.write_all(&self.built.to_le_bytes())?;
             w.write_all(&self.build_ms.to_le_bytes())?;
             w.write_all(&self.build_id.to_le_bytes())?;
@@ -1632,19 +1634,7 @@ impl NameIndex {
                 w.write_all(&next.to_le_bytes())?;
             }
             w.write_all(&(kept as u32).to_le_bytes())?;
-            for i in 0..self.len() {
-                if moved[i] == NONE {
-                    continue;
-                }
-                let p = self.parent[i];
-                let parent = if p == NONE { NONE } else { moved[p as usize] };
-                w.write_all(&parent.to_le_bytes())?;
-                w.write_all(&[self.flags[i]])?;
-                w.write_all(&self.size[i].to_le_bytes())?;
-                w.write_all(&self.mtime[i].to_le_bytes())?;
-                w.write_all(&self.keys[i].to_le_bytes())?;
-                write_str(&mut w, self.name(i as u32))?;
-            }
+            self.write_columns(&mut w, &moved)?;
             let sum = w.sum.digest();
             let mut w = w.inner;
             w.write_all(FOOTER)?;
@@ -1764,12 +1754,19 @@ impl NameIndex {
         })
     }
 
-    /// The header of a saved index: build details and roots, no entries. Returns whether it is format 2.
-    fn read_head<R: Read>(r: &mut R) -> Result<(NameIndex, bool)> {
+    /// The header of a saved index: build details and roots, no entries. Returns its format (1, 2 or 3).
+    fn read_head<R: Read>(r: &mut R) -> Result<(NameIndex, u8)> {
         let mut magic = [0u8; 8];
         r.read_exact(&mut magic)?;
-        let v2 = &magic == MAGIC;
-        if !v2 && &magic != MAGIC_V1 {
+        let format = if &magic == MAGIC_V3 {
+            3
+        } else if &magic == MAGIC {
+            2
+        } else {
+            1
+        };
+        let v2 = format >= 2;
+        if format == 1 && &magic != MAGIC_V1 {
             return Err(NexusError::Index(
                 "Not a Winhance-FS search index (or an older format)".into(),
             ));
@@ -1806,16 +1803,21 @@ impl NameIndex {
                 journal_error: None,
             });
         }
-        Ok((index, v2))
+        Ok((index, format))
     }
 
     /// Reads the entries; `file_len` sizes the tables up front (each entry takes at least 25 bytes on disk), so a
     /// loaded index holds no spare room (plan B14: tables that grew by doubling held 70% more than the entries).
     fn read_from<R: Read>(r: &mut Summed<R>, file_len: u64) -> Result<NameIndex> {
-        let (mut index, v2) = Self::read_head(r)?;
+        let (mut index, format) = Self::read_head(r)?;
+        let v2 = format >= 2;
         let count = read_u32(r)? as usize;
         if count > 200_000_000 {
             return Err(NexusError::Index(DAMAGED.into()));
+        }
+        if format == 3 {
+            index.read_columns(r, count, file_len)?;
+            return Self::check_footer(r).map(|_| index);
         }
         let fits = (file_len / 25) as usize;
         index.reserve(
@@ -1836,7 +1838,13 @@ impl NameIndex {
             index.push(&name, parent, flags[0], size, mtime, key);
         }
         index.text.shrink_to_fit();
-        // Format 2 files saved since the self-check end with a checksum; earlier ones end here.
+        Self::check_footer(r)?;
+        Ok(index)
+    }
+
+    /// Format 2 files saved since the self-check, and all format 3 files, end with a checksum; earlier ones end
+    /// where the entries end.
+    fn check_footer<R: Read>(r: &mut Summed<R>) -> Result<()> {
         let sum = r.sum.digest();
         let mut tail = Vec::with_capacity(17);
         (&mut r.inner).take(17).read_to_end(&mut tail)?;
@@ -1854,7 +1862,250 @@ impl NameIndex {
                 )))
             }
         }
-        Ok(index)
+        Ok(())
+    }
+}
+
+/// Plan H6: the columns of a format-3 index file, in this order. Numbers are LEB128 varints; a parent is the
+/// distance back to it (0 for a root), modified times and file numbers are the zig-zag difference from the entry
+/// before, which keeps most of them to one or two bytes. Names are their lengths in one column and their text back to
+/// back in another, loaded as the index's own text in one piece. Each column is written as LZ4 blocks of about
+/// 4 MB, so saving never holds a whole column in memory and loading unpacks every block in parallel.
+const COLUMNS: usize = 7;
+const COLUMN_BLOCK: usize = 4 << 20;
+/// Most blocks one column may have (4 GB of raw column), so a damaged count cannot make the reader loop for long.
+const MAX_BLOCKS: u32 = 1024;
+
+fn put_varint(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push((v as u8) | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+fn zigzag(v: i64) -> u64 {
+    ((v << 1) ^ (v >> 63)) as u64
+}
+
+fn unzigzag(v: u64) -> i64 {
+    ((v >> 1) as i64) ^ -((v & 1) as i64)
+}
+
+/// Reads LEB128 varints from an unpacked column; a column that ends early or holds an overlong number is damage.
+struct Varints<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Varints<'_> {
+    fn next(&mut self) -> Result<u64> {
+        let mut v = 0u64;
+        let mut shift = 0u32;
+        loop {
+            let b = *self
+                .bytes
+                .get(self.at)
+                .ok_or_else(|| NexusError::Index(DAMAGED.into()))?;
+            self.at += 1;
+            if shift == 63 && b > 1 {
+                return Err(NexusError::Index(DAMAGED.into()));
+            }
+            v |= u64::from(b & 0x7f) << shift;
+            if b & 0x80 == 0 {
+                return Ok(v);
+            }
+            shift += 7;
+            if shift > 63 {
+                return Err(NexusError::Index(DAMAGED.into()));
+            }
+        }
+    }
+}
+
+impl NameIndex {
+    /// Writes the entries kept on save (`moved[i] != NONE`) as compressed columns, one column at a time.
+    fn write_columns<W: Write>(&self, w: &mut W, moved: &[u32]) -> std::io::Result<()> {
+        let mut out = Vec::with_capacity(COLUMN_BLOCK + 1024);
+        for c in 0..COLUMNS {
+            let mut blocks: Vec<(u64, Vec<u8>)> = Vec::new();
+            let mut prev = 0i64;
+            let mut n = 0u64;
+            for i in 0..self.len() {
+                if moved[i] == NONE {
+                    continue;
+                }
+                match c {
+                    0 => {
+                        let p = self.parent[i];
+                        put_varint(
+                            &mut out,
+                            if p == NONE {
+                                0
+                            } else {
+                                n - u64::from(moved[p as usize])
+                            },
+                        );
+                    }
+                    1 => out.push(self.flags[i]),
+                    2 => put_varint(&mut out, self.size[i]),
+                    3 => {
+                        put_varint(&mut out, zigzag(self.mtime[i].wrapping_sub(prev)));
+                        prev = self.mtime[i];
+                    }
+                    4 => {
+                        let key = self.keys[i] as i64;
+                        put_varint(&mut out, zigzag(key.wrapping_sub(prev)));
+                        prev = key;
+                    }
+                    5 => put_varint(&mut out, u64::from(self.name_len[i])),
+                    _ => out.extend_from_slice(self.name(i as u32).as_bytes()),
+                }
+                n += 1;
+                if out.len() >= COLUMN_BLOCK {
+                    blocks.push((out.len() as u64, lz4_flex::block::compress(&out)));
+                    out.clear();
+                }
+            }
+            if !out.is_empty() || blocks.is_empty() {
+                blocks.push((out.len() as u64, lz4_flex::block::compress(&out)));
+                out.clear();
+            }
+            w.write_all(&(blocks.len() as u32).to_le_bytes())?;
+            for (raw, packed) in blocks {
+                w.write_all(&raw.to_le_bytes())?;
+                w.write_all(&(packed.len() as u64).to_le_bytes())?;
+                w.write_all(&packed)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads the columns of a format-3 file and fills the tables: every block unpacked and every column decoded in
+    /// parallel.
+    fn read_columns<R: Read>(
+        &mut self,
+        r: &mut Summed<R>,
+        count: usize,
+        file_len: u64,
+    ) -> Result<()> {
+        let damaged = || NexusError::Index(DAMAGED.into());
+        let mut packed: Vec<(usize, usize, Vec<u8>)> = Vec::new(); // column, raw length, packed bytes
+        let mut sizes = [0usize; COLUMNS];
+        for (c, size) in sizes.iter_mut().enumerate() {
+            let blocks = read_u32(r)?;
+            if blocks > MAX_BLOCKS {
+                return Err(damaged());
+            }
+            for _ in 0..blocks {
+                let raw = read_u64(r)?;
+                let len = read_u64(r)?;
+                // LZ4 cannot grow data more than 255 times, and no block is larger than the file.
+                if len > file_len
+                    || raw > len.saturating_mul(255) + 64
+                    || raw > (COLUMN_BLOCK as u64) * 2
+                {
+                    return Err(damaged());
+                }
+                let mut bytes = Vec::with_capacity(len as usize);
+                (&mut *r).take(len).read_to_end(&mut bytes)?;
+                if bytes.len() as u64 != len {
+                    return Err(damaged());
+                }
+                *size += raw as usize;
+                packed.push((c, raw as usize, bytes));
+            }
+        }
+        // Each block unpacks straight into its place in its column, all blocks at once.
+        let mut columns: Vec<Vec<u8>> = sizes.iter().map(|&n| vec![0u8; n]).collect();
+        {
+            let mut rest: Vec<&mut [u8]> = columns.iter_mut().map(|c| c.as_mut_slice()).collect();
+            let mut jobs = Vec::with_capacity(packed.len());
+            for (c, raw, bytes) in &packed {
+                let (here, after) = std::mem::take(&mut rest[*c]).split_at_mut(*raw);
+                rest[*c] = after;
+                jobs.push((here, bytes));
+            }
+            jobs.into_par_iter().try_for_each(
+                |(out, bytes)| match lz4_flex::block::decompress_into(bytes, out) {
+                    Ok(n) if n == out.len() => Ok(()),
+                    _ => Err(damaged()),
+                },
+            )?;
+        }
+        drop(packed);
+        let text = std::mem::take(&mut columns[6]);
+        let [parents, flags, sizes, mtimes, keys, lens, _]: [Vec<u8>; COLUMNS] =
+            columns.try_into().map_err(|_| damaged())?;
+        if flags.len() != count {
+            return Err(damaged());
+        }
+
+        // kind: 0 parent distance, 1 plain number, 2 zig-zag difference from the one before
+        let decode = |bytes: &[u8], kind: u8| -> Result<Vec<u64>> {
+            let mut v = Varints { bytes, at: 0 };
+            let mut prev = 0i64;
+            let mut out = Vec::with_capacity(count);
+            for n in 0..count {
+                let x = v.next()?;
+                out.push(match kind {
+                    0 if x == 0 => u64::from(NONE),
+                    0 if x as usize <= n => (n - x as usize) as u64,
+                    0 => return Err(damaged()),
+                    1 => x,
+                    _ => {
+                        prev = prev.wrapping_add(unzigzag(x));
+                        prev as u64
+                    }
+                });
+            }
+            if v.at == bytes.len() {
+                Ok(out)
+            } else {
+                Err(damaged())
+            }
+        };
+        let names = |lens: &[u8], text: Vec<u8>| -> Result<(Vec<u32>, Vec<u32>, String)> {
+            let lens = decode(lens, 1)?;
+            let mut offsets = Vec::with_capacity(count);
+            let mut name_len = Vec::with_capacity(count);
+            let mut at = 0u64;
+            for len in lens {
+                if len > 65_536 || at + len > text.len() as u64 {
+                    return Err(damaged());
+                }
+                offsets.push(at as u32);
+                name_len.push(len as u32);
+                at += len;
+            }
+            if at != text.len() as u64 || at > u64::from(u32::MAX) {
+                return Err(damaged());
+            }
+            let text = String::from_utf8(text).map_err(|_| damaged())?;
+            if offsets.iter().any(|&o| !text.is_char_boundary(o as usize)) {
+                return Err(damaged());
+            }
+            Ok((offsets, name_len, text))
+        };
+        let ((p, s), ((m, k), named)) = rayon::join(
+            || rayon::join(|| decode(&parents, 0), || decode(&sizes, 1)),
+            || {
+                rayon::join(
+                    || rayon::join(|| decode(&mtimes, 2), || decode(&keys, 2)),
+                    || names(&lens, text),
+                )
+            },
+        );
+        let (offsets, name_len, text) = named?;
+        self.parent = p?.into_iter().map(|v| v as u32).collect();
+        self.size = s?;
+        self.mtime = m?.into_iter().map(|v| v as i64).collect();
+        self.keys = k?;
+        self.flags = flags;
+        self.offsets = offsets;
+        self.name_len = name_len;
+        self.text = text;
+        Ok(())
     }
 }
 
@@ -2456,7 +2707,8 @@ pub fn saved_build_id(file: &Path) -> Option<u64> {
     let mut f = fs::File::open(file).ok()?;
     let mut header = [0u8; 32];
     f.read_exact(&mut header).ok()?;
-    (&header[0..8] == MAGIC).then(|| u64::from_le_bytes(header[24..32].try_into().unwrap()))
+    (&header[0..8] == MAGIC || &header[0..8] == MAGIC_V3)
+        .then(|| u64::from_le_bytes(header[24..32].try_into().unwrap()))
 }
 
 /// An exclusive lock (a `.lock` file next to the index, opened without sharing) held while an index file is
@@ -3697,6 +3949,153 @@ mod tests {
             index.roots[0].journal, None,
             "no file numbers: rebuild for live updates"
         );
+    }
+
+    #[test]
+    fn format_2_index_files_still_load_with_their_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("v2.bin");
+        let mut b: Vec<u8> = Vec::new();
+        let s = |b: &mut Vec<u8>, t: &str| {
+            b.extend((t.len() as u32).to_le_bytes());
+            b.extend(t.as_bytes());
+        };
+        b.extend(MAGIC);
+        b.extend(1_700_000_000i64.to_le_bytes());
+        b.extend(12u64.to_le_bytes());
+        b.extend(77u64.to_le_bytes()); // build id
+        b.extend(1u32.to_le_bytes());
+        s(&mut b, r"Q:\");
+        s(&mut b, "mft");
+        b.extend(2u64.to_le_bytes());
+        s(&mut b, "");
+        b.extend(9u64.to_le_bytes()); // journal id
+        b.extend(100i64.to_le_bytes()); // next USN
+        b.extend(2u32.to_le_bytes());
+        for (parent, flags, name, key) in [
+            (NONE, FLAG_DIR | FLAG_ROOT, r"Q:\", 5u64),
+            (0, 0, "a.txt", 42),
+        ] {
+            b.extend(parent.to_le_bytes());
+            b.push(flags);
+            b.extend(5u64.to_le_bytes());
+            b.extend(1_600_000_000i64.to_le_bytes());
+            b.extend(key.to_le_bytes());
+            s(&mut b, name);
+        }
+        fs::write(&file, b).unwrap();
+        let index = NameIndex::load(&file).unwrap();
+        assert_eq!(paths(&index), vec![r"Q:\a.txt"]);
+        assert_eq!(index.build_id, 77);
+        assert_eq!(
+            index.roots[0].journal,
+            Some(Journal {
+                id: 9,
+                next_usn: 100
+            })
+        );
+        assert_eq!(index.keys, vec![5, 42]);
+
+        // Saving writes the compact format, which keeps everything.
+        index.save(&file).unwrap();
+        assert_eq!(&fs::read(&file).unwrap()[..8], MAGIC_V3);
+        assert_eq!(saved_build_id(&file), Some(77));
+        let again = NameIndex::load(&file).unwrap();
+        assert_eq!(paths(&again), vec![r"Q:\a.txt"]);
+        assert_eq!(again.keys, vec![5, 42]);
+        assert_eq!(again.mtime, vec![1_600_000_000, 1_600_000_000]);
+        assert_eq!(
+            again.roots[0].journal,
+            Some(Journal {
+                id: 9,
+                next_usn: 100
+            })
+        );
+    }
+
+    #[test]
+    fn compact_format_round_trips_every_column() {
+        let mut index = NameIndex::default();
+        let root = index.push(r"R:\", NONE, FLAG_DIR | FLAG_ROOT, 0, UNKNOWN_TIME, 5);
+        let mut parent = root;
+        // Deep and wide, with unknown times, large sizes and keys that jump around, and non-ASCII names.
+        for i in 0..20_000u32 {
+            let dir = i % 97 == 0;
+            let name = format!(
+                "{}-\u{00e9}\u{4e2d}-{i}{}",
+                if i % 3 == 0 { "Ü" } else { "n" },
+                if dir { "" } else { ".txt" }
+            );
+            let at = index.push(
+                &name,
+                parent,
+                if dir { FLAG_DIR } else { 0 },
+                if i % 5 == 0 {
+                    u64::MAX / 3
+                } else {
+                    u64::from(i) * 4096
+                },
+                if i % 11 == 0 {
+                    UNKNOWN_TIME
+                } else {
+                    1_700_000_000 - i64::from(i) * 37
+                },
+                (u64::from(i % 7) << 48) | u64::from(i * 13 % 9_999),
+            );
+            if dir {
+                parent = at;
+            }
+        }
+        index.flags[100] |= FLAG_DELETED; // dropped on save, with nothing under it (a file)
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("c.bin");
+        index.save(&file).unwrap();
+        let loaded = NameIndex::load(&file).unwrap();
+        let expected = index.compacted();
+        assert_eq!(loaded.len(), expected.len());
+        assert_eq!(loaded.parent, expected.parent);
+        assert_eq!(loaded.flags, expected.flags);
+        assert_eq!(loaded.size, expected.size);
+        assert_eq!(loaded.mtime, expected.mtime);
+        assert_eq!(loaded.keys, expected.keys);
+        for i in 0..loaded.len() as u32 {
+            assert_eq!(loaded.name(i), expected.name(i));
+        }
+    }
+
+    #[test]
+    fn damaged_compact_files_are_refused_without_a_panic() {
+        let mut index = NameIndex::default();
+        let root = index.push(r"R:\", NONE, FLAG_DIR | FLAG_ROOT, 0, 0, 5);
+        for i in 0..3_000u32 {
+            index.push(
+                &format!("file-{i}.dat"),
+                root,
+                0,
+                u64::from(i),
+                i64::from(i),
+                u64::from(i),
+            );
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("d.bin");
+        index.save(&file).unwrap();
+        let good = fs::read(&file).unwrap();
+        let bad = dir.path().join("bad.bin");
+        // Every byte after the magic changed in turn (every 7th, to keep it quick), and the file cut at many places.
+        for at in (8..good.len()).step_by(7) {
+            let mut b = good.clone();
+            b[at] ^= 0x5a;
+            fs::write(&bad, &b).unwrap();
+            assert!(
+                NameIndex::load(&bad).is_err(),
+                "a change at byte {at} was not caught"
+            );
+        }
+        for cut in (8..good.len()).step_by(97) {
+            fs::write(&bad, &good[..cut]).unwrap();
+            assert!(NameIndex::load(&bad).is_err(), "a file cut at {cut} loaded");
+        }
     }
 
     fn build(dir: &Path) -> NameIndex {

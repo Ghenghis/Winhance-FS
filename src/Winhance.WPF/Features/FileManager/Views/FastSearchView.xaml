@@ -1,4 +1,5 @@
-<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.FastSearchView"
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.FastSearchView"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:common="clr-namespace:Winhance.WPF.Features.Common.Controls"
@@ -55,16 +56,16 @@
 
     <!-- What to search: file names (instant, whole drives) or the words inside files -->
     <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-      <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsNameMode, Mode=TwoWay}" AutomationProperties.Name="Search file names" ToolTip="Find files and folders by name on whole drives, instantly">
+      <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsNameMode, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchFileNames}" ToolTip="{loc:Localize FM_FastSearch_FindFilesAndFoldersByName}">
         <StackPanel Orientation="Horizontal">
           <iconPacks:PackIconMaterial Kind="FileSearchOutline" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
-          <TextBlock Text="File names" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_FileNames}" FontSize="13" FontWeight="SemiBold" />
         </StackPanel>
       </RadioButton>
-      <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsContentMode, Mode=TwoWay}" AutomationProperties.Name="Search inside files" ToolTip="Find documents, PDFs, notes and pictures by the words in them">
+      <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsContentMode, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchInsideFiles}" ToolTip="{loc:Localize FM_FastSearch_FindDocumentsPDFsNotesAndPictures}">
         <StackPanel Orientation="Horizontal">
           <iconPacks:PackIconMaterial Kind="TextBoxSearchOutline" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
-          <TextBlock Text="Inside files" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_InsideFiles}" FontSize="13" FontWeight="SemiBold" />
         </StackPanel>
       </RadioButton>
     </StackPanel>
@@ -94,7 +95,7 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <iconPacks:PackIconMaterial Grid.Column="0" Kind="Magnify" Width="24" Height="24" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
-        <TextBox x:Name="QueryBox" Grid.Column="1" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Height="36" FontSize="16" VerticalContentAlignment="Center" AutomationProperties.Name="Search files" ToolTip="Type part of a file or folder name. Results update as you type.">
+        <TextBox x:Name="QueryBox" Grid.Column="1" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Height="36" FontSize="16" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchFiles}" ToolTip="{loc:Localize FM_FastSearch_TypePartOfAFileOr}">
           <TextBox.InputBindings>
             <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" />
           </TextBox.InputBindings>
@@ -116,9 +117,9 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
-          <TextBlock Text="Index:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_Index}" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
           <!-- A ListBox (not a bare ItemsControl) so screen readers and UI Automation see each drive's checkbox. -->
-          <ListBox ItemsSource="{Binding Drives}" VerticalAlignment="Center" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Drives to index" KeyboardNavigation.TabNavigation="Continue">
+          <ListBox ItemsSource="{Binding Drives}" VerticalAlignment="Center" Background="Transparent" BorderThickness="0" AutomationProperties.Name="{loc:Localize FM_FastSearch_DrivesToIndex}" KeyboardNavigation.TabNavigation="Continue">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate>
                 <WrapPanel Orientation="Horizontal" />
@@ -139,26 +140,26 @@
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{Binding Root, StringFormat='Index drive {0}'}" />
+                <CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}" Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:LocFormat FM_FastSearch_IndexDrive0, Path=Root}" />
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <TextBox Text="{Binding NewFolder, UpdateSourceTrigger=PropertyChanged}" Width="230" Height="28" VerticalContentAlignment="Center" Margin="6,0,6,0" AutomationProperties.Name="Folder to index" ToolTip="Type or paste a folder, then click Add Folder (leave empty to browse)">
+          <TextBox Text="{Binding NewFolder, UpdateSourceTrigger=PropertyChanged}" Width="230" Height="28" VerticalContentAlignment="Center" Margin="6,0,6,0" AutomationProperties.Name="{loc:Localize FM_FastSearch_FolderToIndex}" ToolTip="{loc:Localize FM_FastSearch_TypeOrPasteAFolderThen}">
             <TextBox.InputBindings>
               <KeyBinding Key="Enter" Command="{Binding AddFolderCommand}" />
             </TextBox.InputBindings>
           </TextBox>
-          <Button Content="Add Folder" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding AddFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Add a folder to the index (for example on a network or non-NTFS drive)" />
-          <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" Width="200" Height="28" Margin="0,0,6,0" AutomationProperties.Name="Indexed folders" ToolTip="Folders added to the index" />
-          <Button Content="Remove" Height="28" Padding="10,0" Command="{Binding RemoveFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Remove the selected folder from the index" />
+          <Button Content="{loc:Localize FM_FastSearch_AddFolder}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding AddFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_AddAFolderToTheIndex}" />
+          <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" Width="200" Height="28" Margin="0,0,6,0" AutomationProperties.Name="{loc:Localize FM_FastSearch_IndexedFolders}" ToolTip="{loc:Localize FM_FastSearch_FoldersAddedToTheIndex}" />
+          <Button Content="{loc:Localize FM_FastSearch_Remove}" Height="28" Padding="10,0" Command="{Binding RemoveFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_RemoveTheSelectedFolderFromThe}" />
         </WrapPanel>
         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" common:Compact.HideBelowHeight="470">
           <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding LiveSummary}" Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" AutomationProperties.Name="Live index updates" />
+          <TextBlock Text="{Binding LiveSummary}" Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" AutomationProperties.Name="{loc:Localize FM_FastSearch_LiveIndexUpdates}" />
         </StackPanel>
         <StackPanel Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-          <Button Content="Build Index" Width="Auto" MinWidth="120" Height="34" Padding="12,0" Command="{Binding BuildIndexCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="Read the ticked drives' file tables (seconds for millions of files) and scan the added folders. Read-only." />
-          <Button Content="Cancel" MinWidth="70" Height="34" Margin="6,0,0,0" Padding="10,0" Command="{Binding CancelBuildCommand}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_FastSearch_BuildIndex}" Width="Auto" MinWidth="120" Height="34" Padding="12,0" Command="{Binding BuildIndexCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_ReadTheTickedDrivesFileTables}" />
+          <Button Content="{loc:Localize FM_FastSearch_Cancel}" MinWidth="70" Height="34" Margin="6,0,0,0" Padding="10,0" Command="{Binding CancelBuildCommand}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" />
         </StackPanel>
       </Grid>
     </Border>
@@ -171,18 +172,18 @@
           <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-          <Button Content="Open" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenItemCommand}" ToolTip="Open the selected file or folder (Enter or double-click)" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="Open Location" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenLocationCommand}" ToolTip="Show the selected item in Explorer" Style="{DynamicResource SecondaryButtonStyle}" />
-          <Button Content="Copy Path" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding CopyPathCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
-          <TextBlock Text="Sort:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
-          <ComboBox ItemsSource="{x:Static viewModels:FastSearchViewModel.SortChoices}" SelectedItem="{Binding SelectedSort}" SelectionChanged="OnSortChanged" DisplayMemberPath="Label" Width="140" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Sort results" ToolTip="Largest or newest first also works with an empty search box: the biggest or latest files of every indexed drive" />
+          <Button Content="{loc:Localize FM_FastSearch_Open}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenItemCommand}" ToolTip="{loc:Localize FM_FastSearch_OpenTheSelectedFileOrFolder}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_FastSearch_OpenLocation}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenLocationCommand}" ToolTip="{loc:Localize FM_FastSearch_ShowTheSelectedItemInExplorer}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_FastSearch_CopyPath}" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding CopyPathCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_Sort}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+          <ComboBox ItemsSource="{x:Static viewModels:FastSearchViewModel.SortChoices}" SelectedItem="{Binding SelectedSort}" SelectionChanged="OnSortChanged" DisplayMemberPath="Label" Width="140" Height="28" Margin="0,0,12,0" AutomationProperties.Name="{loc:Localize FM_FastSearch_SortResults}" ToolTip="{loc:Localize FM_FastSearch_LargestOrNewestFirstAlsoWorks}" />
           <TextBlock Text="{Binding EngineText}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
         </WrapPanel>
 
-        <ListView x:Name="ResultsList" Grid.Row="1" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Search results" controls:FileList.IsEnabled="True">
+        <ListView x:Name="ResultsList" Grid.Row="1" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchResults}" controls:FileList.IsEnabled="True">
           <ListView.View>
             <GridView>
-              <GridViewColumn Header="Name" Width="330" controls:FileList.SortBy="Name">
+              <GridViewColumn Header="{loc:Localize FM_FastSearch_Name}" Width="330" controls:FileList.SortBy="Name">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal" Opacity="{Binding Opacity}">
@@ -205,21 +206,21 @@
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Folder" Width="560" controls:FileList.SortBy="Folder">
+              <GridViewColumn Header="{loc:Localize FM_FastSearch_Folder}" Width="560" controls:FileList.SortBy="Folder">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
                     <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" Opacity="{Binding Opacity}" />
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Size" Width="95" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="Entry.Size" />
-              <GridViewColumn Header="Modified" Width="150" DisplayMemberBinding="{Binding ModifiedText}" controls:FileList.SortBy="Entry.Modified" />
+              <GridViewColumn Header="{loc:Localize FM_FastSearch_Size}" Width="95" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="Entry.Size" />
+              <GridViewColumn Header="{loc:Localize FM_FastSearch_Modified}" Width="150" DisplayMemberBinding="{Binding ModifiedText}" controls:FileList.SortBy="Entry.Modified" />
             </GridView>
           </ListView.View>
         </ListView>
 
         <!-- Empty state -->
-        <controls:ListState Grid.Row="1" Count="{Binding Results.Count}" Icon="FileSearchOutline" IsBusy="{Binding IsBuilding}" BusyText="Building the index..." EmptyText="{Binding EmptyHint}" />
+        <controls:ListState Grid.Row="1" Count="{Binding Results.Count}" Icon="FileSearchOutline" IsBusy="{Binding IsBuilding}" BusyText="{loc:Localize FM_FastSearch_BuildingTheIndex}" EmptyText="{Binding EmptyHint}" />
       </Grid>
     </Border>
 
@@ -233,7 +234,7 @@
         <TextBlock common:LiveText.IsPolite="True" Grid.Column="0" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource SubTextColor}" VerticalAlignment="Center" />
         <StackPanel Grid.Column="1" Orientation="Horizontal" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}">
           <iconPacks:PackIconMaterial Kind="Loading" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" Spin="True" Margin="0,0,8,0" />
-          <TextBlock Text="Indexing..." FontSize="14" Foreground="{DynamicResource AccentBrush}" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_Indexing}" FontSize="14" Foreground="{DynamicResource AccentBrush}" />
         </StackPanel>
       </Grid>
     </Border>

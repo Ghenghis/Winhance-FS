@@ -76,7 +76,15 @@ public sealed record DeletedFileRecovery(
     DeletedFileVerdict Verdict,
     long ReusedClusters,
     long BlankClusters,
-    string? Error);
+    string? Error)
+{
+    /// <summary>
+    /// Plan B4: the drive was locked for the copy, so no other program could write to it. When false (the Windows
+    /// drive, or a drive with files open), space freed and reused by another program during the copy cannot be ruled
+    /// out, and the result says so.
+    /// </summary>
+    public bool DriveLocked { get; init; }
+}
 
 /// <summary>
 /// Lists files deleted from an NTFS drive whose drive-table records are still there, and copies them back to a folder

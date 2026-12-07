@@ -254,6 +254,20 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-07: text in language files, Windows 11 look, knowledge base (plans C9, C10, C1, G2; Claude Code, user-authorized edits in WPF)
+- Every 2.0 view (all `FileManager/Views/*.xaml` and `AdvancedTools/Views/MemoryCleanerView.xaml`) now takes its text
+  from `Localization/en.json`: `{loc:Localize Key}`, and `{loc:LocFormat Key, Path=X}` (new,
+  `Common/Extensions/LocFormatExtension.cs`) instead of a worded `StringFormat`. New text must go into en.json:
+  `tests/Winhance.Tests/Common/LocalizationCoverageTests.cs` fails on text written into a view.
+- Capitals: buttons, menu items and palette commands in Title Case; labels, headers, tooltips, messages in sentence
+  case. `Controls/FileList.cs` menu text comes from en.json too.
+- `Common/Utilities/WindowsLook.cs`: Mica and rounded corners on the main window (`MainWindow.xaml.cs`), Windows accent
+  colour for the light theme, theme follows Windows live (`ThemeManager`). `WINHANCE_THEME=light|dark` and
+  `WINHANCE_NO_MICA=1` are for checks.
+- `LayoutAudit` also reports `LowContrast` text (plan C1); sweep `e2e.py c1` checks every 2.0 tab in both themes.
+- Memory Cleaner: "Safe to end?" and "Safe to stop?" columns (`ProcessRow`/`ServiceRow.SafeText`, `SafeBrush`,
+  `Knowledge`) from `IProgramKnowledgeService`.
+
 ### 2026-12-07: UI freezes, plan C14 (Claude Code, user-authorized edits in WPF)
 - FileManagerView: the tab content host is now `Controls/CachedViewHost` (pages built once, kept, and switched by
   visibility; only the shown page is exposed to UI Automation). The DataTemplates moved to its Resources.

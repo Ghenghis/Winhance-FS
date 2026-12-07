@@ -1,4 +1,5 @@
-<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.SearchBox"
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.SearchBox"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
@@ -47,7 +48,7 @@
                                     <Setter.Value>
                                         <VisualBrush Stretch="None" AlignmentX="Left">
                                             <VisualBrush.Visual>
-                                                <TextBlock Text="Search files..." 
+                                                <TextBlock Text="{loc:Localize FM_SearchBox_SearchFiles}" 
                                                            Foreground="{DynamicResource SecondaryTextColor}"
                                                            FontSize="13"/>
                                             </VisualBrush.Visual>
@@ -65,7 +66,7 @@
                     Margin="4,0"
                     Command="{Binding ShowAdvancedSearchCommand}"
                     Style="{DynamicResource IconButtonStyle}"
-                    ToolTip="Advanced Search">
+                    ToolTip="{loc:Localize FM_SearchBox_AdvancedSearch}">
                 <iconPacks:PackIconMaterial Kind="TuneVariant" Width="14" Height="14"/>
             </Button>
             
@@ -73,7 +74,7 @@
             <Button Grid.Column="3" Width="24" Height="24"
                     Command="{Binding ClearSearchCommand}"
                     Style="{DynamicResource IconButtonStyle}"
-                    ToolTip="Clear Search"
+                    ToolTip="{loc:Localize FM_SearchBox_ClearSearch}"
                     Visibility="{Binding HasSearchText, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <iconPacks:PackIconMaterial Kind="Close" Width="14" Height="14"/>
             </Button>

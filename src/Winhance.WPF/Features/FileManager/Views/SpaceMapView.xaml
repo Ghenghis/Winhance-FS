@@ -1,4 +1,5 @@
-<UserControl x:Class="Winhance.WPF.Features.FileManager.Views.SpaceMapView"
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.SpaceMapView"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -25,15 +26,15 @@
     </Grid.RowDefinitions>
 
     <DockPanel Grid.Row="0" Margin="0,0,0,8">
-      <Button DockPanel.Dock="Left" Width="32" Height="30" Padding="0" Command="{Binding UpCommand}" IsEnabled="{Binding CanGoUp}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Up one level" AutomationProperties.Name="Up one level">
+      <Button DockPanel.Dock="Left" Width="32" Height="30" Padding="0" Command="{Binding UpCommand}" IsEnabled="{Binding CanGoUp}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_SpaceMap_UpOneLevel}" AutomationProperties.Name="{loc:Localize FM_SpaceMap_UpOneLevel}">
         <iconPacks:PackIconMaterial Kind="ArrowUp" Width="14" Height="14" />
       </Button>
-      <Button DockPanel.Dock="Left" Width="32" Height="30" Padding="0" Margin="4,0,8,0" Command="{Binding ShowTopCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="All indexed drives (reloads the sizes)" AutomationProperties.Name="All indexed drives">
+      <Button DockPanel.Dock="Left" Width="32" Height="30" Padding="0" Margin="4,0,8,0" Command="{Binding ShowTopCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_SpaceMap_AllIndexedDrivesReloadsTheSizes}" AutomationProperties.Name="{loc:Localize FM_SpaceMap_AllIndexedDrives}">
         <iconPacks:PackIconMaterial Kind="Refresh" Width="14" Height="14" />
       </Button>
-      <Button DockPanel.Dock="Right" Content="Send to Recycle Bin" Height="30" Padding="12,0" Command="{Binding RecycleCommand}" Style="{DynamicResource DangerButtonStyle}" ToolTip="Send the selected file or folder to the Recycle Bin (asks first; Undo in the File Browser brings it back)" AutomationProperties.Name="Send selected item to the Recycle Bin" />
+      <Button DockPanel.Dock="Right" Content="{loc:Localize FM_SpaceMap_SendToRecycleBin}" Height="30" Padding="12,0" Command="{Binding RecycleCommand}" Style="{DynamicResource DangerButtonStyle}" ToolTip="{loc:Localize FM_SpaceMap_SendTheSelectedFileOrFolder}" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SendSelectedItemToTheRecycle}" />
       <TextBlock DockPanel.Dock="Right" Margin="0,0,12,0" VerticalAlignment="Center" Text="{Binding Total}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
-      <ItemsControl ItemsSource="{Binding Crumbs}" VerticalAlignment="Center" AutomationProperties.Name="Space map path">
+      <ItemsControl ItemsSource="{Binding Crumbs}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SpaceMapPath}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <StackPanel Orientation="Horizontal" />
@@ -42,7 +43,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <StackPanel Orientation="Horizontal">
-              <Button Content="{Binding Name}" Padding="6,2" Command="{Binding DataContext.OpenCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding Name, StringFormat='Go to {0}'}" />
+              <Button Content="{Binding Name}" Padding="6,2" Command="{Binding DataContext.OpenCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{loc:LocFormat FM_SpaceMap_GoTo0, Path=Name}" />
               <iconPacks:PackIconMaterial Kind="ChevronRight" Width="10" Height="10" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
             </StackPanel>
           </DataTemplate>
@@ -56,28 +57,28 @@
         <ColumnDefinition Width="440" />
       </Grid.ColumnDefinitions>
 
-      <controls:TreeMapControl x:Name="Map" Grid.Column="0" Margin="0,0,8,0" ItemsSource="{Binding Items}" ItemClicked="Map_ItemClicked" ItemDoubleClicked="Map_ItemDoubleClicked" AutomationProperties.Name="Space map" />
+      <controls:TreeMapControl x:Name="Map" Grid.Column="0" Margin="0,0,8,0" ItemsSource="{Binding Items}" ItemClicked="Map_ItemClicked" ItemDoubleClicked="Map_ItemDoubleClicked" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SpaceMap}" />
 
-      <ListView Grid.Column="1" x:Name="ItemList" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" MouseDoubleClick="ItemList_MouseDoubleClick" KeyDown="ItemList_KeyDown" AutomationProperties.Name="Items by size">
+      <ListView Grid.Column="1" x:Name="ItemList" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" MouseDoubleClick="ItemList_MouseDoubleClick" KeyDown="ItemList_KeyDown" AutomationProperties.Name="{loc:Localize FM_SpaceMap_ItemsBySize}">
         <ListView.ContextMenu>
           <ContextMenu>
-            <MenuItem Header="Open" Command="{Binding PlacementTarget.DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-            <MenuItem Header="Show in Explorer" Command="{Binding PlacementTarget.DataContext.ShowInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <MenuItem Header="{loc:Localize FM_SpaceMap_Open}" Command="{Binding PlacementTarget.DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <MenuItem Header="{loc:Localize FM_SpaceMap_ShowInExplorer}" Command="{Binding PlacementTarget.DataContext.ShowInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
             <Separator />
-            <MenuItem Header="Send to Recycle Bin" InputGestureText="Del" Command="{Binding PlacementTarget.DataContext.RecycleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+            <MenuItem Header="{loc:Localize FM_SpaceMap_SendToRecycleBin}" InputGestureText="Del" Command="{Binding PlacementTarget.DataContext.RecycleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
           </ContextMenu>
         </ListView.ContextMenu>
         <ListView.View>
           <GridView>
-            <GridViewColumn Header="Name" Width="200">
+            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Name}" Width="200">
               <GridViewColumn.CellTemplate>
                 <DataTemplate>
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
                 </DataTemplate>
               </GridViewColumn.CellTemplate>
             </GridViewColumn>
-            <GridViewColumn Header="Mostly" Width="100" DisplayMemberBinding="{Binding KindTitle}" />
-            <GridViewColumn Header="Size" Width="110">
+            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Mostly}" Width="100" DisplayMemberBinding="{Binding KindTitle}" />
+            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Size}" Width="110">
               <GridViewColumn.CellTemplate>
                 <DataTemplate>
                   <TextBlock Text="{Binding SizeDisplay}" />
@@ -87,12 +88,12 @@
           </GridView>
         </ListView.View>
       </ListView>
-      <controls:ListState Grid.Column="1" Count="{Binding Items.Count}" Icon="ViewDashboardOutline" IsBusy="{Binding IsBusy}" BusyText="Measuring folders..." EmptyText="Pick a folder or drive to see what takes the space" NoneFoundText="This folder is empty" />
+      <controls:ListState Grid.Column="1" Count="{Binding Items.Count}" Icon="ViewDashboardOutline" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_SpaceMap_MeasuringFolders}" EmptyText="{loc:Localize FM_SpaceMap_PickAFolderOrDriveTo}" NoneFoundText="{loc:Localize FM_SpaceMap_ThisFolderIsEmpty}" />
     </Grid>
 
     <StackPanel Grid.Row="2" Margin="0,8,0,0">
       <!-- What the colours mean: kinds in this view, largest first -->
-      <ItemsControl ItemsSource="{Binding Legend}" Focusable="False" AutomationProperties.Name="Space map colours">
+      <ItemsControl ItemsSource="{Binding Legend}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SpaceMapColours}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <WrapPanel />

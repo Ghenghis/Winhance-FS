@@ -203,7 +203,7 @@ def browser():
 
     # copy again -> name conflict: the transfers panel asks; Keep both gives a unique name, never overwrites
     ui('select', Index=0, Value='alpha.txt'); ui('keys', Value='{F5}')
-    wait(lambda: 'invoked' in ui('btnname', Value='Keep both'), 8, 0.4)
+    wait(lambda: 'invoked' in ui('btnname', Value='Keep Both'), 8, 0.4)
     check('copy onto existing name keeps both (no overwrite)', wait(lambda: any(n.startswith('alpha') and n != 'alpha.txt' for n in ls(R))), ','.join(ls(R)))
 
     # move folder F6
@@ -232,7 +232,7 @@ def browser():
         if 'Delete' in items:
             break
         ui('keys', Value='{ESC}')
-    needed = ['Open', 'Cut', 'Copy', 'Paste', 'Rename', 'Delete', 'Copy to left pane', 'Move to left pane', 'New folder', 'Refresh', 'Open in Explorer', 'Properties']
+    needed = ['Open', 'Cut', 'Copy', 'Paste', 'Rename', 'Delete', 'Copy to Left Pane', 'Move to Left Pane', 'New Folder', 'Refresh', 'Open in Explorer', 'Properties']
     check('context menu has all items', all(n in items for n in needed), items.replace('\n', ','))
     shot('context-menu')
     ui('menu', Value='Delete'); time.sleep(1)
@@ -412,6 +412,8 @@ if __name__ == '__main__':
             'c3': ('names_c3',),
             'c2': ('keys_c2',),
             'c4': ('layout_c4',),
+            'c1': ('look_c1',),
+            'c10': ('theme_c10',),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

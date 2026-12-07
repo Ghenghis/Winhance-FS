@@ -599,7 +599,7 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                             cut[f'{tab} > {sec}' if sec else tab] = found
                     if tab in ('Search', 'File Browser'):
                         shot(f'layout-{size}-{tab.replace(" ", "")}')
-                for page in ('Advanced Tools', 'Settings'):
+                for page in ('Advanced  Tools', 'Settings'):
                     e2e.ps('uia.ps1', '-Action', 'click', '-Name', page); time.sleep(2.5)
                     found = audit()
                     if found:
@@ -694,10 +694,120 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 look(f'{tab} > {sec}')
         check('every File Manager tab and section names all its controls', not any(k.split(' > ')[0] in tabs for k in found),
               {k: v[:3] for k, v in found.items()})
-        for page in ('Advanced Tools', 'Settings', 'Software & Apps', 'Optimize', 'Customize'):
+        for page in ('Advanced  Tools', 'Settings', 'Software & Apps', 'Optimize', 'Customize'):
             e2e.ps('uia.ps1', '-Action', 'click', '-Name', page); time.sleep(2.5)
             look(page)
             check(f'{page}: every control has a name', page not in found, found.get(page, [])[:5])
+            if page == 'Advanced  Tools':  # plan C9: Memory Cleaner's text comes from the language file too
+                e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Memory Cleaner'); time.sleep(3)
+                check('Memory Cleaner opened for the name check', 'Memory overview' in ui('names', Value='Memory overview'))
+                for sec in ('Memory overview', 'Processes section', 'Services section', 'History section'):
+                    ui('radio', Name=sec)
+                    look(f'Memory Cleaner > {sec}')
+                check('Memory Cleaner: every control has a name and its text',
+                      not any(k.startswith('Memory Cleaner') for k in found),
+                      {k: v[:3] for k, v in found.items() if k.startswith('Memory Cleaner')})
+
+    def theme_c10() -> None:
+        """Plan C10: Settings offers Same as Windows, Dark and Light; each choice changes the window at once, and Same
+        as Windows comes back to the Windows setting. Judged by the brightness of the window in a screenshot."""
+        from PIL import Image
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Settings'); time.sleep(2.5)
+        combos = ui('combos').splitlines()
+        theme = next((int(l[1:l.index(']')]) for l in combos if 'Theme' in l), None)
+        check('Settings has a theme choice', theme is not None, combos)
+        if theme is None:
+            return
+
+        def brightness(name: str) -> float:
+            time.sleep(1.5)
+            shot(name)
+            latest = max((os.path.join(e2e.SHOTS, f) for f in os.listdir(e2e.SHOTS) if f.endswith('.png')), key=os.path.getmtime)
+            img = Image.open(latest).convert('L').resize((64, 40))
+            return sum(img.getdata()) / (64 * 40)
+
+        seen = {}
+        for choice in ('Winhance Dark', 'Winhance Light', 'Same as Windows'):
+            out = ui('combo', Index=theme, Value=choice)
+            seen[choice] = (brightness(f'theme-{choice.replace(" ", "-").lower()}'), out)
+        dark, light, windows = (seen[c][0] for c in ('Winhance Dark', 'Winhance Light', 'Same as Windows'))
+        check('Dark makes the window dark and Light makes it light', dark < 90 < light, {k: round(v[0]) for k, v in seen.items()})
+        wants_dark = subprocess.run(['reg', 'query', r'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', '/v', 'AppsUseLightTheme'],
+                                    capture_output=True, text=True).stdout.strip().endswith('0x0')
+        check('Same as Windows follows the Windows setting', (windows < 90) == wants_dark, (round(windows), 'Windows dark' if wants_dark else 'Windows light'))
+
+    def look_c1() -> None:
+        """Plans C1 and A6: every 2.0 tab and section in the dark and the light theme: no text below 4.5:1 contrast
+        (3:1 when large) and a screenshot of each for the docs. Uses its own index of the sandbox folder only, so the
+        pictures hold no personal data."""
+        import e2e_v15
+        if 'WINHANCE_FS_INDEX' not in os.environ:
+            raise SystemExit("look_c1: refusing to run against the user's own search index")
+        sandbox = e2e_v15.build(SB)
+        shared = os.environ['WINHANCE_FS_INDEX']
+        os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.path.dirname(shared), 'search-index-c1.bin')
+        audit = os.path.join(os.environ.get('TEMP', '.'), 'winhance-e2e', 'look-audit.txt')
+        os.environ['WINHANCE_LAYOUT_AUDIT'] = audit
+        places = [
+            ('File Browser', None), ('Search', 'Search file names'), ('Search', 'Search inside files'), ('Activity', None),
+            ('Batch Rename', None), ('Smart Organizer', None), ('Space Recovery', 'Analyze drive'),
+            ('Space Recovery', 'Drive Atlas'), ('Space Recovery', 'Cleanup suggestions'), ('Space Recovery', 'Space map'),
+            ('Environment', 'Problems'), ('Duplicates', None), ('Forensics', 'Hidden streams'),
+            ('Forensics', 'Deleted files'),
+        ]
+
+        def look(where: str, low: dict) -> None:
+            time.sleep(1.5)
+            if os.path.exists(audit):
+                os.remove(audit)
+            ui('keys', Value='^%+l')
+            wait(lambda: os.path.exists(audit), 6, 0.25)
+            lines = open(audit, encoding='utf-8-sig').read().splitlines() if os.path.exists(audit) else ['NO AUDIT']
+            bad = [l for l in lines if l.startswith('LowContrast') or l == 'NO AUDIT']
+            if bad:
+                low[where] = bad
+            shot(where.replace(' > ', '-').replace(' ', '-').lower())
+
+        try:
+            for theme in ('dark', 'light'):
+                os.environ['WINHANCE_THEME'] = theme
+                e2e.restart_app()
+                ui('resize', Value='1280x800'); time.sleep(1)
+                e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+                ui('tab', Value='Search'); time.sleep(1.5)
+                if not ui('texts', Value='^Indexed |fmtest.*built'):
+                    # Only the sandbox is indexed: every drive is unticked first.
+                    wait(lambda: any(l.startswith('Index drive ') for l in ui('checks').splitlines()), timeout=30, step=1)
+                    for line in [l for l in ui('checks').splitlines() if l.startswith('Index drive ') and not l.endswith('= Off')]:
+                        ui('check', Name=line.split(' = ')[0], Value='off')
+                    if any(l.startswith('Index drive ') and not l.endswith('= Off') for l in ui('checks').splitlines()):
+                        raise RuntimeError('a drive is still ticked; not building')
+                    ui('setnamed', Name='Folder to index', Value=sandbox)
+                    ui('btnname', Value='Add Folder'); time.sleep(1)
+                    ui('btnname', Value='Build Index')
+                    wait(lambda: bool(ui('texts', Value='^Indexed ')), timeout=120, step=1)
+                low: dict = {}
+                for tab, section in places:
+                    ui('tab', Value=tab); time.sleep(1.2)
+                    if section:
+                        ui('radio', Name=section)
+                    if (tab, section) == ('Search', 'Search file names'):
+                        ui('setnamed', Name='Search files', Value='*.txt'); time.sleep(2)
+                    look(f'{theme} > {tab}' + (f' > {section}' if section else ''), low)
+                e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Advanced  Tools'); time.sleep(2)
+                e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Memory Cleaner'); time.sleep(3)
+                check(f'{theme} theme: Memory Cleaner opened', 'Memory overview' in ui('names', Value='Memory overview'))
+                for section in ('Memory overview', 'Services section', 'History section'):
+                    ui('radio', Name=section)
+                    look(f'{theme} > Memory Cleaner > {section}', low)
+                check(f'{theme} theme: all text in the 2.0 views reads at 4.5:1 or better',
+                      not low, {k: v[:3] for k, v in list(low.items())[:6]})
+        finally:
+            os.environ['WINHANCE_FS_INDEX'] = shared
+            os.environ.pop('WINHANCE_THEME', None)
+            os.environ.pop('WINHANCE_LAYOUT_AUDIT', None)
+            ui('resize', Value='max')
 
     def states_c5() -> None:
         """Plan C5: an empty list says why: a first-time hint, "working" with a bar while a run goes, and "none
@@ -896,4 +1006,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2, layout_c4]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2, layout_c4, look_c1, theme_c10]

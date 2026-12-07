@@ -47,6 +47,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Clean-up, the space map and quick search all use one helper.
 
 ### Added
+- **Memory Cleaner says what each program and service is, and whether ending it is safe**: a "Safe to end?" column
+  for processes and "Safe to stop?" for services, in green (safe), amber (ask first), red (Windows needs it) or grey
+  (unknown). Each row's tooltip says what it is, who makes it, what stops working and how to undo it. The knowledge
+  base ships with the app: 327 common programs and every Windows 11 service. Anything not in it says "unknown",
+  never "safe". Sources and how to update it are in `docs/KNOWLEDGE_BASE.md`.
+- **Search index file 4.4 times smaller and 6 times faster to open**: on a drive with 7.3 million files the file
+  went from 384 MB to 88 MB and opens in about 0.2 s instead of 1.2 s. The old file is read once and saved in the new
+  form; search results are the same.
+- **Safer recovery of deleted files**: on a drive no program is using, Winhance now locks the drive while it copies
+  a deleted file back, so nothing else can write over the freed space during the copy. After each recovery the status
+  line says whether the drive was locked or in use. Files copied from a drive in use, such as the Windows drive,
+  should be checked.
+- **Choose black or white**: Settings now offers **Winhance Dark**, **Winhance Light** or **Same as Windows** (the
+  default), which follows Windows as soon as you change it there.
+- **Readable in both themes**: every 2.0 screen was checked in the dark and the light theme, and all text now reads at
+  4.5:1 or better. Fixed on the way: the File Browser's file names were dark blue on black in the dark theme, the
+  selected section's name was white on yellow, delete buttons and the Memory Cleaner's colours were too faint, and
+  grey text on a selected row was hard to read.
+- **Windows 11 look**: Mica behind the main window on Windows 11 (22H2 and later, when transparency effects are on),
+  rounded corners from Windows, and the light theme uses your Windows accent colour. Darker shades are used where
+  needed so text stays readable. The theme follows Windows when you change it there, unless you picked one in
+  Winhance.
+- **Ready for translation**: all text in the 2.0 screens (File Manager and Memory Cleaner) now comes from the
+  language files, 746 strings in all. Menu items and buttons use one style of capitals ("Copy Path", "New Folder").
 - **No more pauses when switching File Manager tabs**: each tab's page is built once and kept, so switching back
   is instant and keeps what you typed and where you scrolled. Before, every switch froze the window for
   0.1 to 0.25 s. What changed adds only the new changes on top instead of rebuilding its list every few seconds,
