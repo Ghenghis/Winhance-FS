@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Memory Cleaner · Winhance-FS 2.0</title>
+<meta name="description" content="Advanced Tools → Memory Cleaner: the live memory map, Quick and Deep Clean, automatic cleaning, what to clean, every process and service, and memory history with leak detection by measurement.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html" aria-current="page"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">Advanced Tools</p>
+  <h1><span class="grad-text">Memory Cleaner</span></h1>
+  <p class="lede">Free RAM, end hung and stale programs, stop stuck services, and find programs that leak memory, measured over hours rather than guessed.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">History recorded silently</span><span class="badge info">Guard rails for Windows processes</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#map">The memory map</a></li>
+  <li><a href="#clean">Clean memory</a></li>
+  <li><a href="#auto">Clean automatically</a></li>
+  <li><a href="#what">What to clean</a></li>
+  <li><a href="#processes">Processes</a></li>
+  <li><a href="#services">Services</a></li>
+  <li><a href="#history">History and Leaks</a></li>
+  <li><a href="#guard">What it never ends</a></li>
+  <li><a href="#terms">What the figures mean</a></li>
+</ul>
+
+<p>Open <strong>Advanced Tools → Memory Cleaner</strong>. Four sections: <strong>Overview and Clean</strong> (opens first), <strong>Processes</strong>, <strong>Services</strong> and <strong>History and Leaks</strong>.</p>
+<figure class="shot"><a class="zoom" href="../images/memory-overview.png"><picture><source srcset="../images/memory-overview-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/memory-overview.png" alt="Memory Cleaner overview: a coloured memory bar for In use, Modified, Standby and Free, figures for Total, Available, Compressed, Committed, File cache and Kernel, the cleaning buttons and operation boxes." loading="lazy"></picture></a><figcaption><strong>Overview and Clean.</strong> The bar's parts glide to their new sizes at each refresh.</figcaption></figure>
+
+<h2 id="map">The memory map</h2>
+<p>The same memory map Sysinternals RAMMap shows, live: in use, modified, standby cache by priority, free, compressed, committed, file cache and kernel pools.</p>
+<div class="memmap" role="img" aria-label="Illustration of the memory bar: In use about 45 percent, Modified 4 percent, Standby 38 percent, Free 13 percent."><span style="width:45%;background:linear-gradient(90deg,#3B82F6,#6366F1)"></span><span style="width:4%;background:linear-gradient(90deg,#F59E0B,#F97316)"></span><span style="width:38%;background:linear-gradient(90deg,#14B8A6,#22D3EE)"></span><span style="width:13%;background:linear-gradient(90deg,#94A3B8,#CBD5E1)"></span></div>
+<ul class="legend">
+  <li><span class="sw" style="background:#4F6EF2"></span>In use</li>
+  <li><span class="sw" style="background:#F7880F"></span>Modified</li>
+  <li><span class="sw" style="background:#1BC6CE"></span>Standby (cache)</li>
+  <li><span class="sw" style="background:#B0BCCB"></span>Free</li>
+</ul>
+<div class="callout tip"><p class="title">A big standby cache is good</p><p><strong>Available</strong> (standby plus free) is the figure that matters: Windows hands standby memory to programs instantly. Cleaning aims at real gains (hung programs, idle background memory, leaks), not at a bigger "free" number.</p></div>
+
+<h2 id="clean">Clean memory</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Button</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><strong>Quick Clean</strong></td><td>Trims every program's working set and purges the low-priority standby cache. Safe any time; programs take back what they need.</td></tr>
+<tr><td><strong>Deep Clean</strong></td><td>All seven operations: also flushes the system file cache and the modified list, purges the whole standby cache, combines identical pages and flushes the registry cache.</td></tr>
+<tr><td><strong>Clean Selected</strong></td><td>Only the operations you tick: Trim all working sets, Flush the system file cache, Flush the modified list, Purge low-priority standby, Purge the whole standby list, Combine identical pages, Flush the registry cache.</td></tr>
+</tbody></table></div>
+<p>The result says how much memory became available and how much was emptied, with each step's time. Windows counts the standby cache as available, so purging it shows up as "emptied". Long operations fill a moving gradient progress bar.</p>
+
+<h2 id="auto">Clean automatically</h2>
+<p><strong>Clean automatically when available memory is below 15 %</strong> (5, 10, 15, 20, 25, 30 or 40 %) runs a Quick Clean when available memory falls below the threshold: checked every 30 seconds, at most once every 5 minutes, only while Winhance is open. Off by default. The status line says when it last ran.</p>
+
+<h2 id="what">What to clean</h2>
+<figure class="shot"><a class="zoom" href="../images/memory-suggestions.png"><img src="../images/memory-suggestions.png" alt="Overview and Clean after a Deep Clean: the memory figures, a note that the kernel pools keep growing, the seven operations with their times, the automatic cleaning option, and What to clean with three suggestions." loading="lazy"></a><figcaption><strong>A Deep Clean's result</strong>, each step with its time, and <strong>What to clean</strong> below with three suggestions.</figcaption></figure>
+<p><strong>Find What to Clean</strong> lists, biggest first: programs whose window is not responding, suspended background apps still holding memory, background programs with no window that used no CPU while measured (trim them), many copies of one program (browser helpers, WebView2), services stuck starting or stopping, and a large modified list or standby cache when little memory is empty. Each has its button (End, Trim, Force Stop, Flush, Purge or Apply), or <strong>Apply All</strong>.</p>
+
+<h2 id="processes">Processes</h2>
+<figure class="shot"><a class="zoom" href="../images/memory-processes.png"><img src="../images/memory-processes.png" alt="The Processes list with name, description, PID, memory shown as a bar, memory in RAM, CPU, status and services, filtered to programs that are not responding." loading="lazy"></a><figcaption><strong>Processes</strong>, here filtered to "Not responding".</figcaption></figure>
+<p>Every process, from one kernel snapshot: memory (as a bar), memory in RAM, CPU, not responding (the windows Alt+Tab shows, judged as Task Manager does), suspended, Efficiency mode, and the services it hosts.</p>
+<ul>
+  <li><strong>Filter:</strong> Using the most memory, All processes, Not responding, Suspended, Background (no window), Apps with a window. Search by name, window title, PID or service.</li>
+  <li><strong>For the selection:</strong> Trim Memory, End Process, End Process Tree, Efficiency Mode, Open File Location.</li>
+  <li><strong>For all:</strong> End All Not Responding, Trim All Background, Restart Explorer.</li>
+</ul>
+
+<h2 id="services">Services</h2>
+<figure class="shot"><a class="zoom" href="../images/memory-services.png"><img src="../images/memory-services.png" alt="The Services list with service, name, state, start type, process and memory, filtered to services that are starting or stopping." loading="lazy"></a><figcaption><strong>Services</strong>, here filtered to "Starting or stopping".</figcaption></figure>
+<p>Every service with its state, start type, process and memory. Filter: Running, All services, Starting or stopping, Stopped. <strong>Stop</strong>, <strong>Restart</strong>, and <strong>Force Stop</strong>, which ends the process of a service that does not stop in time, only when that process runs this service alone and was seen as its process while the service ran. A service stuck starting that never ran is left to Windows, which gives up on it by itself.</p>
+
+<h2 id="history">History and Leaks</h2>
+<figure class="shot"><a class="zoom" href="../images/memory-history.png"><picture><source srcset="../images/memory-history-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/memory-history.png" alt="History and Leaks: a program's memory charted over time, a list of programs with now, peak and growth, and a leak summary." loading="lazy"></picture></a><figcaption><strong>History and Leaks</strong>: any program charted over the last hour to seven days.</figcaption></figure>
+<p>While Winhance is open, <strong>Record memory history in the background</strong> (on by default) samples every 30 seconds, hidden and silent, with no window, console or question: memory, CPU, handles, threads and GPU memory of the programs that hold memory or are growing (growing ones first, so a leak in a small program is caught), plus the system's memory and kernel pools.</p>
+<ul>
+  <li>Kept for <strong>7 days</strong> in small daily files, about 11 MB a week, in <code>%LOCALAPPDATA%\Winhance-FS\memory-history</code>. On battery, samples wait in memory and are written once the PC is plugged in.</li>
+  <li>A sample costs a few milliseconds: one kernel snapshot, no process is opened.</li>
+  <li>Chart any program over the <strong>Last hour</strong>, <strong>Last 6 hours</strong> (default), <strong>Last 24 hours</strong> or <strong>Last 7 days</strong>. The list shows each program's memory now, its peak and its growth.</li>
+</ul>
+<h3>Leaks found by measurement</h3>
+<p>A program is called a leak when its memory or handle count grows steadily, along a straight line with almost no drops, for 25 minutes or more. Kernel pools that keep growing point to a driver leak. A program in normal use, such as a browser, rises and falls and is not called a leak. Growth is judged only on continuous recording: a gap of more than 5 minutes (the app was closed, the PC slept) starts a new run, so levels that differ between sessions are never read as a leak. The Overview mentions a leak when one is found; the MCP tool <code>memory_status</code> reports them to AI assistants.</p>
+
+<h2 id="guard">What it never ends</h2>
+<div class="callout danger"><p class="title">Guard rails</p><p>Ending or stopping always asks first and lists what it will end. Processes Windows cannot run without (csrss, wininit, lsass, services, smss, winlogon, the window manager and a few more), Windows services, Defender and Windows Security, protected processes and the services Windows needs are refused before anything is asked, and each refusal says why. Purging memory needs Administrator rights, which Winhance has.</p></div>
+
+<h2 id="terms">What the figures mean</h2>
+<p>The link <strong>What do these figures mean?</strong> under the map explains every term in place.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Figure</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>In use</td><td>Memory programs and Windows are using right now. Cleaning cannot lower it for long without slowing them down.</td></tr>
+<tr><td>Modified</td><td>Changed data waiting to be written to disk before the memory can be used again.</td></tr>
+<tr><td>Standby (cache)</td><td>Recently used data kept in case it is needed again. Windows hands it to programs instantly, so a large standby is good.</td></tr>
+<tr><td>Free</td><td>Memory holding nothing at all. Low free memory is normal: Windows keeps spare memory busy as cache.</td></tr>
+<tr><td>Total</td><td>The installed memory Windows can use.</td></tr>
+<tr><td>Available</td><td>Standby plus Free: what programs can get right now without anything being written to disk. This is the figure that matters.</td></tr>
+<tr><td>Compressed</td><td>Memory Windows squeezed instead of writing it to the page file; it is part of In use.</td></tr>
+<tr><td>Committed</td><td>Memory programs have reserved, in RAM or the page file, against the limit (RAM plus page file).</td></tr>
+<tr><td>File cache</td><td>File data kept in memory so files open faster; most of it is Standby.</td></tr>
+<tr><td>Kernel</td><td>Memory Windows itself uses for drivers and the system (paged and non-paged pools).</td></tr>
+</tbody></table></div>
+<figure class="shot"><a class="zoom" href="../images/memory-figures-help.png"><img src="../images/memory-figures-help.png" alt="The in-place help explaining each Memory Cleaner figure." loading="lazy"></a><figcaption><strong>What do these figures mean?</strong> One click under the map.</figcaption></figure>
+<div class="callout plan"><p class="title">Planned for 2.1 to 2.3 (Memory Autopilot, plan G5 to G15)</p><p>Rules with a watch-only day first, an action log with undo, a service optimizer, foreground boost, GPU memory per program, startup impact, memory caps, profiles, and a tray companion with a pause.</p></div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="forensics.html"><span class="dir">Previous</span>Forensics and deleted files</a><a class="next" href="mcp.html"><span class="dir">Next</span>MCP server for AI assistants</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

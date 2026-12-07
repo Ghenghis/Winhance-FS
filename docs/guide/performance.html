@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Performance and memory · Winhance-FS 2.0</title>
+<meta name="description" content="Measured speed and memory of Winhance-FS 2.0: indexing a 6-million-item drive in 4.5 seconds, name searches in tens of milliseconds, 1,000,000 names and 100,000 documents, and the limits of each index.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html" aria-current="page"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">Reference</p>
+  <h1><span class="grad-text">Performance</span> and memory</h1>
+  <p class="lede">Measured numbers only. Every figure on this page was measured on one PC on 2026-12-06, with the same engine calls the app makes.</p>
+  <div class="meta"><span class="badge info">AMD Ryzen 5 5600X, 6 cores</span><span class="badge info">32 GB RAM, NVMe SSD</span><span class="badge info">Windows 11 Pro 22621</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#glance">At a glance</a></li>
+  <li><a href="#drive">A real drive</a></li>
+  <li><a href="#scale">1,000,000 names and 100,000 documents</a></li>
+  <li><a href="#memory">Memory</a></li>
+  <li><a href="#limits">Limits</a></li>
+  <li><a href="#depends">What speed depends on</a></li>
+  <li><a href="#repro">Measure it yourself</a></li>
+</ul>
+
+<h2 id="glance">At a glance</h2>
+<div class="stats reveal">
+  <div class="stat"><div class="v grad-text">4.5 s</div><div class="l">to index a drive with 6,157,524 files and folders from its file table</div></div>
+  <div class="stat"><div class="v grad-text">13–52 ms</div><div class="l">for a name search across that whole drive</div></div>
+  <div class="stat"><div class="v grad-text">1.1 s</div><div class="l">to load the saved index at start</div></div>
+  <div class="stat"><div class="v grad-text">321 MB</div><div class="l">the app holds with both indexes loaded for 1,000,000 files</div></div>
+</div>
+
+<h2 id="drive">A real drive</h2>
+<p>The owner's C: drive, read from its file table with Administrator rights. Searches are the median of 7 runs with the index already loaded; the first 200 results are returned.</p>
+
+<figure class="chart" aria-labelledby="c1-t">
+  <h3 id="c1-t">Name searches on 6.2 million items</h3>
+  <p class="sub">Time for one search, in milliseconds. Shorter is faster.</p>
+  <div class="row" title="Search size:&gt;1gb: 13 ms"><span class="lbl"><code>size:&gt;1gb</code></span><div class="track" style="--w:21.7%"><div class="fill"></div><span class="val">13 ms</span></div></div>
+  <div class="row" title="A search that finds nothing: 25 ms"><span class="lbl">A search that finds nothing</span><div class="track" style="--w:41.7%"><div class="fill"></div><span class="val">25 ms</span></div></div>
+  <div class="row" title="Search invoice: 34 ms"><span class="lbl"><code>invoice</code></span><div class="track" style="--w:56.7%"><div class="fill"></div><span class="val">34 ms</span></div></div>
+  <div class="row" title="Search readme, 40,743 found: 37 ms"><span class="lbl"><code>readme</code> (40,743 found)</span><div class="track" style="--w:61.7%"><div class="fill"></div><span class="val">37 ms</span></div></div>
+  <div class="row" title="Search *.dll, 130,694 found: 47 ms"><span class="lbl"><code>*.dll</code> (130,694 found)</span><div class="track" style="--w:78.3%"><div class="fill"></div><span class="val">47 ms</span></div></div>
+  <div class="row" title="Search ext:pdf tax: 52 ms"><span class="lbl"><code>ext:pdf tax</code></span><div class="track" style="--w:86.7%"><div class="fill"></div><span class="val">52 ms</span></div></div>
+  <p class="note">Scale: 0 to 60 ms. The table below has every figure.</p>
+</figure>
+
+<div class="table-wrap"><table>
+<thead><tr><th>Measure</th><th class="num">Result</th></tr></thead>
+<tbody>
+<tr><td>Build from the drive table</td><td class="num">4.5 s for 6,157,524 items</td></tr>
+<tr><td>Index file on disk</td><td class="num">306 MB (about 52 bytes per item)</td></tr>
+<tr><td>Load the saved index at start</td><td class="num">1.1 s (7,261,035 items on the day of the memory test)</td></tr>
+<tr><td>Memory the loaded index holds</td><td class="num">394 MB</td></tr>
+<tr><td>More memory while it is kept up to date live</td><td class="num">56 MB</td></tr>
+<tr><td>Highest memory while live, including a save</td><td class="num">587 MB</td></tr>
+<tr><td>Search <code>invoice</code></td><td class="num">34 ms</td></tr>
+<tr><td>Search <code>readme</code> (40,743 found)</td><td class="num">37 ms</td></tr>
+<tr><td>Search <code>ext:pdf tax</code></td><td class="num">52 ms</td></tr>
+<tr><td>Search <code>*.dll</code> (130,694 found)</td><td class="num">47 ms</td></tr>
+<tr><td>Search <code>size:&gt;1gb</code></td><td class="num">13 ms</td></tr>
+<tr><td>A search that finds nothing</td><td class="num">25 ms</td></tr>
+</tbody></table></div>
+
+<h2 id="scale">1,000,000 names and 100,000 documents</h2>
+<p>A generated sandbox (plan item B9): 1,000,000 empty files with real-looking names in folders of 1,000, and 100,000 documents (text, Markdown, HTML, CSV, JSON, RTF and Word; 1 to 4 KB of words each, 256 MB in all).</p>
+
+<figure class="chart" aria-labelledby="c2-t">
+  <h3 id="c2-t">Searches on the sandbox</h3>
+  <p class="sub">Time for one search, in milliseconds. The exact-phrase search is left out of the chart because it is much slower; see below.</p>
+  <div class="row" title="Name search that finds nothing: 5.0 ms"><span class="lbl">Name: finds nothing</span><div class="track" style="--w:10%"><div class="fill c2"></div><span class="val">5.0 ms</span></div></div>
+  <div class="row" title="Name search pelican, 34,723 found: 8.5 ms"><span class="lbl">Name: <code>pelican</code> (34,723)</span><div class="track" style="--w:17%"><div class="fill c2"></div><span class="val">8.5 ms</span></div></div>
+  <div class="row" title="Name search *.mp4, 66,667 found: 11.2 ms"><span class="lbl">Name: <code>*.mp4</code> (66,667)</span><div class="track" style="--w:22.4%"><div class="fill c2"></div><span class="val">11.2 ms</span></div></div>
+  <div class="row" title="Name search ext:pdf lantern: 13.9 ms"><span class="lbl">Name: <code>ext:pdf lantern</code></span><div class="track" style="--w:27.8%"><div class="fill c2"></div><span class="val">13.9 ms</span></div></div>
+  <div class="row" title="Inside files, a word found nowhere: 10 ms"><span class="lbl">Inside files: word found nowhere</span><div class="track" style="--w:20%"><div class="fill c2"></div><span class="val">10 ms</span></div></div>
+  <div class="row" title="Inside files, one word, 99,116 found: 23 ms"><span class="lbl">Inside files: one word (99,116)</span><div class="track" style="--w:46%"><div class="fill c2"></div><span class="val">23 ms</span></div></div>
+  <div class="row" title="Inside files, two words, 98,310 found: 45 ms"><span class="lbl">Inside files: two words (98,310)</span><div class="track" style="--w:90%"><div class="fill c2"></div><span class="val">45 ms</span></div></div>
+  <p class="note">Scale: 0 to 50 ms.</p>
+</figure>
+
+<div class="table-wrap"><table>
+<thead><tr><th>Measure</th><th class="num">Result</th></tr></thead>
+<tbody>
+<tr><td>Name index: build (folder walk, 1,101,225 items)</td><td class="num">0.4 s</td></tr>
+<tr><td>Name index: file on disk</td><td class="num">60 MB</td></tr>
+<tr><td>Name index: memory held</td><td class="num">71 MB</td></tr>
+<tr><td>Name index: load from disk</td><td class="num">0.19 s</td></tr>
+<tr><td>Content index: first build, files just written</td><td class="num">85 s</td></tr>
+<tr><td>Content index: build, files in the disk cache</td><td class="num">2.8 s</td></tr>
+<tr><td>Content index: update with nothing changed</td><td class="num">0.7 s</td></tr>
+<tr><td>Content index: file on disk</td><td class="num">29 MB</td></tr>
+<tr><td>Content index: peak memory during the build</td><td class="num">270 MB</td></tr>
+<tr><td>Search inside files, an exact phrase (worst case)</td><td class="num">1.7 s</td></tr>
+<tr><td>Engine with both indexes loaded, after searches</td><td class="num">118 MB</td></tr>
+<tr><td>The app with both indexes loaded, a minute after searching</td><td class="num">321 MB private, 396 MB working set</td></tr>
+</tbody></table></div>
+
+<div class="callout"><p class="title">Why the first content build is slower</p><p>It reads every file from disk for the first time. On this PC the files had just been written, so antivirus scanning of new files is included. Later builds read only new and changed files.</p></div>
+<div class="callout"><p class="title">Why exact phrases take longer</p><p>An exact phrase ("granite velvet") is checked against the text of each file that has both words, read again from disk. In this sandbox every document contains both words, so all 100,000 are checked. With real documents, whose words are far less alike, far fewer are. Before the 2.0 fix below this took 8.3 s.</p></div>
+
+<h3>What this test changed</h3>
+<p>The scale test found two problems, both fixed on 2026-12-06:</p>
+<ul class="ticks">
+  <li><strong>Exact-phrase search</strong> checked candidates one at a time (8.3 s). They are now checked on all cores: 1.7 s.</li>
+  <li><strong>Content index build memory</strong> peaked at 1,064 MB, because every document kept its own copy of each of its words until the end. Words now get a number when a file is read, so each is held once: 401 MB, and the build is twice as fast (5.6 s to 2.8 s warm; an update with nothing changed 3.4 s to 0.7 s).</li>
+</ul>
+
+<h2 id="memory">Memory</h2>
+<p>Budget (plan item B14): the app under 400 MB with both indexes loaded for 1,000,000 files. Without any index the app holds about 200 MB.</p>
+
+<figure class="chart" aria-labelledby="c3-t">
+  <h3 id="c3-t">Memory before and after the 2.0 fixes</h3>
+  <p class="sub">Megabytes. Less is better.</p>
+  <ul class="key"><li><span class="sw" style="background:var(--k-system)"></span>Before the fixes</li><li><span class="sw" style="background:#6d28d9"></span>2.0</li></ul>
+  <div class="row pair" title="Highest memory while a 7-million-item drive is live, including a save: 1,365 MB before, 587 MB now"><span class="lbl">Peak while a big drive is live</span><div><div class="track" style="--w:91%"><div class="fill muted"></div><span class="val">1,365</span></div><div class="track" style="--w:39.1%"><div class="fill"></div><span class="val">587</span></div></div></div>
+  <div class="row pair" title="Extra memory to keep a 7-million-item drive live: 425 MB before, 56 MB now"><span class="lbl">Extra for live updates</span><div><div class="track" style="--w:28.3%"><div class="fill muted"></div><span class="val">425</span></div><div class="track" style="--w:3.7%"><div class="fill"></div><span class="val">56</span></div></div></div>
+  <div class="row pair" title="Loaded index of a 7-million-item drive: 425 MB before, 394 MB now"><span class="lbl">Loaded index, 7 million items</span><div><div class="track" style="--w:28.3%"><div class="fill muted"></div><span class="val">425</span></div><div class="track" style="--w:26.3%"><div class="fill"></div><span class="val">394</span></div></div></div>
+  <div class="row pair" title="The app with both indexes for 1,000,000 files, private memory: 417 MB before, 321 MB now"><span class="lbl">The app, both indexes, 1M files</span><div><div class="track" style="--w:27.8%"><div class="fill muted"></div><span class="val">417</span></div><div class="track" style="--w:21.4%"><div class="fill"></div><span class="val">321</span></div></div></div>
+  <div class="row pair" title="The engine with both indexes loaded: 348 MB before, 118 MB now"><span class="lbl">The engine, both indexes</span><div><div class="track" style="--w:23.2%"><div class="fill muted"></div><span class="val">348</span></div><div class="track" style="--w:7.9%"><div class="fill"></div><span class="val">118</span></div></div></div>
+  <p class="note">Scale: 0 to 1,500 MB.</p>
+</figure>
+
+<p>Five things were fixed on 2026-12-06:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Problem</th><th>Fix</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td>Content index words were held twice: a list per document and a list per word</td><td>Only the lists per word are kept, packed as variable-length numbers, and saved in that form. Indexes from earlier builds still load.</td><td>217 MB to 45 MB for 100,000 documents; searches as fast or faster</td></tr>
+<tr><td>Name tables kept spare room: loading grew every table by doubling</td><td>Tables are sized from the file</td><td>122 MB to 64 MB for 1.1 million names</td></tr>
+<tr><td>Live updates mapped every file number in a hash table (about 67 bytes per file)</td><td>Only drives followed live get a map, and it is a sorted list of positions (4 bytes per file) plus a small table of changes</td><td>480 MB less for a 7-million-item drive</td></tr>
+<tr><td>The first new file doubled every table of a loaded index</td><td>Large tables grow by a sixteenth</td><td>400 MB less on the 7-million-item drive</td></tr>
+<tr><td>Each save made a compacted copy of the whole index first (once a minute while live)</td><td>The kept entries are written straight from the index</td><td>No memory spike while saving</td></tr>
+</tbody></table></div>
+<div class="callout plan"><p class="title">Not measured yet</p><p>Memory and handles over eight hours of use (the soak test S8 in the release plan).</p></div>
+
+<h2 id="limits">Limits</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Limit</th><th>Value</th><th>What happens</th></tr></thead>
+<tbody>
+<tr><td>Text read per file (text, HTML, RTF)</td><td>32 MB</td><td>The rest of the file is not indexed; the file shows a note</td></tr>
+<tr><td>Office files and PDFs</td><td>200 MB</td><td>Larger files are listed with a note, not read</td></tr>
+<tr><td>Pictures (OCR)</td><td>60 MB, 30 pages per scanned PDF</td><td>Larger ones are skipped with a note</td></tr>
+<tr><td>Distinct words per document</td><td>200,000</td><td>Further words are not indexed</td></tr>
+<tr><td>Word length</td><td>40 characters</td><td>Longer "words" (hashes, base64) are not indexed</td></tr>
+<tr><td>Text kept for previews and phrases (PDF, OCR)</td><td>8 MB per file</td><td>Phrases beyond it are not found</td></tr>
+<tr><td>Name search results per query</td><td>200 by default</td><td>The total is still counted</td></tr>
+</tbody></table></div>
+
+<h2 id="depends">What the speed depends on</h2>
+<ul>
+  <li><strong>The number of items.</strong> The name index keeps every name in memory. A query is a parallel scan over all names, so its time grows with the number of items: about 5 ms per million on this PC, plus the time to sort what was found.</li>
+  <li><strong>Administrator rights and NTFS.</strong> The drive table is read in 16 MB chunks and parsed in parallel. Without Administrator rights, or on drives that are not NTFS, folders are walked instead: fast when the folders are in the disk cache, minutes for a whole cold drive.</li>
+  <li><strong>Live updates</strong> read the change journal every 2 seconds and save the index at most once a minute.</li>
+  <li><strong>OCR</strong> is the slowest step of a content build.</li>
+</ul>
+
+<h2 id="repro">Measure it yourself</h2>
+<pre><code>python tests/perf/scale.py</code></pre>
+<p>It makes the sandbox once, in <code>%TEMP%\winhance-scale</code>, and drives <code>nexus_core.dll</code> directly with the same calls the app makes. Raw results are in <code>tests/perf/results/</code>. The text version of this page is <a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/PERFORMANCE.md">docs/PERFORMANCE.md</a>.</p>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="mcp.html"><span class="dir">Previous</span>MCP server for AI assistants</a><a class="next" href="privacy.html"><span class="dir">Next</span>Privacy</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

@@ -29,13 +29,35 @@ variables and **Forensics** tools (hidden streams, encrypted or disguised files,
 recovery), all with previews, confirmations and undo. A standalone, read-only **MCP server** brings the search
 and inspection tools to AI assistants such as Claude.
 
+> **Illustrated guide:** [`docs/index.html`](docs/index.html) is the full user guide for 2.0, with a screenshot of
+> every feature, colour legends, diagrams and step-by-step instructions. Download or clone the repository and open
+> it in a browser; it works offline (no web fonts, scripts from other sites or trackers). Start with
+> [Getting started](docs/guide/getting-started.html) or [What's new in 2.0](docs/landing.html). When GitHub Pages
+> serves the `docs` folder, the same pages are at `https://ghenghis.github.io/Winhance-FS/`.
+
 ---
 
 ## Screenshots
 
 All screenshots come from the automated end-to-end test sweep (`tests/e2e/`) running the real app. File
 operations use a throwaway sandbox folder; the Environment Doctor runs on a **demo environment snapshot**
-(`tests/e2e/demo-environment.json`, a fictional `C:\Users\Demo` machine) so no real variables are shown.
+(`tests/e2e/demo-environment.json`, a fictional `C:\Users\Demo` machine) so no real variables are shown. Pictures
+of whole drives are cropped so no personal paths show. The [illustrated guide](docs/index.html) has every picture
+with its explanation, in light and dark.
+
+### New in 2.0
+
+| Drive Atlas: every drive coloured by kind of file | Search inside files, with OCR of pictures and scans |
+|:---:|:---:|
+| ![Drive Atlas](docs/images/drive-atlas.png) | ![Search inside files](docs/images/inside-files.png) |
+| **Activity: what changed** | **Deleted Files: what can still come back** |
+| ![Activity](docs/images/activity.png) | ![Deleted Files](docs/images/forensics-deleted-files.png) |
+| **Command palette (Ctrl+K)** | **Space map coloured by kind** |
+| ![Command palette](docs/images/command-palette.png) | ![Space map](docs/images/space-map.png) |
+| **Memory Cleaner** | **Memory history and leaks** |
+| ![Memory Cleaner](docs/images/memory-overview.png) | ![Memory history](docs/images/memory-history.png) |
+| **Help in place, every tab and shortcut** | **Drive bars and file icons by kind** |
+| ![Help panel](docs/images/help-panel.png) | ![Drive bars](docs/images/drive-bars.png) |
 
 ### Stock Winhance pages (kept, rebranded "Winhance-FS by Ghenghis")
 
@@ -595,6 +617,7 @@ Winhance-FS-Repo/
 
 | Document | What it covers |
 |----------|----------------|
+| [Illustrated guide (HTML)](docs/index.html) | Every 2.0 feature with screenshots, colour legends, diagrams and step-by-step guides; open in a browser, works offline |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Error messages and their fixes: SmartScreen warning, missing engine, damaged index, OCR languages, Administrator rights |
 | [Actions that delete or end something](docs/DESTRUCTIVE_ACTIONS.md) | What each one asks, where the data goes, how to undo it |
 | [Privacy](docs/PRIVACY.md) | What is read, what is stored and where, how to delete it, what uses the network |

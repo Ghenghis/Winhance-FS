@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Space Recovery and Drive Atlas · Winhance-FS 2.0</title>
+<meta name="description" content="Where did my disk space go? Drive Atlas shows every drive coloured by kind of file in a tenth of a second, then Analyze, Cleanup suggestions and a space map coloured by kind help you get it back.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html" aria-current="page"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · tab 6 of 9</p>
+  <h1><span class="grad-text">Space Recovery</span> and Drive Atlas</h1>
+  <p class="lede">See what fills every drive, in colour, the moment you open the tab. Then find what you can clear, and send it to the Recycle Bin with undo.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">No disk scan for Atlas and Space map</span><span class="badge ok">Space map by kind, age, copies or safe to clean</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#sections">The four sections</a></li>
+  <li><a href="#atlas">Drive Atlas</a></li>
+  <li><a href="#kinds">The kind colours</a></li>
+  <li><a href="#analyze">Analyze drive</a></li>
+  <li><a href="#cleanup">Cleanup suggestions</a></li>
+  <li><a href="#map">Space map</a></li>
+  <li><a href="#planned">Planned</a></li>
+</ul>
+
+<h2 id="sections">The four sections</h2>
+<p>A switch at the top of the tab picks one of four sections. <strong>Drive Atlas</strong> opens by default and is read again each time you show the tab.</p>
+<div class="cards reveal">
+  <a class="card" href="#atlas"><span class="stripe" style="background:var(--grad)"></span><div class="body"><h3>Drive Atlas</h3><p>Every indexed drive as one bar coloured by kind of file, with every file type.</p></div></a>
+  <a class="card" href="#analyze"><span class="stripe" style="background:var(--k-apps)"></span><div class="body"><h3>Analyze drive</h3><p>Temp files, AI model folders and package caches, with clean and relocate.</p></div></a>
+  <a class="card" href="#cleanup"><span class="stripe" style="background:var(--k-pictures)"></span><div class="body"><h3>Cleanup suggestions</h3><p>Old installers, stale temp items, caches, crash dumps and big untouched files.</p></div></a>
+  <a class="card" href="#map"><span class="stripe" style="background:var(--k-diskimages)"></span><div class="body"><h3>Space map</h3><p>A treemap of any drive or folder, boxes coloured by what they mostly hold.</p></div></a>
+</div>
+
+<h2 id="atlas">Drive Atlas</h2>
+<figure class="shot"><a class="zoom" href="../images/drive-atlas.png"><picture><source srcset="../images/drive-atlas-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/drive-atlas.png" alt="Drive Atlas: a drive with its size, file count and number of file types, a fullness meter, a bar split into coloured kinds of file, and a legend of chips with each kind's size and share." loading="lazy"></picture></a><figcaption><strong>Drive Atlas.</strong> One bar per indexed drive, read from the search index: a whole drive of about 6.5 million files appears in under a tenth of a second.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/drive-atlas-types.png"><picture><source srcset="../images/drive-atlas-types-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/drive-atlas-types.png" alt="The Drive Atlas file type table: type, kind, size, share, number of files, largest file size and newest date for each file type on the drive." loading="lazy"></picture></a><figcaption><strong>Every file type on the drive</strong>, biggest first. The last column (the path of each type's largest file) is cut off in this picture.</figcaption></figure>
+<p>Windows' Storage page rescans for minutes and shows a handful of fixed categories. Drive Atlas reads the <a href="search.html">search index</a> instead, so it appears at once (about a tenth of a second for millions of files) and never scans the disk.</p>
+<div class="atlas" role="img" aria-label="Illustration of three drives in the Drive Atlas colours: a system drive mostly apps, data and disk images; a media drive mostly video and pictures; a work drive mostly documents, code and archives.">
+  <div class="drive"><span class="name">System drive</span><div class="bar"><span style="width:19%;background:var(--k-data)"></span><span style="width:15%;background:var(--k-apps)"></span><span style="width:11%;background:var(--k-diskimages)"></span><span style="width:7.5%;background:var(--k-other)"></span><span style="width:7.4%;background:var(--k-archives)"></span><span style="width:5.8%;background:var(--k-code)"></span><span style="width:3.2%;background:var(--k-pictures)"></span><span style="width:2.3%;background:var(--k-system)"></span><span style="width:1.1%;background:var(--k-video)"></span><span style="width:.8%;background:var(--k-documents)"></span></div><span class="size">65 % used</span></div>
+  <div class="drive"><span class="name">Media drive</span><div class="bar"><span style="width:52%;background:var(--k-video)"></span><span style="width:21%;background:var(--k-pictures)"></span><span style="width:9%;background:var(--k-music)"></span><span style="width:4%;background:var(--k-archives)"></span><span style="width:2%;background:var(--k-other)"></span></div><span class="size">88 % used</span></div>
+  <div class="drive"><span class="name">Work drive</span><div class="bar"><span style="width:14%;background:var(--k-documents)"></span><span style="width:12%;background:var(--k-code)"></span><span style="width:8%;background:var(--k-archives)"></span><span style="width:6%;background:var(--k-data)"></span><span style="width:3%;background:var(--k-fonts)"></span><span style="width:2%;background:var(--k-pictures)"></span></div><span class="size">45 % used</span></div>
+  <p style="margin:.5rem 0 0;color:var(--muted);font-size:.85rem">An illustration in the app's colours (not real data). The light part at the end of each bar is free space.</p>
+</div>
+<ol class="steps">
+  <li><strong>Read the bar</strong>Each drive has a summary ("1.35 TB in 6,468,520 files · 3,108 file types"), a fullness meter that turns amber from 75 % and red from 90 %, the kind bar, and a legend chip per kind with its size and share.</li>
+  <li><strong>Click a colour</strong>Click a part of the bar or a chip: the table below lists only that kind's file types. Click it again to see all types. The drive button shows every type on that drive.</li>
+  <li><strong>Look at the types</strong>Columns: Type, Kind, Size, Share, Files, Largest, Newest and the largest file's path. Up to 2,000 types per drive.</li>
+  <li><strong>Act</strong><strong>List files in Search</strong> sends the types to the Search tab (<code>ext:a;b;...</code>); double-clicking a row does the same for one type. <strong>Show largest</strong> lists the biggest files. <strong>Copy as CSV</strong> copies the table.</li>
+</ol>
+<p>The refresh button reads the drives again from the index.</p>
+
+<h3 id="kinds">The kind colours</h3>
+<p>The same twelve colours are used everywhere in the app: Drive Atlas, the File Browser's drive bars and file icons, Search results and the Space map.</p>
+<ul class="legend">
+  <li><span class="sw" style="background:var(--k-documents)"></span>Documents<span class="hex">#4C8DF6</span></li>
+  <li><span class="sw" style="background:var(--k-pictures)"></span>Pictures<span class="hex">#F2A93B</span></li>
+  <li><span class="sw" style="background:var(--k-video)"></span>Video<span class="hex">#E5534B</span></li>
+  <li><span class="sw" style="background:var(--k-music)"></span>Music<span class="hex">#C77DFF</span></li>
+  <li><span class="sw" style="background:var(--k-archives)"></span>Archives<span class="hex">#B08968</span></li>
+  <li><span class="sw" style="background:var(--k-code)"></span>Code<span class="hex">#3FB950</span></li>
+  <li><span class="sw" style="background:var(--k-apps)"></span>Apps<span class="hex">#2BB3C0</span></li>
+  <li><span class="sw" style="background:var(--k-diskimages)"></span>Disk images<span class="hex">#8E7CF8</span></li>
+  <li><span class="sw" style="background:var(--k-data)"></span>Data<span class="hex">#F778BA</span></li>
+  <li><span class="sw" style="background:var(--k-fonts)"></span>Fonts<span class="hex">#D4C24A</span></li>
+  <li><span class="sw" style="background:var(--k-system)"></span>System<span class="hex">#6E7C8C</span></li>
+  <li><span class="sw" style="background:var(--k-other)"></span>Other<span class="hex">#9AA4AF</span></li>
+</ul>
+<p>Which extension belongs to which kind is explained on the <a href="file-browser.html#legend">File Browser page</a>. Large AI model files (<code>.gguf</code>, <code>.safetensors</code>) count as Data, which is why Data is often the biggest colour on a PC that runs local models.</p>
+
+<h2 id="analyze">Analyze drive</h2>
+<figure class="shot"><a class="zoom" href="../images/space-recovery.png"><img src="../images/space-recovery.png" alt="Analyze drive: a recoverable total, a treemap, and a list of locations with category, size, items, action and whether it is safe." loading="lazy"></a><figcaption><strong>Analyze drive.</strong> Pick a drive, click Analyze; each location shows its size, item count and whether clearing it is safe. (Picture from 1.9: this section is unchanged in 2.0, the tab bar now also has Activity.)</figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th>Location</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>Windows temporary files</td><td><strong>Clean Selected</strong>: files older than 24 hours, skipping files in use, after a confirmation that names the folder and says it cannot be undone</td></tr>
+<tr><td>LM Studio, Ollama and Hugging Face model folders</td><td><strong>Relocate Selected...</strong>: moves one folder to a drive you pick (checks free space, copies and verifies before removing the original) and leaves a link at the old path, so the apps keep working. <strong>Move Back...</strong> undoes it: the files come back and the link gives way to them; if anything fails, what moved is put back and the link keeps working</td></tr>
+<tr><td>NuGet, Cargo, npm and pip package caches</td><td>Reported only, never deleted by the app</td></tr>
+</tbody></table></div>
+<p>The header's Refresh button on this tab always runs Analyze. Junctions that point back up the tree are not counted twice.</p>
+
+<h2 id="cleanup">Cleanup suggestions</h2>
+<figure class="shot"><a class="zoom" href="../images/cleanup-suggestions.png"><img src="../images/cleanup-suggestions.png" alt="Cleanup suggestions: a list with tick boxes, kind, name, size, last changed and why each item is suggested, and a Send to Recycle Bin button." loading="lazy"></a><figcaption><strong>Cleanup suggestions</strong>, each with the reason it is listed.</figcaption></figure>
+<p><strong>Find suggestions</strong> lists, with the reason for each:</p>
+<ul>
+  <li>installers in Downloads untouched for 30 days;</li>
+  <li>temporary items nothing wrote to for a week;</li>
+  <li>caches that programs rebuild;</li>
+  <li>crash dumps;</li>
+  <li>files of 1 GB or more not modified for a year (from the search index).</li>
+</ul>
+<p>Nothing is removed until you tick items and choose <strong>Send to Recycle Bin</strong>. Only old temporary items and crash dumps are ticked for you (<strong>Tick: Recommended</strong>); <strong>All</strong> and <strong>None</strong> are there too. Undo in the File Browser brings everything back. On drives without a Recycle Bin (network, removable) the files are kept and the list says why. Folders it could not check are listed as "Not checked".</p>
+
+<h2 id="map">Space map</h2>
+<figure class="shot"><a class="zoom" href="../images/space-map.png"><picture><source srcset="../images/space-map-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/space-map.png" alt="The Space map at the top level: the indexed drive as one box coloured pink for Data, the list with Name, Mostly and Size, and a legend of every kind with its share." loading="lazy"></picture></a><figcaption><strong>Space map coloured by kind</strong>, at the top level: the drive is mostly Data (AI models), so its box is pink; the legend gives every kind's share.</figcaption></figure>
+<ul>
+  <li>Shows a drive or folder as a treemap from the search index, with no disk scan. Start at <strong>All drives</strong>.</li>
+  <li>Double-click a box to go into a folder; the up arrow and the path buttons go back.</li>
+  <li><strong>Colour by</strong> picks what the colours mean, with a legend and a <strong>Mostly</strong> column in the list:
+    <ul>
+      <li><strong>Kind of file</strong>: the kind that makes up most of each box.</li>
+      <li><strong>Age</strong>: changed this month (yellow), this year (orange), 1 to 3 years ago (red) or earlier (deep red).</li>
+      <li><strong>Copies</strong>: how much is in files of 1 MB or more that have another file of the same name and size elsewhere; the more, the stronger the pink.</li>
+      <li><strong>Safe to clean</strong>: how much is temporary files and caches (Temp folders, browser and shader caches, crash dumps, Windows Update downloads, the Recycle Bin); the more, the stronger the green.</li>
+    </ul>
+    A new colouring repaints the same boxes at once; nothing is read again.</li>
+  <li>Tick <strong>Rings</strong> to see the same folder as a sunburst: the inner ring is each item, the outer ring what it holds in the chosen colouring, and the total is in the middle. Click and double-click work as in the boxes.</li>
+  <li>Right-click for Open, Show in Explorer, or <strong>Send to Recycle Bin</strong>. Up to 200 boxes per level; the rest is grouped as "Other (smaller items)".</li>
+</ul>
+
+<figure class="shot"><a class="zoom" href="../images/space-map-age-dark.png"><img src="../images/space-map-age-dark.png" alt="The Space map of a test folder coloured by age: the largest box yellow (changed this month), the list's Mostly column reading Changed this month, and a legend of the age bands with their shares." loading="lazy"></a><figcaption><strong>Coloured by age</strong> (test folder, dark theme).</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/space-map-rings-dark.png"><img src="../images/space-map-rings-dark.png" alt="The Space map as rings: an inner ring of the folder's items and an outer ring split by kind of file, with the total in the middle and the kinds legend below." loading="lazy"></a><figcaption><strong>Rings</strong>: the inner ring is each item, the outer ring what it holds (test folder, dark theme).</figcaption></figure>
+
+<h2 id="planned">Planned</h2>
+<div class="callout plan"><p class="title">Still to do (plan items H4 to H12)</p>
+<ul>
+  <li>An all-drives dashboard with growth since last week (H4), an offline catalog of USB drives (H5), a timeline of where space went (H7), and folder-growth alerts (H11).</li>
+</ul></div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="rename-organize.html"><span class="dir">Previous</span>Batch Rename and Smart Organizer</a><a class="next" href="environment.html"><span class="dir">Next</span>Environment Doctor</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>
