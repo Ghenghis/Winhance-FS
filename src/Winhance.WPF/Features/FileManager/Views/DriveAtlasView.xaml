@@ -173,6 +173,7 @@
         </GridView>
       </ListView.View>
     </ListView>
+    <controls:ListState Grid.Row="3" Count="{Binding Types.Count}" Icon="ChartDonut" IsBusy="{Binding IsBusy}" BusyText="Reading the drive..." EmptyText="Pick a drive to see what kinds of files fill it" NoneFoundText="No files of this kind on this drive" />
 
     <TextBlock Grid.Row="4" x:Name="AtlasStatus" Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
   </Grid>

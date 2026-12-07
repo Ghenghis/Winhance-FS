@@ -4,6 +4,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:EnvironmentDoctorViewModel}" mc:Ignorable="d">
 
   <UserControl.Resources>
@@ -177,10 +178,7 @@
             </StackPanel>
           </Border>
           <!-- Empty state -->
-          <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding Issues.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-            <iconPacks:PackIconMaterial Kind="Stethoscope" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-            <TextBlock Text="Click 'Scan' to check environment variables, PATH and command conflicts" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-          </StackPanel>
+          <controls:ListState Grid.Row="1" Count="{Binding Issues.Count}" Icon="Stethoscope" IsBusy="{Binding IsBusy}" BusyText="Checking environment variables, PATH and commands..." EmptyText="Click 'Scan' to check environment variables, PATH and command conflicts" NoneFoundText="No problems found" />
         </Grid>
 
         <!-- PATH -->
@@ -282,6 +280,7 @@
               </GridView>
             </ListView.View>
           </ListView>
+          <controls:ListState Grid.Row="1" Count="{Binding Backups.Count}" Icon="BackupRestore" EmptyText="No backups yet. Winhance saves one before every change it makes to your variables." />
         </Grid>
       </Grid>
     </Border>

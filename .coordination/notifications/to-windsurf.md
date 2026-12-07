@@ -254,6 +254,12 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-06: what empty lists say, plan C5 (Claude Code, user-authorized edits in WPF)
+- New `Controls/ListState.cs`, which replaces the hand-made "empty" StackPanels in Activity, Cleanup, Content search,
+  Duplicates, Environment, Search, Forensics (5 lists), Organizer and Space Recovery. It was also added to Drive
+  Atlas, Space map and Environment backups.
+- `FastSearchViewModel.EmptyHint`. Cancel buttons (`CancelAnalyzeCommand`) in SpaceRecoveryView and OrganizerView.
+
 ### 2026-12-06: one behaviour for every file list, plan C13 (Claude Code, user-authorized edits in WPF)
 - New `Controls/FileList.cs` (attached `FileList.IsEnabled` on a ListView/ListBox, `FileList.SortBy` on a
   GridViewColumn) and `ViewModels/ListedFile.cs` (`IListedFile` rows, `IFileListHost` pages).

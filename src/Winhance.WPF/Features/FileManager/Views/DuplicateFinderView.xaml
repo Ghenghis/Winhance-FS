@@ -135,10 +135,7 @@
         </ListView>
 
         <!-- Empty state -->
-        <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding Files.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-          <iconPacks:PackIconMaterial Kind="ContentDuplicate" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-          <TextBlock Text="Add folders and click 'Find Duplicates' to list files with identical content" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-        </StackPanel>
+        <controls:ListState Grid.Row="1" Count="{Binding Files.Count}" Icon="ContentDuplicate" IsBusy="{Binding IsBusy}" BusyText="Comparing files..." EmptyText="Add folders and click 'Find Duplicates' to list files with identical content" NoneFoundText="No duplicates found in these folders" />
       </Grid>
     </Border>
 

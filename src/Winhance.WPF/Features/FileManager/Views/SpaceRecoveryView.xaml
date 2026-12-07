@@ -59,7 +59,10 @@
           <ComboBox ItemsSource="{Binding AvailableDrives}" SelectedItem="{Binding SelectedDrive}" Width="80" Height="32" />
         </StackPanel>
 
-        <Button Grid.Column="1" Content="Analyze" Width="100" Height="32" Margin="15,0,0,0" Command="{Binding AnalyzeCommand}" Style="{DynamicResource PrimaryButtonStyle}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal">
+          <Button Content="Analyze" Width="100" Height="32" Margin="15,0,0,0" Command="{Binding AnalyzeCommand}" Style="{DynamicResource PrimaryButtonStyle}" />
+          <Button Content="Cancel" MinWidth="70" Height="32" Margin="6,0,0,0" Padding="10,0" Command="{Binding CancelAnalyzeCommand}" Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="Cancel analysis" />
+        </StackPanel>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
           <iconPacks:PackIconMaterial Kind="HarddiskPlus" Width="24" Height="24" Foreground="{DynamicResource AccentBrush}" Margin="0,0,10,0" />
@@ -137,10 +140,7 @@
         </ListView>
 
         <!-- Empty State -->
-        <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding RecoveryOpportunities.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-          <iconPacks:PackIconMaterial Kind="HarddiskPlus" Width="64" Height="64" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-          <TextBlock Text="Click 'Analyze' to scan for space recovery opportunities" FontSize="16" Margin="0,15,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-        </StackPanel>
+        <controls:ListState Grid.Row="1" Count="{Binding RecoveryOpportunities.Count}" Icon="HarddiskPlus" IsBusy="{Binding IsLoading}" BusyText="Analyzing the drive..." EmptyText="Click 'Analyze' to scan for space recovery opportunities" NoneFoundText="No space to recover was found" />
       </Grid>
     </Border>
 

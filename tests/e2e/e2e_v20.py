@@ -551,6 +551,34 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         check('Winhance Settings has a switch for each kind of notice', len(switches) == 4, switches)
         shot('notice-settings')
 
+    def states_c5() -> None:
+        """Plan C5: an empty list says why: a first-time hint, "working" with a bar while a run goes, and "none
+        found" after a run that found nothing (not the hint again). Uses an empty sandbox folder only."""
+        empty = os.path.join(SB, 'states-c5-empty')
+        shutil.rmtree(empty, ignore_errors=True)
+        os.makedirs(empty)
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        ui('tab', Value='Duplicates'); time.sleep(1.5)
+        check('Duplicates starts with its hint', bool(ui('texts', Value="^Add folders and click 'Find Duplicates'")))
+        ui('setnamed', Name='Folder to add', Value=empty)
+        ui('btnname', Value='Add'); time.sleep(0.5)
+        ui('btnname', Value='Find Duplicates')
+        done = wait(lambda: bool(ui('texts', Value='^No duplicates found in these folders$')), timeout=60, step=0.5)
+        check('after a run that found nothing it says so, not the hint', done and not ui('texts', Value="^Add folders and click"))
+        shot('duplicates-none-found')
+
+        ui('tab', Value='Forensics'); time.sleep(1.5)
+        ui('radio', Name='Previous versions'); time.sleep(1)
+        check('Previous versions (had no empty state) now has a hint', bool(ui('texts', Value='^Pick a file and click Find Versions')))
+        ui('radio', Name='Deleted files'); time.sleep(1)
+        check('Deleted files did not take the other section\'s run as its own', bool(ui('texts', Value='^Choose a drive and click Find Deleted Files$')))
+
+        ui('tab', Value='Environment'); time.sleep(1.5)
+        hint = ui('texts', Value="^Click 'Scan'|^No problems found$")
+        check('Environment says what to do or what it found', bool(hint), hint)
+        shot('environment-state')
+
     def lists_c13() -> None:
         """Plan C13: every file list behaves the same: several rows selectable, Ctrl+C copies their paths, the same
         right-click menu, and column headers that sort. Checked on the Search tab over the sandbox folder only."""
@@ -714,4 +742,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5]

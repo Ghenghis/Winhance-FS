@@ -4,6 +4,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
   d:DataContext="{d:DesignInstance Type=viewModels:CleanupViewModel}" mc:Ignorable="d">
 
@@ -73,10 +74,7 @@
       </ListView.View>
     </ListView>
 
-    <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding Items.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-      <iconPacks:PackIconMaterial Kind="Broom" Width="64" Height="64" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-      <TextBlock Text="Click 'Find suggestions' to see what can be cleaned up" FontSize="16" Margin="0,15,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-    </StackPanel>
+    <controls:ListState Grid.Row="1" Count="{Binding Items.Count}" Icon="Broom" IsBusy="{Binding IsBusy}" BusyText="Looking for things to clean up..." EmptyText="Click 'Find suggestions' to see what can be cleaned up" NoneFoundText="Nothing to clean up was found" />
 
     <StackPanel Grid.Row="2" Margin="0,8,0,0">
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.LiveSetting="Polite" />

@@ -191,10 +191,7 @@
               </ScrollViewer>
             </StackPanel>
           </Border>
-          <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding Streams.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-            <iconPacks:PackIconMaterial Kind="Incognito" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-            <TextBlock Text="Click 'Find Hidden Streams' to list data hidden behind files (NTFS alternate data streams)" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-          </StackPanel>
+          <controls:ListState Grid.Row="1" Count="{Binding Streams.Count}" Icon="Incognito" IsBusy="{Binding IsBusy}" BusyText="Looking for hidden streams..." EmptyText="Click 'Find Hidden Streams' to list data hidden behind files (NTFS alternate data streams)" NoneFoundText="No hidden streams found" />
         </Grid>
 
         <!-- Content check -->
@@ -245,10 +242,7 @@
               </GridView>
             </ListView.View>
           </ListView>
-          <StackPanel Grid.Row="0" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding Inspections.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-            <iconPacks:PackIconMaterial Kind="ShieldSearch" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-            <TextBlock Text="Click 'Check Contents' to find encrypted-looking files and programs disguised as documents" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-          </StackPanel>
+          <controls:ListState Grid.Row="0" Count="{Binding Inspections.Count}" Icon="ShieldSearch" IsBusy="{Binding IsBusy}" BusyText="Checking file contents..." EmptyText="Click 'Check Contents' to find encrypted-looking files and programs disguised as documents" NoneFoundText="Nothing suspicious found" />
           <WrapPanel Grid.Row="1" Margin="0,8,0,0">
             <Button Margin="0,0,6,0" Content="Open Location" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenLocationCommand}" />
             <TextBlock Text="Entropy measures randomness: 8.00 means indistinguishable from random (compressed or encrypted). Text and documents score far lower." VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
@@ -282,6 +276,7 @@
                 </GridView>
               </ListView.View>
             </ListView>
+            <controls:ListState Grid.Row="2" Count="{Binding Versions.Count}" Icon="History" IsBusy="{Binding IsBusy}" BusyText="Looking for earlier versions..." EmptyText="Pick a file and click Find Versions to list the copies Windows kept" NoneFoundText="Windows kept no earlier versions of this file" />
           </Grid>
           <Border Grid.Column="1" Margin="12,0,0,0" Padding="10" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}">
             <StackPanel>
@@ -346,10 +341,7 @@
               </GridView>
             </ListView.View>
           </ListView>
-          <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding RecycleItems.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-            <iconPacks:PackIconMaterial Kind="DeleteRestore" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-            <TextBlock Text="Nothing to restore: the Recycle Bin is empty (or click 'Recycle Bin' to read it)" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-          </StackPanel>
+          <controls:ListState Grid.Row="1" Count="{Binding RecycleItems.Count}" Icon="DeleteRestore" IsBusy="{Binding IsBusy}" BusyText="Reading the Recycle Bin..." EmptyText="Click 'Recycle Bin' to list what can be restored" NoneFoundText="The Recycle Bin is empty" />
           <TextBlock Grid.Row="2" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="Files removed with Shift+Delete, or after emptying the bin, are not listed here; look for them in Deleted Files or Previous Versions." />
         </Grid>
         <!-- Deleted files (from the drive's file table) -->
@@ -410,10 +402,7 @@
               </GridView>
             </ListView.View>
           </ListView>
-          <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding DeletedItems.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-            <iconPacks:PackIconMaterial Kind="FileRestore" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-            <TextBlock Text="Choose a drive and click Find Deleted Files" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-          </StackPanel>
+          <controls:ListState Grid.Row="1" Count="{Binding DeletedItems.Count}" Icon="FileRestore" IsBusy="{Binding IsBusy}" BusyText="Reading the drive's file table..." EmptyText="Choose a drive and click Find Deleted Files" NoneFoundText="No deleted files found on this drive" IsAdministrator="{x:Static viewModels:FileManagerViewModel.IsAdministrator}" AdminText="Listing deleted files needs Administrator rights. Close Winhance, start it again and accept the Windows prompt." />
           <StackPanel Grid.Row="2" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding DeletedNote}" />
             <!-- Plan A9: what each verdict means -->

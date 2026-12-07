@@ -108,10 +108,7 @@
         </GridView>
       </ListView.View>
     </ListView>
-    <StackPanel Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding Items.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-      <iconPacks:PackIconMaterial Kind="History" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-      <TextBlock Text="No changes to show yet" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-    </StackPanel>
+    <controls:ListState Grid.Row="2" Count="{Binding Items.Count}" Icon="History" EmptyText="No changes to show yet" />
 
     <TextBlock Grid.Row="3" Margin="0,8,0,0" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource SubTextColor}" />
   </Grid>

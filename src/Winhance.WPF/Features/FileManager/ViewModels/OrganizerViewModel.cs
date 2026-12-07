@@ -143,6 +143,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
+        private System.Threading.CancellationTokenSource? _analyzeCts;
+
+        /// <summary>Stops an analysis that is running (plan C5: every long action can be cancelled).</summary>
+        [RelayCommand]
+        private void CancelAnalyze() => _analyzeCts?.Cancel();
+
         [RelayCommand]
         public async Task AnalyzeAsync()
         {
@@ -160,12 +166,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             IsLoading = true;
             StatusMessage = "Analyzing folder...";
+            _analyzeCts?.Dispose();
+            _analyzeCts = new System.Threading.CancellationTokenSource();
 
             try
             {
                 if (_organizerService != null)
                 {
-                    var plan = await _organizerService.AnalyzeAsync(SourcePath, SelectedStrategy);
+                    var plan = await _organizerService.AnalyzeAsync(SourcePath, SelectedStrategy, _analyzeCts.Token);
                     _analyzedPlan = plan;
 
                     Categories.Clear();
@@ -191,6 +199,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
 
                 StatusMessage = $"Found {TotalFiles} files in {Categories.Count} categories";
+            }
+            catch (OperationCanceledException)
+            {
+                StatusMessage = "Analysis cancelled.";
             }
             catch (Exception ex)
             {

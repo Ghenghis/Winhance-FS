@@ -72,7 +72,13 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
     private bool _isBuilding;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EmptyHint))]
     private bool _hasIndex;
+
+    /// <summary>Gets what the empty result list says: how to search, or how to build the index first.</summary>
+    public string EmptyHint => HasIndex
+        ? "Type a name to search every indexed drive instantly"
+        : "Tick drives (or add folders) and click 'Build Index'. Whole drives take seconds";
 
     [ObservableProperty]
     private string _newFolder = string.Empty;

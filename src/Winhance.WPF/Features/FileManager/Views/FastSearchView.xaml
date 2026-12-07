@@ -218,11 +218,7 @@
         </ListView>
 
         <!-- Empty state -->
-        <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="{Binding Results.Count, Converter={StaticResource ZeroToVisibilityConverter}, ConverterParameter=Invert}">
-          <iconPacks:PackIconMaterial Kind="FileSearchOutline" Width="56" Height="56" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" />
-          <TextBlock Text="Type a name to search every indexed drive instantly" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" Visibility="{Binding HasIndex, Converter={StaticResource BooleanToVisibilityConverter}}" />
-          <TextBlock Text="Tick drives (or add folders) and click 'Build Index' — whole drives take seconds" FontSize="15" Margin="0,12,0,0" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Center" Visibility="{Binding HasIndex, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
-        </StackPanel>
+        <controls:ListState Grid.Row="1" Count="{Binding Results.Count}" Icon="FileSearchOutline" IsBusy="{Binding IsBuilding}" BusyText="Building the index..." EmptyText="{Binding EmptyHint}" />
       </Grid>
     </Border>
 

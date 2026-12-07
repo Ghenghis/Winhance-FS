@@ -183,6 +183,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             });
         }
 
+        private System.Threading.CancellationTokenSource? _analyzeCts;
+
+        /// <summary>Stops a drive analysis that is running (plan C5: every long action can be cancelled).</summary>
+        [RelayCommand]
+        private void CancelAnalyze() => _analyzeCts?.Cancel();
+
         [RelayCommand]
         private async Task AnalyzeAsync()
         {
@@ -196,10 +202,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             IsLoading = true;
             StatusMessage = $"Analyzing {SelectedDrive} for recovery opportunities...";
             AnalyzeProgress = 0;
+            _analyzeCts?.Dispose();
+            _analyzeCts = new System.Threading.CancellationTokenSource();
 
             try
             {
-                var analysis = await _organizerService.AnalyzeSpaceRecoveryAsync(SelectedDrive);
+                var analysis = await _organizerService.AnalyzeSpaceRecoveryAsync(SelectedDrive, _analyzeCts.Token);
 
                 RecoveryOpportunities.Clear();
                 foreach (var opportunity in analysis.Opportunities)
@@ -230,6 +238,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 StatusMessage = RecoveryOpportunities.Count == 0
                     ? $"No recovery opportunities found on {SelectedDrive}"
                     : $"Found {FormatSize(RecoverableSpace)} in {RecoveryOpportunities.Count} location(s); temporary files are pre-selected for cleaning";
+            }
+            catch (OperationCanceledException)
+            {
+                StatusMessage = "Analysis cancelled.";
             }
             catch (Exception ex)
             {

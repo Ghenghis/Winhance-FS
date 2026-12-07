@@ -41,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Empty lists say why**: every list shows the same way what is going on when it has no rows: a hint before the
+  first run, "working" with a moving bar during one, and "none found" after a run that found nothing (instead of the
+  hint again). Previous versions, Drive Atlas, the space map and Environment backups had nothing to say before.
+  Space Recovery's drive analysis and Smart Organizer's analysis can now be cancelled. Screen readers hear each
+  change. The table is in `docs/UI_STATES.md`.
 - **Every file list works the same way**: Search, Inside files, What changed, Duplicates, Deleted files and the
   Recycle Bin list all let you select several rows (Ctrl, Shift, Ctrl+A), copy their paths with Ctrl+C, open with
   Enter or a double-click, and right-click for the same menu: Open, Show in Folder, Open Folder in File Browser,

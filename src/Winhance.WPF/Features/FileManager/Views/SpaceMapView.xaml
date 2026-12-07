@@ -87,6 +87,7 @@
           </GridView>
         </ListView.View>
       </ListView>
+      <controls:ListState Grid.Column="1" Count="{Binding Items.Count}" Icon="ViewDashboardOutline" IsBusy="{Binding IsBusy}" BusyText="Measuring folders..." EmptyText="Pick a folder or drive to see what takes the space" NoneFoundText="This folder is empty" />
     </Grid>
 
     <StackPanel Grid.Row="2" Margin="0,8,0,0">
