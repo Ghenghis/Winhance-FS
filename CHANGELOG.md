@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use).
 
+### Faster pages, help for every page (2026-12-07)
+- **Optimize and Customize open fast**: the first open of Optimize froze the window for about 7 seconds, Customize
+  for 2. Each setting row now builds only the control it uses, and a page shows its first section at once and the
+  others right after: Optimize now pauses at most 0.6 s, Customize 0.15 s.
+- **User guide for every page**: an open-book button in the title bar opens the illustrated guide at the page you
+  are on, in your browser, offline (the guide is installed with Winhance). New guide pages cover Software & Apps,
+  Optimize (every setting), Customize, WIM Util and answer files, and Settings. In the File Manager, **Help** →
+  **Open the illustrated guide** opens the page for the tab you are on.
+- The File Browser's path bar no longer cuts a folder in half when the path is long: the first folders are hidden
+  whole.
+- Fixed: "Error during shutdown" was logged at every exit.
+
 ### Space map, safety and checks (2026-12-07)
 - **Space map in four colourings**: colour the boxes by **kind of file**, **age** (changed this month, this year,
   1 to 3 years ago, or earlier), **copies** (files of 1 MB or more with another file of the same name and size) or

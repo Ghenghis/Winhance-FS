@@ -33,17 +33,46 @@ namespace Winhance.WPF.Features.FileManager.Views
 
         private void CrumbItems_SizeChanged(object sender, SizeChangedEventArgs e) => FitCrumbs((sender as FrameworkElement)?.Parent as Border);
 
-        /// <summary>Short paths start at the left; a path too long for the bar shows its end (the folders nearest).</summary>
+        /// <summary>
+        /// Short paths show whole. A path too long for the bar shows its end (the folders nearest): the first folders
+        /// are hidden whole until the rest fits, so no folder is ever cut in half (plan C4). Clicking the bar shows the
+        /// full path in the box beneath.
+        /// </summary>
         private static void FitCrumbs(Border? bar)
         {
-            if (bar?.Child is not FrameworkElement items || bar.ActualWidth <= 0)
+            if (bar?.Child is not ItemsControl items || bar.ActualWidth <= 0)
             {
                 return;
             }
 
-            items.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            var room = bar.ActualWidth - bar.BorderThickness.Left - bar.BorderThickness.Right;
-            items.HorizontalAlignment = items.DesiredSize.Width <= room ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            var crumbs = Enumerable.Range(0, items.Items.Count)
+                .Select(i => items.ItemContainerGenerator.ContainerFromIndex(i) as FrameworkElement)
+                .ToList();
+            if (crumbs.Count == 0 || crumbs.Any(c => c == null))
+            {
+                return; // not made yet; the bar is fitted again when they are
+            }
+
+            var room = bar.ActualWidth - bar.BorderThickness.Left - bar.BorderThickness.Right - 1;
+            var widths = crumbs.Select(c =>
+            {
+                c!.Visibility = Visibility.Visible;
+                c.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                return c.DesiredSize.Width;
+            }).ToList();
+            var total = widths.Sum();
+            for (var i = 0; i < crumbs.Count; i++)
+            {
+                var hide = total > room && i < crumbs.Count - 1;
+                if (hide)
+                {
+                    total -= widths[i];
+                }
+
+                crumbs[i]!.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            items.HorizontalAlignment = HorizontalAlignment.Left;
         }
 
         private DualPaneBrowserViewModel? ViewModel => DataContext as DualPaneBrowserViewModel;

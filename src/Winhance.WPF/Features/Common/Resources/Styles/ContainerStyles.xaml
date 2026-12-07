@@ -119,6 +119,299 @@
     </ControlTemplate>
 
     <!-- Modern Settings Item Template (Card-style layout) -->
+    <!-- Plan C14: the input of a setting row, one template per kind, so a row builds only its own. -->
+    <DataTemplate x:Key="SettingInputCombo">
+        <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                      
+                      ItemsSource="{Binding ComboBoxOptions}"
+                      SelectedValue="{Binding SelectedValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                      SelectedItem="{Binding NonPowerSelectedItem, Mode=OneWayToSource}"
+                      DisplayMemberPath="DisplayText"
+                      SelectedValuePath="Value"
+                      Width="175"
+                      Margin="15,10,15,10"
+                      FontWeight="SemiBold"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Panel.ZIndex="10"
+                      IsEnabled="{Binding EffectiveIsEnabled}">
+            </ComboBox>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingInputPowerPlan">
+        <ComboBox ItemsSource="{Binding ComboBoxOptions}"
+                      SelectedItem="{Binding PowerPlanSelectedItem, Mode=OneWayToSource}"
+                      SelectedValue="{Binding SelectedValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                      SelectedValuePath="Value"
+                      ItemTemplate="{StaticResource PowerPlanComboBoxItemTemplate}"
+                      Width="175"
+                      Margin="15,10,15,10"
+                      FontWeight="SemiBold"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Panel.ZIndex="10"
+                      IsEnabled="{Binding EffectiveIsEnabled}">
+                <ComboBox.ItemContainerStyle>
+                    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource ComboBoxItemStyle}">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Padding" Value="10,8"/>
+                        <Setter Property="ToolTip" Value="{x:Null}"/>
+                    </Style>
+                </ComboBox.ItemContainerStyle>
+                <ComboBox.Style>
+                    <Style TargetType="ComboBox" BasedOn="{StaticResource ModernComboBoxStyle}">
+                    </Style>
+                </ComboBox.Style>
+            </ComboBox>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingInputComboPowerAC">
+        <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                      
+                      ItemsSource="{Binding ComboBoxOptions}"
+                      SelectedValue="{Binding ACValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                      SelectedItem="{Binding PowerSettingSelectedItem, Mode=OneWayToSource}"
+                      DisplayMemberPath="DisplayText"
+                      SelectedValuePath="Value"
+                      Width="175"
+                      Margin="15,10,15,10"
+                      FontWeight="SemiBold"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center"
+                      Panel.ZIndex="10"
+                      IsEnabled="{Binding EffectiveIsEnabled}">
+            </ComboBox>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingInputComboPowerDual">
+        <StackPanel Orientation="Horizontal" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center">
+
+                <!-- AC Power Section -->
+                <StackPanel Orientation="Vertical" Margin="0,0,10,0">
+                    <TextBlock Text="Plugged In"
+                               FontSize="10"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SecondaryTextColor}"
+                               HorizontalAlignment="Center"
+                               Margin="0,0,0,2"/>
+                    <ComboBox ItemsSource="{Binding ComboBoxOptions}"
+                              SelectedValue="{Binding ACValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                              DisplayMemberPath="DisplayText"
+                              SelectedValuePath="Value"
+                              Width="135"
+                              FontWeight="SemiBold"
+                              IsEnabled="{Binding EffectiveIsEnabled}"/>
+                </StackPanel>
+
+                <!-- DC Power Section -->
+                <StackPanel Orientation="Vertical">
+                    <TextBlock Text="On Battery"
+                               FontSize="10"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource SecondaryTextColor}"
+                               HorizontalAlignment="Center"
+                               Margin="0,0,0,2"/>
+                    <ComboBox ItemsSource="{Binding ComboBoxOptions}"
+                              SelectedValue="{Binding DCValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                              DisplayMemberPath="DisplayText"
+                              SelectedValuePath="Value"
+                              Width="135"
+                              FontWeight="SemiBold"
+                              IsEnabled="{Binding EffectiveIsEnabled}"/>
+                </StackPanel>
+            </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingInputToggle">
+        <ToggleButton Style="{StaticResource MaterialToggleSwitch}" IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" Content="" IsEnabled="{Binding EffectiveIsEnabled}">
+                <ToggleButton.ToolTip>
+                    <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
+                        <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
+                    </ToolTip>
+                </ToggleButton.ToolTip>
+            </ToggleButton>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingInputNumeric">
+        <controls:NumericUpDown Value="{Binding NumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="175" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" IsEnabled="{Binding EffectiveIsEnabled}">
+                <controls:NumericUpDown.ToolTip>
+                    <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
+                        <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
+                    </ToolTip>
+                </controls:NumericUpDown.ToolTip>
+            </controls:NumericUpDown>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingInputNumericPowerAC">
+        <controls:NumericUpDown Value="{Binding ACNumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="175" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" IsEnabled="{Binding EffectiveIsEnabled}">
+                <controls:NumericUpDown.ToolTip>
+                    <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
+                        <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
+                    </ToolTip>
+                </controls:NumericUpDown.ToolTip>
+            </controls:NumericUpDown>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingInputNumericPowerDual">
+        <StackPanel Orientation="Horizontal" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center">
+
+                <!-- AC Power Section -->
+                <StackPanel Orientation="Vertical" Margin="0,0,10,0">
+                    <TextBlock Text="Plugged In" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextColor}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
+                    <controls:NumericUpDown Value="{Binding ACNumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="135" IsEnabled="{Binding EffectiveIsEnabled}">
+                        <controls:NumericUpDown.ToolTip>
+                            <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
+                                <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
+                            </ToolTip>
+                        </controls:NumericUpDown.ToolTip>
+                    </controls:NumericUpDown>
+                </StackPanel>
+
+                <!-- DC Power Section -->
+                <StackPanel Orientation="Vertical">
+                    <TextBlock Text="On Battery" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextColor}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
+                    <controls:NumericUpDown Value="{Binding DCNumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="135" IsEnabled="{Binding EffectiveIsEnabled}">
+                        <controls:NumericUpDown.ToolTip>
+                            <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
+                                <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
+                            </ToolTip>
+                        </controls:NumericUpDown.ToolTip>
+                    </controls:NumericUpDown>
+                </StackPanel>
+            </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingInputAction">
+        <Button Effect="{StaticResource UltraLightShadowEffect}" Width="80" Height="30" Content="{loc:Localize Button_Apply}" Command="{Binding ActionCommand}" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10,5" IsEnabled="{Binding EffectiveIsEnabled}" Foreground="{DynamicResource PrimaryButtonForeground}" FontFamily="Futura" FontSize="14" FontWeight="SemiBold" Cursor="Hand">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Border"
+                                Background="{DynamicResource ElevatedBackground}"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="Center"
+                                            VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ScaleTransform"
+                                                           Storyboard.TargetProperty="ScaleX"
+                                                           To="1.02"
+                                                           Duration="0:0:0.1">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="ScaleTransform"
+                                                           Storyboard.TargetProperty="ScaleY"
+                                                           To="1.02"
+                                                           Duration="0:0:0.1">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ScaleTransform"
+                                                           Storyboard.TargetProperty="ScaleX"
+                                                           To="1"
+                                                           Duration="0:0:0.1">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="ScaleTransform"
+                                                           Storyboard.TargetProperty="ScaleY"
+                                                           To="1"
+                                                           Duration="0:0:0.1">
+                                                <DoubleAnimation.EasingFunction>
+                                                    <CubicEase EasingMode="EaseOut"/>
+                                                </DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Border" Property="Background" Value="Transparent" />
+                                <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource ButtonDisabledBorderBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+                <Button.Style>
+                    <Style TargetType="Button">
+                        <Style.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{DynamicResource ButtonDisabledForeground}" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingOverlayApplying">
+        <Grid Background="#60000000">
+                <iconPacks:PackIconLucide Kind="LoaderCircle"
+                                        Width="32"
+                                        Height="32"
+                                        Foreground="{DynamicResource PrimaryTextColor}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        RenderTransformOrigin="0.5,0.5">
+                    <iconPacks:PackIconLucide.RenderTransform>
+                        <RotateTransform/>
+                    </iconPacks:PackIconLucide.RenderTransform>
+                    <iconPacks:PackIconLucide.Triggers>
+                        <EventTrigger RoutedEvent="Loaded">
+                            <BeginStoryboard>
+                                <Storyboard RepeatBehavior="Forever">
+                                    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                   From="0" To="360" Duration="0:0:1"/>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </EventTrigger>
+                    </iconPacks:PackIconLucide.Triggers>
+                </iconPacks:PackIconLucide>
+            </Grid>
+    </DataTemplate>
+
+    <DataTemplate x:Key="SettingOverlayLocked">
+        <Border Background="#80000000"
+                    CornerRadius="4"
+                    Cursor="Hand">
+                <Border.InputBindings>
+                    <MouseBinding Command="{Binding UnlockCommand}" MouseAction="LeftClick"/>
+                </Border.InputBindings>
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <iconPacks:PackIconMaterial Kind="LockOutline"
+                                                 Width="24"
+                                                 Height="24"
+                                                 Foreground="#FFA500"
+                                                 HorizontalAlignment="Center"/>
+                    <TextBlock Text="{loc:Localize Common_ClickToUnlock}"
+                               FontSize="12"
+                               Foreground="#CCCCCC"
+                               HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+    </DataTemplate>
+
     <DataTemplate x:Key="ModernSettingsItemTemplate">
         <!-- Group header template -->
         <Grid>
@@ -189,346 +482,100 @@
                         </StackPanel>
                     </DockPanel>
 
-                    <!-- ComboBox for non-power selection settings -->
-                    <ComboBox Style="{StaticResource ModernComboBoxStyle}"
-                              Grid.Column="1"
-                              ItemsSource="{Binding ComboBoxOptions}"
-                              SelectedValue="{Binding SelectedValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                              SelectedItem="{Binding NonPowerSelectedItem, Mode=OneWayToSource}"
-                              DisplayMemberPath="DisplayText"
-                              SelectedValuePath="Value"
-                              Width="175"
-                              Margin="15,10,15,10"
-                              FontWeight="SemiBold"
-                              HorizontalAlignment="Right"
-                              VerticalAlignment="Center"
-                              Panel.ZIndex="10"
-                              IsEnabled="{Binding EffectiveIsEnabled}">
-                        <ComboBox.Visibility>
-                            <MultiBinding Converter="{StaticResource PowerModeVisibilityConverter}" ConverterParameter="ComboBox">
-                                <Binding Path="InputType"/>
-                                <Binding Path="SupportsSeparateACDC"/>
-                                <Binding Path="DataContext.HasBattery" RelativeSource="{RelativeSource AncestorType=UserControl}"/>
-                                <Binding Source="NonPower"/>
-                            </MultiBinding>
-                        </ComboBox.Visibility>
-                    </ComboBox>
-
-                    <!-- Power Plan Selection ComboBox (Special Case) -->
-                    <ComboBox Grid.Column="1"
-                              ItemsSource="{Binding ComboBoxOptions}"
-                              SelectedItem="{Binding PowerPlanSelectedItem, Mode=OneWayToSource}"
-                              SelectedValue="{Binding SelectedValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                              SelectedValuePath="Value"
-                              ItemTemplate="{StaticResource PowerPlanComboBoxItemTemplate}"
-                              Width="175"
-                              Margin="15,10,15,10"
-                              FontWeight="SemiBold"
-                              HorizontalAlignment="Right"
-                              VerticalAlignment="Center"
-                              Panel.ZIndex="10"
-                              IsEnabled="{Binding EffectiveIsEnabled}">
-                        <ComboBox.ItemContainerStyle>
-                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource ComboBoxItemStyle}">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                <Setter Property="Padding" Value="10,8"/>
-                                <Setter Property="ToolTip" Value="{x:Null}"/>
+                    <!-- The row's input: one template chosen by the kind of setting (plan C14). -->
+                    <ContentControl Grid.Column="1" Content="{Binding}" Focusable="False" IsTabStop="False" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <ContentControl.Style>
+                            <Style TargetType="ContentControl">
+                                <Setter Property="ContentTemplate" Value="{x:Null}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding InputType}" Value="Toggle">
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputToggle}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding InputType}" Value="Action">
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputAction}"/>
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding InputType}" Value="Selection"/>
+                                            <Condition Binding="{Binding SupportsSeparateACDC}" Value="False"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputCombo}"/>
+                                    </MultiDataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding InputType}" Value="Selection"/>
+                                            <Condition Binding="{Binding SupportsSeparateACDC}" Value="True"/>
+                                            <Condition Binding="{Binding DataContext.HasBattery, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputComboPowerAC}"/>
+                                    </MultiDataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding InputType}" Value="Selection"/>
+                                            <Condition Binding="{Binding SupportsSeparateACDC}" Value="True"/>
+                                            <Condition Binding="{Binding DataContext.HasBattery, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputComboPowerDual}"/>
+                                    </MultiDataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding InputType}" Value="NumericRange"/>
+                                            <Condition Binding="{Binding SupportsSeparateACDC}" Value="False"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputNumeric}"/>
+                                    </MultiDataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding InputType}" Value="NumericRange"/>
+                                            <Condition Binding="{Binding SupportsSeparateACDC}" Value="True"/>
+                                            <Condition Binding="{Binding DataContext.HasBattery, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputNumericPowerAC}"/>
+                                    </MultiDataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding InputType}" Value="NumericRange"/>
+                                            <Condition Binding="{Binding SupportsSeparateACDC}" Value="True"/>
+                                            <Condition Binding="{Binding DataContext.HasBattery, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputNumericPowerDual}"/>
+                                    </MultiDataTrigger>
+                                    <!-- Last, so it wins: the power plan choice shows its plans with their details. -->
+                                    <DataTrigger Binding="{Binding SettingDefinition.Id}" Value="power-plan-selection">
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingInputPowerPlan}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
                             </Style>
-                        </ComboBox.ItemContainerStyle>
-                        <ComboBox.Style>
-                            <Style TargetType="ComboBox" BasedOn="{StaticResource ModernComboBoxStyle}">
+                        </ContentControl.Style>
+                    </ContentControl>
+
+                    <!-- Overlays, built only while shown (the busy one spins). -->
+                    <ContentControl Grid.ColumnSpan="2" Content="{Binding}" Focusable="False" IsTabStop="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                        <ContentControl.Style>
+                            <Style TargetType="ContentControl">
                                 <Setter Property="Visibility" Value="Collapsed"/>
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding SettingDefinition.Id}" Value="power-plan-selection">
+                                    <DataTrigger Binding="{Binding IsApplying}" Value="True">
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingOverlayApplying}"/>
                                         <Setter Property="Visibility" Value="Visible"/>
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </ComboBox.Style>
-                    </ComboBox>
-
-                    <!-- Single AC ComboBox for power settings without battery -->
-                    <ComboBox Style="{StaticResource ModernComboBoxStyle}"
-                              Grid.Column="1"
-                              ItemsSource="{Binding ComboBoxOptions}"
-                              SelectedValue="{Binding ACValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                              SelectedItem="{Binding PowerSettingSelectedItem, Mode=OneWayToSource}"
-                              DisplayMemberPath="DisplayText"
-                              SelectedValuePath="Value"
-                              Width="175"
-                              Margin="15,10,15,10"
-                              FontWeight="SemiBold"
-                              HorizontalAlignment="Right"
-                              VerticalAlignment="Center"
-                              Panel.ZIndex="10"
-                              IsEnabled="{Binding EffectiveIsEnabled}">
-                        <ComboBox.Visibility>
-                            <MultiBinding Converter="{StaticResource PowerModeVisibilityConverter}" ConverterParameter="ComboBox">
-                                <Binding Path="InputType"/>
-                                <Binding Path="SupportsSeparateACDC"/>
-                                <Binding Path="DataContext.HasBattery" RelativeSource="{RelativeSource AncestorType=UserControl}"/>
-                                <Binding Source="PowerSingleAC"/>
-                            </MultiBinding>
-                        </ComboBox.Visibility>
-                    </ComboBox>
-
-                    <!-- Dual AC/DC ComboBox for power settings with battery -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <StackPanel.Visibility>
-                            <MultiBinding Converter="{StaticResource PowerModeVisibilityConverter}" ConverterParameter="ComboBox">
-                                <Binding Path="InputType"/>
-                                <Binding Path="SupportsSeparateACDC"/>
-                                <Binding Path="DataContext.HasBattery" RelativeSource="{RelativeSource AncestorType=UserControl}"/>
-                                <Binding Source="PowerDual"/>
-                            </MultiBinding>
-                        </StackPanel.Visibility>
-
-                        <!-- AC Power Section -->
-                        <StackPanel Orientation="Vertical" Margin="0,0,10,0">
-                            <TextBlock Text="Plugged In"
-                                       FontSize="10"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource SecondaryTextColor}"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,0,0,2"/>
-                            <ComboBox ItemsSource="{Binding ComboBoxOptions}"
-                                      SelectedValue="{Binding ACValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      DisplayMemberPath="DisplayText"
-                                      SelectedValuePath="Value"
-                                      Width="135"
-                                      FontWeight="SemiBold"
-                                      IsEnabled="{Binding EffectiveIsEnabled}"/>
-                        </StackPanel>
-
-                        <!-- DC Power Section -->
-                        <StackPanel Orientation="Vertical">
-                            <TextBlock Text="On Battery"
-                                       FontSize="10"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource SecondaryTextColor}"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,0,0,2"/>
-                            <ComboBox ItemsSource="{Binding ComboBoxOptions}"
-                                      SelectedValue="{Binding DCValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      DisplayMemberPath="DisplayText"
-                                      SelectedValuePath="Value"
-                                      Width="135"
-                                      FontWeight="SemiBold"
-                                      IsEnabled="{Binding EffectiveIsEnabled}"/>
-                        </StackPanel>
-                    </StackPanel>
-
-                    <!-- Toggle for binary settings -->
-                    <ToggleButton Grid.Column="1" Style="{StaticResource MaterialToggleSwitch}" IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="{Binding InputType, Converter={StaticResource ToggleInputTypeToVisibilityConverter}}" Content="" IsEnabled="{Binding EffectiveIsEnabled}">
-                        <ToggleButton.ToolTip>
-                            <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
-                                <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
-                            </ToolTip>
-                        </ToggleButton.ToolTip>
-                    </ToggleButton>
-
-                    <!-- NumericUpDown for non-power numeric settings -->
-                    <controls:NumericUpDown Grid.Column="1" Value="{Binding NumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="175" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" IsEnabled="{Binding EffectiveIsEnabled}">
-                        <controls:NumericUpDown.Visibility>
-                            <MultiBinding Converter="{StaticResource PowerModeVisibilityConverter}" ConverterParameter="NumericUpDown">
-                                <Binding Path="InputType"/>
-                                <Binding Path="SupportsSeparateACDC"/>
-                                <Binding Path="DataContext.HasBattery" RelativeSource="{RelativeSource AncestorType=UserControl}"/>
-                                <Binding Source="NonPower"/>
-                            </MultiBinding>
-                        </controls:NumericUpDown.Visibility>
-                        <controls:NumericUpDown.ToolTip>
-                            <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
-                                <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
-                            </ToolTip>
-                        </controls:NumericUpDown.ToolTip>
-                    </controls:NumericUpDown>
-
-                    <!-- Single AC NumericUpDown for power settings without battery -->
-                    <controls:NumericUpDown Grid.Column="1" Value="{Binding ACNumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="175" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" IsEnabled="{Binding EffectiveIsEnabled}">
-                        <controls:NumericUpDown.Visibility>
-                            <MultiBinding Converter="{StaticResource PowerModeVisibilityConverter}" ConverterParameter="NumericUpDown">
-                                <Binding Path="InputType"/>
-                                <Binding Path="SupportsSeparateACDC"/>
-                                <Binding Path="DataContext.HasBattery" RelativeSource="{RelativeSource AncestorType=UserControl}"/>
-                                <Binding Source="PowerSingleAC"/>
-                            </MultiBinding>
-                        </controls:NumericUpDown.Visibility>
-                        <controls:NumericUpDown.ToolTip>
-                            <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
-                                <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
-                            </ToolTip>
-                        </controls:NumericUpDown.ToolTip>
-                    </controls:NumericUpDown>
-
-                    <!-- Dual AC/DC NumericUpDown for power settings with battery -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <StackPanel.Visibility>
-                            <MultiBinding Converter="{StaticResource PowerModeVisibilityConverter}" ConverterParameter="NumericUpDown">
-                                <Binding Path="InputType"/>
-                                <Binding Path="SupportsSeparateACDC"/>
-                                <Binding Path="DataContext.HasBattery" RelativeSource="{RelativeSource AncestorType=UserControl}"/>
-                                <Binding Source="PowerDual"/>
-                            </MultiBinding>
-                        </StackPanel.Visibility>
-
-                        <!-- AC Power Section -->
-                        <StackPanel Orientation="Vertical" Margin="0,0,10,0">
-                            <TextBlock Text="Plugged In" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextColor}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
-                            <controls:NumericUpDown Value="{Binding ACNumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="135" IsEnabled="{Binding EffectiveIsEnabled}">
-                                <controls:NumericUpDown.ToolTip>
-                                    <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
-                                        <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
-                                    </ToolTip>
-                                </controls:NumericUpDown.ToolTip>
-                            </controls:NumericUpDown>
-                        </StackPanel>
-
-                        <!-- DC Power Section -->
-                        <StackPanel Orientation="Vertical">
-                            <TextBlock Text="On Battery" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextColor}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
-                            <controls:NumericUpDown Value="{Binding DCNumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="135" IsEnabled="{Binding EffectiveIsEnabled}">
-                                <controls:NumericUpDown.ToolTip>
-                                    <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
-                                        <ContentPresenter Content="{Binding TooltipData}" ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
-                                    </ToolTip>
-                                </controls:NumericUpDown.ToolTip>
-                            </controls:NumericUpDown>
-                        </StackPanel>
-                    </StackPanel>
-
-                    <!-- Action Button for ActionButton settings -->
-                    <Button Grid.Column="1" Effect="{StaticResource UltraLightShadowEffect}" Width="80" Height="30" Content="{loc:Localize Button_Apply}" Command="{Binding ActionCommand}" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10,5" Visibility="{Binding InputType, Converter={StaticResource ActionInputTypeToVisibilityConverter}}" IsEnabled="{Binding EffectiveIsEnabled}" Foreground="{DynamicResource PrimaryButtonForeground}" FontFamily="Futura" FontSize="14" FontWeight="SemiBold" Cursor="Hand">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Border"
-                                        Background="{DynamicResource ElevatedBackground}"
-                                        BorderBrush="Transparent"
-                                        BorderThickness="1"
-                                        CornerRadius="4"
-                                        Padding="{TemplateBinding Padding}"
-                                        RenderTransformOrigin="0.5,0.5">
-                                    <Border.RenderTransform>
-                                        <ScaleTransform x:Name="ScaleTransform" ScaleX="1" ScaleY="1"/>
-                                    </Border.RenderTransform>
-                                    <ContentPresenter HorizontalAlignment="Center"
-                                                    VerticalAlignment="Center" />
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Trigger.EnterActions>
-                                            <BeginStoryboard>
-                                                <Storyboard>
-                                                    <DoubleAnimation Storyboard.TargetName="ScaleTransform"
-                                                                   Storyboard.TargetProperty="ScaleX"
-                                                                   To="1.02"
-                                                                   Duration="0:0:0.1">
-                                                        <DoubleAnimation.EasingFunction>
-                                                            <CubicEase EasingMode="EaseOut"/>
-                                                        </DoubleAnimation.EasingFunction>
-                                                    </DoubleAnimation>
-                                                    <DoubleAnimation Storyboard.TargetName="ScaleTransform"
-                                                                   Storyboard.TargetProperty="ScaleY"
-                                                                   To="1.02"
-                                                                   Duration="0:0:0.1">
-                                                        <DoubleAnimation.EasingFunction>
-                                                            <CubicEase EasingMode="EaseOut"/>
-                                                        </DoubleAnimation.EasingFunction>
-                                                    </DoubleAnimation>
-                                                </Storyboard>
-                                            </BeginStoryboard>
-                                        </Trigger.EnterActions>
-                                        <Trigger.ExitActions>
-                                            <BeginStoryboard>
-                                                <Storyboard>
-                                                    <DoubleAnimation Storyboard.TargetName="ScaleTransform"
-                                                                   Storyboard.TargetProperty="ScaleX"
-                                                                   To="1"
-                                                                   Duration="0:0:0.1">
-                                                        <DoubleAnimation.EasingFunction>
-                                                            <CubicEase EasingMode="EaseOut"/>
-                                                        </DoubleAnimation.EasingFunction>
-                                                    </DoubleAnimation>
-                                                    <DoubleAnimation Storyboard.TargetName="ScaleTransform"
-                                                                   Storyboard.TargetProperty="ScaleY"
-                                                                   To="1"
-                                                                   Duration="0:0:0.1">
-                                                        <DoubleAnimation.EasingFunction>
-                                                            <CubicEase EasingMode="EaseOut"/>
-                                                        </DoubleAnimation.EasingFunction>
-                                                    </DoubleAnimation>
-                                                </Storyboard>
-                                            </BeginStoryboard>
-                                        </Trigger.ExitActions>
-                                    </Trigger>
-                                    <Trigger Property="IsEnabled" Value="False">
-                                        <Setter TargetName="Border" Property="Background" Value="Transparent" />
-                                        <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource ButtonDisabledBorderBrush}" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                        <Button.Style>
-                            <Style TargetType="Button">
+                        </ContentControl.Style>
+                    </ContentControl>
+                    <ContentControl Grid.ColumnSpan="2" Panel.ZIndex="100" Content="{Binding}" Focusable="False" IsTabStop="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                        <ContentControl.Style>
+                            <Style TargetType="ContentControl">
+                                <Setter Property="Visibility" Value="Collapsed"/>
                                 <Style.Triggers>
-                                    <Trigger Property="IsEnabled" Value="False">
-                                        <Setter Property="Foreground" Value="{DynamicResource ButtonDisabledForeground}" />
-                                        <Setter Property="Cursor" Value="Arrow" />
-                                    </Trigger>
+                                    <DataTrigger Binding="{Binding IsLocked}" Value="True">
+                                        <Setter Property="ContentTemplate" Value="{StaticResource SettingOverlayLocked}"/>
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </Button.Style>
-                    </Button>
-
-                    <!-- Loading Overlay -->
-                    <Grid Grid.ColumnSpan="2"
-                          Visibility="{Binding IsApplying, Converter={StaticResource BooleanToVisibilityConverter}}"
-                          Background="#60000000">
-                        <iconPacks:PackIconLucide Kind="LoaderCircle"
-                                                Width="32"
-                                                Height="32"
-                                                Foreground="{DynamicResource PrimaryTextColor}"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center"
-                                                RenderTransformOrigin="0.5,0.5">
-                            <iconPacks:PackIconLucide.RenderTransform>
-                                <RotateTransform/>
-                            </iconPacks:PackIconLucide.RenderTransform>
-                            <iconPacks:PackIconLucide.Triggers>
-                                <EventTrigger RoutedEvent="Loaded">
-                                    <BeginStoryboard>
-                                        <Storyboard RepeatBehavior="Forever">
-                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                                                           From="0" To="360" Duration="0:0:1"/>
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </EventTrigger>
-                            </iconPacks:PackIconLucide.Triggers>
-                        </iconPacks:PackIconLucide>
-                    </Grid>
-
-                    <!-- Lock Overlay for Advanced Settings -->
-                    <Border Grid.ColumnSpan="2"
-                            Panel.ZIndex="100"
-                            Visibility="{Binding IsLocked, Converter={StaticResource BooleanToVisibilityConverter}}"
-                            Background="#80000000"
-                            CornerRadius="4"
-                            Cursor="Hand">
-                        <Border.InputBindings>
-                            <MouseBinding Command="{Binding UnlockCommand}" MouseAction="LeftClick"/>
-                        </Border.InputBindings>
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <iconPacks:PackIconMaterial Kind="LockOutline"
-                                                         Width="24"
-                                                         Height="24"
-                                                         Foreground="#FFA500"
-                                                         HorizontalAlignment="Center"/>
-                            <TextBlock Text="{loc:Localize Common_ClickToUnlock}"
-                                       FontSize="12"
-                                       Foreground="#CCCCCC"
-                                       HorizontalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
+                        </ContentControl.Style>
+                    </ContentControl>
                 </Grid>
             </Border>
         </Grid>

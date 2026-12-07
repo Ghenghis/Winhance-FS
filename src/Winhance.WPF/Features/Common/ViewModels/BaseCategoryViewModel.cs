@@ -89,14 +89,60 @@ namespace Winhance.WPF.Features.Common.ViewModels
                 });
 
             var results = await Task.WhenAll(featureTasks);
-
-            foreach (var result in results.Where(r => r.View != null).OrderBy(r => r.Feature.SortOrder))
+            var views = results.Where(r => r.View != null).OrderBy(r => r.Feature.SortOrder).ToList();
+            foreach (var result in views)
             {
-                result.View.Tag = result.Feature;
-                FeatureViews.Add(result.View);
+                result.View!.Tag = result.Feature;
+            }
+
+            // Plan C14: the page opens with its first section; the others follow one at a time once it is shown, so
+            // no single pause lays out every setting of the page at once (Optimize has about 230).
+            if (views.Count > 0)
+            {
+                FeatureViews.Add(views[0].View!);
             }
 
             _isFeaturesCached = true;
+            if (views.Count > 1 && Application.Current?.Dispatcher is { } dispatcher)
+            {
+                _ = AddRestAsync(dispatcher, views.Skip(1).Select(r => (Control)r.View!).ToList());
+            }
+            else
+            {
+                foreach (var result in views.Skip(1))
+                {
+                    FeatureViews.Add(result.View!);
+                }
+
+                PopulateQuickNavItems();
+            }
+        }
+
+        private async Task AddRestAsync(System.Windows.Threading.Dispatcher dispatcher, IReadOnlyList<Control> rest)
+        {
+            foreach (var view in rest)
+            {
+                await dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                if (_isDisposed)
+                {
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(SearchText))
+                {
+                    if (view.DataContext is ISettingsFeatureViewModel settingsVm)
+                    {
+                        settingsVm.ApplySearchFilter(SearchText);
+                    }
+                    else if (view.DataContext is BaseFeatureViewModel appVm)
+                    {
+                        appVm.SearchText = SearchText;
+                    }
+                }
+
+                FeatureViews.Add(view);
+            }
+
             PopulateQuickNavItems();
         }
 
