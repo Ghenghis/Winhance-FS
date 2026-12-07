@@ -112,7 +112,7 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | A9 | **Done 2026-12-06:** "What do these verdicts mean?" under the Deleted Files list and "What do these figures mean?" under the Memory Cleaner figures open in place (`TermsHelp`, terms in `HelpTerms`); a test fails when a verdict or figure on screen has no explanation. "What each verdict means" help for Deleted Files, and "what each memory figure means" for Memory Cleaner, one click from the panel | Every term on screen has an explanation |
 | A10 | **Done 2026-12-05.** `docs/TROUBLESHOOTING.md`: no OCR language, engine DLL missing, index damaged, not Administrator, SmartScreen | Each known error message points to a fix |
 | A11 | **Done 2026-12-05.** `docs/PRIVACY.md`: what is read, what is stored, where, and that nothing leaves the PC | Every index and log file is listed with how to delete it |
-| A12 | Changelog and release notes final pass at the candidate | Notes match the build feature for feature |
+| A12 | **Done 2026-12-07:** release notes for users in `docs/release-notes/v2.0.0.md` (the release page text: what is new, safety, upgrading, known limitations, requirements; the build adds the download guide, the unsigned-file note and the SHA-256 sums); the changelog is the full record and points to them. Changelog and release notes final pass at the candidate | Notes match the build feature for feature |
 
 ## Phase B: stability and safety
 

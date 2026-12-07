@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.0.0] - 2026-11-30
+## [2.0.0] - 2026-12-07
 
-2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use).
+2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use). The release notes,
+a summary of everything below for users, are in `docs/release-notes/v2.0.0.md`; the sections below are the full
+record, newest first.
 
 ### Faster pages, help for every page (2026-12-07)
 - **Optimize and Customize open fast**: the first open of Optimize froze the window for about 7 seconds, Customize
