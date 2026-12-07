@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Winhance.Core.Features.FileManager.Interfaces;
@@ -42,6 +43,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private string _total = string.Empty;
 
+        /// <summary>What the boxes are coloured by: "kind", "age", "copies" or "clean" (plan H3).</summary>
+        [ObservableProperty]
+        private string _colourBy = "kind";
+
+        /// <summary>Shows the space as rings instead of boxes (plan H3).</summary>
+        [ObservableProperty]
+        private bool _showRings;
+
+        /// <summary>What the index said about each item shown, kept so a new colouring needs no new pass.</summary>
+        private readonly Dictionary<TreeMapItem, NexusKindScope> _scopes = new();
+
         public SpaceMapViewModel(INexusIndexerService? index, IFileTransferService? transfers, IFileUndoService? undo)
         {
             _index = index;
@@ -51,6 +63,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         /// <summary>Gets what is directly inside <see cref="CurrentFolder"/> (the indexed drives at the top).</summary>
         public ObservableCollection<TreeMapItem> Items { get; } = new();
+
+        /// <summary>Gets the kinds the map shows, largest first, for its legend.</summary>
+        public ObservableCollection<AtlasKind> Legend { get; } = new();
 
         /// <summary>Gets the path from the top to <see cref="CurrentFolder"/>.</summary>
         public ObservableCollection<TreeMapItem> Crumbs { get; } = new();
@@ -114,7 +129,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             try
             {
-                using var _ = Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true, ArgumentList = { "/select,", item.Path } });
+                Winhance.WPF.Features.Common.Utilities.Explorer.Select(item.Path);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
@@ -168,6 +183,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
                 // The index still lists it until it is rebuilt; the map shows the change now.
                 Items.Remove(item);
+                _scopes.Remove(item);
                 Selected = null;
                 Status = $"Sent \"{item.Name}\" ({FileItemViewModel.FormatBytes(item.Size)}) to the Recycle Bin.";
                 Total = $"{FileItemViewModel.FormatBytes(Items.Sum(i => i.Size))} shown";
@@ -182,7 +198,144 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         partial void OnCurrentFolderChanged(string? value) => OnPropertyChanged(nameof(CanGoUp));
 
+        partial void OnColourByChanged(string value) => ApplyColours();
+
         private int _load;
+
+        /// <summary>Titles of the age bands the engine counts, newest first.</summary>
+        internal static readonly string[] AgeTitles = { "Changed this month", "Changed this year", "1 to 3 years old", "Older than 3 years" };
+
+        // Plan H3 colours: age from bright (new) to deep (old); copies and safe-to-clean against a quiet grey.
+        private static readonly Brush[] AgeBrushes = { Solid("#FACC15"), Solid("#FB923C"), Solid("#EF4444"), Solid("#9F1239") };
+        private static readonly Color RestColour = (Color)ColorConverter.ConvertFromString("#64748B");
+        private static readonly Brush RestBrush = Solid("#64748B");
+        private static readonly Brush CopiesBrush = Solid("#E879F9");
+        private static readonly Brush CleanBrush = Solid("#34D399");
+
+        private static Brush Solid(string hex)
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>Grey with <paramref name="share"/> of <paramref name="accent"/> mixed in (a little shows clearly).</summary>
+        private static Brush Mix(Brush accent, double share)
+        {
+            if (share <= 0)
+            {
+                return RestBrush;
+            }
+
+            var a = ((SolidColorBrush)accent).Color;
+            var t = 0.3 + (0.7 * Math.Min(1, share));
+            byte Lerp(byte from, byte to) => (byte)Math.Round(from + ((to - from) * t));
+            var brush = new SolidColorBrush(Color.FromRgb(Lerp(RestColour.R, a.R), Lerp(RestColour.G, a.G), Lerp(RestColour.B, a.B)));
+            brush.Freeze();
+            return brush;
+        }
+
+        /// <summary>What <paramref name="scope"/> holds by the current colouring, for the rings and the legend.</summary>
+        internal IReadOnlyList<TreeMapPart> PartsOf(NexusKindScope scope)
+        {
+            var facts = scope.Facts;
+            switch (ColourBy)
+            {
+                case "age" when facts != null:
+                    return facts.Ages.Take(AgeTitles.Length).Select((size, i) => new TreeMapPart(AgeTitles[i], AgeBrushes[i], size)).ToList();
+                case "copies" when facts != null:
+                    return new[] { new TreeMapPart("In copies", CopiesBrush, facts.Copies), new TreeMapPart("Not copied", RestBrush, Math.Max(0, scope.Size - facts.Copies)) };
+                case "clean" when facts != null:
+                    return new[] { new TreeMapPart("Safe to clean", CleanBrush, facts.Cleanable), new TreeMapPart("Keep", RestBrush, Math.Max(0, scope.Size - facts.Cleanable)) };
+                case "kind":
+                    return scope.Kinds.Where(k => k.Size > 0).Select(k => new TreeMapPart(DriveAtlasViewModel.TitleOf(k.Kind), DriveAtlasViewModel.BrushOf(k.Kind), k.Size)).ToList();
+                default:
+                    return Array.Empty<TreeMapPart>();
+            }
+        }
+
+        /// <summary>
+        /// Plan H3: colours every box by <see cref="ColourBy"/> from what the index already said. Each box takes its
+        /// new colour in place: the map is not laid out again and the index is not asked again.
+        /// </summary>
+        private void ApplyColours()
+        {
+            var totals = new Dictionary<string, (Brush Brush, long Size)>();
+            var order = new List<string>();
+            foreach (var item in Items)
+            {
+                if (!_scopes.TryGetValue(item, out var scope))
+                {
+                    continue;
+                }
+
+                var parts = PartsOf(scope);
+                foreach (var part in parts)
+                {
+                    if (!totals.ContainsKey(part.Title))
+                    {
+                        order.Add(part.Title);
+                    }
+
+                    totals[part.Title] = (part.Brush, totals.GetValueOrDefault(part.Title).Size + part.Size);
+                }
+
+                var size = Math.Max(1, scope.Size);
+                (item.Fill, item.KindTitle) = ColourBy switch
+                {
+                    "copies" when scope.Facts != null => (Mix(CopiesBrush, (double)scope.Facts.Copies / size), $"{(double)scope.Facts.Copies / size:0%} in copies"),
+                    "clean" when scope.Facts != null => (Mix(CleanBrush, (double)scope.Facts.Cleanable / size), $"{(double)scope.Facts.Cleanable / size:0%} safe to clean"),
+                    _ when parts.Where(p => p.Size > 0).MaxBy(p => p.Size) is { } top => (top.Brush, top.Title),
+                    _ => (null, string.Empty),
+                };
+                item.Parts = parts;
+            }
+
+            Legend.Clear();
+            var sum = totals.Values.Sum(t => t.Size);
+            var holder = new AtlasDrive(new NexusKindScope(CurrentFolder ?? string.Empty, sum, 0, Array.Empty<NexusKindTotal>(), Array.Empty<NexusTypeTotal>(), 0));
+            // Ages and copies keep their own order; kinds are largest first.
+            var titles = ColourBy == "kind" ? order.OrderByDescending(t => totals[t].Size).ToList() : order;
+            foreach (var title in titles.Where(t => totals[t].Size > 0))
+            {
+                var (brush, size) = totals[title];
+                Legend.Add(new AtlasKind(holder, title, title, brush, size, 0, sum > 0 ? (double)size / sum : 0));
+            }
+        }
+
+        /// <summary>
+        /// Reads what each box holds (kinds, ages, copies, safe to clean) in one pass over the index and colours the
+        /// boxes. The map is already shown; a failure here only leaves the default colours.
+        /// </summary>
+        private async Task LoadColoursAsync(string? folder, int load)
+        {
+            try
+            {
+                var kinds = await _index!.GetChildKindsAsync(folder);
+                if (load != _load || kinds?.Scopes == null)
+                {
+                    return;
+                }
+
+                var byPath = kinds.Scopes
+                    .GroupBy(s => s.Path.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+                _scopes.Clear();
+                foreach (var item in Items)
+                {
+                    if (byPath.TryGetValue(item.Path.TrimEnd('\\'), out var scope))
+                    {
+                        _scopes[item] = scope;
+                    }
+                }
+
+                ApplyColours();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                Legend.Clear();
+            }
+        }
 
         private async Task LoadAsync(string? folder)
         {
@@ -215,6 +368,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
 
                 Items.Clear();
+                _scopes.Clear();
                 foreach (var row in report.Results.Where(r => r.Size > 0))
                 {
                     Items.Add(new TreeMapItem
@@ -237,6 +391,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 CurrentFolder = report.Folder ?? folder;
                 Selected = null;
                 BuildCrumbs();
+                await LoadColoursAsync(folder, load);
                 Total = $"{FileItemViewModel.FormatBytes(report.Size)} in {report.Files:N0} files";
                 Status = (report.Complete ? string.Empty : "Some sizes are not in the index (it was read without administrator rights), so totals can be low. ") +
                          (CurrentFolder == null ? "Double-click a drive or folder to go in." : "Double-click a folder to go in; select an item to send it to the Recycle Bin.");

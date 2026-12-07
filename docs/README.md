@@ -1,96 +1,54 @@
-# Winhance-FS Documentation
+# Winhance-FS documentation
 
-Welcome to the Winhance-FS documentation. This folder contains comprehensive guides for users and developers.
+Start with the [main README](../README.md): it lists every feature that ships, with its status.
 
----
+## For users
 
-## Project Status
+| Page | What it covers |
+|------|----------------|
+| [Illustrated guide (index.html)](index.html) | The HTML user guide: every 2.0 feature with screenshots, colour legends, diagrams and step-by-step instructions. Open it in a browser; it works offline. Pages are in `guide/`, shared style in `assets/`; after adding or renaming a page or screenshot run `python docs/assets/update_nav.py` |
+| [README](../README.md) | Installation, every feature, keyboard shortcuts |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Error messages and their fixes: SmartScreen warning, missing engine, damaged index, OCR languages, Administrator rights |
+| [DESTRUCTIVE_ACTIONS.md](DESTRUCTIVE_ACTIONS.md) | Every action that deletes, overwrites or ends something: what it asks, where the data goes, undo, test |
+| [PRIVACY.md](PRIVACY.md) | What is read, what is stored and where, how to delete it, what uses the network |
+| [MCP.md](MCP.md) | The MCP server for AI assistants: setup, tools, troubleshooting |
+| [FILE_MANAGER.md](FILE_MANAGER.md) | The nine File Manager tabs, with links to each description |
+| [BATCH_RENAME.md](BATCH_RENAME.md) | Batch Rename rules |
+| [FILE_ORGANIZER.md](FILE_ORGANIZER.md) | Smart Organizer |
+| [CHANGELOG](../CHANGELOG.md) | What changed in each release |
 
-| Component | Status | Notes |
-|-----------|--------|-------|
-| Foundation Architecture | Complete | 3-tier architecture with Rust backend |
-| Borg Theme Studio | Complete | 5-color theming system |
-| Space Analyzer | Working | Python-based disk analysis |
-| MCP Server | Partial | Framework complete, some tools placeholder |
-| Search System | Incomplete | Tantivy schema exists, MFT reader needed |
-| File Manager UI | Not Started | Documentation exists, no implementation |
-| Batch Rename | Not Started | Documentation exists, no implementation |
-| Smart Organizer | Not Started | Documentation exists, no implementation |
+## For developers
 
-**Overall Completion: ~25%** - See [ACTION_PLAN.md](ACTION_PLAN.md) for details.
+| Page | What it covers |
+|------|----------------|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Projects and layers, the engine DLL and its JSON interface, the MCP server, every index and log file |
+| [RUST_BACKEND.md](RUST_BACKEND.md) | The engine module by module: file formats, limits, failure modes |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | Building and testing |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
+| [CODE_QUALITY_STANDARDS_V2.md](CODE_QUALITY_STANDARDS_V2.md) | Coding standards |
+| [PERFORMANCE.md](PERFORMANCE.md) | Measured speed, memory and limits, with the machine and date |
+| [UPDATE-RELEASE-GUIDE.md](UPDATE-RELEASE-GUIDE.md) | How the in-app update check finds a release |
 
----
+## Planning and history
 
-## Critical Documentation
+| Page | What it covers |
+|------|----------------|
+| [FINAL_RELEASE_PLAN.md](FINAL_RELEASE_PLAN.md) | The plan for 2.0.0, 2.1.0 and the final 2.2.0 |
+| [ROADMAP.md](ROADMAP.md) | The release train in short |
+| [REVIEW-2026-11-29-v1.6.0.md](REVIEW-2026-11-29-v1.6.0.md) | The end-to-end review of 1.5.0 that started the 1.6 to 2.0 work (a dated record) |
 
-### Project Status & Planning
+## Retired pages
 
-| Document | Description |
-| -------- | ----------- |
-| **[ACTION_PLAN.md](ACTION_PLAN.md)** | Comprehensive gap analysis and implementation priorities |
-| **[IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md)** | Interactive task checklist for all features |
-| [ROADMAP.md](ROADMAP.md) | Enhancement roadmap and implementation phases |
+These pages described designs from January 2026 that were not built as written. Each now holds a short note and
+a link to the current page. The old text is in the git history.
 
----
+[FEATURES.md](FEATURES.md), [STORAGE.md](STORAGE.md), [FAST_STORAGE_SEARCH.md](FAST_STORAGE_SEARCH.md),
+[EPIC_FEATURES.md](EPIC_FEATURES.md), [AGENTS.md](AGENTS.md), [MCP_INTEGRATION.md](MCP_INTEGRATION.md),
+[THEMING.md](THEMING.md),
+[PARALLEL_DEVELOPMENT_GUIDE.md](PARALLEL_DEVELOPMENT_GUIDE.md), and the HTML pages in `visual/` and `agents/`.
 
-## Documentation Index
+## Links
 
-### User Guides
-
-| Document                               | Description                                           | Status |
-| -------------------------------------- | ----------------------------------------------------- | ------ |
-| [FEATURES.md](FEATURES.md)             | Complete feature reference and usage guide            | Partial |
-| [THEMING.md](THEMING.md)               | Borg Theme Studio guide and color customization       | Complete |
-| [STORAGE.md](STORAGE.md)               | Storage Intelligence module features and usage        | Design |
-| [FILE_MANAGER.md](FILE_MANAGER.md)     | Advanced File Manager with dual-pane browser and tabs | Design |
-| [BATCH_RENAME.md](BATCH_RENAME.md)     | Batch file renaming system with context menu          | Design |
-| [FILE_ORGANIZER.md](FILE_ORGANIZER.md) | AI-powered smart file organization                    | Design |
-
-**Note:** Documents marked "Design" describe planned features that are NOT yet implemented.
-
-### Developer Guides
-
-| Document                           | Description                                                   |
-| ---------------------------------- | ------------------------------------------------------------- |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | System architecture, component diagrams, and technical design |
-| [DEVELOPMENT.md](DEVELOPMENT.md)   | Build setup and development environment guide                 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Contributing guidelines and code standards                    |
-| [RUST_BACKEND.md](RUST_BACKEND.md) | Rust backend (nexus-native) development guide                 |
-
-### Integration Guides
-
-| Document                                 | Description                         |
-| ---------------------------------------- | ----------------------------------- |
-| [MCP_INTEGRATION.md](MCP_INTEGRATION.md) | MCP Server integration for AI tools |
-| [AGENTS.md](AGENTS.md)                   | AI Agent automation and workflows   |
-
----
-
-## Quick Links
-
-- [Main README](../README.md)
 - [GitHub Issues](https://github.com/Ghenghis/Winhance-FS/issues)
 - [GitHub Discussions](https://github.com/Ghenghis/Winhance-FS/discussions)
-- [Original Winhance](https://github.com/memstechtips/Winhance)
-
----
-
-## Getting Started
-
-### For Users
-1. Read the [main README](../README.md) for installation instructions
-2. Check [FEATURES.md](FEATURES.md) for what's available
-3. Customize your experience with [THEMING.md](THEMING.md)
-
-### For Developers
-1. Set up your environment with [DEVELOPMENT.md](DEVELOPMENT.md)
-2. Understand the system via [ARCHITECTURE.md](ARCHITECTURE.md)
-3. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for code standards
-
-### For AI Integration
-1. Configure MCP with [MCP_INTEGRATION.md](MCP_INTEGRATION.md)
-2. Learn about agents in [AGENTS.md](AGENTS.md)
-
----
-
-*Built on [Winhance](https://github.com/memstechtips/Winhance) by [memstechtips](https://github.com/memstechtips)*
+- [Original Winhance](https://github.com/memstechtips/Winhance) by memstechtips

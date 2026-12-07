@@ -713,8 +713,20 @@ internal static class RecycleBin
             return new RecycleOutcome("there is no Recycle Bin in this (non-interactive) session; it was kept", null);
         }
 
+        if (!Available(path))
+        {
+            // The shell deletes permanently, without asking, where there is no Recycle Bin.
+            return new RecycleOutcome(NoRecycleBinMessage, null);
+        }
+
         return SendWithShell(path, folder);
     }
+
+    /// <summary>The error of an item kept because its drive has no Recycle Bin.</summary>
+    internal const string NoRecycleBinMessage = RecycleBinInfo.NoRecycleBinMessage;
+
+    /// <summary>See <see cref="RecycleBinInfo.Available"/>.</summary>
+    public static bool Available(string path) => RecycleBinInfo.Available(path);
 
     /// <summary>Test hook: the Recycle Bin folder to use instead of the current user's.</summary>
     internal static string? FolderForTests { get; set; }

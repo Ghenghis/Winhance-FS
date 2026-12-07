@@ -433,7 +433,11 @@ public sealed class TransferAndUndoTests : IDisposable
         FileTransferService.FolderMovesAcrossDrivesForTests = true;
         SafeDirectoryCopy.BeforeRemoveSourceForTests = OnlyMine(_ =>
         {
-            // Another program touches the copy of b before the originals are removed, so b's original is kept.
+            // Another program touches the copy of b before the originals are removed, so b's original is kept. It does
+            // so a moment later: Windows updates file times once per clock tick (about 15 ms), and a same-size rewrite
+            // in the tick the copy was made in leaves the times as they were (seen on a fast CI runner), so the copy
+            // still looks like the move's own. A real program never edits a copy within 15 ms of its creation.
+            Thread.Sleep(50);
             if (deleteCopy)
             {
                 File.Delete(copyOfB);

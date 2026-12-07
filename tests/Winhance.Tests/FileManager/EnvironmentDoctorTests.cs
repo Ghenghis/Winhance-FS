@@ -438,4 +438,21 @@ public class EnvironmentDoctorTests : IDisposable
             _ => upper,
         };
     }
+
+    [Fact]
+    public async Task Restoring_A_Backup_Names_The_Variables_It_Changes()
+    {
+        var backup = await _doctor.CreateBackupAsync("before the test");
+        _store.Set(EnvScope.User, "JAVA_HOME", @"C:\Java", EnvValueKind.String);
+        _store.Set(EnvScope.Machine, "Path", $@"{Sys32};C:\Tools", EnvValueKind.ExpandString);
+
+        var plan = await _doctor.PlanRestoreAsync(backup.Id);
+        plan.Should().NotBeNull();
+        Winhance.WPF.Features.FileManager.ViewModels.EnvironmentDoctorViewModel.DescribeChanges(plan!.Changes, 10, ", ").Should().Be("Path (System) changed, JAVA_HOME (User) removed");
+        Winhance.WPF.Features.FileManager.ViewModels.EnvironmentDoctorViewModel.DescribeChanges(plan.Changes, 1, ", ").Should().Be("Path (System) changed, and 1 more");
+
+        (await _doctor.RestoreBackupAsync(backup.Id)).Success.Should().BeTrue();
+        (await _doctor.PlanRestoreAsync(backup.Id))!.Changes.Should().BeEmpty("nothing differs any more");
+        (await _doctor.PlanRestoreAsync("no-such-backup")).Should().BeNull();
+    }
 }

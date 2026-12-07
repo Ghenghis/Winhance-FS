@@ -3,7 +3,11 @@
 //! Every function takes and returns UTF-8 JSON. Returned strings are owned by Rust and must be released with
 //! `nexus_free_string`. Functions never unwind across the boundary: a panic becomes `{"ok":false,...}`.
 
-use crate::search::name_index::{BuildControl, NameIndex, Query, SortBy};
+use crate::search::activity;
+use crate::search::content::{self, ContentIndex, ContentQuery};
+use crate::search::name_index::{self, BuildControl, NameIndex, Query, SortBy};
+use crate::search::ocr;
+use crate::search::undelete;
 use crate::search::usn;
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -11,9 +15,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
-use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 static INDEX: Lazy<RwLock<Option<Arc<NameIndex>>>> = Lazy::new(|| RwLock::new(None));
 static CONTROL: Lazy<RwLock<Arc<BuildControl>>> =
@@ -66,7 +71,7 @@ fn info(index: &NameIndex) -> Value {
 /// Engine version, e.g. `{"ok":true,"version":"1.5.0"}`.
 #[no_mangle]
 pub extern "C" fn nexus_engine_version() -> *mut c_char {
-    reply(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "format": "WFSIDX01" }))
+    reply(json!({ "ok": true, "version": env!("CARGO_PKG_VERSION"), "format": "WFSIDX02" }))
 }
 
 #[derive(Deserialize)]
@@ -140,8 +145,52 @@ pub unsafe extern "C" fn nexus_index_load(path: *const c_char) -> *mut c_char {
             *INDEX.write() = Some(Arc::new(index));
             out
         }
+        // "damaged": the file itself is bad (the app sets it aside and builds again), not missing or in use.
+        Err(e) => {
+            json!({ "ok": false, "error": e.to_string(), "damaged": name_index::is_damage(&e) })
+        }
+    })
+}
+
+/// Moves a damaged index file aside (to `<path>.damaged`) and removes half-written files next to it. Request:
+/// the index file path (plain string). Reply: `{"ok":true,"roots":[...],"movedTo":...,"tempsRemoved":n,
+/// "tempBytesRemoved":n}`; `roots` are the folders it covered, to build again.
+///
+/// # Safety
+/// `path` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_set_aside(path: *const c_char) -> *mut c_char {
+    let path = match input(path) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || match name_index::set_aside(Path::new(&path)) {
+        Ok(r) => with_ok(&r),
         Err(e) => failure(e.to_string()),
     })
+}
+
+/// Removes half-written files left next to the index file by saves that never finished. Request: the index
+/// file path (plain string). Reply: `{"ok":true,"tempsRemoved":n,"tempBytesRemoved":n,...}`.
+///
+/// # Safety
+/// `path` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_clean_temps(path: *const c_char) -> *mut c_char {
+    let path = match input(path) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || match name_index::clean_temps(Path::new(&path)) {
+        Ok(r) => with_ok(&r),
+        Err(e) => failure(e.to_string()),
+    })
+}
+
+fn with_ok(value: &impl serde::Serialize) -> Value {
+    let mut v = serde_json::to_value(value).unwrap_or_else(|_| json!({}));
+    v["ok"] = json!(true);
+    v
 }
 
 /// Information about the loaded index, or `{"ok":false}` when none is loaded.
@@ -309,6 +358,77 @@ pub unsafe extern "C" fn nexus_index_size_groups(request: *const c_char) -> *mut
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct KindsRequest {
+    #[serde(default)]
+    path: Option<String>,
+    /// One scope per item directly inside `path` (or per indexed root) instead of one for `path`.
+    #[serde(default)]
+    children: bool,
+    #[serde(default)]
+    max_types: usize,
+}
+
+/// What kinds of file and which file types take the space, from the loaded index (Drive Atlas).
+/// Request: `{"path":"D:\\Photos","maxTypes":200}`; without `path`, one scope per indexed root.
+/// Reply: `{"ok":true,"scopes":[{path,size,files,kinds:[{kind,size,files}],types:[{ext,kind,size,files,largest,
+/// largestPath,newest}],typeCount}],"complete":true,"ms":..}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_kinds(request: *const c_char) -> *mut c_char {
+    let text = if request.is_null() {
+        "{}".to_owned()
+    } else {
+        match input(request) {
+            Ok(t) => t.to_owned(),
+            Err(e) => return reply(e),
+        }
+    };
+    guarded(move || {
+        let req: KindsRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(index) = INDEX.read().clone() else {
+            return failure("No index yet");
+        };
+        let max = if req.max_types == 0 {
+            200
+        } else {
+            req.max_types
+        };
+        let report = if req.children {
+            index.child_kind_report(req.path.as_deref(), max)
+        } else {
+            index.kind_report(req.path.as_deref(), max)
+        };
+        match report {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+/// The kind of every listed extension, so the app colours single files the way Drive Atlas counts them.
+/// Reply: `{"ok":true,"kinds":["documents",..],"extensions":{"pdf":"documents",..}}`. Unlisted extensions are
+/// "other". Needs no index.
+#[no_mangle]
+pub extern "C" fn nexus_kind_table() -> *mut c_char {
+    guarded(|| {
+        let extensions: serde_json::Map<String, Value> = crate::search::kinds::table()
+            .map(|(e, k)| (e.to_owned(), json!(k)))
+            .collect();
+        json!({ "ok": true, "kinds": crate::search::kinds::KINDS, "extensions": extensions })
+    })
+}
+
 // ------------------------------------------------------------------ live updates (1.9.0)
 
 /// How live updates are doing, per root.
@@ -319,6 +439,10 @@ struct LiveRoot {
     live: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
+    /// The journal moved on (its changes since the index were discarded, or it was recreated): only a new
+    /// build turns live updates on again, so the app may start one by itself (2.0).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    rebuild: bool,
 }
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
@@ -351,6 +475,53 @@ fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// The activity log fed by live updates, and the file it is kept in.
+#[derive(Default)]
+struct ActivityState {
+    log: activity::Log,
+    file: Option<std::path::PathBuf>,
+    dirty: bool,
+}
+
+static ACTIVITY: Lazy<parking_lot::Mutex<ActivityState>> =
+    Lazy::new(|| parking_lot::Mutex::new(ActivityState::default()));
+
+/// The activity file kept next to an index file: `search-index.bin` -> `search-index.activity.jsonl`.
+fn activity_file_for(index_file: &Path) -> std::path::PathBuf {
+    let stem = index_file
+        .file_stem()
+        .map_or_else(|| "index".into(), |s| s.to_string_lossy().into_owned());
+    index_file.with_file_name(format!("{stem}.activity.jsonl"))
+}
+
+/// Uses the activity file of `index_file` (loading it when it is not the one in memory already).
+fn use_activity_file(index_file: Option<&Path>) {
+    let file = index_file.map(activity_file_for);
+    let mut state = ACTIVITY.lock();
+    if state.file != file {
+        state.log = file.as_deref().map_or_else(activity::Log::default, |f| {
+            activity::Log::load(f, activity::DEFAULT_CAPACITY, now())
+        });
+        state.file = file;
+        state.dirty = false;
+    }
+}
+
+/// Writes the activity log when it has unsaved events. Failures are retried at the next save.
+fn save_activity() {
+    let mut state = ACTIVITY.lock();
+    if !state.dirty {
+        return;
+    }
+    if let Some(file) = state.file.clone() {
+        if state.log.save(&file).is_ok() {
+            state.dirty = false;
+        }
+    } else {
+        state.dirty = false;
+    }
 }
 
 /// The live-update loop: every `interval`, reads each drive's change journal from where the index left off,
@@ -404,12 +575,16 @@ fn live_loop(
                 st.roots.clear();
                 st.ready = true;
             }
+            // Activity recorded before the index was unloaded is still saved (and retried after a failure).
+            if last_save.elapsed() >= save_every {
+                save_activity();
+                last_save = std::time::Instant::now();
+            }
             sleep_unless(&stop, interval);
             continue;
         };
         if Arc::as_ptr(&current) != seen {
             // A new index (built, loaded, or compacted here): open each drive's journal again.
-            maps = current.key_maps();
             readers.clear();
             let mut roots = Vec::new();
             for root in &current.roots {
@@ -426,9 +601,13 @@ fn live_loop(
                     path: root.path.clone(),
                     live: reader.is_some(),
                     reason,
+                    rebuild: false,
                 });
                 readers.push(reader);
             }
+            // File numbers only for the drives followed live.
+            let wanted: Vec<bool> = readers.iter().map(Option::is_some).collect();
+            maps = current.key_maps_for(&wanted);
             {
                 let mut st = status.lock();
                 st.roots = roots;
@@ -452,6 +631,7 @@ fn live_loop(
                     let mut st = status.lock();
                     if let Some(root) = st.roots.get_mut(pos) {
                         root.live = false;
+                        root.rebuild = matches!(e, crate::NexusError::Index(_));
                         root.reason = Some(format!(
                             "{e}: rebuild the index to turn live updates on again"
                         ));
@@ -463,11 +643,17 @@ fn live_loop(
 
         if !batches.is_empty() {
             let mut guard = INDEX.write();
+            let mut events = Vec::new();
             if let Some(arc) = guard.as_mut().filter(|a| Arc::as_ptr(a) == seen) {
                 let index = Arc::make_mut(arc); // copies only while a search still holds the old one
                 let mut applied = 0usize;
                 for (pos, id, outcome) in &batches {
-                    applied += index.apply_changes(*pos, &mut maps[*pos], &outcome.changes);
+                    applied += index.apply_changes_logged(
+                        *pos,
+                        &mut maps[*pos],
+                        &outcome.changes,
+                        Some(&mut events),
+                    );
                     index.roots[*pos].journal = Some(usn::Journal {
                         id: *id,
                         next_usn: outcome.next_usn,
@@ -484,11 +670,22 @@ fn live_loop(
                     st.last_change = now();
                 }
             }
+            drop(guard);
+            if !events.is_empty() {
+                let mut state = ACTIVITY.lock();
+                state.log.push(events, now());
+                state.dirty = true;
+            }
         }
 
-        if dirty && last_save.elapsed() >= save_every {
-            // A failed save stays pending and is tried again after the next interval.
-            dirty = !save(&status);
+        // The index and the activity log are saved (and retried after a failure) independently.
+        let activity_dirty = ACTIVITY.lock().dirty;
+        if (dirty || activity_dirty) && last_save.elapsed() >= save_every {
+            if dirty {
+                // A failed save stays pending and is tried again after the next interval.
+                dirty = !save(&status);
+            }
+            save_activity();
             last_save = std::time::Instant::now();
         }
         sleep_unless(&stop, interval);
@@ -496,6 +693,7 @@ fn live_loop(
     if dirty {
         save(&status);
     }
+    save_activity();
     status.lock().running = false;
 }
 
@@ -570,6 +768,7 @@ pub unsafe extern "C" fn nexus_index_live_start(request: *const c_char) -> *mut 
                     .save_to
                     .filter(|p| !p.is_empty())
                     .map(std::path::PathBuf::from);
+                use_activity_file(save_to.as_deref());
                 let interval = std::time::Duration::from_millis(req.interval_ms.clamp(200, 60_000));
                 let save_every =
                     std::time::Duration::from_secs(req.save_every_seconds.clamp(5, 3600));
@@ -634,6 +833,633 @@ pub extern "C" fn nexus_index_live_status() -> *mut c_char {
     guarded(live_status_value)
 }
 
+// ------------------------------------------------------------------ activity (2.0.0)
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivityRequest {
+    #[serde(flatten)]
+    query: activity::Query,
+    /// Index file whose activity to read when live updates are not running in this process (the MCP server
+    /// reads what the app recorded).
+    #[serde(default)]
+    index_file: Option<String>,
+}
+
+/// What changed recently, newest first, from live updates. Request (all optional):
+/// `{"since":1700000000,"kinds":["created","deleted"],"text":"report","myFilesOnly":true,"includeFolders":false,
+/// "limit":500,"indexFile":"...\search-index.bin"}`. Reply: `{"ok":true,"events":[...],"total":N,"oldest":T,
+/// "live":bool}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_activity(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ActivityRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let live = LIVE
+            .lock()
+            .as_ref()
+            .is_some_and(|l| !l.thread.is_finished());
+        let answer = match req.index_file.filter(|f| !f.is_empty() && !live) {
+            // Read from the file, fresh each time: another process is the one recording.
+            Some(file) => activity::Log::load(
+                &activity_file_for(Path::new(&file)),
+                activity::DEFAULT_CAPACITY,
+                now(),
+            )
+            .query(&req.query),
+            None => {
+                // Events past their age limit go even while the journal is quiet.
+                let mut state = ACTIVITY.lock();
+                state.log.push(std::iter::empty::<activity::Event>(), now());
+                state.log.query(&req.query)
+            }
+        };
+        let mut out = serde_json::to_value(answer).unwrap_or_else(|_| json!({}));
+        out["ok"] = json!(true);
+        out["live"] = json!(live);
+        out
+    })
+}
+
+// ------------------------------------------------------------------ deleted files (2.0.0)
+
+static UNDELETE: Lazy<RwLock<Arc<BuildControl>>> =
+    Lazy::new(|| RwLock::new(Arc::new(BuildControl::default())));
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UndeleteScanRequest {
+    /// `nexus_undelete_begin` was called for this operation.
+    #[serde(default)]
+    begun: bool,
+    root: String,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    limit: usize,
+    #[serde(default)]
+    include_overwritten: bool,
+}
+
+/// Lists deleted files still described in a drive's MFT. Needs Administrator rights.
+/// Request: `{"root":"D:\\","query":"report","limit":500,"includeOverwritten":false}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_undelete_scan(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: UndeleteScanRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let ctrl = undelete_control(req.begun);
+        let opts = undelete::ScanOptions {
+            query: req.query,
+            limit: req.limit,
+            include_overwritten: req.include_overwritten,
+        };
+        match undelete::scan(&req.root, &opts, &ctrl) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+/// Starts a deleted-file operation: installs a fresh cancel control. Call it before registering a cancel callback
+/// and pass `"begun":true` to the scan or recovery, so a cancel that arrives before the engine starts is kept.
+#[no_mangle]
+pub extern "C" fn nexus_undelete_begin() {
+    *UNDELETE.write() = Arc::new(BuildControl::default());
+}
+
+/// The control of this operation: the one `nexus_undelete_begin` installed, or a fresh one.
+fn undelete_control(begun: bool) -> Arc<BuildControl> {
+    if begun {
+        return UNDELETE.read().clone();
+    }
+    let ctrl = Arc::new(BuildControl::default());
+    *UNDELETE.write() = ctrl.clone();
+    ctrl
+}
+
+/// Cancels a running deleted-file scan.
+#[no_mangle]
+pub extern "C" fn nexus_undelete_cancel() {
+    UNDELETE.read().cancel.store(true, Ordering::Relaxed);
+}
+
+/// Drive-table records read so far by a running deleted-file scan.
+#[no_mangle]
+pub extern "C" fn nexus_undelete_progress() -> u64 {
+    UNDELETE.read().progress.load(Ordering::Relaxed)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UndeleteRecoverRequest {
+    /// `nexus_undelete_begin` was called for this operation.
+    #[serde(default)]
+    begun: bool,
+    root: String,
+    record: u64,
+    name: String,
+    /// The record's sequence number from the scan (recommended): refuses a record reused by a later file.
+    #[serde(default)]
+    seq: Option<u16>,
+    destination: String,
+}
+
+/// Recovers one deleted file into a folder on another drive. Never overwrites.
+/// Request: `{"root":"D:\\","record":12345,"seq":7,"name":"report.docx","destination":"E:\\Recovered"}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: UndeleteRecoverRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        // nexus_undelete_cancel stops the copy between clusters (the partial file is removed).
+        let ctrl = undelete_control(req.begun);
+        match undelete::recover(
+            &req.root,
+            req.record,
+            &req.name,
+            req.seq,
+            &req.destination,
+            &ctrl,
+        ) {
+            Ok(result) => {
+                let mut out = serde_json::to_value(result).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            // The error text is kept (it can name an incomplete copy to delete); `cancelled` says why it stopped.
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+// ----- search inside files (content index) -----
+
+static CONTENT_CONTROL: Lazy<RwLock<Arc<content::BuildControl>>> =
+    Lazy::new(|| RwLock::new(Arc::new(content::BuildControl::default())));
+static CONTENT_BUILDING: AtomicBool = AtomicBool::new(false);
+
+/// The loaded content index, kept while its file is unchanged (size and time).
+type ContentCache = Option<(PathBuf, (Option<SystemTime>, u64), Arc<ContentIndex>)>;
+static CONTENT_CACHE: Lazy<parking_lot::Mutex<ContentCache>> =
+    Lazy::new(|| parking_lot::Mutex::new(None));
+
+fn file_key(file: &Path) -> Option<(Option<SystemTime>, u64)> {
+    std::fs::metadata(file)
+        .ok()
+        .map(|m| (m.modified().ok(), m.len()))
+}
+
+/// The content index stored in `file`, loaded once and kept while the file is unchanged.
+fn content_index(file: &Path) -> Result<Option<Arc<ContentIndex>>, String> {
+    let Some(key) = file_key(file) else {
+        return Ok(None);
+    };
+    let mut cache = CONTENT_CACHE.lock();
+    if let Some((path, k, index)) = cache.as_ref() {
+        if path == file && *k == key {
+            return Ok(Some(index.clone()));
+        }
+    }
+    let index = Arc::new(ContentIndex::load(file).map_err(|e| e.to_string())?);
+    *cache = Some((file.to_path_buf(), key, index.clone()));
+    Ok(Some(index))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentBuildRequest {
+    /// `nexus_content_begin` was called for this build.
+    #[serde(default)]
+    begun: bool,
+    index_file: String,
+    folders: Vec<String>,
+    #[serde(default = "yes")]
+    ocr: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Builds or updates the content index of the given folders and saves it. Files that did not change since the
+/// last build keep their words, so an update reads only new and changed files.
+/// Request: `{"indexFile":"...\\content-index.bin","folders":["C:\\Users\\Me\\Documents"],"ocr":true}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_build(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    if CONTENT_BUILDING.swap(true, Ordering::SeqCst) {
+        return reply(failure("The content index is already being built"));
+    }
+    let result = guarded(move || {
+        let req: ContentBuildRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        // The control `nexus_content_begin` installed (it may already hold a cancel), or a fresh one.
+        let ctrl = if req.begun {
+            CONTENT_CONTROL.read().clone()
+        } else {
+            let fresh = Arc::new(content::BuildControl::default());
+            *CONTENT_CONTROL.write() = fresh.clone();
+            fresh
+        };
+        if ctrl.cancel.load(Ordering::Relaxed) {
+            return json!({"ok": false, "cancelled": true, "error": "cancelled"});
+        }
+        let folders: Vec<String> = req
+            .folders
+            .iter()
+            .map(|f| f.trim().trim_end_matches(['\\', '/']).to_owned())
+            .map(|f| {
+                if f.len() == 2 && f.ends_with(':') {
+                    format!("{f}\\")
+                } else {
+                    f
+                }
+            })
+            .filter(|f| !f.is_empty())
+            .collect();
+        let file = PathBuf::from(&req.index_file);
+        let previous = content_index(&file).ok().flatten();
+        // A folder already in the index that cannot be reached now (an unplugged drive, a network share that is
+        // offline) keeps its files; a new folder must exist.
+        let known = |f: &str| {
+            previous
+                .as_ref()
+                .is_some_and(|p| p.folders.iter().any(|k| content::same_folder(k, f)))
+        };
+        if let Some(missing) = folders.iter().find(|f| !Path::new(f).is_dir() && !known(f)) {
+            return failure(format!("Folder not found: {missing}"));
+        }
+        let opts = content::BuildOptions {
+            folders,
+            ocr: req.ocr,
+        };
+        let (index, report) = match ContentIndex::build(previous.as_deref(), &opts, &ctrl) {
+            Ok(r) => r,
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                return json!({"ok": false, "cancelled": true, "error": e.to_string()})
+            }
+            Err(e) => return failure(e.to_string()),
+        };
+        if let Err(e) = index.save(&file) {
+            return failure(format!("The index could not be saved: {e}"));
+        }
+        let index = Arc::new(index);
+        if let Some(key) = file_key(&file) {
+            *CONTENT_CACHE.lock() = Some((file, key, index.clone()));
+        }
+        let mut v = serde_json::to_value(&report).unwrap_or_else(|_| json!({}));
+        v["ok"] = json!(true);
+        v["folders"] = json!(index.folders);
+        v["built"] = json!(index.built);
+        v
+    });
+    CONTENT_BUILDING.store(false, Ordering::SeqCst);
+    result
+}
+
+/// Progress of a running content build: `{"phase":0|1|2,"total":n,"done":n,"building":bool}`
+/// (0 = finding files, 1 = reading them, 2 = saving).
+#[no_mangle]
+pub extern "C" fn nexus_content_progress() -> *mut c_char {
+    let c = CONTENT_CONTROL.read().clone();
+    reply(json!({
+        "ok": true,
+        "building": CONTENT_BUILDING.load(Ordering::Relaxed),
+        "phase": c.phase.load(Ordering::Relaxed),
+        "total": c.total.load(Ordering::Relaxed),
+        "done": c.done.load(Ordering::Relaxed),
+    }))
+}
+
+/// Stops a running content build; the saved index stays as it was.
+#[no_mangle]
+pub extern "C" fn nexus_content_cancel() {
+    CONTENT_CONTROL.read().cancel.store(true, Ordering::Relaxed);
+}
+
+/// Starts a content build: installs a fresh cancel control unless a build is running. Call it before registering
+/// a cancel callback and pass `"begun":true` to `nexus_content_build`, so a cancel that arrives before the engine
+/// starts is kept.
+#[no_mangle]
+pub extern "C" fn nexus_content_begin() {
+    if !CONTENT_BUILDING.load(Ordering::SeqCst) {
+        *CONTENT_CONTROL.write() = Arc::new(content::BuildControl::default());
+    }
+}
+
+/// The stop flag of the content search that called `nexus_content_search_begin` last.
+static CONTENT_SEARCH_STOP: Lazy<RwLock<Arc<AtomicBool>>> =
+    Lazy::new(|| RwLock::new(Arc::new(AtomicBool::new(false))));
+
+/// Starts a content search that can be stopped: installs a fresh stop flag. The caller runs one such search at a
+/// time, calls this, registers its cancel callback, then searches with `"begun":true`.
+#[no_mangle]
+pub extern "C" fn nexus_content_search_begin() {
+    *CONTENT_SEARCH_STOP.write() = Arc::new(AtomicBool::new(false));
+}
+
+/// Stops the content search started with `nexus_content_search_begin`; it replies `"cancelled":true`.
+#[no_mangle]
+pub extern "C" fn nexus_content_search_cancel() {
+    CONTENT_SEARCH_STOP.read().store(true, Ordering::Relaxed);
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentSearchRequest {
+    /// `nexus_content_search_begin` was called for this search.
+    #[serde(default)]
+    begun: bool,
+    index_file: String,
+    #[serde(flatten)]
+    query: ContentQuery,
+}
+
+/// Searches inside the indexed files. Never reads PDFs or runs OCR (their text is in the index), so it is safe in
+/// the MCP server, whose protocol uses the console.
+/// Request: `{"indexFile":"...","query":"invoice \"Acme Corp\"","kinds":["pdf"],"folder":"C:\\Docs","limit":50}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_search(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ContentSearchRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let index = match content_index(Path::new(&req.index_file)) {
+            Ok(Some(i)) => i,
+            Ok(None) => {
+                return json!({"ok": false, "noIndex": true, "error": "There is no content index yet. Choose folders and build it in the Search tab (Inside files)."})
+            }
+            Err(e) => return failure(e),
+        };
+        // A search that did not begin cannot be stopped (and cannot be stopped by someone else's cancel).
+        let stop = if req.begun {
+            CONTENT_SEARCH_STOP.read().clone()
+        } else {
+            Arc::new(AtomicBool::new(false))
+        };
+        let Some(answer) = index.search_until(&req.query, &stop) else {
+            return json!({"ok": false, "cancelled": true, "error": "cancelled"});
+        };
+        json!({
+            "ok": true,
+            "hits": answer.hits,
+            "total": answer.total,
+            "words": answer.words,
+            "files": index.doc_count(),
+            "built": index.built,
+            "folders": index.folders,
+        })
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentPreviewRequest {
+    index_file: String,
+    path: String,
+    query: String,
+    #[serde(default)]
+    max: usize,
+}
+
+/// Why a file matched (plan C6): up to `max` (default 5) places where the words of `query` appear in the file at
+/// `path`, each with its PDF page. Request: `{"indexFile":..,"path":..,"query":..,"max":5}`. Reply:
+/// `{"ok":true,"places":[{"text":"…","page":2}],"matches":7}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_preview(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ContentPreviewRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let index = match content_index(Path::new(&req.index_file)) {
+            Ok(Some(i)) => i,
+            Ok(None) => return failure("There is no content index yet."),
+            Err(e) => return failure(e),
+        };
+        let max = if req.max == 0 { 5 } else { req.max.min(50) };
+        match index.preview(&req.path, &req.query, max) {
+            Some(preview) => {
+                let mut out = serde_json::to_value(preview).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            None => {
+                failure("That file is not in the inside-files index, or it cannot be read now.")
+            }
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentStatusRequest {
+    index_file: String,
+    #[serde(default)]
+    check_ocr: bool,
+}
+
+/// What the content index holds: `{"exists","folders","files","built","ocr","readWithOcr","unreadable","bytes",
+/// "ocrAvailable","ocrLanguages"}` (the OCR fields only with `"checkOcr":true`).
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_status(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ContentStatusRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let file = Path::new(&req.index_file);
+        let mut v = match content_index(file) {
+            Ok(Some(index)) => {
+                let ocr_read = index
+                    .docs
+                    .iter()
+                    .filter(|d| {
+                        d.note.as_deref().is_some_and(|n| {
+                            n.contains("OCR") && !n.contains("failed") && !n.contains("off")
+                        })
+                    })
+                    .count();
+                let unreadable = index
+                    .docs
+                    .iter()
+                    .filter(|d| {
+                        matches!(
+                            d.state,
+                            content::ReadState::Retry | content::ReadState::Failed
+                        )
+                    })
+                    .count();
+                json!({
+                    "ok": true,
+                    "exists": true,
+                    "folders": index.folders,
+                    "files": index.doc_count(),
+                    "built": index.built,
+                    "ocr": index.ocr,
+                    "readWithOcr": ocr_read,
+                    "unreadable": unreadable,
+                    "bytes": file_key(file).map(|k| k.1).unwrap_or(0),
+                })
+            }
+            Ok(None) => json!({"ok": true, "exists": false, "folders": [], "files": 0}),
+            Err(e) => json!({"ok": true, "exists": false, "folders": [], "files": 0, "damaged": e}),
+        };
+        if req.check_ocr {
+            v["ocrLanguages"] = json!(ocr::languages());
+            v["ocrAvailable"] = json!(ocr::available());
+        }
+        v
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentCheckRequest {
+    index_file: String,
+    /// Move a damaged file to `<file>.damaged` (the app; the MCP server only reads).
+    #[serde(default)]
+    set_aside: bool,
+}
+
+/// The content index self-check (2.0, plan B8, Z4). Removes a file left by a save that never finished, then reads
+/// the index. Reply: `{"ok":true,"state":"fine"|"missing"|"damaged"|"unreadable","files","tempBytesRemoved",
+/// "folders","ocr","movedTo","error"}`. For a damaged file, `folders` and `ocr` are what it was built from (when
+/// they can still be read), so the caller can build it again. Does nothing while a content build is running.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_content_check(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ContentCheckRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        // Holds the build flag, so no save starts while its half-written file is removed.
+        if CONTENT_BUILDING.swap(true, Ordering::SeqCst) {
+            return json!({"ok": true, "state": "building"});
+        }
+        struct Done;
+        impl Drop for Done {
+            fn drop(&mut self) {
+                CONTENT_BUILDING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _done = Done;
+        let file = PathBuf::from(&req.index_file);
+        let temp = content::temp_file(&file);
+        let temp_bytes = std::fs::metadata(&temp).map(|m| m.len()).unwrap_or(0);
+        let temp_bytes = if std::fs::remove_file(&temp).is_ok() {
+            temp_bytes
+        } else {
+            0
+        };
+        if !file.exists() {
+            return json!({"ok": true, "state": "missing", "tempBytesRemoved": temp_bytes});
+        }
+        // Read the file itself, not a copy kept in memory.
+        *CONTENT_CACHE.lock() = None;
+        let e = match ContentIndex::load(&file) {
+            Ok(index) => {
+                let files = index.doc_count();
+                if let Some(key) = file_key(&file) {
+                    *CONTENT_CACHE.lock() = Some((file, key, Arc::new(index)));
+                }
+                return json!({"ok": true, "state": "fine", "files": files, "tempBytesRemoved": temp_bytes});
+            }
+            Err(e) => e,
+        };
+        if !content::is_damage(&e) {
+            return json!({"ok": true, "state": "unreadable", "error": e.to_string(), "tempBytesRemoved": temp_bytes});
+        }
+        let (folders, ocr) = content::saved_folders(&file).unwrap_or((Vec::new(), true));
+        let mut v = json!({"ok": true, "state": "damaged", "error": e.to_string(), "folders": folders, "ocr": ocr,
+            "tempBytesRemoved": temp_bytes});
+        if req.set_aside {
+            match content::set_aside(&file) {
+                Ok(to) => v["movedTo"] = json!(to.to_string_lossy()),
+                Err(e) => {
+                    return failure(format!("The damaged content index could not be moved: {e}"))
+                }
+            }
+        }
+        v
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -641,6 +1467,13 @@ mod tests {
     fn call(f: unsafe extern "C" fn(*const c_char) -> *mut c_char, arg: &str) -> Value {
         let c = CString::new(arg).unwrap();
         let ptr = unsafe { f(c.as_ptr()) };
+        let text = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
+        crate::ffi::nexus_free_string(ptr);
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn call_none(f: extern "C" fn() -> *mut c_char) -> Value {
+        let ptr = f();
         let text = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
         crate::ffi::nexus_free_string(ptr);
         serde_json::from_str(&text).unwrap()
@@ -719,6 +1552,7 @@ mod tests {
 
     #[test]
     fn build_search_load_via_ffi() {
+        let _one = UNDELETE_TESTS.lock();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("Quarterly Report.xlsx"), "xxxx").unwrap();
         std::fs::write(dir.path().join("notes.txt"), "x").unwrap();
@@ -798,9 +1632,190 @@ mod tests {
             "the two files have different sizes"
         );
         assert_eq!(call(nexus_index_size_groups, "nope")["ok"], false);
+        let kinds = call(nexus_index_kinds, "{}");
+        assert_eq!(kinds["ok"], true, "{kinds}");
+        assert_eq!(
+            kinds["scopes"][0]["kinds"].as_array().map(Vec::len),
+            Some(12)
+        );
+        assert!(kinds["scopes"][0]["files"].as_u64().unwrap() > 0);
+        assert_eq!(call(nexus_index_kinds, "nope")["ok"], false);
+        let table = call_none(nexus_kind_table);
+        assert_eq!(table["extensions"]["mkv"], "video", "{table}");
+        assert_eq!(call(nexus_undelete_scan, "nope")["ok"], false);
+        let activity = call(nexus_activity, r#"{"kinds":["created"],"limit":5}"#);
+        assert_eq!(activity["ok"], true, "{activity}");
+        assert!(activity["events"].is_array());
+        assert_eq!(
+            call(nexus_activity, r#"{"kinds":["exploded"]}"#)["ok"],
+            false
+        );
+        assert_eq!(
+            call(nexus_undelete_scan, r#"{"root":"not a drive"}"#)["ok"],
+            false
+        );
+        let same = call(
+            nexus_undelete_recover,
+            &json!({"root": "C:\\", "record": 1_000_000, "name": "x.txt", "destination": std::env::temp_dir()}).to_string(),
+        );
+        assert_eq!(same["ok"], false, "{same}");
         assert_eq!(
             call(nexus_index_build, r#"{"roots":["Z:\\no\\such"]}"#)["ok"],
             false
         );
+    }
+
+    /// Tests that call the undelete entry points share one cancel control: one at a time.
+    static UNDELETE_TESTS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+    #[test]
+    fn an_undelete_cancel_before_the_engine_starts_is_kept() {
+        let _one = UNDELETE_TESTS.lock();
+        // No drive Q: here: the call fails either way; what is checked is which control it used.
+        let scan = |begun: bool| json!({"root": "Q:\\", "begun": begun}).to_string();
+        let recover = |begun: bool| {
+            json!({"root": "Q:\\", "record": 5, "name": "a.txt", "destination": "R:\\out", "begun": begun})
+                .to_string()
+        };
+        nexus_undelete_begin();
+        nexus_undelete_cancel();
+        let stopped = call(nexus_undelete_scan, &scan(true));
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+        assert!(UNDELETE.read().cancel.load(Ordering::Relaxed));
+        // A recovery that began before the cancel runs on the cancelled control too: its reply says so. The
+        // same request without the cancel fails for its own reason (no such drive), not as cancelled.
+        let stopped = call(nexus_undelete_recover, &recover(true));
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+
+        // The next operation begins clean; an earlier cancel cannot reach it.
+        nexus_undelete_begin();
+        assert!(!undelete_control(true).cancel.load(Ordering::Relaxed));
+        let fresh = call(nexus_undelete_scan, &scan(true));
+        assert_eq!(fresh["ok"], false);
+        assert_ne!(fresh["cancelled"], true, "{fresh}");
+        let fresh = call(nexus_undelete_recover, &recover(true));
+        assert_eq!(fresh["ok"], false);
+        assert_ne!(fresh["cancelled"], true, "{fresh}");
+        // And a call that did not begin gets a control of its own.
+        nexus_undelete_cancel();
+        let own = call(nexus_undelete_scan, &scan(false));
+        assert_ne!(own["cancelled"], true, "{own}");
+    }
+
+    #[test]
+    fn content_index_is_built_searched_and_described() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(
+            docs.join("plan.md"),
+            "The migration plan moves the billing database on Sunday.",
+        )
+        .unwrap();
+        let file = dir.path().join("content-index.bin");
+        let req = json!({"indexFile": file, "folders": [docs], "ocr": false}).to_string();
+        let built = call(nexus_content_build, &req);
+        assert_eq!(built["ok"], true, "{built}");
+        assert_eq!(built["files"], 1);
+        assert_eq!(built["read"], 1);
+
+        let hits = call(
+            nexus_content_search,
+            &json!({"indexFile": file, "query": "billing sunday"}).to_string(),
+        );
+        assert_eq!(hits["ok"], true, "{hits}");
+        assert_eq!(hits["total"], 1);
+        assert_eq!(hits["hits"][0]["name"], "plan.md");
+        assert!(hits["hits"][0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("billing database"));
+
+        let again = call(nexus_content_build, &req);
+        assert_eq!(
+            (again["read"].as_u64(), again["reused"].as_u64()),
+            (Some(0), Some(1)),
+            "{again}"
+        );
+
+        let status = call(
+            nexus_content_status,
+            &json!({"indexFile": file, "checkOcr": true}).to_string(),
+        );
+        assert_eq!(status["exists"], true, "{status}");
+        assert_eq!(status["files"], 1);
+        assert!(status["ocrLanguages"].is_array());
+        let progress = call_none(nexus_content_progress);
+        assert_eq!(progress["building"], false);
+
+        // The self-check (plan B8): fine; then a half-written save and a damaged file.
+        let check = |set_aside: bool| {
+            call(
+                nexus_content_check,
+                &json!({"indexFile": file, "setAside": set_aside}).to_string(),
+            )
+        };
+        let fine = check(true);
+        assert_eq!(
+            (fine["state"].as_str(), fine["files"].as_u64()),
+            (Some("fine"), Some(1)),
+            "{fine}"
+        );
+        let good = std::fs::read(&file).unwrap();
+        let mut bad = good.clone();
+        let at = bad.len() - 20;
+        bad[at] ^= 0x40;
+        std::fs::write(&file, &bad).unwrap();
+        std::fs::write(content::temp_file(&file), vec![0u8; 700]).unwrap();
+        let seen = check(false);
+        assert_eq!(seen["state"], "damaged", "{seen}");
+        assert_eq!(seen["tempBytesRemoved"], 700);
+        assert!(!content::temp_file(&file).exists());
+        assert!(file.exists(), "only looked at");
+        let damaged = check(true);
+        assert_eq!(damaged["folders"][0], json!(docs), "{damaged}");
+        assert_eq!(damaged["ocr"], false);
+        assert!(damaged["movedTo"]
+            .as_str()
+            .unwrap()
+            .ends_with("content-index.bin.damaged"));
+        assert!(!file.exists());
+        assert_eq!(check(true)["state"], "missing");
+        std::fs::write(&file, &good).unwrap();
+
+        let none = call(
+            nexus_content_search,
+            &json!({"indexFile": dir.path().join("missing.bin"), "query": "x"}).to_string(),
+        );
+        assert_eq!(none["noIndex"], true);
+        let missing = call(
+            nexus_content_build,
+            &json!({"indexFile": file, "folders": [r"Z:\no\such"]}).to_string(),
+        );
+        assert_eq!(missing["ok"], false);
+        assert_eq!(call(nexus_content_search, "nope")["ok"], false);
+
+        // A cancel that arrives after begin and before the call is kept, for a search and for a build.
+        let search = json!({"indexFile": file, "query": "billing", "begun": true}).to_string();
+        nexus_content_search_begin();
+        nexus_content_search_cancel();
+        let stopped = call(nexus_content_search, &search);
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+        // It does not reach a search that did not begin, and the next begin clears it.
+        let plain = call(
+            nexus_content_search,
+            &json!({"indexFile": file, "query": "billing"}).to_string(),
+        );
+        assert_eq!(plain["total"], 1, "{plain}");
+        nexus_content_search_begin();
+        assert_eq!(call(nexus_content_search, &search)["total"], 1);
+
+        let begun = json!({"indexFile": file, "folders": [docs], "ocr": false, "begun": true});
+        nexus_content_begin();
+        nexus_content_cancel();
+        let stopped = call(nexus_content_build, &begun.to_string());
+        assert_eq!(stopped["cancelled"], true, "{stopped}");
+        nexus_content_begin();
+        assert_eq!(call(nexus_content_build, &begun.to_string())["ok"], true);
     }
 }

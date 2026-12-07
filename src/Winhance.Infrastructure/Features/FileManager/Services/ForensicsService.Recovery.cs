@@ -93,6 +93,21 @@ public sealed partial class ForensicsService
             ct);
     }
 
+    /// <summary>A free name next to <paramref name="path"/> for the file a restore replaces: "report (before restore 2026-12-06 1412).docx".</summary>
+    internal static string KeptName(string path, DateTime now)
+    {
+        var dir = Path.GetDirectoryName(path) ?? string.Empty;
+        var stem = Path.GetFileNameWithoutExtension(path);
+        var ext = Path.GetExtension(path);
+        var name = Path.Combine(dir, $"{stem} (before restore {now:yyyy-MM-dd HHmm}){ext}");
+        for (var n = 2; File.Exists(name) || Directory.Exists(name); n++)
+        {
+            name = Path.Combine(dir, $"{stem} (before restore {now:yyyy-MM-dd HHmm}) {n}{ext}");
+        }
+
+        return name;
+    }
+
     public Task<RestoreResult> RestorePreviousVersionAsync(PreviousVersion version, string destinationPath, bool overwrite = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(version);
@@ -136,9 +151,32 @@ public sealed partial class ForensicsService
                         return new RestoreResult(false, null, "The restored copy's size does not match the snapshot; nothing was changed.");
                     }
 
-                    File.Move(temp, dest, overwrite);
-                    _log?.Log(LogLevel.Info, $"Restored {version.OriginalPath} from snapshot {version.Snapshot.Created:u} to {dest}");
-                    return new RestoreResult(true, dest, null);
+                    // 2.0 (plan B6): the file being replaced is kept, renamed next to it, never overwritten. If the
+                    // restored copy cannot be moved in, the kept file is put back.
+                    string? kept = null;
+                    if (File.Exists(dest))
+                    {
+                        kept = KeptName(dest, DateTime.Now);
+                        File.Move(dest, kept);
+                    }
+
+                    try
+                    {
+                        File.Move(temp, dest);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        if (kept != null && !File.Exists(dest))
+                        {
+                            File.Move(kept, dest);
+                        }
+
+                        File.Delete(temp);
+                        return new RestoreResult(false, null, $"{ex.Message} Nothing was changed.");
+                    }
+
+                    _log?.Log(LogLevel.Info, $"Restored {version.OriginalPath} from snapshot {version.Snapshot.Created:u} to {dest}" + (kept != null ? $"; the replaced file is kept as {kept}" : string.Empty));
+                    return new RestoreResult(true, dest, null) { KeptPath = kept };
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

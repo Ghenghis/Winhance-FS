@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Plan G2: the process and service knowledge base -->
+    <EmbeddedResource Include="Features\AdvancedTools\Knowledge\*.json" LogicalName="Knowledge.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="Tests\**" />
     <None Include="Tests\**" />
   </ItemGroup>

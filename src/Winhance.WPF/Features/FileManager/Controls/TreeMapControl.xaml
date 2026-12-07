@@ -67,13 +67,13 @@
         </StackPanel>
 
         <StackPanel Grid.Column="1" Orientation="Horizontal">
-          <Button x:Name="ZoomInButton" Click="ZoomInButton_Click" Style="{DynamicResource IconButtonStyle}" ToolTip="Zoom In" Margin="4,0">
+          <Button x:Name="ZoomInButton" AutomationProperties.Name="Zoom in" Click="ZoomInButton_Click" Style="{DynamicResource IconButtonStyle}" ToolTip="Zoom In" Margin="4,0">
             <iconPacks:PackIconMaterial Kind="MagnifyPlus" Width="16" Height="16" />
           </Button>
-          <Button x:Name="ZoomOutButton" Click="ZoomOutButton_Click" Style="{DynamicResource IconButtonStyle}" ToolTip="Zoom Out" Margin="4,0">
+          <Button x:Name="ZoomOutButton" AutomationProperties.Name="Zoom out" Click="ZoomOutButton_Click" Style="{DynamicResource IconButtonStyle}" ToolTip="Zoom Out" Margin="4,0">
             <iconPacks:PackIconMaterial Kind="MagnifyMinus" Width="16" Height="16" />
           </Button>
-          <Button x:Name="ResetButton" Click="ResetButton_Click" Style="{DynamicResource IconButtonStyle}" ToolTip="Reset View" Margin="4,0">
+          <Button x:Name="ResetButton" AutomationProperties.Name="Reset view" Click="ResetButton_Click" Style="{DynamicResource IconButtonStyle}" ToolTip="Reset View" Margin="4,0">
             <iconPacks:PackIconMaterial Kind="Restore" Width="16" Height="16" />
           </Button>
         </StackPanel>

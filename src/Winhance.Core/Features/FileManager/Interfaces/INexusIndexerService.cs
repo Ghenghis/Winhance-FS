@@ -53,6 +53,21 @@ public interface INexusIndexerService
     /// <summary>Gets how live updates are doing.</summary>
     NexusLiveStatus GetLiveStatus();
 
+    /// <summary>
+    /// What changed recently on the live drives, newest first: files created, deleted, renamed, moved or
+    /// modified, as seen by live updates (including changes made while the app was closed, replayed from the
+    /// change journal at start). Kept next to <see cref="IndexFilePath"/> for up to 30 days, subject to a limit of
+    /// 50,000 events: on a busy drive the oldest events are dropped sooner, so an older change inside the requested
+    /// period can be missing.
+    /// </summary>
+    Task<NexusActivityReport> GetActivityAsync(NexusActivityQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What the last self-check of the saved index found and did, when it found the file damaged (2.0, plan B8):
+    /// for example that the index is being built again in the background. Null when nothing was wrong.
+    /// </summary>
+    string? RepairNote => null;
+
     /// <summary>Loads the saved index, if one exists. Returns null when there is none or it cannot be read.</summary>
     Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default);
 
@@ -92,7 +107,52 @@ public interface INexusIndexerService
     /// <see cref="InvalidOperationException"/> when there is no index or none of the folders is in it.
     /// </summary>
     Task<NexusSizeGroupReport> GetSizeGroupsAsync(IReadOnlyList<string>? folders, long minSize, int limit = 500, int maxPaths = 200, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What kinds of file (documents, pictures, video, ...) and which file types take the space, from the index
+    /// without scanning the disk: one scope per indexed drive or folder, or one scope for <paramref name="folder"/>.
+    /// Throws <see cref="InvalidOperationException"/> when there is no index or the folder is not in it.
+    /// </summary>
+    Task<NexusKindReport> GetKindsAsync(string? folder = null, int maxTypes = 200, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="GetKindsAsync"/> with one scope per item directly inside <paramref name="folder"/> (each subfolder
+    /// and file; the indexed drives when null), read in one pass: what the space map is coloured by.
+    /// </summary>
+    Task<NexusKindReport> GetChildKindsAsync(string? folder, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The kind ("documents", "video", ...) of every extension the engine knows, lower case without the dot, so
+    /// single files are coloured the way Drive Atlas counts them. Extensions not listed are "other". Needs no
+    /// index; empty when the engine is not available.
+    /// </summary>
+    IReadOnlyDictionary<string, string> GetKindTable();
 }
+
+/// <summary>Size and number of files of one kind ("documents", "pictures", ...).</summary>
+public sealed record NexusKindTotal(string Kind, long Size, long Files);
+
+/// <summary>One file type. <paramref name="Extension"/> is lower case without the dot, empty for files without one.</summary>
+/// <param name="NewestUtc">When the newest file of this type was changed; null when unknown.</param>
+public sealed record NexusTypeTotal(string Extension, string Kind, long Size, long Files, long Largest, string LargestPath, DateTime? NewestUtc);
+
+/// <summary>The kinds and types of one indexed drive or folder.</summary>
+/// <param name="Kinds">Every kind in display order, including those with no files.</param>
+/// <param name="Types">The types that take the most space (capped); <paramref name="TypeCount"/> is how many exist.</param>
+public sealed record NexusKindScope(string Path, long Size, long Files, IReadOnlyList<NexusKindTotal> Kinds, IReadOnlyList<NexusTypeTotal> Types, long TypeCount)
+{
+    /// <summary>Gets the age, copies and safe-to-clean bytes (plan H3); only in <c>GetChildKindsAsync</c>.</summary>
+    public NexusScopeFacts? Facts { get; init; }
+}
+
+/// <summary>Plan H3: what else colours a space map box. Counts only files whose size the index knows.</summary>
+/// <param name="Ages">Bytes last changed within 30 days, within a year, within 3 years, and earlier.</param>
+/// <param name="Copies">Bytes in files of 1 MB or more with another file of the same name and size in the index.</param>
+/// <param name="Cleanable">Bytes in temporary files and caches.</param>
+public sealed record NexusScopeFacts(IReadOnlyList<long> Ages, long Copies, long Cleanable);
+
+/// <param name="Complete">False when some file sizes were not in the index (they count as 0).</param>
+public sealed record NexusKindReport(IReadOnlyList<NexusKindScope> Scopes, bool Complete, long Milliseconds);
 
 /// <summary>Files of one size (paths capped; <see cref="Count"/> is the real number).</summary>
 public sealed record NexusSizeGroup(long Size, long Count, IReadOnlyList<string> Paths);
@@ -169,7 +229,58 @@ public sealed record NexusLiveStatus(bool Running, IReadOnlyList<NexusLiveRoot> 
 }
 
 /// <summary>One root's live state.</summary>
-public sealed record NexusLiveRoot(string Path, bool Live, string? Reason);
+/// <param name="NeedsRebuild">The drive's change journal moved on (its changes since the index were discarded, or
+/// it was recreated): only a new build turns live updates on again. The app then rebuilds by itself (2.0).</param>
+public sealed record NexusLiveRoot(string Path, bool Live, string? Reason, bool NeedsRebuild = false);
+
+/// <summary>What happened to a file or folder.</summary>
+public enum NexusActivityKind
+{
+    Created,
+    Deleted,
+    Renamed,
+    Moved,
+    Modified,
+}
+
+/// <summary>One change seen by live updates.</summary>
+/// <param name="Time">When it happened (local time).</param>
+/// <param name="OldPath">The path before a rename or move.</param>
+public sealed record NexusActivity(DateTime Time, NexusActivityKind Kind, string Path, string? OldPath, bool IsFolder, long Size)
+{
+    public string Name => System.IO.Path.GetFileName(Path.TrimEnd('\\'));
+}
+
+/// <summary>Which activity to return.</summary>
+public sealed record NexusActivityQuery
+{
+    /// <summary>Only changes at or after this time; null for everything kept.</summary>
+    public DateTime? Since { get; init; }
+
+    /// <summary>Only these kinds; null or empty for all.</summary>
+    public IReadOnlyList<NexusActivityKind>? Kinds { get; init; }
+
+    /// <summary>Part of the path (or the old path), any case.</summary>
+    public string Text { get; init; } = string.Empty;
+
+    /// <summary>Only changes inside this folder or drive (path or old path); empty for everywhere.</summary>
+    public string Under { get; init; } = string.Empty;
+
+    /// <summary>Hide Windows, program, app-data and temporary-file churn.</summary>
+    public bool MyFilesOnly { get; init; } = true;
+
+    public bool IncludeFolders { get; init; }
+
+    public int Limit { get; init; } = 500;
+}
+
+/// <param name="Total">Matching changes before the limit.</param>
+/// <param name="Oldest">The oldest change still kept, or null when none are.</param>
+/// <param name="Live">Live updates are running in this process (otherwise the saved activity was read).</param>
+public sealed record NexusActivityReport(IReadOnlyList<NexusActivity> Events, int Total, DateTime? Oldest, bool Live)
+{
+    public static NexusActivityReport Empty { get; } = new(Array.Empty<NexusActivity>(), 0, null, false);
+}
 
 /// <summary>Search results; <see cref="Total"/> counts every match, <see cref="Results"/> the best ones.</summary>
 public sealed record NexusSearchResult(long Total, long Milliseconds, IReadOnlyList<NexusFileEntry> Results);

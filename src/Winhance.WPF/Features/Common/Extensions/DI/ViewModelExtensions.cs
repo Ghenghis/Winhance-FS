@@ -69,6 +69,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
         {
             services.AddSingleton<AdvancedToolsMenuViewModel>();
             services.AddSingleton<WimUtilViewModel>();
+            services.AddSingleton<MemoryCleanerViewModel>(sp => new MemoryCleanerViewModel(
+                sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService>())
+            {
+                History = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(),
+            });
             return services;
         }
 
@@ -90,6 +95,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
         public static IServiceCollection AddAgentViewModels(this IServiceCollection services)
         {
             services.AddSingleton<AgentStatusBarViewModel>();
+            services.AddSingleton(_ => new ErrorNoticeViewModel(Winhance.Infrastructure.Features.Common.Services.ErrorReporter.Shared));
+            services.AddSingleton(sp => new NoticeBarViewModel(sp.GetRequiredService<Winhance.Core.Features.Common.Interfaces.INoticeService>()));
+            services.AddSingleton(sp => new BackgroundStatusViewModel(
+                sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>()
+                ?? new Winhance.Infrastructure.Features.FileManager.Services.BackgroundWork()));
             return services;
         }
 

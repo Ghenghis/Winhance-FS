@@ -48,10 +48,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private ObservableCollection<TreeMapItem> _treeMapItems = new();
 
-        /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup" or "Map".</summary>
+        /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup", "Map" or "Atlas".</summary>
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap))]
-        private string _mode = "Analyze";
+        [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap), nameof(ShowAtlas))]
+        private string _mode = "Atlas"; // 2.0: opens on the coloured Drive Atlas
 
         // The section buttons are RadioButtons bound TwoWay to these, so keyboard, screen readers and UI Automation
         // (which check a radio button without clicking it) switch the section too.
@@ -73,6 +73,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             set => SetModeIf(value, "Map");
         }
 
+        public bool ShowAtlas
+        {
+            get => Mode == "Atlas";
+            set => SetModeIf(value, "Atlas");
+        }
+
         private void SetModeIf(bool selected, string mode)
         {
             if (selected)
@@ -81,14 +87,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
+        /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>
+        public Action<Winhance.Core.Features.Common.Interfaces.Notice>? Notify { get; set; }
+
         /// <summary>Gets or sets the cleanup suggestions (1.9.0).</summary>
         public CleanupViewModel? Cleanup { get; set; }
 
         /// <summary>Gets or sets the space map (1.9.0).</summary>
         public SpaceMapViewModel? SpaceMap { get; set; }
 
+        /// <summary>Gets or sets the Drive Atlas (2.0.0): kinds and file types of every indexed drive.</summary>
+        public DriveAtlasViewModel? Atlas { get; set; }
+
         [RelayCommand]
-        private void SetMode(string? mode) => Mode = mode is "Cleanup" or "Map" ? mode : "Analyze";
+        private void SetMode(string? mode) => Mode = mode is "Cleanup" or "Map" or "Atlas" ? mode : "Analyze";
 
         partial void OnModeChanged(string value)
         {
@@ -96,6 +108,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (value == "Map" && SpaceMap is { Items.Count: 0, IsBusy: false })
             {
                 _ = SpaceMap.ShowTopCommand.ExecuteAsync(null);
+            }
+
+            // The atlas reads the index each time it is shown (65 ms for six million files), so it is always current.
+            if (value == "Atlas" && Atlas is { IsBusy: false })
+            {
+                _ = Atlas.RefreshCommand.ExecuteAsync(null);
             }
         }
 
@@ -165,6 +183,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             });
         }
 
+        private System.Threading.CancellationTokenSource? _analyzeCts;
+
+        /// <summary>Stops a drive analysis that is running (plan C5: every long action can be cancelled).</summary>
+        [RelayCommand]
+        private void CancelAnalyze() => _analyzeCts?.Cancel();
+
         [RelayCommand]
         private async Task AnalyzeAsync()
         {
@@ -178,10 +202,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             IsLoading = true;
             StatusMessage = $"Analyzing {SelectedDrive} for recovery opportunities...";
             AnalyzeProgress = 0;
+            _analyzeCts?.Dispose();
+            _analyzeCts = new System.Threading.CancellationTokenSource();
 
             try
             {
-                var analysis = await _organizerService.AnalyzeSpaceRecoveryAsync(SelectedDrive);
+                var analysis = await _organizerService.AnalyzeSpaceRecoveryAsync(SelectedDrive, _analyzeCts.Token);
 
                 RecoveryOpportunities.Clear();
                 foreach (var opportunity in analysis.Opportunities)
@@ -196,11 +222,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         Description = opportunity.Description,
                         IsSafeToClean = opportunity.IsSafeToClean,
                         IsSelected = opportunity.IsSafeToClean,
+                        MovedTo = opportunity.MovedTo,
                     });
                 }
 
                 RecoverableSpace = analysis.RecoverableSpace > 0 ? analysis.RecoverableSpace : analysis.TotalRecoverableSize;
-                TreeMapItems = new ObservableCollection<TreeMapItem>(analysis.Opportunities.Select(o => new TreeMapItem
+                TreeMapItems = new ObservableCollection<TreeMapItem>(analysis.Opportunities.Where(o => o.MovedTo == null).Select(o => new TreeMapItem
                 {
                     Name = string.IsNullOrWhiteSpace(o.Name) ? o.Category : o.Name,
                     Path = o.Path,
@@ -212,6 +239,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 StatusMessage = RecoveryOpportunities.Count == 0
                     ? $"No recovery opportunities found on {SelectedDrive}"
                     : $"Found {FormatSize(RecoverableSpace)} in {RecoveryOpportunities.Count} location(s); temporary files are pre-selected for cleaning";
+            }
+            catch (OperationCanceledException)
+            {
+                StatusMessage = "Analysis cancelled.";
             }
             catch (Exception ex)
             {
@@ -584,6 +615,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             IsLoading = true;
+            var started = System.Diagnostics.Stopwatch.StartNew();
             long totalRecovered = 0;
             var filesDeleted = 0;
             var filesKept = 0;
@@ -601,10 +633,90 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
                 await AnalyzeAsync();
                 StatusMessage = $"Recovered {FormatSize(totalRecovered)} ({filesDeleted} files deleted, {filesKept} kept because recent or in use)";
+                Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
+                    Winhance.Core.Features.Common.Interfaces.NoticeKind.CleanFinished, "Clean-up finished", StatusMessage, started.Elapsed));
             }
             catch (Exception ex)
             {
                 StatusMessage = $"Error during recovery: {ex.Message}";
+            }
+            finally
+            {
+                IsLoading = false;
+            }
+        }
+
+        /// <summary>
+        /// Plan B6: undoes Relocate for one selected folder. The files come back to where they were and the link
+        /// there gives way to them; if anything fails, what moved is put back and the link keeps working.
+        /// </summary>
+        [RelayCommand]
+        private async Task MoveBackSelectedAsync()
+        {
+            if (_organizerService == null)
+            {
+                StatusMessage = "Move Back is not available (organizer service missing)";
+                return;
+            }
+
+            var moved = RecoveryOpportunities.Where(o => o.IsSelected && !string.IsNullOrEmpty(o.MovedTo)).ToList();
+            if (moved.Count != 1)
+            {
+                StatusMessage = moved.Count == 0
+                    ? "Select one folder moved by Relocate (its description says where it went) to move it back"
+                    : "Select only one moved folder at a time to move back";
+                return;
+            }
+
+            var item = moved[0];
+            try
+            {
+                var root = System.IO.Path.GetPathRoot(item.Path);
+                if (!string.IsNullOrEmpty(root)
+                    && !string.Equals(root, System.IO.Path.GetPathRoot(item.MovedTo), StringComparison.OrdinalIgnoreCase))
+                {
+                    var free = new System.IO.DriveInfo(root).AvailableFreeSpace;
+                    if (free < item.Size)
+                    {
+                        StatusMessage = $"Not enough space on {root}: {FormatSize(free)} free, {item.SizeDisplay} needed";
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or UnauthorizedAccessException)
+            {
+                // Unusual paths: let the move itself report any problem.
+            }
+
+            var message = $"Move {item.Category} ({item.SizeDisplay}) back\n\n  from  {item.MovedTo}\n  to    {item.Path}\n\n" +
+                "The link at the old place is replaced by the folder itself.\n\n" +
+                "Close the app that uses this folder (for example LM Studio or Ollama) before continuing. " +
+                "If anything fails, everything already moved is put back and the link keeps working.";
+            if (System.Windows.MessageBox.Show(message, "Confirm Move Back", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question) != System.Windows.MessageBoxResult.Yes)
+            {
+                StatusMessage = "Move Back cancelled";
+                return;
+            }
+
+            IsLoading = true;
+            StatusMessage = $"Moving {item.Category} back to {item.Path}... (large folders can take a while)";
+            try
+            {
+                var result = await _organizerService.MoveBackAsync(item.Path);
+                if (result.Success)
+                {
+                    StatusMessage = $"Moved {FormatSize(result.BytesProcessed)} back to {item.Path}";
+                    await AnalyzeAsync();
+                }
+                else
+                {
+                    StatusMessage = $"Move Back did not complete: {result.Errors.FirstOrDefault()}";
+                    System.Windows.MessageBox.Show(string.Join("\n", result.Errors.Take(5)), "Move Back did not complete", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Move Back failed: {ex.Message}";
             }
             finally
             {
@@ -626,7 +738,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var relocatable = RecoveryOpportunities
-                .Where(o => o.IsSelected && o.RecommendedAction == RecoveryAction.Relocate && System.IO.Directory.Exists(o.Path))
+                .Where(o => o.IsSelected && o.RecommendedAction == RecoveryAction.Relocate && o.MovedTo == null && System.IO.Directory.Exists(o.Path))
                 .ToList();
             if (relocatable.Count != 1)
             {
@@ -685,7 +797,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 var result = await _organizerService.RelocateModelsAsync(item.Path, destination, createSymlinks: true);
                 if (result.Success)
                 {
-                    StatusMessage = $"Relocated {FormatSize(result.BytesProcessed)} to {destination}; the old path now links there";
+                    StatusMessage = $"Relocated {FormatSize(result.BytesProcessed)} to {destination}; the old path now links there (Move Back undoes it)";
                     await AnalyzeAsync();
                 }
                 else
@@ -728,7 +840,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// Deletes files older than <paramref name="minAge"/> under a temp folder (recursively, without
         /// following junctions), then removes folders left empty. Files in use are skipped.
         /// </summary>
-        private static (long Bytes, int Deleted, int Kept) CleanTempFolder(string root, TimeSpan minAge)
+        internal static (long Bytes, int Deleted, int Kept) CleanTempFolder(string root, TimeSpan minAge)
         {
             long bytes = 0;
             int deleted = 0, kept = 0;

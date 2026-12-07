@@ -9,14 +9,31 @@ usage: python e2e.py <sweep-name>
 import os, sys, time, shutil, subprocess, glob, re, ctypes
 
 SWEEP = sys.argv[1] if len(sys.argv) > 1 else 'sweep'
+# Results can quote app text (✓, accents): never let the console's code page stop a sweep.
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 W = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/')
 SB = r'C:\Temp\fmtest'
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-EXE = os.path.join(REPO, 'src', 'Winhance.WPF', 'bin', 'Debug', 'net9.0-windows', 'Winhance.exe')
+# WINHANCE_E2E_EXE runs a sweep on another build, such as the release candidate's files (plan Phase F gate).
+EXE = os.environ.get('WINHANCE_E2E_EXE') or os.path.join(REPO, 'src', 'Winhance.WPF', 'bin', 'Debug', 'net9.0-windows', 'Winhance.exe')
 SHOTS = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', SWEEP)
 LOGDIR = r'C:\ProgramData\Winhance\Logs'
 os.makedirs(SHOTS, exist_ok=True)
+# The app under test keeps its own content index (Search > Inside files), never the user's.
+os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.bin')
+os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
+# The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
+# (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
+REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
+if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
+    os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
 results = []
+
+# Keep the display on while a check runs: with the screen in power saving Windows draws nothing, so screenshots come
+# back blank and on-screen checks see nothing (2026-12-06). Released when this process ends.
+if sys.platform == 'win32':
+    import ctypes
+    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000002 | 0x00000001)  # continuous, display, system
 
 
 def ps(script, *args, timeout=90):
@@ -24,6 +41,9 @@ def ps(script, *args, timeout=90):
                         "[Console]::OutputEncoding=[Text.Encoding]::UTF8; & '" + f'{W}/{script}' + "' " + ' '.join(str(a) if re.fullmatch(r'-[A-Za-z]+', str(a)) else "'" + str(a).replace("'", "''") + "'" for a in args)],
                        capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
     return (r.stdout + r.stderr).strip()
+
+
+WELCOME = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance', 'welcome-shown')
 
 
 def ui(action, **kw):
@@ -40,7 +60,49 @@ def shot(name):
     ps('shot.ps1', '-Out', os.path.join(SHOTS, f'{len(os.listdir(SHOTS)):02d}-{name}.png'))
 
 
+# Plan C14: the app notes every UI freeze of 100 ms or more here; the timeline says which step was running then.
+WATCHDOG = os.path.join(SHOTS, 'watchdog.txt')
+TIMELINE = os.path.join(SHOTS, 'timeline.txt')
+os.environ.setdefault('WINHANCE_UI_WATCHDOG', WATCHDOG)
+for _f in (WATCHDOG, TIMELINE):
+    if os.path.exists(_f):
+        os.remove(_f)
+
+
+def mark(text):
+    with open(TIMELINE, 'a', encoding='utf-8') as fh:
+        fh.write(f"{time.strftime('%H:%M:%S')}.{int(time.time() * 1000) % 1000:03d} {text}\n")
+
+
+def freeze_report():
+    """Plan C14: every UI freeze of 100 ms or more in this sweep, with the step that was running (from the timeline)."""
+    if not os.path.exists(WATCHDOG):
+        print('\n== UI freezes: no watchdog file (app built without it?)')
+        return []
+    steps = []
+    if os.path.exists(TIMELINE):
+        for line in open(TIMELINE, encoding='utf-8'):
+            t, _, what = line.rstrip('\n').partition(' ')
+            steps.append((t, what))
+    freezes = []
+    for line in open(WATCHDOG, encoding='utf-8'):
+        m = re.match(r'(\d\d:\d\d:\d\d\.\d+) froze (\d+) ms on (.*)', line.strip())
+        if not m:
+            continue
+        t, ms, where = m.group(1), int(m.group(2)), m.group(3)
+        before = [w for st, w in steps if st <= t]
+        freezes.append((t, ms, where, before[-1] if before else ''))
+    with open(os.path.join(SHOTS, 'freezes.txt'), 'w', encoding='utf-8') as fh:
+        for f in freezes:
+            fh.write('\t'.join(map(str, f)) + '\n')
+    print(f'\n== UI freezes of 100 ms or more: {len(freezes)}' + (f' (longest {max(f[1] for f in freezes)} ms)' if freezes else ''))
+    for t, ms, where, step in sorted(freezes, key=lambda f: -f[1])[:15]:
+        print(f'  {ms:5d} ms at {t} on {where}  after: {step[:90]}')
+    return freezes
+
+
 def check(name, ok, detail=''):
+    mark(f"check {'PASS' if ok else 'FAIL'}: {name}")
     results.append((name, bool(ok), detail))
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f'  [{detail}]' if detail and not ok else ''), flush=True)
 
@@ -84,6 +146,7 @@ def build_fixture():
 
 # ---------------------------------------------------------------- app lifecycle
 def restart_app():
+    mark('app (re)start')
     subprocess.run(['powershell', '-NoProfile', '-Command',
                     "$p=Get-Process Winhance -ErrorAction SilentlyContinue; if($p){[void]$p.CloseMainWindow(); [void]$p.WaitForExit(15000)}"],
                    capture_output=True)
@@ -141,7 +204,7 @@ def browser():
 
     # copy again -> name conflict: the transfers panel asks; Keep both gives a unique name, never overwrites
     ui('select', Index=0, Value='alpha.txt'); ui('keys', Value='{F5}')
-    wait(lambda: 'invoked' in ui('btnname', Value='Keep both'), 8, 0.4)
+    wait(lambda: 'invoked' in ui('btnname', Value='Keep Both'), 8, 0.4)
     check('copy onto existing name keeps both (no overwrite)', wait(lambda: any(n.startswith('alpha') and n != 'alpha.txt' for n in ls(R))), ','.join(ls(R)))
 
     # move folder F6
@@ -170,7 +233,7 @@ def browser():
         if 'Delete' in items:
             break
         ui('keys', Value='{ESC}')
-    needed = ['Open', 'Cut', 'Copy', 'Paste', 'Rename', 'Delete', 'Copy to left pane', 'Move to left pane', 'New folder', 'Refresh', 'Open in Explorer', 'Properties']
+    needed = ['Open', 'Cut', 'Copy', 'Paste', 'Rename', 'Delete', 'Copy to Left Pane', 'Move to Left Pane', 'New Folder', 'Refresh', 'Open in Explorer', 'Properties']
     check('context menu has all items', all(n in items for n in needed), items.replace('\n', ','))
     shot('context-menu')
     ui('menu', Value='Delete'); time.sleep(1)
@@ -277,6 +340,7 @@ def organizer():
 
 def space_recovery():
     ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+    ui('radio', Name='Analyze drive'); time.sleep(0.8)  # 2.0: the tab opens on the Drive Atlas
     ui('btnname', Value='Analyze')
     ok = wait(lambda: 'Found' in ui('texts', Value='Found|No recovery'), timeout=150, step=3)
     t = ui('texts', Value='Recoverable|Found')
@@ -305,6 +369,10 @@ def log_check(log_before_lines):
 if __name__ == '__main__':
     t0 = time.time()
     build_fixture()
+    # The first-run welcome covers the File Manager; sweeps start past it (guide_a8 tests it on purpose).
+    os.makedirs(os.path.dirname(WELCOME), exist_ok=True)
+    if not os.path.exists(WELCOME):
+        open(WELCOME, 'w').close()
     restart_app()
     log = current_log()
     base = sum(1 for _ in open(log, encoding='utf-8', errors='ignore')) if log else 0
@@ -323,17 +391,44 @@ if __name__ == '__main__':
         sections += e2e_v18.install(sys.modules[__name__])
         import e2e_v19
         sections += e2e_v19.install(sys.modules[__name__])
+        import e2e_v20
+        sections += e2e_v20.install(sys.modules[__name__])
+        import e2e_memory
+        sections += e2e_memory.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
-            'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19')}.get(SWEEP)
+            'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
+            'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
+            'atlas': ('atlas_v20',),
+            'selfcheck': ('selfcheck_v20',),
+            'background': ('background_v20',),
+            'errors': ('errors_v20',),
+            'help': ('help_v20',),
+            'guide': ('guide_a8',),
+            'colours': ('colours_v20',),
+            'c78': ('c78_v20',),
+            'c6': ('c6_v20',),
+            'c12': ('notices_c12',),
+            'c13': ('lists_c13',),
+            'c5': ('states_c5',),
+            'c3': ('names_c3',),
+            'c2': ('keys_c2',),
+            'c4': ('layout_c4',),
+            'c1': ('look_c1',),
+            'c10': ('theme_c10',),
+            'h3': ('space_h3',),
+            'stock': ('stock_pictures',),
+            'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         sections = [s for s in sections if s.__name__ in only]
     for section in sections:
+        mark(f'section {section.__name__}')
         try:
             section()
         except Exception as ex:  # keep sweeping; record the crash as a failure
             check(f'{section.__name__} section ran to completion', False, repr(ex))
     log_check(base)
+    freeze_report()
     passed = sum(1 for _, ok, _ in results if ok)
     print(f'\n== {SWEEP}: {passed}/{len(results)} passed in {time.time() - t0:.0f}s; screenshots in {SHOTS}')
     with open(os.path.join(SHOTS, 'results.txt'), 'w', encoding='utf-8') as fh:

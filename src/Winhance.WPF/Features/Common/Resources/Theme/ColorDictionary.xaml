@@ -76,6 +76,12 @@
     <Color x:Key="LightScrollBarThumbPressedColor">#222222</Color>
 
     <!-- Dynamic Theme Brushes -->
+    <!-- 2.0: defaults for keys the File Manager uses (ThemeManager replaces them for the chosen theme). -->
+    <SolidColorBrush x:Key="AccentBrush" Color="{DynamicResource DarkAccentColor}"/>
+    <SolidColorBrush x:Key="CardBackground" Color="#252628"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="#3E4044"/>
+    <SolidColorBrush x:Key="AccentColorLight" Color="#33FFDE00"/>
+    <SolidColorBrush x:Key="PrimaryHueLightBrush" Color="#2EFFDE00"/>
     <!-- Text Colors -->
     <SolidColorBrush x:Key="PrimaryTextColor"
             Color="{DynamicResource DarkPrimaryTextColor}"/>

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -106,10 +106,20 @@ namespace Winhance.WPF.Features.Common.ViewModels
         public MoreMenuViewModel MoreMenuViewModel { get; }
         public Winhance.WPF.Features.AdvancedTools.ViewModels.AdvancedToolsMenuViewModel AdvancedToolsMenuViewModel { get; }
         public AgentStatusBarViewModel AgentStatusBarViewModel { get; }
+        /// <summary>Gets the background work strip (plan C11); null in tests that build this without it.</summary>
+        public BackgroundStatusViewModel? BackgroundStatus { get; }
+
+        /// <summary>Gets the notice for finished work (plan C12).</summary>
+        public NoticeBarViewModel? Notices { get; }
+        /// <summary>Gets the error notice (plan B11); null in tests that build this without it.</summary>
+        public ErrorNoticeViewModel? ErrorNotice { get; }
         public ICommand SaveUnifiedConfigCommand { get; }
         public ICommand ImportUnifiedConfigCommand { get; }
         public ICommand OpenDonateCommand { get; }
         public ICommand OpenBugReportCommand { get; }
+
+        /// <summary>Opens the illustrated guide at the page shown now (offline, from the Guide folder beside the app).</summary>
+        public ICommand OpenGuideCommand { get; }
         public ICommand MoreCommand { get; }
         public ICommand AdvancedToolsCommand { get; }
         public ICommand ToggleWindowsVersionFilterCommand { get; }
@@ -131,7 +141,10 @@ namespace Winhance.WPF.Features.Common.ViewModels
             ILocalizationService localizationService,
             MoreMenuViewModel moreMenuViewModel,
             Winhance.WPF.Features.AdvancedTools.ViewModels.AdvancedToolsMenuViewModel advancedToolsMenuViewModel,
-            AgentStatusBarViewModel agentStatusBarViewModel
+            AgentStatusBarViewModel agentStatusBarViewModel,
+            BackgroundStatusViewModel? backgroundStatus = null,
+            ErrorNoticeViewModel? errorNotice = null,
+            NoticeBarViewModel? notices = null
         )
         {
             _navigationService = navigationService;
@@ -148,11 +161,15 @@ namespace Winhance.WPF.Features.Common.ViewModels
             MoreMenuViewModel = moreMenuViewModel;
             AdvancedToolsMenuViewModel = advancedToolsMenuViewModel;
             AgentStatusBarViewModel = agentStatusBarViewModel;
+            BackgroundStatus = backgroundStatus;
+            ErrorNotice = errorNotice;
+            Notices = notices;
 
             SaveUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ExportConfigurationAsync());
             ImportUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ImportConfigurationAsync());
             OpenDonateCommand = new RelayCommand(OpenDonate);
             OpenBugReportCommand = new RelayCommand(OpenBugReport);
+            OpenGuideCommand = new RelayCommand(OpenGuide);
             MoreCommand = new RelayCommand(HandleMoreButtonClick);
             AdvancedToolsCommand = new RelayCommand(HandleAdvancedToolsButtonClick);
             ToggleWindowsVersionFilterCommand = new AsyncRelayCommand(ToggleWindowsVersionFilterAsync);
@@ -261,6 +278,18 @@ namespace Winhance.WPF.Features.Common.ViewModels
                     Message = $"Error opening donation page: {ex.Message}",
                     Level = LogLevel.Error,
                     Exception = ex,
+                });
+            }
+        }
+
+        private void OpenGuide()
+        {
+            if (Winhance.WPF.Features.Common.Utilities.UserGuide.Open(CurrentViewName) is { } error)
+            {
+                _eventBus.Publish(new LogEvent
+                {
+                    Message = $"Error opening the guide: {error}",
+                    Level = LogLevel.Error,
                 });
             }
         }

@@ -20,7 +20,7 @@ def install(e2e):
         ui('clicktext', Value='File Browser'); time.sleep(1)
         set_panes(L, R)
 
-        wanted = ['Copy path', 'Copy as quoted path', 'Open terminal here', 'Open in VS Code']
+        wanted = ['Copy Path', 'Copy as Quoted Path', 'Open Terminal Here', 'Open in VS Code']
         ui('select', Index=0, Value='sub'); ui('keys', Value='+{F10}')
         opened = wait(lambda: all(w in ui('menuitems') for w in wanted), 6, 0.4)
         items = ui('menuitems')

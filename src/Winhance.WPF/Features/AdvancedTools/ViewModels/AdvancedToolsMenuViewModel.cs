@@ -37,6 +37,21 @@ namespace Winhance.WPF.Features.AdvancedTools.ViewModels
         }
 
         [RelayCommand]
+        private void NavigateToMemoryCleaner()
+        {
+            try
+            {
+                _logService.LogInformation("Navigating to Memory Cleaner");
+                CloseFlyout();
+                _navigationService.NavigateTo("MemoryCleaner");
+            }
+            catch (Exception ex)
+            {
+                _logService.LogError($"Error navigating to Memory Cleaner: {ex.Message}", ex);
+            }
+        }
+
+        [RelayCommand]
         private void NavigateToWimUtil()
         {
             try

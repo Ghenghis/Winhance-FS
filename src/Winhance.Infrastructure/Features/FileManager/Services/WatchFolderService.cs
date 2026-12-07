@@ -10,6 +10,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -346,7 +347,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 WriteIndented = true
             });
 
-            await File.WriteAllTextAsync(_configPath, json);
+            await SettingsFile.SaveAsync(_configPath, json);
         }
 
         /// <inheritdoc />
@@ -357,8 +358,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
             try
             {
-                var json = await File.ReadAllTextAsync(_configPath);
-                var folders = JsonSerializer.Deserialize<List<WatchFolder>>(json);
+                var folders = SettingsFile.Load(_configPath, j => JsonSerializer.Deserialize<List<WatchFolder>>(j), null);
 
                 if (folders != null)
                 {

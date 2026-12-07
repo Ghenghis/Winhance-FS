@@ -77,6 +77,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             // and pass the options' filters.
             var sizeGroups = new List<List<FileInfo>>();
             long files = 0;
+            _onlineOnly = 0;
             foreach (var group in report.Groups)
             {
                 ct.ThrowIfCancellationRequested();
@@ -90,8 +91,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 {
                     try
                     {
-                        var file = new FileInfo(path);
-                        if (InRoots(file.FullName) && file.Exists && file.Length == group.Size && Accepts(file, options))
+                        var file = new FileInfo(ExactPath.For(path));
+                        if (file.Exists && ExactPath.IsOnlineOnly(file.Attributes))
+                        {
+                            _onlineOnly++;
+                        }
+                        else if (InRoots(ExactPath.Normal(file.FullName)) && file.Exists && file.Length == group.Size && Accepts(file, options))
                         {
                             current.Add(file);
                         }
@@ -137,6 +142,8 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 result.Notes.Add("Some file sizes are not in the search index (it was built without administrator rights), so those files were not compared.");
             }
 
+            NoteOnlineOnly(result);
+
             await HashSizeGroupsAsync(sizeGroups, options, progress, result, ct);
             sw.Stop();
             result.ScanDuration = sw.Elapsed;
@@ -147,9 +154,25 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         }
 
         /// <summary>The same filters a folder scan applies (hidden, system, links, extensions, excluded paths).</summary>
+        /// <summary>Online-only (cloud) files left out of the current scan: reading them would download them.</summary>
+        private int _onlineOnly;
+
+        private void NoteOnlineOnly(DuplicateScanResult result)
+        {
+            if (_onlineOnly > 0)
+            {
+                result.Notes.Add($"{_onlineOnly:N0} online-only (cloud) file(s) were left out: comparing them would download them first. Make them available offline to include them.");
+            }
+        }
+
         private static bool Accepts(FileInfo file, DuplicateScanOptions options)
         {
             var attributes = file.Attributes;
+            if (ExactPath.IsOnlineOnly(attributes))
+            {
+                return false; // counted by the caller
+            }
+
             if (attributes.HasFlag(FileAttributes.ReparsePoint) ||
                 (!options.IncludeHiddenFiles && attributes.HasFlag(FileAttributes.Hidden)) ||
                 (!options.IncludeSystemFiles && attributes.HasFlag(FileAttributes.System)))
@@ -246,6 +269,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             // Phase 1: Collect all files
             progress?.Report(new DuplicateScanProgress { Phase = "Scanning directories" });
             var allFiles = new List<FileInfo>();
+            _onlineOnly = 0;
             var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // overlapping roots list a file once
 
             foreach (var path in validatedPaths)
@@ -260,6 +284,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
             result.TotalFilesScanned = allFiles.Count;
             result.TotalBytesScanned = allFiles.Sum(f => f.Length);
+            NoteOnlineOnly(result);
 
             // Phase 2: Group by size (quick filter)
             progress?.Report(new DuplicateScanProgress { Phase = "Grouping by size", TotalFiles = allFiles.Count });
@@ -403,16 +428,16 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     ReturnSpecialDirectories = false,
                 };
 
-                foreach (var file in Directory.EnumerateFiles(path, "*", enumeration))
+                // FileInfo from the listing keeps names ending in a dot or a space (new FileInfo(path) would strip them).
+                foreach (var fi in new DirectoryInfo(path).EnumerateFiles("*", enumeration))
                 {
                     try
                     {
-                        if (options.ExcludePaths?.Any(ep => file.StartsWith(ep, StringComparison.OrdinalIgnoreCase)) == true)
+                        if (options.ExcludePaths?.Any(ep => fi.FullName.StartsWith(ep, StringComparison.OrdinalIgnoreCase)) == true)
                         {
                             continue;
                         }
 
-                        var fi = new FileInfo(file);
                         if (ShouldIncludeFile(fi, options) && seenPaths.Add(fi.FullName))
                         {
                             files.Add(fi);
@@ -432,6 +457,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
         private bool ShouldIncludeFile(FileInfo fi, DuplicateScanOptions options)
         {
+            if (ExactPath.IsOnlineOnly(fi.Attributes))
+            {
+                _onlineOnly++;
+                return false;
+            }
+
             if (fi.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
                 return false; // symbolic links point at another file; that file is scanned on its own
@@ -470,10 +501,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         {
             // Use xxHash-style quick hash (read first/last 64KB + size)
             const int sampleSize = 64 * 1024;
-            var fileInfo = new FileInfo(path);
+            var fileInfo = new FileInfo(ExactPath.For(path));
 
             using var md5 = MD5.Create();
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
+            await using var stream = new FileStream(ExactPath.For(path), FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
 
             var buffer = new byte[(sampleSize * 2) + 8];
             var pos = 0;
@@ -501,7 +532,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         private async Task<string> ComputeFullHashAsync(string path, CancellationToken ct)
         {
             using var sha256 = SHA256.Create();
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+            await using var stream = new FileStream(ExactPath.For(path), FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
             var hash = await sha256.ComputeHashAsync(stream, ct);
             return BitConverter.ToString(hash).Replace("-", string.Empty, StringComparison.Ordinal);
         }
@@ -544,7 +575,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         {
             // Hard links are one file with several names: deleting a name frees nothing and is not a duplicate.
             files = files
-                .GroupBy(f => FileIdentity.TryGet(f.FullName) ?? f.FullName, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(f => FileIdentity.TryGet(ExactPath.For(f.FullName)) ?? f.FullName, StringComparer.OrdinalIgnoreCase)
                 .Select(g => g.First())
                 .ToList();
             if (files.Count < 2)
@@ -564,7 +595,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 group.Files.Add(new DuplicateFileEntry
                 {
-                    Path = file.FullName,
+                    Path = ExactPath.Normal(file.FullName),
                     Name = file.Name,
                     Directory = file.DirectoryName ?? string.Empty,
                     ModifiedTime = file.LastWriteTime,
@@ -593,8 +624,8 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             var buffer1 = new byte[bufferSize];
             var buffer2 = new byte[bufferSize];
 
-            await using var stream1 = new FileStream(path1, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, true);
-            await using var stream2 = new FileStream(path2, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, true);
+            await using var stream1 = new FileStream(ExactPath.For(path1), FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, true);
+            await using var stream2 = new FileStream(ExactPath.For(path2), FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize, true);
 
             while (true)
             {
@@ -894,6 +925,14 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                         {
                             result.SkippedCount++;
                             result.Errors.Add($"Skipped {file.Path}: its content no longer matches the copy being kept.");
+                            continue;
+                        }
+
+                        if (useRecycleBin && !RecycleBinInfo.Available(file.Path))
+                        {
+                            // The shell would delete it for good there, without asking.
+                            result.SkippedCount++;
+                            result.Errors.Add($"Skipped {file.Path}: {RecycleBinInfo.NoRecycleBinMessage}.");
                             continue;
                         }
 

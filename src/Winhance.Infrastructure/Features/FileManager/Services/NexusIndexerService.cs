@@ -66,6 +66,25 @@ public sealed class NexusIndexerService : INexusIndexerService
     /// </summary>
     public bool StartLiveUpdatesAutomatically { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether this process repairs the saved index (2.0, plan B8): removes
+    /// half-written files left by saves that never finished, and when the file is damaged, moves it aside and
+    /// builds the same folders again in the background. The app turns this on; the MCP server only reads.
+    /// </summary>
+    public bool RepairDamagedIndex { get; set; }
+
+    /// <summary>Gets or sets where the repair build is shown and paused (plan C11); null shows nothing.</summary>
+    public IBackgroundWork? Work { get; set; }
+
+    /// <inheritdoc />
+    public string? RepairNote { get; private set; }
+
+    /// <summary>Gets the background rebuild started by a repair, if any (tests wait on it).</summary>
+    internal Task? RepairBuild { get; private set; }
+
+    private readonly object _loadGate = new();
+    private Task<NexusIndexInfo?>? _loading;
+
     /// <inheritdoc />
     public event EventHandler? LiveStatusChanged;
 
@@ -103,7 +122,9 @@ public sealed class NexusIndexerService : INexusIndexerService
     {
         try
         {
-            var signature = Signature(GetLiveStatus());
+            var status = GetLiveStatus();
+            RebuildIfFallenBehind(status);
+            var signature = Signature(status);
             if (signature != _lastLiveSignature)
             {
                 _lastLiveSignature = signature;
@@ -114,6 +135,64 @@ public sealed class NexusIndexerService : INexusIndexerService
         {
             _liveWatch?.Dispose();
         }
+    }
+
+    private DateTime _lastCatchUp = DateTime.MinValue;
+
+    /// <summary>Gets the background rebuild started because live updates fell behind, if any (tests wait on it).</summary>
+    internal Task? CatchUpBuild { get; private set; }
+
+    /// <summary>The shortest time between two rebuilds started because live updates fell behind.</summary>
+    internal static TimeSpan CatchUpGap { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// The folders to build again because a drive's change journal moved on (Windows discarded the changes since
+    /// the index was last read, for example after the app was closed for a long time): all of the index's roots,
+    /// so the new index covers the same folders. Empty when no drive needs it.
+    /// </summary>
+    internal static IReadOnlyList<string> RootsToCatchUp(NexusLiveStatus status, NexusIndexInfo? current) =>
+        current != null && status.Running && status.Roots.Any(r => r.NeedsRebuild)
+            ? current.Roots.Select(r => r.Path).Where(p => p.Length > 0).ToList()
+            : Array.Empty<string>();
+
+    /// <summary>
+    /// When live updates fell behind, builds the index again quietly in the background (shown in the status strip)
+    /// instead of waiting for Build Index (2.0). Only the app does this, at most once per <see cref="CatchUpGap"/>.
+    /// </summary>
+    private void RebuildIfFallenBehind(NexusLiveStatus status)
+    {
+        if (!RepairDamagedIndex || _isBuilding || CatchUpBuild is { IsCompleted: false }
+            || DateTime.UtcNow - _lastCatchUp < CatchUpGap)
+        {
+            return;
+        }
+
+        var roots = RootsToCatchUp(status, _current);
+        if (roots.Count == 0)
+        {
+            return;
+        }
+
+        _lastCatchUp = DateTime.UtcNow;
+        var why = status.Roots.First(r => r.NeedsRebuild);
+        _log?.Log(LogLevel.Info, $"Live search index updates fell behind on {why.Path} ({why.Reason}); building {string.Join(", ", roots)} again in the background.");
+        CatchUpBuild = Task.Run(async () =>
+        {
+            try
+            {
+                if (Work != null)
+                {
+                    // Not before the window shows (up to 2 minutes); the MCP server has no Work.
+                    await Task.WhenAny(Work.AppShown, Task.Delay(TimeSpan.FromMinutes(2))).ConfigureAwait(false);
+                }
+                var info = await RebuildAsync(roots, "Updating the search index (changes were missed while it was not watching)").ConfigureAwait(false);
+                _log?.Log(LogLevel.Info, $"Search index caught up: {info.Entries:N0} items; live updates are on again.");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or IOException or ArgumentException)
+            {
+                _log?.Log(LogLevel.Warning, $"Search index could not be built again after live updates fell behind: {ex.Message}");
+            }
+        });
     }
 
     /// <inheritdoc />
@@ -159,7 +238,8 @@ public sealed class NexusIndexerService : INexusIndexerService
                 ? r.EnumerateArray().Select(x => new NexusLiveRoot(
                     x.GetProperty("path").GetString() ?? string.Empty,
                     x.GetProperty("live").GetBoolean(),
-                    x.TryGetProperty("reason", out var why) ? why.GetString() : null)).ToList()
+                    x.TryGetProperty("reason", out var why) ? why.GetString() : null,
+                    x.TryGetProperty("rebuild", out var rb) && rb.ValueKind == JsonValueKind.True)).ToList()
                 : new List<NexusLiveRoot>();
             return new NexusLiveStatus(
                 root.TryGetProperty("running", out var run) && run.GetBoolean(),
@@ -269,7 +349,7 @@ public sealed class NexusIndexerService : INexusIndexerService
             var magic = System.Text.Encoding.ASCII.GetString(header, 0, 8);
             return magic switch
             {
-                "WFSIDX02" when read == 32 => BitConverter.ToUInt64(header, 24).ToString("x16"),
+                "WFSIDX02" or "WFSIDX03" when read == 32 => BitConverter.ToUInt64(header, 24).ToString("x16"), // 03: compact format (plan H6)
                 "WFSIDX01" => ((ulong)BitConverter.ToInt64(header, 8)).ToString("x16"),
                 _ => null,
             };
@@ -291,9 +371,33 @@ public sealed class NexusIndexerService : INexusIndexerService
             ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(custom))
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "search-index.bin");
 
-    public async Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default)
+    public Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default)
     {
-        if (!IsAvailable || !File.Exists(IndexFilePath))
+        // One load at a time: callers that ask while a load runs (the start-up check, the Search tab) share it.
+        lock (_loadGate)
+        {
+            if (_loading is { IsCompleted: false } running)
+            {
+                return running.WaitAsync(cancellationToken);
+            }
+
+            return _loading = LoadOnceAsync(cancellationToken);
+        }
+    }
+
+    private async Task<NexusIndexInfo?> LoadOnceAsync(CancellationToken cancellationToken)
+    {
+        if (!IsAvailable)
+        {
+            return null;
+        }
+
+        if (RepairDamagedIndex)
+        {
+            CleanHalfWrittenFiles();
+        }
+
+        if (!File.Exists(IndexFilePath))
         {
             return null;
         }
@@ -302,12 +406,104 @@ public sealed class NexusIndexerService : INexusIndexerService
         using var doc = JsonDocument.Parse(reply);
         if (!Ok(doc, out var error))
         {
+            var damaged = doc.RootElement.TryGetProperty("damaged", out var d) && d.ValueKind == JsonValueKind.True;
             _log?.Log(LogLevel.Warning, $"Saved search index not loaded: {error}");
+            if (damaged && RepairDamagedIndex)
+            {
+                Repair(error);
+            }
+
             return null;
         }
 
         SetCurrent(ParseInfo(doc.RootElement), BuildIdOf(doc.RootElement));
         return _current;
+    }
+
+    /// <summary>Removes half-written index files left by saves that never finished (a crash, a forced close).</summary>
+    private void CleanHalfWrittenFiles()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(Call(Native.nexus_index_clean_temps(IndexFilePath)));
+            var removed = doc.RootElement.TryGetProperty("tempsRemoved", out var n) ? n.GetInt32() : 0;
+            if (removed > 0)
+            {
+                var bytes = doc.RootElement.GetProperty("tempBytesRemoved").GetInt64();
+                _log?.Log(LogLevel.Info, $"Search index self-check: removed {removed} half-written file(s), {bytes:N0} bytes, left by a save that never finished.");
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            _log?.Log(LogLevel.Warning, $"Search index self-check could not clean up: {ex.Message}");
+        }
+    }
+
+    /// <summary>Moves the damaged index aside and builds the same folders again, quietly in the background.</summary>
+    private void Repair(string error)
+    {
+        using var doc = JsonDocument.Parse(Call(Native.nexus_index_set_aside(IndexFilePath)));
+        if (!Ok(doc, out var asideError))
+        {
+            RepairNote = $"The saved search index is damaged ({error}) and could not be moved aside: {asideError}";
+            _log?.Log(LogLevel.Warning, RepairNote);
+            return;
+        }
+
+        var roots = doc.RootElement.TryGetProperty("roots", out var r)
+            ? r.EnumerateArray().Select(x => x.GetString()).OfType<string>().Where(x => x.Length > 0).ToList()
+            : new List<string>();
+        var movedTo = doc.RootElement.TryGetProperty("movedTo", out var m) ? m.GetString() : null;
+        if (roots.Count == 0)
+        {
+            RepairNote = "The saved search index was damaged and has been set aside. Choose drives and build the index again.";
+            _log?.Log(LogLevel.Warning, $"Search index self-check: {error}; moved to {movedTo}; its folders could not be read.");
+            return;
+        }
+
+        RepairNote = $"The saved search index was damaged; it is being built again in the background ({string.Join(", ", roots)}).";
+        _log?.Log(LogLevel.Warning, $"Search index self-check: {error}; moved to {movedTo}; building {string.Join(", ", roots)} again.");
+        RepairBuild = Task.Run(async () =>
+        {
+            try
+            {
+                var info = await RebuildAsync(roots, "Rebuilding the search index (the saved one was damaged)").ConfigureAwait(false);
+                RepairNote = null;
+                _log?.Log(LogLevel.Info, $"Search index self-check: rebuilt {info.Entries:N0} items after the damaged file.");
+                IndexChanged?.Invoke(this, EventArgs.Empty);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or IOException or ArgumentException)
+            {
+                RepairNote = $"The saved search index was damaged and could not be built again: {ex.Message}";
+                _log?.Log(LogLevel.Warning, RepairNote);
+            }
+        });
+    }
+
+    /// <summary>The repair build, shown in the status strip. Pause stops it; it starts over after Resume (the
+    /// damaged file was set aside, so nothing else would build it).</summary>
+    private async Task<NexusIndexInfo> RebuildAsync(IReadOnlyList<string> roots, string title)
+    {
+        while (true)
+        {
+            using var job = Work?.Begin(title);
+            var progress = job == null ? null : new InlineProgress(n => job.Report(null, $"{n:N0} items so far"));
+            try
+            {
+                return await BuildIndexAsync(roots, progress, job?.Paused ?? CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (job?.Paused.IsCancellationRequested == true)
+            {
+                job?.Dispose();
+                await Work!.WaitWhilePausedAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Reports on the calling thread.</summary>
+    private sealed class InlineProgress(Action<long> report) : IProgress<long>
+    {
+        public void Report(long value) => report(value);
     }
 
     public async Task<NexusIndexInfo> BuildIndexAsync(IReadOnlyList<string> roots, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
@@ -434,6 +630,102 @@ public sealed class NexusIndexerService : INexusIndexerService
     }
 
     /// <inheritdoc />
+    public async Task<NexusKindReport> GetKindsAsync(string? folder = null, int maxTypes = 200, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        var request = JsonSerializer.Serialize(new { path = folder, maxTypes });
+        var reply = await Task.Run(() => Call(Native.nexus_index_kinds(request)), cancellationToken).ConfigureAwait(false);
+        return ParseKinds(reply);
+    }
+
+    /// <inheritdoc />
+    public async Task<NexusKindReport> GetChildKindsAsync(string? folder, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        var request = JsonSerializer.Serialize(new { path = folder, maxTypes = 1, children = true });
+        var reply = await Task.Run(() => Call(Native.nexus_index_kinds(request)), cancellationToken).ConfigureAwait(false);
+        return ParseKinds(reply);
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, string> GetKindTable()
+    {
+        if (!IsAvailable)
+        {
+            return new Dictionary<string, string>();
+        }
+
+        try
+        {
+            return ParseKindTable(Call(Native.nexus_kind_table()));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or EntryPointNotFoundException or JsonException)
+        {
+            return new Dictionary<string, string>();
+        }
+    }
+
+    /// <summary>Reads a <c>nexus_kind_table</c> reply.</summary>
+    internal static IReadOnlyDictionary<string, string> ParseKindTable(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        var table = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (Ok(doc, out _) && doc.RootElement.TryGetProperty("extensions", out var exts) && exts.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var e in exts.EnumerateObject())
+            {
+                if (e.Value.ValueKind == JsonValueKind.String)
+                {
+                    table[e.Name] = e.Value.GetString() ?? "other";
+                }
+            }
+        }
+
+        return table;
+    }
+
+    /// <summary>Reads a <c>nexus_index_kinds</c> reply; throws <see cref="InvalidOperationException"/> with the engine's error.</summary>
+    internal static NexusKindReport ParseKinds(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        static long Num(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+        static string Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
+        static DateTime? Time(long unix) => unix is > 0 and < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime : null;
+        static IEnumerable<JsonElement> Items(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : Enumerable.Empty<JsonElement>();
+
+        var root = doc.RootElement;
+        var scopes = Items(root, "scopes").Select(s => new NexusKindScope(
+            Text(s, "path"),
+            Num(s, "size"),
+            Num(s, "files"),
+            Items(s, "kinds").Select(k => new NexusKindTotal(Text(k, "kind"), Num(k, "size"), Num(k, "files"))).ToList(),
+            Items(s, "types").Select(t => new NexusTypeTotal(Text(t, "ext"), Text(t, "kind"), Num(t, "size"), Num(t, "files"), Num(t, "largest"), Text(t, "largestPath"), Time(Num(t, "newest")))).ToList(),
+            Num(s, "typeCount"))
+        {
+            Facts = s.TryGetProperty("facts", out var f) && f.ValueKind == JsonValueKind.Object
+                ? new NexusScopeFacts(Items(f, "ages").Select(a => a.TryGetInt64(out var n) ? n : 0).ToList(), Num(f, "copies"), Num(f, "cleanable"))
+                : null,
+        }).ToList();
+        return new NexusKindReport(scopes, !root.TryGetProperty("complete", out var c) || c.ValueKind != JsonValueKind.False, Num(root, "ms"));
+    }
+
+    /// <inheritdoc />
     public async Task<NexusSizeGroupReport> GetSizeGroupsAsync(IReadOnlyList<string>? folders, long minSize, int limit = 500, int maxPaths = 200, CancellationToken cancellationToken = default)
     {
         EnsureAvailable();
@@ -463,6 +755,56 @@ public sealed class NexusIndexerService : INexusIndexerService
             root.GetProperty("complete").GetBoolean(),
             root.GetProperty("ms").GetInt64(),
             root.TryGetProperty("missing", out var m) ? m.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList() : new List<string>());
+    }
+
+    /// <inheritdoc />
+    public async Task<NexusActivityReport> GetActivityAsync(NexusActivityQuery query, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        if (!IsAvailable)
+        {
+            return NexusActivityReport.Empty;
+        }
+
+        var request = JsonSerializer.Serialize(new
+        {
+            since = query.Since is { } since ? new DateTimeOffset(since.ToUniversalTime()).ToUnixTimeSeconds() : 0,
+            kinds = (query.Kinds ?? Array.Empty<NexusActivityKind>()).Select(k => JsonNamingPolicy.CamelCase.ConvertName(k.ToString())).ToArray(),
+            text = query.Text ?? string.Empty,
+            under = query.Under ?? string.Empty,
+            myFilesOnly = query.MyFilesOnly,
+            includeFolders = query.IncludeFolders,
+            limit = Math.Clamp(query.Limit, 1, 10_000),
+            indexFile = IndexFilePath,
+        });
+        // Cancelling before the read starts skips it; cancelling during the read releases the caller while the worker
+        // finishes and frees the native reply.
+        var reply = await Task.Run(() => Call(Native.nexus_activity(request)), cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return ParseActivity(reply);
+    }
+
+    internal static NexusActivityReport ParseActivity(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var root = doc.RootElement;
+        var events = root.GetProperty("events").EnumerateArray().Select(e => new NexusActivity(
+            DateTimeOffset.FromUnixTimeSeconds(e.GetProperty("time").GetInt64()).LocalDateTime,
+            Enum.TryParse<NexusActivityKind>(e.GetProperty("kind").GetString(), true, out var kind) ? kind : NexusActivityKind.Modified,
+            e.GetProperty("path").GetString() ?? string.Empty,
+            e.TryGetProperty("oldPath", out var old) ? old.GetString() : null,
+            e.GetProperty("isDir").GetBoolean(),
+            e.GetProperty("size").GetInt64())).ToList();
+        var oldest = root.GetProperty("oldest").GetInt64();
+        return new NexusActivityReport(
+            events,
+            root.GetProperty("total").GetInt32(),
+            oldest > 0 ? DateTimeOffset.FromUnixTimeSeconds(oldest).LocalDateTime : null,
+            root.TryGetProperty("live", out var live) && live.GetBoolean());
     }
 
     private void EnsureAvailable()
@@ -554,10 +896,22 @@ public sealed class NexusIndexerService : INexusIndexerService
         public static extern IntPtr nexus_index_load([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_set_aside([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_clean_temps([MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_search([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_folders([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_kinds([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_kind_table();
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_size_groups([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
@@ -570,6 +924,9 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_live_status();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_activity([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);

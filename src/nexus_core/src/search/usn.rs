@@ -43,6 +43,8 @@ pub struct UsnChange {
     pub reason: u32,
     pub attrs: u32,
     pub name: String,
+    /// When the change was recorded (unix seconds).
+    pub time: i64,
 }
 
 /// Changes read, and where to continue next time.
@@ -70,6 +72,7 @@ pub fn parse_records(bytes: &[u8]) -> (i64, Vec<UsnChange>) {
         if major == 2 {
             let frn = u64::from_le_bytes(rec[8..16].try_into().unwrap()) & FRN_MASK;
             let parent = u64::from_le_bytes(rec[16..24].try_into().unwrap()) & FRN_MASK;
+            let filetime = i64::from_le_bytes(rec[32..40].try_into().unwrap());
             let reason = u32::from_le_bytes(rec[40..44].try_into().unwrap());
             let attrs = u32::from_le_bytes(rec[52..56].try_into().unwrap());
             let name_len = u16::from_le_bytes(rec[56..58].try_into().unwrap()) as usize;
@@ -87,6 +90,7 @@ pub fn parse_records(bytes: &[u8]) -> (i64, Vec<UsnChange>) {
                     reason,
                     attrs,
                     name: String::from_utf16_lossy(&units),
+                    time: filetime / 10_000_000 - 11_644_473_600,
                 });
             }
         }
@@ -345,6 +349,9 @@ mod tests {
         r[4..6].copy_from_slice(&2u16.to_le_bytes());
         r[8..16].copy_from_slice(&(frn | (7u64 << 48)).to_le_bytes()); // with a sequence number
         r[16..24].copy_from_slice(&(parent | (3u64 << 48)).to_le_bytes());
+        // 2023-11-14 22:13:20 UTC as a FILETIME (100 ns since 1601).
+        let filetime: i64 = (1_700_000_000 + 11_644_473_600) * 10_000_000;
+        r[32..40].copy_from_slice(&filetime.to_le_bytes());
         r[40..44].copy_from_slice(&reason.to_le_bytes());
         r[52..56].copy_from_slice(&attrs.to_le_bytes());
         r[56..58].copy_from_slice(&((units.len() * 2) as u16).to_le_bytes());
@@ -372,6 +379,10 @@ mod tests {
         assert_eq!(changes[0].frn, 40);
         assert_eq!(changes[0].parent, 5);
         assert_eq!(changes[0].name, "notes.txt");
+        assert_eq!(
+            changes[0].time, 1_700_000_000,
+            "the record's time, in Unix seconds"
+        );
         assert_eq!(changes[1].reason, REASON_RENAME_NEW_NAME | REASON_CLOSE);
         assert_eq!(changes[1].attrs, 0x10);
         assert_eq!(parse_records(&bytes[..8]).1.len(), 0);

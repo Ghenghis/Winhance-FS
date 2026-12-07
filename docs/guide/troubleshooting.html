@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Troubleshooting · Winhance-FS 2.0</title>
+<meta name="description" content="Every known Winhance-FS 2.0 error message with its cause and fix: SmartScreen, missing engine, damaged index, OCR languages, Administrator rights, live updates, deleted-file recovery.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html" aria-current="page">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Windows tools from Winhance</p><ul><li><a href="software-apps.html"><span class="dot" style="background:#0ea5e9"></span>Software &amp; Apps</a></li><li><a href="optimize.html"><span class="dot" style="background:#22c55e"></span>Optimize</a></li><li><a href="customize.html"><span class="dot" style="background:#a855f7"></span>Customize</a></li><li><a href="settings.html"><span class="dot" style="background:#64748b"></span>Settings</a></li><li><a href="advanced-tools.html"><span class="dot" style="background:#f97316"></span>WIM Util and answer files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html" aria-current="page"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">Reference</p>
+  <h1><span class="grad-text">Troubleshooting</span></h1>
+  <p class="lede">Each section starts with the message you see, then the cause and the fix. Messages are quoted the way the app, the engine or the MCP server writes them.</p>
+</header>
+
+<ul class="toc">
+  <li><a href="#smartscreen">SmartScreen warning</a></li>
+  <li><a href="#engine">Engine missing</a></li>
+  <li><a href="#index">Search index damaged</a></li>
+  <li><a href="#content">Content index damaged</a></li>
+  <li><a href="#ocr">No OCR language</a></li>
+  <li><a href="#admin">Administrator rights</a></li>
+  <li><a href="#live">Live updates off</a></li>
+  <li><a href="#deleted">Cannot recover a file</a></li>
+  <li><a href="#errors">Error notice</a></li>
+  <li><a href="#stuck">Still stuck</a></li>
+</ul>
+
+<h2 id="smartscreen">Windows warns before running the download</h2>
+<p><strong>What you see:</strong> "Windows protected your PC", with the publisher shown as unknown, when you start the installer or <code>Winhance.exe</code> for the first time. Your browser may also warn about the download.</p>
+<p><strong>Why:</strong> Winhance-FS releases are not code-signed; this is a project decision recorded in the release plan. SmartScreen warns about any unsigned program that few people have run yet. The warning does not mean something was found in the file.</p>
+<ol class="steps">
+  <li><strong>Download from the release page only</strong>Get the file and the <code>.sha256</code> file next to it from <a href="https://github.com/Ghenghis/Winhance-FS/releases">GitHub Releases</a>.</li>
+  <li><strong>Compute the hash of your download</strong><pre><code>(Get-FileHash .\Winhance-x64-Portable-vX.Y.Z.zip -Algorithm SHA256).Hash</code></pre></li>
+  <li><strong>Compare</strong>Every character must match the hash in the <code>.sha256</code> file; letter case does not matter.</li>
+  <li><strong>Run it</strong>If they match, choose <strong>More info</strong>, then <strong>Run anyway</strong>. If they do not match, delete the file and download again.</li>
+</ol>
+<div class="callout warn"><p class="title">What a hash proves</p><p>It proves the file is the one on the release page. It does not replace a signature: it cannot prove who made the release.</p></div>
+
+<h2 id="engine">The search engine is missing or does not match</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Message</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td><code>The search engine (nexus_core.dll) is missing or does not match this version of Winhance-FS.</code></td><td>Search tab</td></tr>
+<tr><td><code>The search engine (nexus_core.dll) is missing</code></td><td>Inside files, Deleted Files</td></tr>
+<tr><td><code>The search engine (nexus_core.dll) is out of date</code></td><td>Inside files, Deleted Files</td></tr>
+<tr><td><code>The search engine (nexus_core.dll) is not available.</code> or <code>... could not be loaded.</code></td><td>MCP server</td></tr>
+</tbody></table></div>
+<p><strong>Why:</strong> <code>nexus_core.dll</code> must sit next to <code>Winhance.exe</code> and must be the build that shipped with it. The message appears when the file is not there, comes from another version, or was built for another processor type.</p>
+<ul>
+  <li>Unzip the whole archive into an empty folder. Do not copy <code>Winhance.exe</code> alone, and do not unzip over an older version.</li>
+  <li>Use the download that matches your PC: x64 for most PCs, ARM64 for ARM PCs.</li>
+  <li>If security software removed the DLL, restore it or unzip again.</li>
+  <li>The MCP server has the engine inside its one exe: if it reports the engine as unavailable, download it again.</li>
+</ul>
+<p>From source, build the engine first, then the app. The build prints <code>Note: nexus_core.dll not found; search will report the engine as missing</code> when the DLL was not there to copy.</p>
+<pre><code>cargo build --release --manifest-path src/Cargo.toml
+dotnet build Winhance.sln</code></pre>
+<p>The rest of the app keeps working without the engine. Search, quick search, Inside files, Activity, Drive Atlas, the space map, index-based duplicates and Deleted Files need it.</p>
+
+<h2 id="index">The search index is damaged or cannot be read</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Message</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>The saved index could not be read. Click Build Index to make a new one.</code></td><td>The Search tab could not load <code>search-index.bin</code></td></tr>
+<tr><td><code>Index file is damaged</code></td><td>The file's contents are not consistent</td></tr>
+<tr><td><code>Not a Winhance-FS search index (or an older format)</code></td><td>The file is not a search index</td></tr>
+<tr><td><code>No search index yet. Build one first.</code></td><td>There is no index file</td></tr>
+<tr><td><code>The index could not be saved (retried later): ...</code></td><td>The disk is full or the folder cannot be written; the index in memory keeps working and saving is tried again</td></tr>
+</tbody></table></div>
+<div class="callout tip"><p class="title">Usually fixed for you</p><p>Shortly after start the app checks both saved indexes (each saved file ends with a checksum), removes half-written files from an interrupted save, and rebuilds a damaged index in the background from the drives and folders it named, with no window or question. The background work strip shows it. <code>WINHANCE_INDEX_GUARD=0</code> turns the check off.</p></div>
+<p><strong>Fix by hand:</strong> open <strong>File Manager → Search</strong>, tick the drives and click <strong>Build Index</strong>. If that does not help, close Winhance-FS and any assistant that runs the MCP server, delete <code>%LOCALAPPDATA%\Winhance-FS\search-index.bin</code> and <code>search-index.lock</code>, and build again. Deleting <code>search-index.activity.jsonl</code> as well clears the Activity history.</p>
+
+<h2 id="content">The content index is damaged or from another version</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Message</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>the content index file is damaged; build it again</code></td><td><code>content-index.bin</code> is cut short or not consistent</td></tr>
+<tr><td><code>the content index was made by another version; build it again</code></td><td>Normal after an update that changes the format</td></tr>
+<tr><td><code>There is no index yet: add folders and click Build Index.</code></td><td>No content index has been built</td></tr>
+<tr><td><code>The content index is already being built</code></td><td>A build is running; wait for it or cancel it</td></tr>
+<tr><td><code>Folder not found: &lt;folder&gt;</code></td><td>A folder you added does not exist; remove it from the list</td></tr>
+</tbody></table></div>
+<p><strong>Fix:</strong> open <strong>Search → Inside files</strong> and click <strong>Build Index</strong>. If the message stays, close the app, delete <code>%LOCALAPPDATA%\Winhance-FS\content-index.bin</code>, add your folders again and build.</p>
+
+<h2 id="ocr">Pictures and scans are not found (no OCR language)</h2>
+<p><strong>What you see:</strong> <code>Windows has no OCR language for your languages: pictures are skipped (Settings &gt; Time &amp; language &gt; Language &gt; add a language with OCR).</code> in the Inside files panel.</p>
+<p><strong>Why:</strong> text in pictures and scans is read by the OCR engine that is part of Windows. It works only for languages that have the OCR component installed, and it uses the languages of your Windows profile.</p>
+<ol class="steps">
+  <li><strong>Add an OCR language</strong>Open <strong>Settings → Time &amp; language → Language &amp; region</strong>, add a language that offers optical character recognition, or install the OCR feature of one you have.</li>
+  <li><strong>Check the panel</strong>Back in <strong>Search → Inside files</strong>, the panel lists the languages it found: <code>OCR languages on this PC: ...</code></li>
+  <li><strong>Build again</strong>Click <strong>Build Index</strong>. Files that failed for this reason are read again.</li>
+</ol>
+<p>From an Administrator PowerShell:</p>
+<pre><code>Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR*'
+Add-WindowsCapability -Online -Name 'Language.OCR~~~en-US~0.0.1.0'</code></pre>
+<p>Other reasons a picture or scan has no text: <strong>Read pictures and scans (OCR)</strong> is unticked; the picture is smaller than 48 pixels on a side, smaller than 2 KB or larger than 60 MB; the file is online-only in OneDrive or another cloud folder (never downloaded; make it available offline first); a PDF is larger than 200 MB; or a scanned PDF has more than 30 scanned pages (only the first 30 are read).</p>
+
+<h2 id="admin">A feature says it needs Administrator rights</h2>
+<p><code>Winhance.exe</code> always runs as Administrator: it asks when it starts, and closes if you cancel the prompt. These messages are therefore rare in the app and common in the MCP server, which runs with the rights of the assistant that started it.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Message</th><th>Meaning</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td><code>reading the drive table needs Administrator rights</code>, then a note that folders were scanned instead</td><td>The drive was indexed by walking its folders: slower, and not live</td><td>Build the index in the app. For the MCP server, run the assistant as Administrator or index folders.</td></tr>
+<tr><td><code>reading the drive's change journal needs Administrator rights</code></td><td>Live updates cannot start</td><td>Same as above</td></tr>
+<tr><td><code>live updates need a whole NTFS drive read from its drive table (as Administrator)</code></td><td>The root is a folder, a drive that is not NTFS, or a drive that was walked</td><td>Index the whole drive (tick <code>C:\</code>, not a folder) in the app. Folders are refreshed by building again.</td></tr>
+<tr><td><code>Reading a drive's file table needs Administrator rights and an NTFS drive.</code></td><td>The MCP tool <code>deleted_files</code> could not open the drive</td><td>Use Forensics → Deleted Files in the app, or run the assistant as Administrator</td></tr>
+<tr><td><code>Reading snapshots usually needs Administrator rights.</code></td><td>The MCP tool <code>previous_versions</code> found nothing it could read</td><td>Use Forensics → Previous Versions in the app</td></tr>
+</tbody></table></div>
+
+<h2 id="live">Live updates are off for a drive</h2>
+<p>The Search tab says which drives are live and gives a reason for the others; the Activity tab shows the same reason instead of an empty list.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Reason</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td><code>the index was saved without a change-journal position ...: rebuild it to turn on live updates</code></td><td>Click <strong>Build Index</strong> once</td></tr>
+<tr><td><code>the drive's change journal was not available when it was indexed ...</code></td><td>The drive has no NTFS change journal (Windows keeps one on system drives). Rebuild after the journal exists.</td></tr>
+<tr><td><code>the drive's change journal was recreated: rebuild the index ...</code></td><td>Click <strong>Build Index</strong></td></tr>
+<tr><td>Changes were missed while the app was not watching</td><td>Nothing to do: the index is built again quietly in the background (shown on the background work strip) and live updates turn on again</td></tr>
+<tr><td><code>A newer index was saved by another program; it is used from now on.</code></td><td>Not an error: the MCP server or another copy of the app saved a newer index</td></tr>
+</tbody></table></div>
+
+<h2 id="deleted">Deleted Files: a file cannot be recovered</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Message</th><th>Meaning</th><th>What you can do</th></tr></thead>
+<tbody>
+<tr><td><code>choose a folder on another drive: saving to the same drive could overwrite the file being recovered</code></td><td>Recovery never writes to the drive it reads</td><td>Pick a folder on a different drive, for example a USB stick</td></tr>
+<tr><td><code>that deleted file is no longer in the drive table: its record was reused by a new file</code></td><td>Windows reused the entry after the scan</td><td>Check Previous Versions and your backups</td></tr>
+<tr><td><code>that record of the drive table could not be read (it may be damaged); scan again</code></td><td>The entry failed its checks</td><td>Scan again</td></tr>
+<tr><td><code>the drive was in use: N part(s) of the file were taken by another file during the copy, so the copy is not kept ...</code></td><td>Another program wrote to the freed space while it was copied</td><td>Close other programs and try again</td></tr>
+<tr><td><code>cannot recover this file: every part of it now belongs to other files</code></td><td>Overwritten</td><td>Nothing</td></tr>
+<tr><td><code>cannot recover this file: the file was compressed by NTFS</code> or <code>... encrypted (EFS)</code></td><td>These files cannot be rebuilt from the entry</td><td>Nothing in this version</td></tr>
+<tr><td><code>all of it reads back blank: the drive probably erased it (TRIM) ...</code></td><td>An SSD erased the space after the delete</td><td>Check Previous Versions and your backups</td></tr>
+</tbody></table></div>
+<p>Recover while the drive is idle. On a busy drive, a copy that looks complete can hold some of another file's data. Open the recovered file and check it before you rely on it. More in <a href="forensics.html#deleted">Forensics → Deleted Files</a>.</p>
+
+<h2 id="errors">A red notice under the page</h2>
+<p>When something fails and the app recovers, a red notice appears under the page instead of a dialog: <strong>Something went wrong, and Winhance kept running</strong> (or <strong>N errors, and Winhance kept running</strong>). After a crash, the next start says <strong>Winhance closed unexpectedly last time</strong>.</p>
+<ul>
+  <li><strong>Save report</strong> saves a zip of the app's logs and the errors, with no file contents, to <code>%LOCALAPPDATA%\Winhance\Reports\</code>, and opens Explorer with it selected. Attach it to a bug report.</li>
+  <li><strong>Dismiss</strong> hides the notice.</li>
+</ul>
+<figure class="shot"><a class="zoom" href="../images/error-notice.png"><img src="../images/error-notice.png" alt="The red error notice under a page, saying Something went wrong, and Winhance kept running, with Save report and Dismiss buttons." loading="lazy"></a><figcaption><strong>Error notice</strong> (here caused on purpose by an automated test). The app keeps running; one click saves a report without file contents.</figcaption></figure>
+
+<h2 id="stuck">Still stuck</h2>
+<ul>
+  <li>The app log is in <code>%ProgramData%\Winhance\Logs</code>. Crash reports are in <code>%LOCALAPPDATA%\Winhance\CrashLogs</code>.</li>
+  <li>Logs can contain file and folder paths. Read a log before you share it.</li>
+  <li>Report problems at <a href="https://github.com/Ghenghis/Winhance-FS/issues">GitHub Issues</a>.</li>
+  <li>For the MCP server's setup, see <a href="mcp.html#trouble">MCP server → Troubleshooting</a>.</li>
+</ul>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="privacy.html"><span class="dir">Previous</span>Privacy</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="software-apps.html">Software &amp; Apps</a></li><li><a href="optimize.html">Optimize</a></li><li><a href="customize.html">Customize</a></li><li><a href="settings.html">Settings</a></li><li><a href="advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

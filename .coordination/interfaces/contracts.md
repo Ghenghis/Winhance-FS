@@ -755,3 +755,10 @@ These will be defined in Week 4 for Phase 2 work:
 - All collections should be `ObservableCollection<T>` for UI binding
 - Use `IProgress<T>` for progress reporting
 - Events use standard `EventHandler<T>` pattern
+
+## INexusIndexerService.GetKindsAsync (2026-12-05)
+
+`Task<NexusKindReport> GetKindsAsync(string? folder = null, int maxTypes = 200, CancellationToken ct = default)`:
+kinds and file types of every indexed drive (or one folder) from the index. Records: `NexusKindReport(Scopes,
+Complete, Milliseconds)`, `NexusKindScope(Path, Size, Files, Kinds, Types, TypeCount)`, `NexusKindTotal(Kind, Size,
+Files)`, `NexusTypeTotal(Extension, Kind, Size, Files, Largest, LargestPath, NewestUtc)`.

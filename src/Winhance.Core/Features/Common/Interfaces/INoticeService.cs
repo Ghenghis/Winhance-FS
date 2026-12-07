@@ -1,0 +1,64 @@
+using System;
+using System.Collections.Generic;
+
+namespace Winhance.Core.Features.Common.Interfaces;
+
+/// <summary>The few things worth a notice (plan C12); routine updates never are.</summary>
+public enum NoticeKind
+{
+    /// <summary>The file-name search index finished building.</summary>
+    SearchIndexBuilt,
+
+    /// <summary>The search-inside-files index finished building.</summary>
+    ContentIndexBuilt,
+
+    /// <summary>A clean-up (temp folders, cleanup suggestions) finished.</summary>
+    CleanFinished,
+
+    /// <summary>Deleted files were recovered.</summary>
+    FilesRecovered,
+}
+
+/// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
+public sealed record Notice(NoticeKind Kind, string Title, string Message, TimeSpan Elapsed)
+{
+    /// <summary>A file or folder the notice can open.</summary>
+    public string? OpenPath { get; init; }
+}
+
+/// <summary>
+/// Notices for work that finished while the user may have looked away (plan C12): shown under the page, never as
+/// a pop-up, each kind can be turned off, and the choice is remembered.
+/// </summary>
+public interface INoticeService
+{
+    /// <summary>Raised for each notice of a kind that is turned on (on the thread that posted it).</summary>
+    event EventHandler<Notice>? Posted;
+
+    IReadOnlyList<NoticeKind> Kinds { get; }
+
+    bool IsEnabled(NoticeKind kind);
+
+    void SetEnabled(NoticeKind kind, bool enabled);
+
+    void Post(Notice notice);
+
+    /// <summary>"Search index built", ... for settings.</summary>
+    static string TitleOf(NoticeKind kind) => kind switch
+    {
+        NoticeKind.SearchIndexBuilt => "Search index built",
+        NoticeKind.ContentIndexBuilt => "Inside-files index built",
+        NoticeKind.CleanFinished => "Clean-up finished",
+        NoticeKind.FilesRecovered => "Deleted files recovered",
+        _ => kind.ToString(),
+    };
+
+    static string DescriptionOf(NoticeKind kind) => kind switch
+    {
+        NoticeKind.SearchIndexBuilt => "When a build of the file-name index you started finishes",
+        NoticeKind.ContentIndexBuilt => "When a build of the search-inside-files index you started finishes",
+        NoticeKind.CleanFinished => "When Clean Selected or cleanup suggestions finish",
+        NoticeKind.FilesRecovered => "When Forensics finishes recovering deleted files",
+        _ => string.Empty,
+    };
+}

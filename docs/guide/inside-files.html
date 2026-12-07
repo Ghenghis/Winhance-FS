@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Search inside files · Winhance-FS 2.0</title>
+<meta name="description" content="Find files by the words in them: documents, PDFs, text and code, and pictures and scans read with Windows' on-device OCR. The index keeps itself current and never downloads cloud files.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html" aria-current="page"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Windows tools from Winhance</p><ul><li><a href="software-apps.html"><span class="dot" style="background:#0ea5e9"></span>Software &amp; Apps</a></li><li><a href="optimize.html"><span class="dot" style="background:#22c55e"></span>Optimize</a></li><li><a href="customize.html"><span class="dot" style="background:#a855f7"></span>Customize</a></li><li><a href="settings.html"><span class="dot" style="background:#64748b"></span>Settings</a></li><li><a href="advanced-tools.html"><span class="dot" style="background:#f97316"></span>WIM Util and answer files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · Search → Inside files</p>
+  <h1>Search <span class="grad-text">inside files</span></h1>
+  <p class="lede">Find a file by a word in it: a contract, an invoice, a note in a screenshot, a line in a scanned receipt. Read on this PC with Windows' own OCR; nothing is uploaded.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">OCR on this PC</span><span class="badge info">Keeps itself current</span><span class="badge info">Read-only</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#reads">What it reads</a></li>
+  <li><a href="#build">Build the index</a></li>
+  <li><a href="#search">Search</a></li>
+  <li><a href="#auto">Stays current by itself</a></li>
+  <li><a href="#ocr">OCR languages</a></li>
+  <li><a href="#limits">Limits and what is skipped</a></li>
+  <li><a href="#next">Planned</a></li>
+</ul>
+
+<figure class="shot"><a class="zoom" href="../images/inside-files.png"><picture><source srcset="../images/inside-files-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/inside-files.png" alt="Search in Inside files mode: the folder list, Add My Folders, the OCR box, Build Index, a kind filter, and results showing each file's name, kind, size, date, the text around the match and its folder." loading="lazy"></picture></a><figcaption><strong>Search → Inside files.</strong> Each result shows the text around the match.</figcaption></figure>
+
+<h2 id="reads">What it reads</h2>
+<div class="cards reveal">
+  <div class="card"><span class="stripe" style="background:var(--k-code)"></span><div class="body"><h3>Text and code</h3><p>Over 100 kinds of text, notes and code, HTML, RTF, Markdown, CSV, JSON, XML and logs.</p></div></div>
+  <div class="card"><span class="stripe" style="background:var(--k-documents)"></span><div class="body"><h3>Office and e-books</h3><p>Word, Excel, PowerPoint, OpenDocument and EPUB files.</p></div></div>
+  <div class="card"><span class="stripe" style="background:var(--k-video)"></span><div class="body"><h3>PDF</h3><p>Text PDFs directly; scanned pages with OCR (PDF pages drawn by Windows).</p></div></div>
+  <div class="card"><span class="stripe" style="background:var(--k-pictures)"></span><div class="body"><h3>Pictures and scans</h3><p>Photos, screenshots and scans read with Windows' on-device OCR, in the OCR languages of your Windows profile.</p></div></div>
+</div>
+
+<h2 id="build">Build the index</h2>
+<ol class="steps">
+  <li><strong>Switch to Inside files</strong>On the Search tab, flip the switch from <strong>File names</strong> to <strong>Inside files</strong>. <kbd>Ctrl</kbd>+<kbd>K</kbd> → "Search Inside Files" goes there too.</li>
+  <li><strong>Add folders</strong><strong>Add My Folders</strong> adds Documents, Desktop, Downloads and Pictures. Type a folder and click <strong>Add Folder...</strong> for others; <strong>Remove</strong> takes one off the list.</li>
+  <li><strong>Choose OCR</strong><strong>Read pictures and scans (OCR)</strong> is on by default. The line under it lists the OCR languages on this PC.</li>
+  <li><strong>Click Build Index</strong>A progress bar shows how far it got; <strong>Cancel</strong> stops it. When the folder list changed, the panel reminds you to build again.</li>
+</ol>
+<p>The summary says how many files in how many folders, how many were read with OCR, and when it was updated. Files too large to read are counted and named in the build summary. The index is saved to <code>%LOCALAPPDATA%\Winhance-FS\content-index.bin</code>.</p>
+
+<h2 id="search">Search</h2>
+<ul>
+  <li><strong>All words must appear</strong>, in the file or in its name.</li>
+  <li><code>"quotes"</code> find an exact phrase.</li>
+  <li>A word of 3 or more letters also finds longer words that start with it (<code>invo</code> finds <em>invoice</em>).</li>
+  <li><strong>Kind filter:</strong> All kinds, Documents (Office, PDF, RTF), PDF, Pictures and scans (OCR), Text and code, Web pages.</li>
+  <li>Results are ranked by relevance (BM25), up to 200 at a time. Each shows the name, kind, size, date, the text around the match and the folder.</li>
+  <li><strong>Open</strong> (or double-click), <strong>Show in Folder</strong>, <strong>Open in File Browser</strong>, <strong>Copy Path</strong>; the same in the right-click menu.</li>
+</ul>
+
+<h2 id="auto">It stays current by itself</h2>
+<p>A file you save or delete in an indexed folder is reflected within about a minute, without clicking Build. The update runs hidden and silent, reads only changed files, and waits while the PC is on battery. While it runs, the <a href="getting-started.html#background">background work strip</a> shows "Updating the inside-files index", and its Pause button holds it. To turn the automatic update off, set <code>WINHANCE_CONTENT_AUTOUPDATE=0</code>.</p>
+
+<h2 id="ocr">OCR languages</h2>
+<p>OCR uses the languages of your Windows profile that have the OCR component installed. If none has, the panel says: <em>Windows has no OCR language for your languages: pictures are skipped</em>. Add one in <strong>Settings → Time &amp; language → Language &amp; region</strong> and build again; <a href="troubleshooting.html#ocr">Troubleshooting</a> has the steps. There is no language picker in the app yet.</p>
+
+<h2 id="limits">Limits and what is skipped</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Case</th><th>What happens</th></tr></thead>
+<tbody>
+<tr><td>Online-only OneDrive and other cloud files</td><td>Skipped, never downloaded</td></tr>
+<tr><td>Links, app data, <code>.git</code>, <code>node_modules</code>, build output folders</td><td>Not entered</td></tr>
+<tr><td>Text, HTML and RTF over 32 MB</td><td>The rest of the file is not indexed; the file shows a note</td></tr>
+<tr><td>Office files and PDFs over 200 MB</td><td>Listed with a note, not read</td></tr>
+<tr><td>Pictures under 2 KB, smaller than 48 pixels, or over 60 MB</td><td>Skipped</td></tr>
+<tr><td>Scanned PDFs</td><td>Up to 30 pages are read with OCR</td></tr>
+<tr><td>Words over 40 characters, more than 200,000 distinct words in a file</td><td>Not indexed</td></tr>
+<tr><td>A file that crashes a reader</td><td>Only that file fails; the build goes on (readers are tested nightly with damaged files)</td></tr>
+</tbody></table></div>
+<p>Exact phrases are checked against the file's text, read again from disk; for PDFs and OCR text, up to 8 MB of text per file is kept in the index for that. Speed figures are on the <a href="performance.html#scale">Performance</a> page.</p>
+
+<h2 id="next">Planned</h2>
+<div class="callout plan"><p class="title">Not in this build yet (plan items C6, D1 to D4)</p>
+<ul>
+  <li>Highlighted words in results, sorting by date or name, grouping by folder, the page number of a PDF match, and a preview pane (C6).</li>
+  <li>The newer Windows OCR (handwriting, layout) and an OCR language picker (D1).</li>
+  <li>Old Office formats (<code>.doc</code>, <code>.xls</code>, <code>.ppt</code>), mail (<code>.msg</code>, <code>.eml</code>), zip listings, photo and media tags (D2).</li>
+  <li>The name-search filters (<code>ext:</code>, <code>folder:</code>, dates, sizes, <code>NOT</code>, <code>OR</code>) inside files, and one box for names and contents (D3, D4).</li>
+</ul></div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="search.html"><span class="dir">Previous</span>Search by name</a><a class="next" href="activity.html"><span class="dir">Next</span>Activity</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="software-apps.html">Software &amp; Apps</a></li><li><a href="optimize.html">Optimize</a></li><li><a href="customize.html">Customize</a></li><li><a href="settings.html">Settings</a></li><li><a href="advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

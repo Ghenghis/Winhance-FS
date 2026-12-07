@@ -12,10 +12,10 @@
     <!-- Force icon refresh -->
     <Win32Resource></Win32Resource>
     <!-- Version information -->
-    <Version>1.9.0</Version>
-    <FileVersion>1.9.0.0</FileVersion>
-    <AssemblyVersion>1.9.0.0</AssemblyVersion>
-    <InformationalVersion>1.9.0</InformationalVersion>
+    <Version>2.0.0</Version>
+    <FileVersion>2.0.0.0</FileVersion>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <InformationalVersion>2.0.0</InformationalVersion>
     <!-- Publisher metadata shown in the exe's Properties > Details and by Windows -->
     <Product>Winhance-FS</Product>
     <Company>Ghenghis</Company>
@@ -70,6 +70,14 @@
     <PackageReference Include="System.IO.Packaging" />
     <PackageReference Include="Microsoft.Windows.Compatibility" />
     <PackageReference Include="System.Text.Json" />
+  </ItemGroup>
+  <!-- The illustrated user guide (docs) ships beside the app in Guide and opens offline from the title bar and the
+       File Manager's help (UserGuide). -->
+  <ItemGroup>
+    <None Include="..\..\docs\index.html;..\..\docs\landing.html" Link="Guide\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\guide\**\*" Link="Guide\guide\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\assets\**\*" Exclude="..\..\docs\assets\**\*.py" Link="Guide\assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\images\**\*.png" Link="Guide\images\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
 

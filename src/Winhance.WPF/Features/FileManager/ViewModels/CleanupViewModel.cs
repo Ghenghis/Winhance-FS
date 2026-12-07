@@ -48,6 +48,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// </summary>
     public sealed partial class CleanupViewModel : ObservableObject
     {
+        /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>
+        public Action<Winhance.Core.Features.Common.Interfaces.Notice>? Notify { get; set; }
+
         private readonly ICleanupAdvisor? _advisor;
         private readonly IFileTransferService? _transfers;
         private readonly IFileUndoService? _undo;
@@ -173,7 +176,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             try
             {
-                using var _ = Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true, ArgumentList = { "/select,", item.Path } });
+                Winhance.WPF.Features.Common.Utilities.Explorer.Select(item.Path);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
@@ -205,13 +208,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var size = chosen.Sum(i => i.Candidate.Size);
-            if (!Confirm($"Send {chosen.Count} item(s), {FileItemViewModel.FormatBytes(size)}, to the Recycle Bin?\n\nYou can restore them with Undo (Ctrl+Z) in the File Browser, or from the Recycle Bin."))
+            var names = string.Join("\n", chosen.Take(8).Select(i => "  " + i.Candidate.Path)) + (chosen.Count > 8 ? $"\n  and {chosen.Count - 8} more" : string.Empty);
+            if (!Confirm($"Send {chosen.Count} item(s), {FileItemViewModel.FormatBytes(size)}, to the Recycle Bin?\n\n{names}\n\nYou can restore them with Undo (Ctrl+Z) in the File Browser, or from the Recycle Bin."))
             {
                 Status = "Nothing was removed.";
                 return;
             }
 
             IsBusy = true;
+            var started = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 var result = await _transfers.RecycleAsync(chosen.Select(i => i.Path).ToList());
@@ -232,6 +237,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     ? $"Sent {result.Recycled.Count} item(s), {FileItemViewModel.FormatBytes(freed)}, to the Recycle Bin. Undo (Ctrl+Z) in the File Browser brings them back."
                     : $"Sent {result.Recycled.Count} item(s) to the Recycle Bin; {result.Errors.Count} could not be removed (in use?): {result.Errors[0]}";
                 UpdateSummary();
+                Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
+                    Winhance.Core.Features.Common.Interfaces.NoticeKind.CleanFinished, "Clean-up finished", Status, started.Elapsed));
             }
             finally
             {

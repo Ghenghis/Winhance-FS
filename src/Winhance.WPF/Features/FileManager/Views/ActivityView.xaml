@@ -1,0 +1,117 @@
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.ActivityView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:common="clr-namespace:Winhance.WPF.Features.Common.Controls"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
+  xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:ActivityViewModel}" mc:Ignorable="d">
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
+        <ResourceDictionary Source="/Features/Common/Resources/Styles/TableViewStyles.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <!-- 2.0 (plan C7): changes grouped by day, newest first (the list is already in that order). -->
+      <CollectionViewSource x:Key="ByDay" Source="{Binding Items}">
+        <CollectionViewSource.GroupDescriptions>
+          <PropertyGroupDescription PropertyName="Day" />
+        </CollectionViewSource.GroupDescriptions>
+      </CollectionViewSource>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid Margin="10">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <!-- Header -->
+    <Grid Grid.Row="0" Margin="0,0,0,10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="Auto" />
+      </Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal">
+        <iconPacks:PackIconMaterial Kind="History" Width="26" Height="26" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+        <TextBlock Text="{loc:Localize FM_Activity_WhatChanged}" FontSize="20" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+      </StackPanel>
+      <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+    </Grid>
+
+    <!-- Filters -->
+    <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+      <TextBlock Text="{loc:Localize FM_Activity_Show}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+      <ComboBox ItemsSource="{Binding PeriodChoices}" SelectedItem="{Binding Period}" Width="120" Height="28" Margin="0,0,8,0" AutomationProperties.Name="{loc:Localize FM_Activity_TimePeriod}" />
+      <ComboBox ItemsSource="{Binding KindChoices}" SelectedItem="{Binding KindFilter}" Width="150" Height="28" Margin="0,0,8,0" AutomationProperties.Name="{loc:Localize FM_Activity_KindOfChange}" />
+      <ComboBox ItemsSource="{Binding PlaceChoices}" SelectedItem="{Binding Place}" MinWidth="170" MaxWidth="360" Padding="8,0,26,0" Height="28" Margin="0,0,12,0" AutomationProperties.Name="{loc:Localize FM_Activity_DriveOrFolder}" ToolTip="{loc:Localize FM_Activity_OnlyChangesOnThisDriveOr}" />
+      <TextBlock Text="{loc:Localize FM_Activity_NameOrFolder}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+      <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged, Delay=300}" Width="220" Height="28" VerticalContentAlignment="Center" Margin="0,0,12,0" AutomationProperties.Name="{loc:Localize FM_Activity_FilterActivity}" />
+      <CheckBox Content="{loc:Localize FM_Activity_OnlyMyFiles}" IsChecked="{Binding MyFilesOnly}" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_Activity_HideWindowsProgramAppDataAnd}" />
+      <Button Margin="0,0,6,0" Content="{loc:Localize FM_Activity_Refresh}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding RefreshCommand}" />
+      <Button Margin="0,0,6,0" Content="{loc:Localize FM_Activity_Open}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenCommand}" />
+      <Button Margin="0,0,6,0" Content="{loc:Localize FM_Activity_ShowInFolder}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding ShowInFolderCommand}" />
+      <Button Margin="0,0,6,0" Content="{loc:Localize FM_Activity_OpenInFileBrowser}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenFolderInBrowserCommand}" />
+      <Button Margin="0,0,6,0" Content="{loc:Localize FM_Activity_SaveAsCSV}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding SaveCsvCommand}" ToolTip="{loc:Localize FM_Activity_SaveTheChangesShownAsA}" />
+    </WrapPanel>
+
+    <!-- Changes -->
+    <ListView x:Name="List" Grid.Row="2" ItemsSource="{Binding Source={StaticResource ByDay}}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True" AutomationProperties.Name="{loc:Localize FM_Activity_RecentChanges}" controls:FileList.IsEnabled="True">
+      <ListView.GroupStyle>
+        <GroupStyle>
+          <!-- Each day group has a name for screen readers and UI Automation ("Changes Today", ...). -->
+          <GroupStyle.ContainerStyle>
+            <Style TargetType="GroupItem">
+              <Setter Property="AutomationProperties.Name" Value="{loc:LocFormat FM_Activity_Changes0, Path=Name}" />
+            </Style>
+          </GroupStyle.ContainerStyle>
+          <GroupStyle.HeaderTemplate>
+            <DataTemplate>
+              <StackPanel Orientation="Horizontal" Margin="4,10,0,4" AutomationProperties.Name="{Binding Name}">
+                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                <TextBlock Text="{Binding ItemCount, StringFormat=' · {0:N0}'}" FontSize="14" Foreground="{DynamicResource SubTextColor}" />
+              </StackPanel>
+            </DataTemplate>
+          </GroupStyle.HeaderTemplate>
+        </GroupStyle>
+      </ListView.GroupStyle>
+      <ListView.View>
+        <GridView>
+          <GridViewColumn Header="{loc:Localize FM_Activity_When}" Width="130" DisplayMemberBinding="{Binding When}" controls:FileList.SortBy="Event.Time" />
+          <GridViewColumn Header="{loc:Localize FM_Activity_What}" Width="90" DisplayMemberBinding="{Binding What}" />
+          <GridViewColumn Header="{loc:Localize FM_Activity_Name}" Width="260" controls:FileList.SortBy="Name">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Event.Path}" AutomationProperties.Name="{Binding Event.Path}" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header="{loc:Localize FM_Activity_Folder}" Width="380" controls:FileList.SortBy="FolderPath">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding FolderPath}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderPath}" Foreground="{DynamicResource SubTextColor}" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+          <GridViewColumn Header="{loc:Localize FM_Activity_Size}" Width="90" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="Event.Size" />
+          <GridViewColumn Header="{loc:Localize FM_Activity_Details}" Width="300" controls:FileList.SortBy="Details">
+            <GridViewColumn.CellTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding Details}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Event.OldPath}" Foreground="{DynamicResource SubTextColor}" />
+              </DataTemplate>
+            </GridViewColumn.CellTemplate>
+          </GridViewColumn>
+        </GridView>
+      </ListView.View>
+    </ListView>
+    <controls:ListState Grid.Row="2" Count="{Binding Items.Count}" Icon="History" EmptyText="{loc:Localize FM_Activity_NoChangesToShowYet}" />
+
+    <TextBlock common:LiveText.IsPolite="True" Grid.Row="3" Margin="0,8,0,0" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource SubTextColor}" />
+  </Grid>
+</UserControl>

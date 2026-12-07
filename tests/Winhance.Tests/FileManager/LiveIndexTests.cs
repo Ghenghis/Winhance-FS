@@ -61,13 +61,14 @@ public sealed class LiveIndexTests : IDisposable
         service.GetLiveStatus().Running.Should().BeFalse();
         changes.Should().Be(2);
 
-        // The saved file is format 2 and its header carries the build time used to spot newer builds.
-        File.ReadAllBytes(IndexFile)[..8].Should().Equal("WFSIDX02"u8.ToArray());
+        // The saved file is the compact format 3 (plan H6) and its header carries the build identity used to spot
+        // newer builds.
+        File.ReadAllBytes(IndexFile)[..8].Should().Equal("WFSIDX03"u8.ToArray());
         NexusIndexerService.ReadBuildId(IndexFile).Should().MatchRegex("^[0-9a-f]{16}$");
         NexusIndexerService.ReadBuildId(Path.Combine(_root, "nothing.bin")).Should().BeNull();
         File.WriteAllBytes(Path.Combine(_root, "junk.bin"), "WFSIDX02 too short"u8.ToArray());
         NexusIndexerService.ReadBuildId(Path.Combine(_root, "junk.bin")).Should().BeNull("a damaged header is not a build");
-        (await service.LoadSavedIndexAsync())!.Files.Should().Be(1, "format 2 files load again");
+        (await service.LoadSavedIndexAsync())!.Files.Should().Be(1, "saved files load again");
     }
 
     [Fact]
@@ -125,7 +126,8 @@ public sealed class LiveIndexTests : IDisposable
             Array.Copy(own, 8, other, 8, 8); // same "built" seconds
             BitConverter.ToInt64(other, 8).Should().Be(BitConverter.ToInt64(own, 8));
             BitConverter.ToUInt64(other, 24).Should().NotBe(BitConverter.ToUInt64(own, 24));
-            File.WriteAllBytes(IndexFile, other);
+            // Edited by hand, so without its checksum footer (a file saved before 2.0's self-check, still read).
+            File.WriteAllBytes(IndexFile, other[..^16]);
 
             for (var n = 0; n < 50 && Volatile.Read(ref reloads) == 0; n++)
             {
@@ -139,5 +141,29 @@ public sealed class LiveIndexTests : IDisposable
         {
             mine.StopLiveUpdates();
         }
+    }
+
+    [Fact]
+    public void A_Drive_Whose_Journal_Moved_On_Is_Built_Again_With_All_Roots()
+    {
+        var index = new NexusIndexInfo(10, 8, 2, DateTime.UtcNow, 5, new[]
+        {
+            new NexusRootInfo(@"C:\", "mft", 8, null),
+            new NexusRootInfo(@"D:\Data", "scan", 2, null),
+        });
+        var behind = new NexusLiveStatus(true, new[]
+        {
+            new NexusLiveRoot(@"C:\", false, "the drive's change journal can no longer be read from where the index left off: rebuild the index to turn live updates on again", NeedsRebuild: true),
+            new NexusLiveRoot(@"D:\Data", false, "live updates need a whole NTFS drive"),
+        }, 0, null, null, null);
+
+        NexusIndexerService.RootsToCatchUp(behind, index).Should().Equal(@"C:\", @"D:\Data");
+        NexusIndexerService.RootsToCatchUp(behind with { Running = false }, index).Should().BeEmpty("live updates were stopped");
+        NexusIndexerService.RootsToCatchUp(behind, null).Should().BeEmpty("there is no index to rebuild");
+        var scanOnly = behind with { Roots = new[] { behind.Roots[1] } };
+        NexusIndexerService.RootsToCatchUp(scanOnly, index).Should().BeEmpty("a folder that is not live for another reason is not rebuilt");
+
+        FastSearchViewModel.DescribeLive(behind).Should()
+            .Contain("being built again in the background").And.NotContain("rebuild the index");
     }
 }

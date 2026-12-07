@@ -312,6 +312,12 @@ public static class SafeDirectoryCopy
         var folder = CreateOwnedDirectory(destDir, out var error);
         if (folder != null)
         {
+            if (folder.Handle != null && IsCaseSensitive(source.FullName))
+            {
+                // Plan B12: names that differ only in case stay apart in the copy (set while the folder is empty).
+                MakeCaseSensitive(folder.Handle);
+            }
+
             folder.Handle?.Dispose();
             created?.Invoke(destDir, true, FolderId(folder.Identity));
         }
@@ -1245,6 +1251,30 @@ public static class SafeDirectoryCopy
         }
     }
 
+    private const int FileCaseSensitiveInfo = 23; // FILE_INFO_BY_HANDLE_CLASS
+
+    /// <summary>Gets a value indicating whether names in the folder that differ only in case are different files.</summary>
+    internal static bool IsCaseSensitive(string folder)
+    {
+        using var handle = CreateFileW(folder, FileReadAttributes, FileShareRead | FileShareWrite | FileShareDelete, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+        return !handle.IsInvalid && GetFileFlagsByHandle(handle, FileCaseSensitiveInfo, out uint flags, sizeof(uint)) && (flags & 1) != 0;
+    }
+
+    /// <summary>Makes an empty folder case-sensitive; false where Windows does not allow it (FAT, older Windows).</summary>
+    private static bool MakeCaseSensitive(SafeFileHandle folder)
+    {
+        var info = Marshal.AllocHGlobal(sizeof(uint));
+        try
+        {
+            Marshal.WriteInt32(info, 1);
+            return SetFileInformationByHandle(folder, FileCaseSensitiveInfo, info, sizeof(uint));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(info);
+        }
+    }
+
     /// <summary>
     /// Creates a folder that must not exist yet, atomically, and returns it with the handle it was created with
     /// (delete access; others may read and write inside it but not delete or rename it). Null when it could not be
@@ -1429,13 +1459,27 @@ public static class SafeDirectoryCopy
         public string StreamName;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CopyFileExW(string existingFileName, string newFileName, CopyProgressRoutine progressRoutine, IntPtr data, ref int cancel, uint copyFlags);
+    // 2.0 (plan B12): every path handed to Windows here goes through ExactPath.ForNative, so paths over 260
+    // characters and names ending in a dot or a space work whether or not long paths are turned on in Windows.
+    private static bool CopyFileExW(string existingFileName, string newFileName, CopyProgressRoutine progressRoutine, IntPtr data, ref int cancel, uint copyFlags) =>
+        CopyFileExNative(ExactPath.ForNative(existingFileName), ExactPath.ForNative(newFileName), progressRoutine, data, ref cancel, copyFlags);
 
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static bool MoveFileWithProgressW(string existingFileName, string newFileName, CopyProgressRoutine progressRoutine, IntPtr data, uint flags) =>
+        MoveFileWithProgressNative(ExactPath.ForNative(existingFileName), ExactPath.ForNative(newFileName), progressRoutine, data, flags);
+
+    private static IntPtr FindFirstStreamW(string fileName, int infoLevel, out Win32FindStreamData data, uint flags) =>
+        FindFirstStreamNative(ExactPath.ForNative(fileName), infoLevel, out data, flags);
+
+    private static SafeFileHandle CreateFileW(string fileName, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template) =>
+        CreateFileNative(ExactPath.ForNative(fileName), access, share, security, creation, flags, template);
+
+    [DllImport("kernel32.dll", EntryPoint = "CopyFileExW", SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool MoveFileWithProgressW(string existingFileName, string newFileName, CopyProgressRoutine progressRoutine, IntPtr data, uint flags);
+    private static extern bool CopyFileExNative(string existingFileName, string newFileName, CopyProgressRoutine progressRoutine, IntPtr data, ref int cancel, uint copyFlags);
+
+    [DllImport("kernel32.dll", EntryPoint = "MoveFileWithProgressW", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool MoveFileWithProgressNative(string existingFileName, string newFileName, CopyProgressRoutine progressRoutine, IntPtr data, uint flags);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1449,8 +1493,8 @@ public static class SafeDirectoryCopy
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetVolumeInformationW(string rootPath, char[]? volumeName, uint volumeNameSize, out uint serial, out uint maxComponent, out uint flags, char[]? fileSystemName, uint fileSystemNameSize);
 
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindFirstStreamW(string fileName, int infoLevel, out Win32FindStreamData data, uint flags);
+    [DllImport("kernel32.dll", EntryPoint = "FindFirstStreamW", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindFirstStreamNative(string fileName, int infoLevel, out Win32FindStreamData data, uint flags);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1463,8 +1507,8 @@ public static class SafeDirectoryCopy
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, [Out] char[] path, uint length, uint flags);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(string fileName, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFileNative(string fileName, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1473,6 +1517,10 @@ public static class SafeDirectoryCopy
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, out FileBasicInfo info, uint size);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileFlagsByHandle(SafeFileHandle file, int infoClass, out uint info, uint size);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

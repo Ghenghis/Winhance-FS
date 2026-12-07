@@ -17,8 +17,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels;
 /// <summary>
 /// Search tab: instant file-name search over whole drives (read from the NTFS file table) and folders.
 /// </summary>
-public partial class FastSearchViewModel : ObservableObject
+public partial class FastSearchViewModel : ObservableObject, IFileListHost
 {
+    /// <summary>Opens a folder in the File Browser tab (set by the File Manager).</summary>
+    public Action<string>? OpenInBrowser { get; set; }
+
+    void IFileListHost.SayStatus(string text) => StatusMessage = text;
+
     private const int ResultLimit = 500;
     private readonly INexusIndexerService? _engine;
     private readonly object _resultsLock = new();
@@ -28,6 +33,28 @@ public partial class FastSearchViewModel : ObservableObject
 
     [ObservableProperty]
     private string _query = string.Empty;
+
+    /// <summary>"Inside files" is shown instead of the file-name search.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNameMode))]
+    private bool _isContentMode;
+
+    /// <summary>Search inside files (set by the File Manager).</summary>
+    public ContentSearchViewModel? Content { get; set; }
+
+    public bool IsNameMode
+    {
+        get => !IsContentMode;
+        set => IsContentMode = !value;
+    }
+
+    partial void OnIsContentModeChanged(bool value)
+    {
+        if (value)
+        {
+            _ = Content?.LoadAsync();
+        }
+    }
 
     [ObservableProperty]
     private FastSearchRow? _selectedResult;
@@ -45,7 +72,13 @@ public partial class FastSearchViewModel : ObservableObject
     private bool _isBuilding;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EmptyHint))]
     private bool _hasIndex;
+
+    /// <summary>Gets what the empty result list says: how to search, or how to build the index first.</summary>
+    public string EmptyHint => HasIndex
+        ? "Type a name to search every indexed drive instantly"
+        : "Tick drives (or add folders) and click 'Build Index'. Whole drives take seconds";
 
     [ObservableProperty]
     private string _newFolder = string.Empty;
@@ -79,6 +112,19 @@ public partial class FastSearchViewModel : ObservableObject
         else
         {
             _engine.LiveStatusChanged += (_, _) => OnUi(() => LiveSummary = DescribeLive(_engine.GetLiveStatus()));
+
+            // 2.0: an index loaded or rebuilt in the background (start-up check, repair) shows up here by itself.
+            _engine.IndexChanged += (_, _) => OnUi(() =>
+            {
+                if (_loadStarted && !IsBuilding && _engine.Current is { } current)
+                {
+                    ShowIndex(current);
+                    if (StatusMessage.StartsWith("The saved", StringComparison.Ordinal))
+                    {
+                        StatusMessage = "Ready. Type to search.";
+                    }
+                }
+            });
         }
     }
 
@@ -101,7 +147,9 @@ public partial class FastSearchViewModel : ObservableObject
             : "Not kept up to date automatically";
         if (off.Count > 0)
         {
-            text += live.Count > 0 ? $" · not {string.Join(", ", off.Select(r => r.Path))} ({off[0].Reason})" : $" ({off[0].Reason})";
+            // A journal that moved on is rebuilt by itself in the background (2.0); say so instead of "rebuild".
+            var why = off[0].NeedsRebuild ? "changes were missed while it was not watching; it is being built again in the background" : off[0].Reason;
+            text += live.Count > 0 ? $" · not {string.Join(", ", off.Select(r => r.Path))} ({why})" : $" ({why})";
         }
 
         return text + (status.Error != null ? $" · {status.Error}" : string.Empty);
@@ -120,7 +168,10 @@ public partial class FastSearchViewModel : ObservableObject
         }
     }
 
-    public ObservableCollection<FastSearchRow> Results { get; } = new();
+    public BulkObservableCollection<FastSearchRow> Results { get; } = new();
+
+    /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>
+    public Action<Winhance.Core.Features.Common.Interfaces.Notice>? Notify { get; set; }
 
     public ObservableCollection<DriveChoice> Drives { get; } = new();
 
@@ -167,7 +218,7 @@ public partial class FastSearchViewModel : ObservableObject
             }
             else
             {
-                StatusMessage = "The saved index could not be read. Click Build Index to make a new one.";
+                StatusMessage = _engine.RepairNote ?? "The saved index could not be read. Click Build Index to make a new one.";
             }
         }
         catch (Exception ex)
@@ -227,11 +278,7 @@ public partial class FastSearchViewModel : ObservableObject
             ct.ThrowIfCancellationRequested();
             lock (_resultsLock)
             {
-                Results.Clear();
-                foreach (var entry in result.Results)
-                {
-                    Results.Add(new FastSearchRow(entry));
-                }
+                Results.ReplaceAll(result.Results.Select(entry => new FastSearchRow(entry)));
             }
 
             ResultSummary = result.Total == 0
@@ -384,6 +431,11 @@ public partial class FastSearchViewModel : ObservableObject
             var notes = info.Roots.Where(r => r.Note != null).Select(r => $"{r.Path}: {r.Note}").ToList();
             StatusMessage = $"Indexed {info.Files + info.Folders:N0} items in {info.BuildMilliseconds / 1000.0:0.0} s." +
                             (notes.Count > 0 ? " " + string.Join(" ", notes) : string.Empty);
+            Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
+                Winhance.Core.Features.Common.Interfaces.NoticeKind.SearchIndexBuilt,
+                "Search index built",
+                $"{info.Files + info.Folders:N0} items in {string.Join(", ", roots)}",
+                started.Elapsed));
             await RunSearchAsync(Query);
         }
         catch (OperationCanceledException)
@@ -572,9 +624,13 @@ public partial class DriveChoice : ObservableObject
 }
 
 /// <summary>One search result row.</summary>
-public sealed class FastSearchRow
+public sealed class FastSearchRow : IListedFile
 {
     public FastSearchRow(NexusFileEntry entry) => Entry = entry;
+
+    public string ListedPath => Entry.Path;
+
+    public string? OpenablePath => Entry.Missing ? null : Entry.Path;
 
     public NexusFileEntry Entry { get; }
 
@@ -583,6 +639,13 @@ public sealed class FastSearchRow
     public string Folder => Entry.Folder;
 
     public string Icon => Entry.IsDirectory ? "Folder" : "FileOutline";
+
+    /// <summary>Gets the colour of this file's kind, as in Drive Atlas (2.0); null for folders.</summary>
+    public System.Windows.Media.Brush? KindBrush => FileKinds.BrushOf(Entry.Name, Entry.IsDirectory);
+
+    public bool HasKindBrush => KindBrush != null;
+
+    public string KindTitle => FileKinds.TitleOf(Entry.Name, Entry.IsDirectory);
 
     public string SizeText => Entry.IsDirectory ? string.Empty : DuplicateFinderViewModel.FormatBytes(Entry.Size);
 

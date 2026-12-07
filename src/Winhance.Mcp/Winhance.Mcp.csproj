@@ -10,9 +10,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Winhance-FS-MCP</AssemblyName>
     <RootNamespace>Winhance.Mcp</RootNamespace>
-    <Version>1.9.0</Version>
-    <FileVersion>1.9.0.0</FileVersion>
-    <AssemblyVersion>1.9.0.0</AssemblyVersion>
+    <Version>2.0.0</Version>
+    <FileVersion>2.0.0.0</FileVersion>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
     <Company>Ghenghis</Company>
     <Product>Winhance-FS MCP Server</Product>
     <Copyright>Copyright © 2026 Ghenghis</Copyright>
@@ -24,10 +24,23 @@
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\INexusIndexerService.cs" Link="Linked\INexusIndexerService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IForensicsService.cs" Link="Linked\IForensicsService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDuplicateFinderService.cs" Link="Linked\IDuplicateFinderService.cs" />
+    <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDeletedFileService.cs" Link="Linked\IDeletedFileService.cs" />
+    <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IContentSearchService.cs" Link="Linked\IContentSearchService.cs" />
+    <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IBackgroundWork.cs" Link="Linked\IBackgroundWork.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\NexusIndexerService.cs" Link="Linked\NexusIndexerService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ForensicsService*.cs" Link="Linked\%(Filename)%(Extension)" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DuplicateFinderService.cs" Link="Linked\DuplicateFinderService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\FileIdentity.cs" Link="Linked\FileIdentity.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ExactPath.cs" Link="Linked\ExactPath.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\RecycleBinInfo.cs" Link="Linked\RecycleBinInfo.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DeletedFileService.cs" Link="Linked\DeletedFileService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ContentSearchService.cs" Link="Linked\ContentSearchService.cs" />
+    <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryCleanerService.cs" Link="Linked\IMemoryCleanerService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryNative.cs" Link="Linked\MemoryNative.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryCleanerService.cs" Link="Linked\MemoryCleanerService.cs" />
+    <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryHistoryService.cs" Link="Linked\IMemoryHistoryService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryHistoryStore.cs" Link="Linked\MemoryHistoryStore.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\LeakDetector.cs" Link="Linked\LeakDetector.cs" />
   </ItemGroup>
 
   <ItemGroup>

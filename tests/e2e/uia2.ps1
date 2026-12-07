@@ -11,7 +11,8 @@ $AE = [System.Windows.Automation.AutomationElement]
 $CT = [System.Windows.Automation.ControlType]
 $TS = [System.Windows.Automation.TreeScope]
 $p = Get-Process Winhance -ErrorAction Stop | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-$root = $AE::FromHandle($p.MainWindowHandle)
+# 'whenpress' looks the window up itself (the app may still be starting).
+$root = if ($p) { $AE::FromHandle($p.MainWindowHandle) } elseif ($Action -ne 'whenpress') { "NO WINDOW"; exit 1 }
 
 function All($scope, $type) {
   $c = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $type)
@@ -47,6 +48,31 @@ switch ($Action) {
     try { $bs[$Index].SetFocus() } catch {}
     (Pat $bs[$Index] ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "invoked '$Value' #$Index"
   }
+  'whenpress' {
+    # Waits (up to 60 s, polling every 100 ms) for a text matching $Value, then at once invokes the button named
+    # $Name, in one process: for work that is only on screen for a few seconds. Prints the text it saw.
+    $until = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $until) {
+      # The main window may replace the loading window meanwhile: look it up each time.
+      $w = Get-Process Winhance -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+      if (-not $w) { Start-Sleep -Milliseconds 100; continue }
+      try { $root = $AE::FromHandle($w.MainWindowHandle) } catch { Start-Sleep -Milliseconds 100; continue }
+      $seen = @(All $root $CT::Text | Where-Object { $_.Current.Name -match $Value })
+      if ($seen.Count -gt 0) {
+        $b = @(All $root $CT::Button | Where-Object { $_.Current.Name -eq $Name }) | Select-Object -First 1
+        $text = $seen[0].Current.Name  # read before pressing: the press changes it
+        if ($b) { (Pat $b ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "pressed '$Name' after: $text"; exit 0 }
+      }
+      Start-Sleep -Milliseconds 100
+    }
+    "NOT SEEN '$Value'"; exit 1
+  }
+  'invokename' {
+    # Press the button named $Value without focusing it, so the window in front stays in front.
+    $b = All $root $CT::Button | Where-Object { $_.Current.Name -eq $Value -and -not $_.Current.IsOffscreen } | Select-Object -First 1
+    if (-not $b) { "NOT FOUND button '$Value'"; exit 1 }
+    (Pat $b ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "invoked '$Value' (not focused)"
+  }
   'btnname' {
     $bs = @(All $root $CT::Button | Where-Object { $_.Current.Name -eq $Value })
     # Prefer buttons that are on screen (a collapsed template, e.g. a finished transfer's conflict choices, can still be listed)
@@ -65,6 +91,12 @@ switch ($Action) {
   }
   'rows' {
     $l = (Lists)[$Index]
+    foreach ($it in (Rows $l)) { RowText $it }
+  }
+  'listrows' {
+    # Rows, in order, of the list whose accessible name is $Name: one 'cell | cell | ...' line per row
+    $l = @(All $root $CT::List) + @(All $root $CT::DataGrid) | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+    if (-not $l) { "NOT FOUND list '$Name'"; exit 1 }
     foreach ($it in (Rows $l)) { RowText $it }
   }
   'select' {
@@ -154,6 +186,13 @@ public static class M {
   }
   'checks' { foreach ($c in (All $root $CT::CheckBox)) { $tp = Pat $c ([System.Windows.Automation.TogglePattern]::Pattern); "$($c.Current.Name) = $(if($tp){$tp.Current.ToggleState})" } }
   'texts' { foreach ($t in (All $root $CT::Text)) { $n = $t.Current.Name; if ($n -match $Value) { $n } } }
+  'header' {
+    # Click the list column header whose name starts with $Value (on screen only); headers sort their list
+    $h = All $root $CT::HeaderItem | Where-Object { $_.Current.Name -like "$Value*" -and -not $_.Current.IsOffscreen } | Select-Object -First 1
+    if (-not $h) { "NOT FOUND header '$Value'"; exit 1 }
+    (Pat $h ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "clicked header '$($h.Current.Name)'"
+  }
+  'headers' { foreach ($h in (All $root $CT::HeaderItem)) { if (-not $h.Current.IsOffscreen -and $h.Current.Name) { $h.Current.Name } } }
   'names' {
     # Names of all elements (any control type) whose accessible name starts with $Value, e.g. 'Tab '
     foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $n = $e.Current.Name; if ($n -and $n.StartsWith($Value)) { $n } }
@@ -165,6 +204,134 @@ public static class M {
       (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))
     $w = $AE::RootElement.FindFirst($TS::Children, $c)
     if ($w -and -not $w.Current.IsOffscreen) { "open '$Value'" } else { "closed '$Value'" }
+  }
+  'slide' {
+    # Motion check: select the radio button named $Name, then sample the top edge of the element named $Value. A
+    # section that slides in starts lower and settles.
+    $rb = $root.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Name)))
+    if (-not $rb) { "NOT FOUND $Name"; break }
+    # Search only the section's own part of the window (the radio's grandparent), find the element once, then
+    # sample its position: a whole-window search takes longer than the slide in a full sweep.
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $scope = $walker.GetParent($walker.GetParent($rb)); if (-not $scope) { $scope = $root }
+    (Pat $rb ([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
+    $cond = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Value)
+    $samples = @(); $sw = [Diagnostics.Stopwatch]::StartNew(); $e = $null
+    while ($sw.ElapsedMilliseconds -lt 900) {
+      if (-not $e) { $e = $scope.FindFirst($TS::Descendants, $cond) }
+      $top = if ($e) { try { [math]::Round($e.Current.BoundingRectangle.Top, 1) } catch { 'none' } } else { 'none' }
+      $samples += "$top@$($sw.ElapsedMilliseconds)"
+    }
+    $samples -join ' '
+  }
+  'rowdrop' {
+    # Motion check: invoke the button named $Name, then sample the top edge of row $Index of the list named $Value.
+    # A row that arrives with its list starts lower, waits its turn, and settles.
+    $bs = @(All $root $CT::Button | Where-Object { $_.Current.Name -eq $Name -and -not $_.Current.IsOffscreen })
+    if ($bs.Count -eq 0) { "NOT FOUND button $Name"; break }
+    $btn = $bs[0]
+    $l = @(All $root $CT::List) + @(All $root $CT::DataGrid) | Where-Object { $_.Current.Name -eq $Value } | Select-Object -First 1
+    if (-not $l) { "NOT FOUND list '$Value'"; break }
+    $rowCond = New-Object System.Windows.Automation.OrCondition(
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::DataItem)),
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::ListItem)))
+    # The row's first cell is measured: it moves with the row.
+    $textCond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Text)
+    (Pat $btn ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    $samples = @(); $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 1200) {
+      $top = 'none'
+      try {
+        $found = $l.FindAll($TS::Children, $rowCond)
+        if ($found.Count -gt $Index) { $cell = $found[$Index].FindFirst($TS::Descendants, $textCond); if ($cell) { $r = $cell.Current.BoundingRectangle; if (-not $r.IsEmpty) { $top = [math]::Round($r.Top, 1) } } }
+      } catch { $top = 'none' }
+      $samples += "$top@$($sw.ElapsedMilliseconds)"
+    }
+    $samples -join ' '
+  }
+  'growth' {
+    # Motion check: invoke the button named $Name, then sum the widths of elements whose name matches $Value soon
+    # after and again once motion is over. A bar that grows in is narrower at first.
+    $btn = $root.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Name)))
+    if (-not $btn) { "NOT FOUND $Name"; break }
+    (Pat $btn ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+    # $Value names the container (matched as a regex); its child elements are summed. The container is looked up
+    # again each time, because the app rebuilds it.
+    function Width() {
+      $box = $null
+      foreach ($e in $root.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::List)))) {
+        if ($e.Current.Name -match $Value) { $box = $e; break } }
+      if (-not $box) { return 0 }
+      $sum = 0.0
+      foreach ($e in $box.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty) { $sum += $r.Width } }
+      return [math]::Round($sum)
+    }
+    $samples = @()
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt 2500) { $samples += "$(Width)@$($sw.ElapsedMilliseconds)"; Start-Sleep -Milliseconds 20 }
+    $samples -join ' '
+  }
+  'unnamed' {
+    # Plan C3: controls a screen reader cannot name. On-screen interactive controls with no name, and list rows
+    # whose name is a .NET type name (a row without AutomationProperties.Name reads out its class).
+    $types = @($CT::Button, $CT::CheckBox, $CT::ComboBox, $CT::Edit, $CT::RadioButton, $CT::Slider, $CT::Hyperlink,
+               $CT::MenuItem, $CT::TabItem, $CT::List, $CT::DataGrid, $CT::Tree, $CT::ListItem, $CT::DataItem, $CT::TreeItem)
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $c = $e.Current
+      if ($c.IsOffscreen -or ($types -notcontains $c.ControlType) -or $c.ClassName -eq 'RepeatButton') { continue }  # scroll bar parts
+      $bad = (-not $c.Name) -or ($c.Name -cmatch '^(Winhance|System|MahApps)\.[A-Z][\w`+]*(\.[\w`+]+)+$')  # a type name, not a file such as Winhance.exe
+      if (-not $bad) { continue }
+      # Context: the nearest ancestor with a name
+      $p2 = $walker.GetParent($e); $ctx = ''
+      while ($p2 -and -not $ctx) { $ctx = $p2.Current.Name; $p2 = $walker.GetParent($p2) }
+      "$($c.ControlType.ProgrammaticName -replace 'ControlType.','') | name='$($c.Name)' | id='$($c.AutomationId)' | class='$($c.ClassName)' | in='$ctx'"
+    }
+    # Plan C9: text whose language-file key is missing shows as [Key] or [NO KEY]
+    foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $c = $e.Current
+      if (-not $c.IsOffscreen -and $c.Name -match '^\[(\w+|NO KEY)\]$|\[(FM|MemoryCleaner)_\w+\]') { "MissingText | name='$($c.Name)' | class='$($c.ClassName)'" }
+    }
+  }
+  'unfocusable' {
+    # Plan C2: on-screen, enabled controls the keyboard can never reach (list rows are reached with the arrow keys)
+    $types = @($CT::Button, $CT::CheckBox, $CT::ComboBox, $CT::Edit, $CT::RadioButton, $CT::Slider, $CT::Hyperlink, $CT::TabItem)
+    foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $c = $e.Current
+      if ($c.IsOffscreen -or -not $c.IsEnabled -or ($types -notcontains $c.ControlType) -or $c.ClassName -eq 'RepeatButton') { continue }
+      if (-not $c.IsKeyboardFocusable) { "$($c.ControlType.ProgrammaticName -replace 'ControlType.','') | name='$($c.Name)' | id='$($c.AutomationId)' | class='$($c.ClassName)'" }
+    }
+  }
+  'focused' {
+    $f = $AE::FocusedElement
+    if (-not $f -or $f.Current.ProcessId -ne $p.Id) { "OUTSIDE" } else { "$($f.Current.ControlType.ProgrammaticName -replace 'ControlType.','') | $($f.Current.Name)" }
+  }
+  'resize' {
+    # Restore the window and size it to $Value ('1280x720'), top-left of the primary screen (plan C4)
+    Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class RS { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f); }
+"@
+    if ($Value -eq 'max') { [RS]::ShowWindow($p.MainWindowHandle, 3) | Out-Null; Start-Sleep -Milliseconds 500; $r = $root.Current.BoundingRectangle; "window $([int]$r.Width)x$([int]$r.Height)"; break }
+    $wh = $Value.Split('x'); [RS]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; Start-Sleep -Milliseconds 300
+    [RS]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, 0, 0, [int]$wh[0], [int]$wh[1], 0x0040) | Out-Null
+    $r = $root.Current.BoundingRectangle; "window $([int]$r.Width)x$([int]$r.Height)"
+  }
+  'tabwalk' {
+    # Press Tab $Index times; print each focused element (type | name). 'OUTSIDE' when focus leaves the window.
+    Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class TW { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
+"@
+    [TW]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 300
+    for ($i = 0; $i -lt $Index; $i++) {
+      [System.Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep -Milliseconds 120
+      $f = $AE::FocusedElement
+      if (-not $f -or $f.Current.ProcessId -ne $p.Id) { "OUTSIDE"; continue }
+      "$($f.Current.ControlType.ProgrammaticName -replace 'ControlType.','') | $($f.Current.Name)"
+    }
   }
   default { "unknown action $Action"; exit 9 }
 }

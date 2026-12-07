@@ -35,7 +35,8 @@
         </StackPanel>
 
         <!-- Centered Content -->
-        <StackPanel Grid.Row="1" HorizontalAlignment="Stretch" Margin="20,0">
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel HorizontalAlignment="Stretch" Margin="20,0">
             
             <!-- General Settings Group -->
             <TextBlock Text="{loc:Localize Category_General}" 
@@ -66,6 +67,7 @@
                               Style="{StaticResource ModernComboBoxStyle}"
                               Width="150"
                               ItemsSource="{Binding Languages}"
+                              AutomationProperties.Name="{loc:Localize Settings_Menu_Language}"
                               SelectedValue="{Binding SelectedLanguage}"
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"/>
@@ -95,11 +97,42 @@
                               Style="{StaticResource ModernComboBoxStyle}"
                               Width="150"
                               ItemsSource="{Binding Themes}"
+                              AutomationProperties.Name="{loc:Localize Settings_Theme_Title}"
                               SelectedValue="{Binding SelectedTheme}"
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"/>
                 </Grid>
             </Border>
+
+            <!-- 2.0 (plan C12): notices for finished work, one switch per kind -->
+            <TextBlock Text="Notices"
+                       FontSize="14" FontWeight="SemiBold"
+                       Foreground="{DynamicResource PrimaryTextColor}"
+                       Margin="5,0,0,4"/>
+            <TextBlock Text="Shown under the page, never as a pop-up, and only when you may have looked away: Winhance was in the background, or the work took a while."
+                       FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource SecondaryTextColor}"
+                       Margin="5,0,0,10"/>
+            <ItemsControl ItemsSource="{Binding NoticeSettings}" Margin="0,0,0,20" Focusable="False" AutomationProperties.Name="Notices">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,6" Padding="15,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                                    <TextBlock Text="{Binding Description}" FontSize="12" Foreground="{DynamicResource SecondaryTextColor}"/>
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
+                                          AutomationProperties.Name="{Binding Title, StringFormat='Notice: {0}'}"/>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
 
             <!-- Data & Config Group -->
             <TextBlock Text="{loc:Localize Category_Configuration}" 
@@ -149,5 +182,6 @@
             </Border>
 
         </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

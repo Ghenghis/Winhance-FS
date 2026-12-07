@@ -1,0 +1,2536 @@
+//! Search inside files: a word index of the folders the user chose (documents, notes, code, PDFs and, with
+//! on-device OCR, pictures and scans).
+//!
+//! The index is built here, not with Tantivy: Tantivy pulls in C code that breaks the 32-bit and ARM64 builds.
+//! Each document keeps its words with their counts (a forward index), so an update only reads files that changed;
+//! the word-to-documents lists are rebuilt in memory when the index loads. Results are ranked with BM25, with a bonus
+//! when the file name matches too.
+//!
+//! The text of PDFs and OCR'd files is stored in the index, compressed, for previews and exact phrases: reading it
+//! again is slow, and the PDF reader can write to the console, which the MCP server uses for its protocol. Other
+//! files are read again (never recalling an online-only cloud file) for the preview of a result.
+
+use crate::search::extract::{self, Kind};
+use crate::{NexusError, Result};
+use rayon::prelude::*;
+use std::collections::{HashMap, HashSet};
+use std::io::{BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Instant, UNIX_EPOCH};
+
+const MAGIC: &[u8; 8] = b"WFSCONT1";
+const VERSION: u32 = 4;
+/// Files of this version keep each document's words with the document; they still load (plan B14).
+const VERSION_DOC_TERMS: u32 = 3;
+/// Ends every saved file, followed by the xxh3 of all bytes before it (2.0, plan B8). Files saved before it have
+/// no footer and still load.
+const FOOTER: &[u8; 8] = b"WFSCEND1";
+/// Start of every message about a damaged content index file (see [`is_damage`]).
+const DAMAGED: &str = "the content index file is damaged";
+/// Bytes of a PDF's or picture's text kept (compressed) for previews and "exact phrase" checks.
+pub const STORED_TEXT: usize = 8 << 20;
+/// Distinct words kept per document (a word list or a dump has no more useful ones).
+const MAX_TERMS_PER_DOC: usize = 200_000;
+const MIN_WORD: usize = 2;
+const MAX_WORD: usize = 40;
+/// A modification time that could not be read.
+pub const NO_TIME: i64 = i64::MIN;
+
+const ATTR_HIDDEN: u32 = 0x2;
+const ATTR_SYSTEM: u32 = 0x4;
+const ATTR_OFFLINE: u32 = 0x1000;
+const ATTR_RECALL_ON_OPEN: u32 = 0x40000;
+const ATTR_RECALL_ON_DATA_ACCESS: u32 = 0x400000;
+const ONLINE_ONLY: u32 = ATTR_OFFLINE | ATTR_RECALL_ON_OPEN | ATTR_RECALL_ON_DATA_ACCESS;
+
+/// Folder names never entered: tools' caches, version control, system folders and app data.
+const SKIP_FOLDERS: &[&str] = &[
+    "node_modules",
+    "__pycache__",
+    "appdata",
+    "$recycle.bin",
+    "system volume information",
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "bin",
+    "obj",
+    "target",
+];
+
+/// Calls `f` for each run of letters and digits, lower-cased, with its length in characters.
+fn tokens(text: &str, mut f: impl FnMut(&str, usize)) {
+    let mut buf = String::new();
+    let mut chars = 0usize;
+    for ch in text.chars() {
+        if ch.is_alphanumeric() {
+            for l in ch.to_lowercase() {
+                buf.push(l);
+            }
+            chars += 1;
+        } else if chars > 0 {
+            f(&buf, chars);
+            buf.clear();
+            chars = 0;
+        }
+    }
+    if chars > 0 {
+        f(&buf, chars);
+    }
+}
+
+/// Splits text into the lower-case words that are indexed: 2 to 40 letters or digits.
+pub fn words(text: &str, mut f: impl FnMut(&str)) {
+    tokens(text, |w, n| {
+        if (MIN_WORD..=MAX_WORD).contains(&n) {
+            f(w)
+        }
+    });
+}
+
+/// How the last read of a file went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReadState {
+    #[default]
+    Read,
+    /// Failed for a reason that may pass (locked, I/O error): read again at the next build.
+    Retry,
+    /// Failed for a reason in the file itself (encrypted, damaged): read again only when the file changes.
+    Failed,
+    /// Partly read (OCR stopped at a page that could not be read): its text is used, and it is read again at the
+    /// next build to finish it.
+    Partial,
+}
+
+impl ReadState {
+    fn to_u8(self) -> u8 {
+        match self {
+            ReadState::Read => 0,
+            ReadState::Retry => 1,
+            ReadState::Failed => 2,
+            ReadState::Partial => 3,
+        }
+    }
+
+    fn from_u8(v: u8) -> ReadState {
+        match v {
+            1 => ReadState::Retry,
+            2 => ReadState::Failed,
+            3 => ReadState::Partial,
+            _ => ReadState::Read,
+        }
+    }
+}
+
+/// One indexed file.
+#[derive(Debug, Clone, Default)]
+pub struct Doc {
+    pub path: String,
+    pub size: u64,
+    /// Nanoseconds since 1970 (negative before), or [`NO_TIME`].
+    pub modified_ns: i64,
+    pub kind: u8,
+    pub state: ReadState,
+    /// Words in the file (all of them, not distinct).
+    pub words: u32,
+    /// Why the file has no text, or how it was read ("read with OCR").
+    pub note: Option<String>,
+    /// Stored text of PDFs and pictures, deflate-compressed.
+    pub text_z: Option<Vec<u8>>,
+}
+
+impl Doc {
+    pub fn kind(&self) -> Kind {
+        Kind::from_u8(self.kind)
+    }
+
+    pub fn name(&self) -> &str {
+        self.path.rsplit(['\\', '/']).next().unwrap_or(&self.path)
+    }
+
+    /// Unix seconds of the last change, or None when unknown.
+    pub fn modified(&self) -> Option<i64> {
+        (self.modified_ns != NO_TIME).then(|| self.modified_ns.div_euclid(1_000_000_000))
+    }
+
+    /// The stored text (PDFs and pictures).
+    pub fn text(&self) -> Option<String> {
+        self.text_z.as_deref().and_then(inflate)
+    }
+}
+
+fn deflate(text: &str) -> Vec<u8> {
+    let mut e = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+    let _ = e.write_all(text.as_bytes());
+    e.finish().unwrap_or_default()
+}
+
+fn inflate(data: &[u8]) -> Option<String> {
+    let mut out = Vec::new();
+    flate2::read::DeflateDecoder::new(data)
+        .take(STORED_TEXT as u64 + 4)
+        .read_to_end(&mut out)
+        .ok()?;
+    String::from_utf8(out).ok()
+}
+
+#[derive(Default)]
+pub struct ContentIndex {
+    /// The folders as the user listed them.
+    pub folders: Vec<String>,
+    /// Each folder's real path (long names, real case, alias resolved) when it was last reached.
+    pub roots: Vec<String>,
+    pub ocr: bool,
+    /// Unix seconds of the last build.
+    pub built: i64,
+    pub docs: Vec<Doc>,
+    /// Sorted words; a word's id is its position.
+    pub vocab: Vec<String>,
+    /// Each word's documents, in one buffer: the word's (document number, count) pairs as variable-length numbers
+    /// (the number as the gap from the previous one), from `post_at[id]` to `post_at[id + 1]`. Plan B14: kept
+    /// once and packed, about a quarter of the memory of a list per document plus a list per word.
+    post_data: Vec<u8>,
+    post_at: Vec<u64>,
+    /// How many documents contain each word.
+    post_df: Vec<u32>,
+    avg_words: f64,
+}
+
+/// Collects word-to-documents lists while documents are added in order; `finish` packs them into one buffer.
+struct PostingsBuilder {
+    lists: Vec<Vec<u8>>,
+    last: Vec<u32>,
+    df: Vec<u32>,
+}
+
+impl PostingsBuilder {
+    fn new(words: usize) -> Self {
+        PostingsBuilder {
+            lists: vec![Vec::new(); words],
+            last: vec![0; words],
+            df: vec![0; words],
+        }
+    }
+
+    /// Adds `doc` (never lower than the previous document added for this word) to the word's list.
+    fn add(&mut self, word: u32, doc: u32, count: u32) -> bool {
+        let w = word as usize;
+        let Some(list) = self.lists.get_mut(w) else {
+            return false;
+        };
+        let gap = if self.df[w] == 0 {
+            doc
+        } else {
+            doc - self.last[w]
+        };
+        push_uv(list, gap as u64);
+        push_uv(list, count as u64);
+        self.last[w] = doc;
+        self.df[w] += 1;
+        true
+    }
+
+    fn finish(self) -> (Vec<u8>, Vec<u64>, Vec<u32>) {
+        let total: usize = self.lists.iter().map(Vec::len).sum();
+        let mut data = Vec::with_capacity(total);
+        let mut at = Vec::with_capacity(self.lists.len() + 1);
+        at.push(0);
+        for list in self.lists {
+            data.extend_from_slice(&list);
+            at.push(data.len() as u64);
+        }
+        (data, at, self.df)
+    }
+}
+
+fn push_uv(out: &mut Vec<u8>, mut v: u64) {
+    loop {
+        let b = (v & 0x7F) as u8;
+        v >>= 7;
+        if v == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+/// The (document number, count) pairs of one packed list.
+struct Postings<'a> {
+    r: Reader<'a>,
+    doc: u32,
+    first: bool,
+}
+
+impl Iterator for Postings<'_> {
+    type Item = (u32, u32);
+
+    fn next(&mut self) -> Option<(u32, u32)> {
+        let gap = self.r.uv()? as u32;
+        let count = self.r.uv()? as u32;
+        self.doc = if self.first { gap } else { self.doc + gap };
+        self.first = false;
+        Some((self.doc, count))
+    }
+}
+
+/// Progress and cancellation of a build, shared with the caller.
+#[derive(Default)]
+pub struct BuildControl {
+    pub cancel: AtomicBool,
+    /// Files found so far, then files to read.
+    pub total: AtomicU64,
+    /// Files read (or reused) so far.
+    pub done: AtomicU64,
+    /// 0 = finding files, 1 = reading them, 2 = saving.
+    pub phase: AtomicU64,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildReport {
+    pub files: u64,
+    /// Files read now (new or changed).
+    pub read: u64,
+    /// Unchanged files whose words were kept.
+    pub reused: u64,
+    /// Files that were in the index and are gone.
+    pub removed: u64,
+    /// Files that could not be read (encrypted, damaged, no OCR language).
+    pub failed: u64,
+    /// Online-only cloud files (OneDrive and others), not downloaded.
+    pub online_only: u64,
+    /// Files over the size read for their kind (`Kind::max_size`), left out (plan B9: limits say so).
+    pub too_large: u64,
+    /// Files read with OCR in this build.
+    pub ocr_read: u64,
+    /// Files kept as they were because their folder could not be read this time.
+    pub kept_unreadable: u64,
+    pub words: u64,
+    pub seconds: f64,
+    /// A few "path: reason" lines for files that could not be read.
+    pub problems: Vec<String>,
+}
+
+pub struct BuildOptions {
+    pub folders: Vec<String>,
+    pub ocr: bool,
+}
+
+/// A search result.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentHit {
+    pub path: String,
+    pub name: String,
+    pub size: u64,
+    /// Unix seconds (negative before 1970), or null when unknown.
+    pub modified: Option<i64>,
+    pub kind: &'static str,
+    pub score: f64,
+    /// Text around the first match, on one line.
+    pub snippet: String,
+    pub note: Option<String>,
+    /// The page of a PDF the snippet is on (1 is the first), when the text knows its pages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ContentQuery {
+    pub query: String,
+    /// "text", "html", "rtf", "office", "pdf", "image"; empty = all.
+    pub kinds: Vec<String>,
+    /// Only files below this folder.
+    pub folder: Option<String>,
+    pub limit: usize,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentAnswer {
+    pub hits: Vec<ContentHit>,
+    pub total: usize,
+    /// The words searched for (for highlighting).
+    pub words: Vec<String>,
+}
+
+/// A parsed query: words (the last may be a word being typed, so words of 3+ letters also match longer words)
+/// and "exact phrases".
+#[derive(Debug, Default, PartialEq)]
+pub struct ParsedQuery {
+    pub terms: Vec<(String, bool)>,
+    /// Each phrase as its words (every word, even one letter long) joined by single spaces.
+    pub phrases: Vec<String>,
+}
+
+pub fn parse_query(q: &str) -> ParsedQuery {
+    let mut out = ParsedQuery::default();
+    let mut rest = q;
+    while !rest.is_empty() {
+        if let Some(start) = rest.find('"') {
+            add_terms(&rest[..start], true, &mut out);
+            let after = &rest[start + 1..];
+            let end = after.find('"').unwrap_or(after.len());
+            let phrase = &after[..end];
+            add_terms(phrase, false, &mut out);
+            // A phrase of two or more words, counted in the quotes themselves (not by which words are new).
+            let mut all = Vec::new();
+            tokens(phrase, |w, _| all.push(w.to_owned()));
+            if all.len() > 1 {
+                out.phrases.push(all.join(" "));
+            }
+            rest = if end < after.len() {
+                &after[end + 1..]
+            } else {
+                ""
+            };
+        } else {
+            add_terms(rest, true, &mut out);
+            break;
+        }
+    }
+    out
+}
+
+fn add_terms(text: &str, prefix: bool, out: &mut ParsedQuery) {
+    words(text, |w| {
+        let p = prefix && w.chars().count() >= 3;
+        if let Some(t) = out.terms.iter_mut().find(|(t, _)| t == w) {
+            t.1 &= p; // quoted anywhere: exact
+        } else {
+            out.terms.push((w.to_owned(), p));
+        }
+    });
+}
+
+/// A folder path compared case-insensitively with `\` separators and no trailing separator.
+fn folder_key(path: &str) -> String {
+    path_key(path).to_lowercase()
+}
+
+/// A path with `\` separators and no trailing separator, letter case kept.
+fn path_key(path: &str) -> String {
+    path.replace('/', "\\").trim_end_matches('\\').to_owned()
+}
+
+/// Whether two listed folders are the same however they were typed ("C:/Docs/", "c:\docs").
+pub fn same_folder(a: &str, b: &str) -> bool {
+    folder_key(a) == folder_key(b)
+}
+
+/// Whether `path` is below folder `dir` (letter case kept).
+fn under(path: &str, dir: &str) -> bool {
+    let (p, d) = (path_key(path), path_key(dir));
+    p.len() > d.len() && p.starts_with(&d) && p[d.len()..].starts_with('\\')
+}
+
+impl ContentIndex {
+    pub fn doc_count(&self) -> usize {
+        self.docs.len()
+    }
+
+    /// Takes the word-to-documents lists (unless they were loaded packed) and works out the average length.
+    fn finish(&mut self, postings: Option<PostingsBuilder>) {
+        if let Some(p) = postings {
+            (self.post_data, self.post_at, self.post_df) = p.finish();
+        }
+        let total: u64 = self.docs.iter().map(|d| d.words as u64).sum();
+        self.avg_words = if self.docs.is_empty() {
+            1.0
+        } else {
+            (total as f64 / self.docs.len() as f64).max(1.0)
+        };
+    }
+
+    /// The documents containing word `id`, with how often each contains it, in document order.
+    fn postings(&self, id: u32) -> Postings<'_> {
+        let (a, b) = (
+            self.post_at.get(id as usize).copied().unwrap_or(0) as usize,
+            self.post_at.get(id as usize + 1).copied().unwrap_or(0) as usize,
+        );
+        Postings {
+            r: Reader {
+                b: self.post_data.get(a..b).unwrap_or(&[]),
+                at: 0,
+            },
+            doc: 0,
+            first: true,
+        }
+    }
+
+    /// Bytes held by the word lists (for the memory report).
+    pub fn postings_bytes(&self) -> usize {
+        self.post_data.capacity() + self.post_at.capacity() * 8 + self.post_df.capacity() * 4
+    }
+
+    /// Word ids equal to `term` or, for a prefix term, starting with it (all of them).
+    fn matching_terms(&self, term: &str, prefix: bool) -> Vec<(u32, f64)> {
+        let start = self.vocab.partition_point(|v| v.as_str() < term);
+        let mut out = Vec::new();
+        for (i, v) in self.vocab[start..].iter().enumerate() {
+            if v == term {
+                out.push(((start + i) as u32, 1.0));
+            } else if prefix && v.starts_with(term) {
+                out.push(((start + i) as u32, 0.6));
+            } else {
+                break;
+            }
+        }
+        out
+    }
+
+    pub fn search(&self, q: &ContentQuery) -> ContentAnswer {
+        self.search_until(q, &AtomicBool::new(false))
+            .unwrap_or_default()
+    }
+
+    /// [`Self::search`] that gives up (`None`) once `stop` is set. It is checked between words and before each
+    /// file whose text is read, which is where a search spends its time.
+    pub fn search_until(&self, q: &ContentQuery, stop: &AtomicBool) -> Option<ContentAnswer> {
+        let stopped = || stop.load(Ordering::Relaxed);
+        let parsed = parse_query(&q.query);
+        let words_searched: Vec<String> = parsed.terms.iter().map(|(t, _)| t.clone()).collect();
+        if (parsed.terms.is_empty() && parsed.phrases.is_empty()) || self.docs.is_empty() {
+            return Some(ContentAnswer {
+                words: words_searched,
+                ..Default::default()
+            });
+        }
+        let n = self.docs.len() as f64;
+        let kinds: Vec<&str> = q.kinds.iter().map(|k| k.as_str()).collect();
+        // The folder as stored (real path: long names, real case), however it was typed ("RUNNER~1", "/").
+        let folder = q
+            .folder
+            .as_deref()
+            .map(|f| {
+                canonical(Path::new(&f.replace('/', "\\")))
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .as_deref()
+            .map(folder_key)
+            .filter(|f| !f.is_empty());
+        let allowed = |d: usize| {
+            let doc = &self.docs[d];
+            (kinds.is_empty() || kinds.contains(&doc.kind().as_str()))
+                && folder.as_ref().is_none_or(|f| {
+                    let p = doc.path.replace('/', "\\").to_lowercase();
+                    p.starts_with(f.as_str()) && p[f.len()..].starts_with('\\')
+                })
+        };
+
+        // Every word must be in the file or its name.
+        let mut scores: Option<HashMap<u32, f64>> = None;
+        for (term, prefix) in &parsed.terms {
+            if stopped() {
+                return None;
+            }
+            let mut this: HashMap<u32, f64> = HashMap::new();
+            for (id, weight) in self.matching_terms(term, *prefix) {
+                let df = self.post_df[id as usize] as f64;
+                let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
+                for (d, tf) in self.postings(id) {
+                    let len = self.docs[d as usize].words.max(1) as f64;
+                    let tf = tf as f64;
+                    let s =
+                        weight * idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len / self.avg_words));
+                    let e = this.entry(d).or_insert(0.0);
+                    if s > *e {
+                        *e = s;
+                    }
+                }
+            }
+            for (d, doc) in self.docs.iter().enumerate() {
+                if doc.name().to_lowercase().contains(term.as_str()) {
+                    *this.entry(d as u32).or_insert(0.0) += 2.0;
+                }
+            }
+            scores = Some(match scores {
+                None => this,
+                Some(prev) => prev
+                    .into_iter()
+                    .filter_map(|(d, s)| this.get(&d).map(|t| (d, s + t)))
+                    .collect(),
+            });
+            if scores.as_ref().is_some_and(|s| s.is_empty()) {
+                break;
+            }
+        }
+        // A query of phrases only (their words too short to be indexed, such as "a b") checks every eligible file.
+        let candidates: HashMap<u32, f64> = if parsed.terms.is_empty() {
+            (0..self.docs.len() as u32).map(|d| (d, 0.0)).collect()
+        } else {
+            scores.unwrap_or_default()
+        };
+        let mut ranked: Vec<(u32, f64)> = candidates
+            .into_iter()
+            .filter(|(d, _)| allowed(*d as usize))
+            .collect();
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let limit = if q.limit == 0 { 100 } else { q.limit.min(5000) };
+
+        // Exact phrases: every candidate is checked against its text, on all cores (reading the files is where the
+        // time goes; plan B9 measured it). Only the short preview of each phrase hit is kept, never its whole text,
+        // and only for the hits that will be returned.
+        let mut previews: HashMap<u32, (String, Option<u32>)> = HashMap::new();
+        if !parsed.phrases.is_empty() {
+            let checked: Vec<Option<(String, Option<u32>)>> = ranked
+                .par_iter()
+                .map(|(d, _)| {
+                    if stopped() {
+                        return None;
+                    }
+                    let text = self.text_of(*d as usize)?;
+                    let norm = normalized(&text);
+                    parsed
+                        .phrases
+                        .iter()
+                        .all(|p| contains_words(&norm, p))
+                        .then(|| {
+                            snippet_and_page(&text, &parsed, find_phrase(&text, &parsed.phrases[0]))
+                        })
+                })
+                .collect();
+            let mut kept = 0usize;
+            ranked = ranked
+                .into_iter()
+                .zip(checked)
+                .filter_map(|((d, score), preview)| {
+                    let preview = preview?;
+                    if kept < limit {
+                        kept += 1;
+                        previews.insert(d, preview);
+                    }
+                    Some((d, score))
+                })
+                .collect();
+        }
+
+        let total = ranked.len();
+        let hits: Vec<ContentHit> = ranked
+            .into_iter()
+            .take(limit)
+            .map_while(|(d, score)| {
+                if stopped() {
+                    return None;
+                }
+                let doc = &self.docs[d as usize];
+                let (preview, page) = previews.remove(&d).unwrap_or_else(|| {
+                    self.text_of(d as usize)
+                        .map(|t| snippet_and_page(&t, &parsed, None))
+                        .unwrap_or_default()
+                });
+                Some(ContentHit {
+                    path: doc.path.clone(),
+                    name: doc.name().to_owned(),
+                    size: doc.size,
+                    modified: doc.modified(),
+                    kind: doc.kind().as_str(),
+                    score: (score * 1000.0).round() / 1000.0,
+                    snippet: preview,
+                    note: doc.note.clone(),
+                    page,
+                })
+            })
+            .collect();
+        if stopped() {
+            return None;
+        }
+        Some(ContentAnswer {
+            hits,
+            total,
+            words: words_searched,
+        })
+    }
+
+    /// The text of a document for previews and phrases: stored for PDFs and pictures, read again for the rest (never
+    /// running the PDF reader or OCR, and never reading a file that has become online-only, which would download it).
+    /// Every place (up to `max`) where the words of `query` appear in the file at `path`, each with its page:
+    /// why the file matched. `None` when the file is not in the index or cannot be read now.
+    pub fn preview(&self, path: &str, query: &str, max: usize) -> Option<Preview> {
+        let d = self
+            .docs
+            .iter()
+            .position(|doc| doc.path.eq_ignore_ascii_case(path))?;
+        let text = self.text_of(d)?;
+        Some(places(&text, &parse_query(query), max))
+    }
+
+    fn text_of(&self, d: usize) -> Option<String> {
+        let doc = &self.docs[d];
+        if doc.text_z.is_some() {
+            return doc.text();
+        }
+        let kind = doc.kind();
+        if kind.stores_text() {
+            return None;
+        }
+        let path = Path::new(&doc.path);
+        let meta = std::fs::metadata(path).ok()?;
+        if attributes(&meta) & ONLINE_ONLY != 0 {
+            return None;
+        }
+        let opts = extract::Options {
+            ocr: false,
+            max_ocr_pages: 0,
+        };
+        extract::extract(path, kind, &opts).ok().map(|e| e.text)
+    }
+
+    // ----- build -----
+
+    /// Builds (or updates) the index of `opts.folders`, reusing the words of files that have not changed since
+    /// `previous` was built. Files in folders no longer listed are dropped; files in folders that could not be read
+    /// this time are kept as they were.
+    pub fn build(
+        previous: Option<&ContentIndex>,
+        opts: &BuildOptions,
+        ctrl: &BuildControl,
+    ) -> Result<(ContentIndex, BuildReport)> {
+        let started = Instant::now();
+        let mut report = BuildReport::default();
+        let cancelled = || NexusError::Index("cancelled".into());
+
+        ctrl.phase.store(0, Ordering::Relaxed);
+        let mut found: Vec<Found> = Vec::new();
+        let mut unreadable: Vec<String> = Vec::new();
+        // Each folder's real path. A folder that cannot be reached now keeps the real path it had at the last build
+        // (it may have been typed differently, or be an alias of the folder its files were found in).
+        let mut roots: Vec<String> = Vec::with_capacity(opts.folders.len());
+        for folder in &opts.folders {
+            let root = canonical(Path::new(folder));
+            if !root.is_dir() {
+                let known = previous.and_then(|p| {
+                    p.folders
+                        .iter()
+                        .zip(&p.roots)
+                        .find(|(f, _)| folder_key(f) == folder_key(folder))
+                        .map(|(_, r)| r.clone())
+                });
+                let resolved = known.unwrap_or_else(|| root.to_string_lossy().into_owned());
+                unreadable.push(path_key(&resolved));
+                roots.push(resolved);
+                continue;
+            }
+            roots.push(root.to_string_lossy().into_owned());
+            walk(&root, ctrl, &mut found, &mut unreadable, &mut report);
+        }
+        // The same file found through overlapping folders is read once. Paths keep their case (case-sensitive
+        // folders can hold "Budget.txt" and "budget.txt"); the roots are canonical, so overlapping roots agree.
+        let mut seen = HashSet::new();
+        found.retain(|f| seen.insert(f.path.to_string_lossy().into_owned()));
+        if ctrl.cancel.load(Ordering::Relaxed) {
+            return Err(cancelled());
+        }
+
+        let old: HashMap<&str, (usize, &Doc)> = previous
+            .map(|p| {
+                p.docs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, d)| (d.path.as_str(), (i, d)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let ocr_was = previous.is_some_and(|p| p.ocr);
+        let mut reuse: Vec<(Doc, usize)> = Vec::new(); // with its number in the previous index
+        let mut todo: Vec<usize> = Vec::new();
+        for (i, f) in found.iter().enumerate() {
+            let path = f.path.to_string_lossy();
+            match old.get(path.as_ref()) {
+                Some(&(at, d))
+                    if d.size == f.size
+                        && d.modified_ns == f.modified_ns
+                        && d.kind == f.kind.to_u8()
+                        && !matches!(d.state, ReadState::Retry | ReadState::Partial)
+                        && !(opts.ocr && !ocr_was && needs_ocr_retry(d)) =>
+                {
+                    reuse.push((d.clone(), at))
+                }
+                _ => todo.push(i),
+            }
+        }
+        // Files below a folder that could not be read keep their old entries: the folder may be locked or offline,
+        // not deleted.
+        let found_paths: HashSet<String> = found
+            .iter()
+            .map(|f| f.path.to_string_lossy().into_owned())
+            .collect();
+        if let Some(p) = previous {
+            for (at, d) in p.docs.iter().enumerate() {
+                if found_paths.contains(&d.path) {
+                    continue;
+                }
+                // Compared with the letter case kept: a case-sensitive folder can hold both "Work" and "work".
+                if unreadable.iter().any(|u| under(&d.path, u))
+                    && roots.iter().any(|r| under(&d.path, r))
+                {
+                    report.kept_unreadable += 1;
+                    reuse.push((d.clone(), at));
+                }
+            }
+        }
+        report.reused = reuse.len() as u64;
+
+        ctrl.phase.store(1, Ordering::Relaxed);
+        ctrl.total.store(
+            (found.len() + report.kept_unreadable as usize) as u64,
+            Ordering::Relaxed,
+        );
+        ctrl.done.store(reuse.len() as u64, Ordering::Relaxed);
+        let ex_opts = extract::Options {
+            ocr: opts.ocr,
+            max_ocr_pages: 30,
+        };
+        // Each worker turns its file into word counts at once, so a build never holds all the files' text, and its
+        // words into numbers from one shared list of distinct words, so a build holds each word once (plan B9:
+        // 100,000 documents peaked at about 1 GB while every document kept its own copy of its words).
+        let words = Interner::default();
+        let read: Vec<(usize, Processed, WordIds)> = todo
+            .par_iter()
+            .filter_map(|&i| {
+                if ctrl.cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let f = &found[i];
+                // A reader that panics on one file fails that file only, never the build.
+                let mut p = std::panic::catch_unwind(|| process(&f.path, f.kind, &ex_opts))
+                    .unwrap_or_else(|_| Processed {
+                        note: Some("the reader crashed on this file".into()),
+                        state: ReadState::Failed,
+                        ..Default::default()
+                    });
+                let counts = words.intern(std::mem::take(&mut p.counts));
+                ctrl.done.fetch_add(1, Ordering::Relaxed);
+                Some((i, p, counts))
+            })
+            .collect();
+        if ctrl.cancel.load(Ordering::Relaxed) {
+            return Err(cancelled());
+        }
+
+        // Every document's words as numbers in this build's list (unchanged files bring theirs from the last
+        // build), then renumbered in sorted order.
+        let prev_vocab = previous.map(|p| p.vocab.as_slice()).unwrap_or(&[]);
+        let mut moved: Vec<Option<u32>> = vec![None; prev_vocab.len()]; // last build's number -> this build's
+        let mut pending: Vec<(Doc, Vec<(u32, u32)>)> = Vec::with_capacity(reuse.len() + read.len());
+        if let Some(p) = previous.filter(|_| !reuse.is_empty()) {
+            // One pass over the previous word lists gives every reused document its words.
+            let mut slot = vec![u32::MAX; p.docs.len()];
+            for (i, (_, at)) in reuse.iter().enumerate() {
+                slot[*at] = i as u32;
+            }
+            let mut counts: Vec<Vec<(u32, u32)>> = vec![Vec::new(); reuse.len()];
+            for (t, word) in prev_vocab.iter().enumerate() {
+                for (d, c) in p.postings(t as u32) {
+                    let Some(&i) = slot.get(d as usize).filter(|&&i| i != u32::MAX) else {
+                        continue;
+                    };
+                    let id = *moved[t].get_or_insert_with(|| words.intern_one(word));
+                    counts[i as usize].push((id, c));
+                }
+            }
+            for ((d, _), c) in reuse.into_iter().zip(counts) {
+                pending.push((d, c));
+            }
+        }
+        for (i, p, counts) in read {
+            let f = &found[i];
+            let doc = Doc {
+                path: f.path.to_string_lossy().into_owned(),
+                size: f.size,
+                modified_ns: f.modified_ns,
+                kind: f.kind.to_u8(),
+                state: p.state,
+                words: p.words,
+                note: p.note,
+                text_z: p.text_z,
+            };
+            if matches!(doc.state, ReadState::Retry | ReadState::Failed) {
+                report.failed += 1;
+                if report.problems.len() < 20 {
+                    report.problems.push(format!(
+                        "{}: {}",
+                        doc.path,
+                        doc.note.as_deref().unwrap_or("could not be read")
+                    ));
+                }
+            }
+            if p.ocr {
+                report.ocr_read += 1;
+            }
+            report.read += 1;
+            pending.push((doc, counts));
+        }
+        if ctrl.cancel.load(Ordering::Relaxed) {
+            return Err(cancelled());
+        }
+
+        ctrl.phase.store(2, Ordering::Relaxed);
+        let (vocab, renumber) = words.sorted();
+        // Documents in path order, then their words into the word lists (document numbers rise as each is added).
+        pending.sort_by_cached_key(|(d, _)| d.path.to_lowercase());
+        let mut postings = PostingsBuilder::new(vocab.len());
+        let mut docs = Vec::with_capacity(pending.len());
+        for (n, (doc, counts)) in pending.into_iter().enumerate() {
+            for (id, c) in counts {
+                postings.add(renumber[id as usize], n as u32, c);
+            }
+            report.words += doc.words as u64;
+            docs.push(doc);
+        }
+        drop(renumber);
+        report.files = docs.len() as u64;
+        let kept: HashSet<&str> = docs.iter().map(|d| d.path.as_str()).collect();
+        report.removed = previous
+            .map(|p| {
+                p.docs
+                    .iter()
+                    .filter(|d| !kept.contains(d.path.as_str()))
+                    .count() as u64
+            })
+            .unwrap_or(0);
+        drop(kept);
+        let mut index = ContentIndex {
+            folders: opts.folders.clone(),
+            roots,
+            ocr: opts.ocr,
+            built: chrono::Utc::now().timestamp(),
+            docs,
+            vocab,
+            ..Default::default()
+        };
+        index.finish(Some(postings));
+        report.seconds = (started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
+        Ok((index, report))
+    }
+
+    // ----- file -----
+
+    pub fn save(&self, file: &Path) -> Result<()> {
+        self.save_as(file, VERSION)
+    }
+
+    /// Saves in the given format version (tests write the older one to check it still loads).
+    fn save_as(&self, file: &Path, version: u32) -> Result<()> {
+        // The older format keeps each document's words with the document.
+        let mut doc_terms: Vec<Vec<(u32, u32)>> = Vec::new();
+        if version == VERSION_DOC_TERMS {
+            doc_terms = vec![Vec::new(); self.docs.len()];
+            for t in 0..self.vocab.len() {
+                for (d, c) in self.postings(t as u32) {
+                    doc_terms[d as usize].push((t as u32, c));
+                }
+            }
+        }
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = file.with_extension("tmp");
+        {
+            let mut w = BufWriter::new(Summed {
+                inner: std::fs::File::create(&tmp)?,
+                sum: xxhash_rust::xxh3::Xxh3::new(),
+            });
+            w.write_all(MAGIC)?;
+            w.write_all(&version.to_le_bytes())?;
+            w.write_all(&self.built.to_le_bytes())?;
+            w.write_all(&[self.ocr as u8])?;
+            put_uv(&mut w, self.folders.len() as u64)?;
+            for f in &self.folders {
+                put_str(&mut w, f)?;
+            }
+            for i in 0..self.folders.len() {
+                put_str(&mut w, self.roots.get(i).unwrap_or(&self.folders[i]))?;
+            }
+            put_uv(&mut w, self.vocab.len() as u64)?;
+            for v in &self.vocab {
+                put_str(&mut w, v)?;
+            }
+            put_uv(&mut w, self.docs.len() as u64)?;
+            for (n, d) in self.docs.iter().enumerate() {
+                put_str(&mut w, &d.path)?;
+                put_uv(&mut w, d.size)?;
+                w.write_all(&d.modified_ns.to_le_bytes())?;
+                w.write_all(&[d.kind, d.state.to_u8()])?;
+                put_uv(&mut w, d.words as u64)?;
+                put_opt(&mut w, d.note.as_deref().map(str::as_bytes))?;
+                put_opt(&mut w, d.text_z.as_deref())?;
+                if let Some(terms) = doc_terms.get(n) {
+                    put_uv(&mut w, terms.len() as u64)?;
+                    let mut last = 0u32;
+                    for &(t, c) in terms {
+                        put_uv(&mut w, (t - last) as u64)?;
+                        put_uv(&mut w, c as u64)?;
+                        last = t;
+                    }
+                }
+            }
+            // Each word's documents, packed as they are held.
+            for id in (0..self.vocab.len()).filter(|_| version == VERSION) {
+                let (a, b) = (self.post_at[id] as usize, self.post_at[id + 1] as usize);
+                put_uv(&mut w, self.post_df[id] as u64)?;
+                put_uv(&mut w, (b - a) as u64)?;
+                w.write_all(&self.post_data[a..b])?;
+            }
+            w.flush()?;
+            let mut out = w.into_inner().map_err(|e| e.into_error())?;
+            let sum = out.sum.digest();
+            out.inner.write_all(FOOTER)?;
+            out.inner.write_all(&sum.to_le_bytes())?;
+            out.inner.sync_all()?;
+        }
+        std::fs::rename(&tmp, file)?;
+        Ok(())
+    }
+
+    pub fn load(file: &Path) -> Result<ContentIndex> {
+        let all = std::fs::read(file)?;
+        let bad = || NexusError::Index(format!("{DAMAGED}; build it again"));
+        let bytes = body(&all)?;
+        let mut r = Reader { b: bytes, at: 0 };
+        if r.take(8).ok_or_else(bad)? != MAGIC {
+            return Err(bad());
+        }
+        let version = u32::from_le_bytes(r.take(4).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
+        if version != VERSION && version != VERSION_DOC_TERMS {
+            return Err(NexusError::Index(
+                "the content index was made by another version; build it again".into(),
+            ));
+        }
+        let built = i64::from_le_bytes(r.take(8).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
+        let ocr = r.take(1).ok_or_else(bad)?[0] != 0;
+        let mut index = ContentIndex {
+            built,
+            ocr,
+            ..Default::default()
+        };
+        let n = r.uv().ok_or_else(bad)?;
+        for _ in 0..n {
+            index.folders.push(r.string().ok_or_else(bad)?);
+        }
+        for _ in 0..n {
+            index.roots.push(r.string().ok_or_else(bad)?);
+        }
+        let n = r.uv().ok_or_else(bad)? as usize;
+        index.vocab.reserve(n.min(bytes.len()));
+        for _ in 0..n {
+            index.vocab.push(r.string().ok_or_else(bad)?);
+        }
+        let n = r.uv().ok_or_else(bad)? as usize;
+        index.docs.reserve(n.min(bytes.len()));
+        let vocab_len = index.vocab.len();
+        let mut postings = (version == VERSION_DOC_TERMS).then(|| PostingsBuilder::new(vocab_len));
+        for d in 0..n {
+            let path = r.string().ok_or_else(bad)?;
+            let size = r.uv().ok_or_else(bad)?;
+            let modified_ns =
+                i64::from_le_bytes(r.take(8).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
+            let kb = r.take(2).ok_or_else(bad)?;
+            let (kind, state) = (kb[0], ReadState::from_u8(kb[1]));
+            let words = r.uv().ok_or_else(bad)? as u32;
+            let note = match r.opt().ok_or_else(bad)? {
+                Some(b) => Some(String::from_utf8(b).map_err(|_| bad())?),
+                None => None,
+            };
+            let text_z = r.opt().ok_or_else(bad)?;
+            if let Some(postings) = postings.as_mut() {
+                let nt = r.uv().ok_or_else(bad)? as usize;
+                let mut last = 0u64;
+                for _ in 0..nt {
+                    last += r.uv().ok_or_else(bad)?;
+                    let c = r.uv().ok_or_else(bad)? as u32;
+                    if last as usize >= vocab_len || !postings.add(last as u32, d as u32, c) {
+                        return Err(bad());
+                    }
+                }
+            }
+            index.docs.push(Doc {
+                path,
+                size,
+                modified_ns,
+                kind,
+                state,
+                words,
+                note,
+                text_z,
+            });
+        }
+        if version == VERSION {
+            // The word lists as saved; each is checked (document numbers in range) so damage cannot mislead a search.
+            let mut data = Vec::new();
+            let mut at = Vec::with_capacity(vocab_len + 1);
+            let mut df = Vec::with_capacity(vocab_len);
+            at.push(0u64);
+            for _ in 0..vocab_len {
+                let count = r.uv().ok_or_else(bad)?;
+                let len = r.uv().ok_or_else(bad)? as usize;
+                let list = r.take(len).ok_or_else(bad)?;
+                let mut seen = 0u64;
+                let mut last = 0u64;
+                let mut lr = Reader { b: list, at: 0 };
+                while lr.at < list.len() {
+                    let gap = lr.uv().ok_or_else(bad)?;
+                    lr.uv().ok_or_else(bad)?;
+                    last = if seen == 0 { gap } else { last + gap };
+                    seen += 1;
+                    if last >= n as u64 {
+                        return Err(bad());
+                    }
+                }
+                if seen != count {
+                    return Err(bad());
+                }
+                data.extend_from_slice(list);
+                at.push(data.len() as u64);
+                df.push(count as u32);
+            }
+            data.shrink_to_fit();
+            (index.post_data, index.post_at, index.post_df) = (data, at, df);
+        }
+        if r.at != bytes.len() {
+            return Err(NexusError::Index(format!(
+                "{DAMAGED} (unexpected data at the end)"
+            )));
+        }
+        index.finish(postings);
+        Ok(index)
+    }
+}
+
+/// The saved bytes without the footer, after checking its checksum. A file without a footer (saved before 2.0)
+/// is taken whole.
+fn body(all: &[u8]) -> Result<&[u8]> {
+    let n = all.len();
+    if n >= 16 && &all[n - 16..n - 8] == FOOTER {
+        let sum = xxhash_rust::xxh3::xxh3_64(&all[..n - 16]);
+        if all[n - 8..] != sum.to_le_bytes() {
+            return Err(NexusError::Index(format!(
+                "{DAMAGED} (its checksum does not match)"
+            )));
+        }
+        return Ok(&all[..n - 16]);
+    }
+    Ok(all)
+}
+
+/// The error says the file is damaged (not missing, unreadable or from another version).
+pub fn is_damage(e: &NexusError) -> bool {
+    matches!(e, NexusError::Index(m) if m.starts_with(DAMAGED))
+}
+
+/// The folders (and the OCR choice) named at the start of a saved index, read even when the rest is damaged, so
+/// the same folders can be built again. None when not even that much can be read.
+pub fn saved_folders(file: &Path) -> Option<(Vec<String>, bool)> {
+    let mut head = Vec::new();
+    std::fs::File::open(file)
+        .ok()?
+        .take(1 << 20)
+        .read_to_end(&mut head)
+        .ok()?;
+    let mut r = Reader { b: &head, at: 0 };
+    if r.take(8)? != MAGIC
+        || !matches!(
+            u32::from_le_bytes(r.take(4)?.try_into().ok()?),
+            VERSION | VERSION_DOC_TERMS
+        )
+    {
+        return None;
+    }
+    r.take(8)?;
+    let ocr = r.take(1)?[0] != 0;
+    let n = r.uv()?;
+    let mut folders = Vec::new();
+    for _ in 0..n.min(10_000) {
+        folders.push(r.string()?);
+    }
+    Some((folders, ocr))
+}
+
+/// The file a save writes before it replaces the index; one left behind is from a save that never finished.
+pub fn temp_file(file: &Path) -> PathBuf {
+    file.with_extension("tmp")
+}
+
+/// Moves a damaged index to `<file>.damaged` (replacing an older one) and returns where it went.
+pub fn set_aside(file: &Path) -> Result<PathBuf> {
+    let mut to = file.as_os_str().to_owned();
+    to.push(".damaged");
+    let to = PathBuf::from(to);
+    let _ = std::fs::remove_file(&to);
+    std::fs::rename(file, &to)?;
+    Ok(to)
+}
+
+/// A writer that also sums what goes through it.
+struct Summed<W: Write> {
+    inner: W,
+    sum: xxhash_rust::xxh3::Xxh3,
+}
+
+impl<W: Write> Write for Summed<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.sum.update(&buf[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// A file found by the folder walk.
+struct Found {
+    path: PathBuf,
+    size: u64,
+    modified_ns: i64,
+    kind: Kind,
+}
+
+/// One file turned into what the index keeps.
+/// A document's words as (word number, count).
+type WordIds = Vec<(u32, u32)>;
+
+/// The distinct words of one build, numbered in the order they were first seen; shared by the reading workers.
+#[derive(Default)]
+struct Interner {
+    ids: std::sync::Mutex<HashMap<String, u32>>,
+}
+
+impl Interner {
+    /// One document's word counts as numbers (one lock per document).
+    fn intern(&self, counts: Vec<(String, u32)>) -> Vec<(u32, u32)> {
+        let mut ids = self.ids.lock().unwrap_or_else(|e| e.into_inner());
+        counts
+            .into_iter()
+            .map(|(word, c)| {
+                let next = ids.len() as u32;
+                (*ids.entry(word).or_insert(next), c)
+            })
+            .collect()
+    }
+
+    fn intern_one(&self, word: &str) -> u32 {
+        let mut ids = self.ids.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&id) = ids.get(word) {
+            return id;
+        }
+        let next = ids.len() as u32;
+        ids.insert(word.to_owned(), next);
+        next
+    }
+
+    /// The words in sorted order, and for each number given out, its place in that order.
+    fn sorted(self) -> (Vec<String>, Vec<u32>) {
+        let mut all: Vec<(String, u32)> = self
+            .ids
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner())
+            .into_iter()
+            .collect();
+        all.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let mut renumber = vec![0u32; all.len()];
+        let vocab = all
+            .into_iter()
+            .enumerate()
+            .map(|(pos, (word, id))| {
+                renumber[id as usize] = pos as u32;
+                word
+            })
+            .collect();
+        (vocab, renumber)
+    }
+}
+
+#[derive(Default)]
+struct Processed {
+    counts: Vec<(String, u32)>,
+    words: u32,
+    note: Option<String>,
+    text_z: Option<Vec<u8>>,
+    state: ReadState,
+    ocr: bool,
+}
+
+fn process(path: &Path, kind: Kind, opts: &extract::Options) -> Processed {
+    #[cfg(test)]
+    if path.to_string_lossy().contains("panic-in-reader") {
+        panic!("test: reader panic");
+    }
+    match extract::extract(path, kind, opts) {
+        Ok(e) => {
+            // Stored text is cut at STORED_TEXT; its words are counted from the same text, so exact phrases and
+            // words always agree.
+            let text = if kind.stores_text() {
+                cap_text(&e.text, STORED_TEXT)
+            } else {
+                e.text.as_str()
+            };
+            let mut counts: HashMap<String, u32> = HashMap::new();
+            let mut n = 0u32;
+            words(text, |w| {
+                n = n.saturating_add(1);
+                if counts.len() < MAX_TERMS_PER_DOC || counts.contains_key(w) {
+                    *counts.entry(w.to_owned()).or_insert(0) += 1;
+                }
+            });
+            let ocr = e.note.as_deref().is_some_and(|n| {
+                n.contains("OCR") && !n.contains("failed") && !n.contains("OCR is off")
+            });
+            let note = if n == 0 && e.note.is_none() {
+                Some("no text".to_string())
+            } else {
+                e.note
+            };
+            let text_z = kind.stores_text().then(|| deflate(text));
+            // OCR that stopped at a page: keep what was read, finish it at the next build.
+            let partial = note
+                .as_deref()
+                .is_some_and(|n| n.contains("could not be read") || n.contains("OCR failed"));
+            Processed {
+                counts: counts.into_iter().collect(),
+                words: n,
+                note,
+                text_z,
+                state: if partial {
+                    ReadState::Partial
+                } else {
+                    ReadState::Read
+                },
+                ocr,
+            }
+        }
+        Err(why) => {
+            let state = if permanent_failure(&why) {
+                ReadState::Failed
+            } else {
+                ReadState::Retry
+            };
+            Processed {
+                note: Some(why),
+                state,
+                ..Default::default()
+            }
+        }
+    }
+}
+
+/// Failures that come from the file itself, so reading it again unchanged would fail the same way.
+fn permanent_failure(why: &str) -> bool {
+    let w = why.to_ascii_lowercase();
+    [
+        "encrypted",
+        "not a text file",
+        "not a valid office file",
+        "the pdf could not be read",
+        "not a picture",
+        "ocr is off",
+    ]
+    .iter()
+    .any(|m| w.contains(m))
+}
+
+fn needs_ocr_retry(d: &Doc) -> bool {
+    d.note.as_deref().is_some_and(|n| n.contains("OCR is off"))
+        || (d.kind() == Kind::Pdf && d.words < 10)
+}
+
+fn cap_text(text: &str, max: usize) -> &str {
+    &text[..floor_boundary(text, max)]
+}
+
+/// Text as all its words (even one letter long) joined by single spaces, for phrase checks.
+fn normalized(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push(' ');
+    tokens(text, |w, _| {
+        out.push_str(w);
+        out.push(' ');
+    });
+    out
+}
+
+fn contains_words(norm: &str, phrase: &str) -> bool {
+    norm.contains(&format!(" {phrase} "))
+}
+
+/// Byte offset where `phrase` (words joined by single spaces, lower case) starts in `text`, matching word by word as
+/// [`normalized`] does.
+fn find_phrase(text: &str, phrase: &str) -> Option<usize> {
+    let want: Vec<&str> = phrase.split(' ').collect();
+    let mut window: std::collections::VecDeque<(usize, String)> = std::collections::VecDeque::new();
+    let mut buf = String::new();
+    let mut start = None;
+    let mut found = None;
+    let mut push =
+        |s: usize, w: String, window: &mut std::collections::VecDeque<(usize, String)>| {
+            window.push_back((s, w));
+            if window.len() > want.len() {
+                window.pop_front();
+            }
+            if found.is_none()
+                && window.len() == want.len()
+                && window.iter().zip(&want).all(|(a, b)| a.1 == *b)
+            {
+                found = Some(window[0].0);
+            }
+        };
+    for (i, ch) in text.char_indices() {
+        if ch.is_alphanumeric() {
+            start.get_or_insert(i);
+            buf.extend(ch.to_lowercase());
+        } else if let Some(s) = start.take() {
+            push(s, std::mem::take(&mut buf), &mut window);
+        }
+    }
+    if let Some(s) = start {
+        push(s, buf, &mut window);
+    }
+    found
+}
+
+/// What separates the pages of a PDF in its text (a form feed: not a word, read as a space).
+pub const PAGE_BREAK: char = '\u{c}';
+pub const PAGE_BREAK_STR: &str = "\u{c}";
+
+/// The page `at` (a byte offset) is on, 1 for the first, when `text` knows its pages.
+pub fn page_at(text: &str, at: usize) -> Option<u32> {
+    text.contains(PAGE_BREAK)
+        .then(|| text[..floor_boundary(text, at)].matches(PAGE_BREAK).count() as u32 + 1)
+}
+
+/// [`snippet_at`] and the page the match is on.
+pub fn snippet_and_page(text: &str, q: &ParsedQuery, at: Option<usize>) -> (String, Option<u32>) {
+    let at = match_at(text, q, at);
+    (snippet_at(text, q, Some(at)), page_at(text, at))
+}
+
+/// One place a file matched: the text around it and its page.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Place {
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+}
+
+/// Why a file matched: the places its words appear, and how many matches there are in all.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct Preview {
+    pub places: Vec<Place>,
+    pub matches: usize,
+}
+
+/// Up to `max` places where the words or phrases of `q` appear in `text`, in reading order; matches closer than a
+/// snippet apart share one place.
+pub fn places(text: &str, q: &ParsedQuery, max: usize) -> Preview {
+    const MOST: usize = 10_000;
+    let scan = &text[..floor_boundary(text, 8 << 20)];
+    let mut found: Vec<usize> = Vec::new();
+    let next = |s: &str, i: usize| i + s[i..].chars().next().map_or(1, char::len_utf8);
+    for p in &q.phrases {
+        let mut from = 0;
+        while from < scan.len() && found.len() < MOST {
+            let Some(i) = find_phrase(&scan[from..], p) else {
+                break;
+            };
+            found.push(from + i);
+            from = next(scan, from + i);
+        }
+    }
+    // Words that are part of a quoted phrase are shown where the phrase is, not on their own.
+    let in_phrase = |t: &str| q.phrases.iter().any(|p| p.split(' ').any(|w| w == t));
+    for (t, _) in q.terms.iter().filter(|(t, _)| !in_phrase(t)) {
+        let mut from = 0;
+        while from < scan.len() && found.len() < MOST {
+            let Some(i) = find_word_ci(&scan[from..], t) else {
+                break;
+            };
+            found.push(from + i);
+            from = next(scan, from + i);
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    let matches = found.len();
+    let mut places = Vec::new();
+    let mut last: Option<usize> = None;
+    for at in found {
+        if places.len() >= max {
+            break;
+        }
+        if last.is_some_and(|l| at < l + 150) {
+            continue;
+        }
+        last = Some(at);
+        places.push(Place {
+            text: snippet_at(text, q, Some(at)),
+            page: page_at(text, at),
+        });
+    }
+    Preview { places, matches }
+}
+
+/// Where the snippet is centred: `at` when given, else the first place a searched word appears.
+fn match_at(text: &str, q: &ParsedQuery, at: Option<usize>) -> usize {
+    let scan = &text[..floor_boundary(text, 4 << 20)];
+    let mut needles: Vec<&str> = q
+        .phrases
+        .iter()
+        .map(|p| p.split(' ').next().unwrap_or(""))
+        .collect();
+    needles.extend(q.terms.iter().map(|(t, _)| t.as_str()));
+    at.filter(|&a| text.is_char_boundary(a)).unwrap_or_else(|| {
+        needles
+            .iter()
+            .filter(|n| !n.is_empty())
+            .find_map(|n| find_word_ci(scan, n))
+            .unwrap_or(0)
+    })
+}
+
+/// About 200 characters around the first place a searched word (or phrase) appears, on one line.
+pub fn snippet(text: &str, q: &ParsedQuery) -> String {
+    snippet_at(text, q, None)
+}
+
+/// [`snippet`] around `at` (the byte offset of a verified phrase match) when given.
+pub fn snippet_at(text: &str, q: &ParsedQuery, at: Option<usize>) -> String {
+    let at = match_at(text, q, at);
+    let start = floor_boundary(text, at.saturating_sub(70));
+    // Begin at a word: just after the first whitespace character (of any width) before the match.
+    let start = if start > 0 {
+        text[start..at.max(start)]
+            .char_indices()
+            .find(|(_, c)| c.is_whitespace())
+            .map(|(s, c)| start + s + c.len_utf8())
+            .filter(|&s| s <= at)
+            .unwrap_or(start)
+    } else {
+        0
+    };
+    let end = floor_boundary(text, (at + 160).min(text.len()));
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    let mut space = false;
+    for ch in text[start..end].chars() {
+        if ch.is_whitespace() || ch.is_control() {
+            space = !out.is_empty() && !out.ends_with('…');
+        } else {
+            if space {
+                out.push(' ');
+                space = false;
+            }
+            out.push(ch);
+        }
+    }
+    if end < text.len() {
+        out.push('…');
+    }
+    out
+}
+
+fn floor_boundary(text: &str, mut i: usize) -> usize {
+    if i >= text.len() {
+        return text.len();
+    }
+    while !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// Byte offset of the first place `needle` (lower case) starts a word in `hay`, ignoring case; else the first
+/// place it appears at all.
+fn find_word_ci(hay: &str, needle: &str) -> Option<usize> {
+    let mut first_any = None;
+    let mut prev_alnum = false;
+    for (i, c) in hay.char_indices() {
+        let starts =
+            c.to_lowercase().next() == needle.chars().next() && matches_at(&hay[i..], needle);
+        if starts {
+            if !prev_alnum {
+                return Some(i);
+            }
+            first_any.get_or_insert(i);
+        }
+        prev_alnum = c.is_alphanumeric();
+    }
+    first_any
+}
+
+fn matches_at(hay: &str, needle: &str) -> bool {
+    let mut h = hay.chars().flat_map(char::to_lowercase);
+    needle.chars().all(|n| h.next() == Some(n))
+}
+
+// ----- walking folders -----
+
+/// The folder's real path (actual letter case, no `\\?\` prefix), or the path as given when it cannot be resolved.
+fn canonical(path: &Path) -> PathBuf {
+    match std::fs::canonicalize(path) {
+        Ok(p) => {
+            let s = p.to_string_lossy();
+            if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                PathBuf::from(format!(r"\\{rest}"))
+            } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+                PathBuf::from(rest)
+            } else {
+                p
+            }
+        }
+        Err(_) => path.to_path_buf(),
+    }
+}
+
+fn modified_ns(meta: &std::fs::Metadata) -> i64 {
+    let Ok(t) = meta.modified() else {
+        return NO_TIME;
+    };
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_nanos()).unwrap_or(i64::MAX),
+        Err(e) => i64::try_from(e.duration().as_nanos())
+            .map(|n| -n)
+            .unwrap_or(NO_TIME + 1),
+    }
+}
+
+fn walk(
+    root: &Path,
+    ctrl: &BuildControl,
+    out: &mut Vec<Found>,
+    unreadable: &mut Vec<String>,
+    report: &mut BuildReport,
+) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if ctrl.cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(e) => e,
+            Err(_) => {
+                unreadable.push(path_key(&dir.to_string_lossy()));
+                continue;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                unreadable.push(path_key(&dir.to_string_lossy()));
+                continue;
+            };
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            // Links and junctions are never followed. Cloud folders (OneDrive) are reparse points too, but not links:
+            // they are walked, and their online-only files are skipped below.
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let attrs = attributes(&meta);
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if meta.is_dir() {
+                let lower = name.to_lowercase();
+                if lower.starts_with('.')
+                    || lower.starts_with('$')
+                    || SKIP_FOLDERS.contains(&lower.as_str())
+                    || attrs & ATTR_SYSTEM != 0
+                {
+                    continue;
+                }
+                stack.push(entry.path());
+                continue;
+            }
+            if name.starts_with("~$")
+                || name.starts_with(".~lock.")
+                || attrs & (ATTR_HIDDEN | ATTR_SYSTEM) == (ATTR_HIDDEN | ATTR_SYSTEM)
+            {
+                continue;
+            }
+            let path = entry.path();
+            let Some(kind) = extract::kind_of(&path) else {
+                continue;
+            };
+            if attrs & ONLINE_ONLY != 0 {
+                report.online_only += 1;
+                continue;
+            }
+            let size = meta.len();
+            if size > kind.max_size() {
+                report.too_large += 1;
+                continue;
+            }
+            if size == 0 || (kind == Kind::Image && size < 2048) {
+                continue;
+            }
+            out.push(Found {
+                path,
+                size,
+                modified_ns: modified_ns(&meta),
+                kind,
+            });
+            ctrl.total.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn attributes(meta: &std::fs::Metadata) -> u32 {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn attributes(_meta: &std::fs::Metadata) -> u32 {
+    0
+}
+
+// ----- binary format helpers -----
+
+fn put_uv(w: &mut impl Write, mut v: u64) -> std::io::Result<()> {
+    loop {
+        let b = (v & 0x7F) as u8;
+        v >>= 7;
+        if v == 0 {
+            return w.write_all(&[b]);
+        }
+        w.write_all(&[b | 0x80])?;
+    }
+}
+
+fn put_str(w: &mut impl Write, s: &str) -> std::io::Result<()> {
+    put_uv(w, s.len() as u64)?;
+    w.write_all(s.as_bytes())
+}
+
+fn put_opt(w: &mut impl Write, s: Option<&[u8]>) -> std::io::Result<()> {
+    match s {
+        None => w.write_all(&[0]),
+        Some(s) => {
+            w.write_all(&[1])?;
+            put_uv(w, s.len() as u64)?;
+            w.write_all(s)
+        }
+    }
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let end = self.at.checked_add(n)?;
+        let s = self.b.get(self.at..end)?;
+        self.at = end;
+        Some(s)
+    }
+
+    fn uv(&mut self) -> Option<u64> {
+        let mut v = 0u64;
+        for shift in (0..64).step_by(7) {
+            let b = *self.b.get(self.at)?;
+            self.at += 1;
+            v |= ((b & 0x7F) as u64) << shift;
+            if b & 0x80 == 0 {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    fn string(&mut self) -> Option<String> {
+        let n = self.uv()? as usize;
+        String::from_utf8(self.take(n)?.to_vec()).ok()
+    }
+
+    fn opt(&mut self) -> Option<Option<Vec<u8>>> {
+        match self.take(1)?[0] {
+            0 => Some(None),
+            1 => {
+                let n = self.uv()? as usize;
+                Some(Some(self.take(n)?.to_vec()))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
+        let p = dir.join(name);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(&p, text).unwrap();
+        p
+    }
+
+    fn build(dir: &Path, prev: Option<&ContentIndex>) -> (ContentIndex, BuildReport) {
+        let opts = BuildOptions {
+            folders: vec![dir.to_string_lossy().into_owned()],
+            ocr: false,
+        };
+        ContentIndex::build(prev, &opts, &BuildControl::default()).unwrap()
+    }
+
+    #[test]
+    fn a_reader_that_panics_fails_its_file_only() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("good.txt"), "the harbour ledger").unwrap();
+        fs::write(dir.path().join("panic-in-reader.txt"), "the harbour ledger").unwrap();
+        let (idx, report) = build(dir.path(), None);
+        assert_eq!(names(&idx, "harbour"), vec!["good.txt"]);
+        assert_eq!(report.failed, 1, "{:?}", report.problems);
+        // The crashed file is not read again while it is unchanged.
+        let (_, again) = build(dir.path(), Some(&idx));
+        assert_eq!(again.read, 0);
+    }
+
+    #[test]
+    fn files_over_the_size_limit_are_counted_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("small.txt"), "the harbour ledger").unwrap();
+        let big = fs::File::create(dir.path().join("huge.log")).unwrap();
+        big.set_len(Kind::Text.max_size() + 1).unwrap(); // sparse: no 32 MB written
+        let (idx, report) = build(dir.path(), None);
+        assert_eq!(report.too_large, 1);
+        assert_eq!(report.files, 1);
+        assert_eq!(names(&idx, "harbour"), vec!["small.txt"]);
+    }
+
+    #[test]
+    fn a_stopped_search_gives_no_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a.txt"), "the harbour ledger").unwrap();
+        let (idx, _) = build(dir.path(), None);
+        let q = ContentQuery {
+            query: "harbour".into(),
+            ..Default::default()
+        };
+        assert!(idx.search_until(&q, &AtomicBool::new(true)).is_none());
+        assert_eq!(
+            idx.search_until(&q, &AtomicBool::new(false)).unwrap().total,
+            1
+        );
+    }
+
+    fn names(idx: &ContentIndex, q: &str) -> Vec<String> {
+        idx.search(&ContentQuery {
+            query: q.into(),
+            ..Default::default()
+        })
+        .hits
+        .into_iter()
+        .map(|h| h.name)
+        .collect()
+    }
+
+    /// A minimal .docx: a zip with word/document.xml.
+    fn docx(path: &Path, body: &str) {
+        let f = fs::File::create(path).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let o = zip::write::SimpleFileOptions::default();
+        z.start_file("[Content_Types].xml", o).unwrap();
+        z.write_all(b"<Types/>").unwrap();
+        z.start_file("word/document.xml", o).unwrap();
+        z.write_all(
+            format!(
+                "<w:document><w:body><w:p><w:r><w:t>{body}</w:t></w:r></w:p></w:body></w:document>"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        z.finish().unwrap();
+    }
+
+    /// A one-page PDF with a line of text in Helvetica.
+    fn pdf(path: &Path, text: &str) {
+        let content = format!("BT /F1 18 Tf 72 720 Td ({text}) Tj ET");
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string(),
+        ];
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for (i, o) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+        for o in offsets {
+            out.extend(format!("{o:010} 00000 n \n").as_bytes());
+        }
+        out.extend(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn words_are_split_and_lowercased() {
+        let mut v = Vec::new();
+        words("Hello, WORLD! a x_y Café 2026-11-30 naïve", |w| {
+            v.push(w.to_owned())
+        });
+        assert_eq!(v, ["hello", "world", "café", "2026", "11", "30", "naïve"]);
+    }
+
+    #[test]
+    fn queries_are_parsed() {
+        let q = parse_query(r#"invoice "Acme Corp" to"#);
+        assert_eq!(
+            q.terms,
+            [
+                ("invoice".into(), true),
+                ("acme".into(), false),
+                ("corp".into(), false),
+                ("to".into(), false)
+            ]
+        );
+        assert_eq!(q.phrases, ["acme corp"]);
+        assert_eq!(parse_query("\"one\"").phrases, Vec::<String>::new());
+        assert!(parse_query("  ,, ").terms.is_empty());
+    }
+
+    #[test]
+    fn finds_words_in_text_office_html_rtf_and_pdf_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(
+            d,
+            "notes.txt",
+            "Remember the quarterly budget meeting with Acme Corp on Friday.",
+        );
+        write(d, "sub/page.html", "<html><body><p>Holiday <b>itinerary</b> for Lisbon</p><script>budget</script></body></html>");
+        write(
+            d,
+            "letter.rtf",
+            r"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Dear landlord, the heating is broken.\par}",
+        );
+        write(d, "code.rs", "fn quarterly_report() { /* budget */ }");
+        write(d, "image.exe", "budget");
+        docx(
+            &d.join("contract.docx"),
+            "This rental agreement starts in March",
+        );
+        pdf(&d.join("invoice.pdf"), "Invoice 4471 total due 99 euros");
+
+        let (idx, report) = build(d, None);
+        assert_eq!(report.files, 6, "{report:?}");
+        assert_eq!(report.failed, 0, "{:?}", report.problems);
+
+        let budget = names(&idx, "budget");
+        assert!(
+            budget.contains(&"notes.txt".to_string())
+                && budget.contains(&"code.rs".to_string())
+                && budget.len() == 2,
+            "{budget:?}"
+        );
+        assert_eq!(names(&idx, "itinerary lisbon"), ["page.html"]);
+        assert_eq!(names(&idx, "landlord heating"), ["letter.rtf"]);
+        assert_eq!(names(&idx, "rental agreement"), ["contract.docx"]);
+        assert_eq!(names(&idx, "4471"), ["invoice.pdf"]);
+        assert_eq!(names(&idx, "budget zebra"), Vec::<String>::new()); // every word must be there
+        assert_eq!(names(&idx, "quarter").len(), 2); // a word being typed matches longer words
+
+        // The PDF's text is stored (never read again at search time); a text file's is not.
+        let pdf_doc = idx
+            .docs
+            .iter()
+            .find(|d| d.path.ends_with("invoice.pdf"))
+            .unwrap();
+        assert!(pdf_doc.text().unwrap().contains("4471"));
+        assert!(idx
+            .docs
+            .iter()
+            .find(|d| d.path.ends_with("notes.txt"))
+            .unwrap()
+            .text_z
+            .is_none());
+
+        let hit = &idx
+            .search(&ContentQuery {
+                query: "acme".into(),
+                ..Default::default()
+            })
+            .hits[0];
+        assert!(hit.snippet.contains("Acme Corp"), "{}", hit.snippet);
+        assert_eq!(hit.kind, "text");
+    }
+
+    #[test]
+    fn places_list_every_match_with_its_page() {
+        let filler = "x ".repeat(200);
+        let text =
+            format!("Invoice 1{filler}\u{c}more{filler} invoice 2 and invoice 3\u{c}{filler}");
+        let q = parse_query("invoice");
+        let p = places(&text, &q, 5);
+        assert_eq!(p.matches, 3);
+        assert_eq!(
+            p.places.len(),
+            2,
+            "two matches close together share a place"
+        );
+        assert_eq!(p.places[0].page, Some(1));
+        assert_eq!(p.places[1].page, Some(2));
+        assert!(p.places[1].text.contains("invoice 2"), "{:?}", p.places[1]);
+        assert_eq!(places(&text, &q, 1).places.len(), 1);
+        let phrase = places(&text, &parse_query("\"invoice 3\""), 5);
+        assert_eq!(phrase.places.len(), 1);
+        assert_eq!(places("nothing", &q, 5).matches, 0);
+    }
+
+    #[test]
+    fn phrases_kinds_folders_and_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, "a.txt", "red apple green pear");
+        write(d, "b.txt", "green apple red pear");
+        write(d, "deep/c.md", "red apple again");
+        write(d, "apple-notes.txt", "nothing about fruit here, just pear");
+        let (idx, _) = build(d, None);
+
+        let mut both = names(&idx, "red apple");
+        both.sort();
+        assert_eq!(both, ["a.txt", "b.txt", "c.md"]);
+        let mut exact = names(&idx, "\"red apple\"");
+        exact.sort();
+        assert_eq!(exact, ["a.txt", "c.md"]);
+
+        let q = ContentQuery {
+            query: "apple".into(),
+            kinds: vec!["text".into()],
+            folder: Some(d.join("deep").to_string_lossy().into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            idx.search(&q)
+                .hits
+                .iter()
+                .map(|h| h.name.as_str())
+                .collect::<Vec<_>>(),
+            ["c.md"]
+        );
+
+        // A word in the file name counts, and ranks the file higher.
+        let pear = names(&idx, "apple pear");
+        assert_eq!(pear[0], "apple-notes.txt");
+    }
+
+    #[test]
+    fn updates_reuse_unchanged_files_and_drop_deleted_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, "one.txt", "alpha");
+        write(d, "two.txt", "beta");
+        let (idx, r) = build(d, None);
+        assert_eq!((r.read, r.reused), (2, 0));
+
+        fs::remove_file(d.join("two.txt")).unwrap();
+        write(d, "three.txt", "gamma");
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        write(d, "one.txt", "alpha delta");
+        let (idx2, r2) = build(d, Some(&idx));
+        assert_eq!((r2.read, r2.reused, r2.removed), (2, 0, 1), "{r2:?}");
+        assert_eq!(names(&idx2, "delta"), ["one.txt"]);
+        assert!(names(&idx2, "beta").is_empty());
+
+        let (idx3, r3) = build(d, Some(&idx2));
+        assert_eq!((r3.read, r3.reused, r3.removed), (0, 2, 0));
+        assert_eq!(names(&idx3, "gamma"), ["three.txt"]);
+    }
+
+    #[test]
+    fn saved_and_loaded_indexes_answer_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("docs");
+        write(&d, "x.txt", "Zürich weather report for Tuesday");
+        pdf(&d.join("y.pdf"), "Tuesday shipment");
+        let (idx, _) = build(&d, None);
+        let file = dir.path().join("content-index.bin");
+        idx.save(&file).unwrap();
+        let back = ContentIndex::load(&file).unwrap();
+        assert_eq!(back.docs.len(), 2);
+        assert_eq!(back.folders, idx.folders);
+        assert_eq!(names(&back, "tuesday").len(), 2);
+        assert_eq!(names(&back, "zürich"), ["x.txt"]);
+        assert_eq!(names(&back, "ZURICH"), Vec::<String>::new()); // accents are kept
+
+        let mut bytes = fs::read(&file).unwrap();
+        bytes.truncate(bytes.len() - 3);
+        fs::write(&file, &bytes).unwrap();
+        assert!(ContentIndex::load(&file).is_err());
+        fs::write(&file, b"nonsense").unwrap();
+        assert!(ContentIndex::load(&file).is_err());
+    }
+
+    #[test]
+    fn an_index_saved_by_the_previous_version_still_loads_and_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("docs");
+        write(&d, "a.txt", "quarterly budget for the harbour office");
+        write(&d, "b.txt", "harbour pilots and the budget meeting");
+        write(&d, "c.md", "nothing related here at all");
+        let (idx, _) = build(&d, None);
+        let file = dir.path().join("content-index.bin");
+        idx.save_as(&file, VERSION_DOC_TERMS).unwrap();
+        let old = ContentIndex::load(&file).unwrap();
+        for q in [
+            "harbour",
+            "budget harbour",
+            "nothing",
+            "\"harbour pilots\"",
+            "zzz",
+        ] {
+            assert_eq!(names(&old, q), names(&idx, q), "{q}");
+        }
+        assert_eq!(old.post_data, idx.post_data);
+        assert_eq!(old.post_df, idx.post_df);
+
+        // An update from it reuses the unchanged files with their words, and saves the current format.
+        write(&d, "d.txt", "a new harbour note");
+        let (next, r) = build(&d, Some(&old));
+        assert_eq!((r.read, r.reused), (1, 3), "{r:?}");
+        assert_eq!(names(&next, "budget"), ["a.txt", "b.txt"]);
+        assert_eq!(names(&next, "harbour").len(), 3);
+        next.save(&file).unwrap();
+        let back = ContentIndex::load(&file).unwrap();
+        assert_eq!(names(&back, "harbour"), names(&next, "harbour"));
+        assert!(saved_folders(&file).is_some());
+
+        // A changed byte inside a word list is caught as damage (the checksum, then the list check).
+        let mut bytes = fs::read(&file).unwrap();
+        let at = bytes.len() - 20;
+        bytes[at] ^= 0x55;
+        fs::write(&file, &bytes).unwrap();
+        assert!(is_damage(&ContentIndex::load(&file).err().unwrap()));
+    }
+
+    #[test]
+    fn a_damaged_content_index_is_caught_and_its_folders_are_still_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("docs");
+        write(&d, "x.txt", "quarterly budget figures");
+        let (idx, _) = build(&d, None);
+        let file = dir.path().join("content-index.bin");
+        idx.save(&file).unwrap();
+        let good = fs::read(&file).unwrap();
+        assert_eq!(
+            &good[good.len() - 16..good.len() - 8],
+            FOOTER,
+            "saved files end with the checksum"
+        );
+        assert!(!temp_file(&file).exists());
+
+        // A changed byte inside a word: the file still reads, only the checksum knows.
+        let mut flipped = good.clone();
+        let at = flipped.windows(6).rposition(|w| w == b"budget").unwrap();
+        flipped[at] = b'n';
+        fs::write(&file, &flipped).unwrap();
+        let e = ContentIndex::load(&file)
+            .err()
+            .expect("a changed byte is caught");
+        assert!(is_damage(&e) && e.to_string().contains("checksum"), "{e}");
+        assert_eq!(
+            saved_folders(&file),
+            Some((idx.folders.clone(), idx.ocr)),
+            "the folders are still known"
+        );
+
+        // Cut short, junk after it, or not an index at all.
+        for bad in [
+            &good[..good.len() / 2],
+            &[&good[..], b"extra"].concat()[..],
+            b"nonsense",
+        ] {
+            fs::write(&file, bad).unwrap();
+            let e = ContentIndex::load(&file).err().expect("damage is caught");
+            assert!(is_damage(&e), "{e}");
+        }
+        assert_eq!(saved_folders(&file), None);
+
+        // A file saved before the checksum (no footer) still loads.
+        fs::write(&file, &good[..good.len() - 16]).unwrap();
+        assert_eq!(
+            names(&ContentIndex::load(&file).unwrap(), "budget"),
+            ["x.txt"]
+        );
+
+        // Set aside: the newest damaged file replaces an older one.
+        fs::write(&file, &flipped).unwrap();
+        let moved = dir.path().join("content-index.bin.damaged");
+        fs::write(&moved, b"older").unwrap();
+        assert_eq!(set_aside(&file).unwrap(), moved);
+        assert!(!file.exists());
+        assert_eq!(fs::read(&moved).unwrap(), flipped);
+
+        // Missing is not damaged.
+        assert!(!is_damage(&ContentIndex::load(&file).err().unwrap()));
+    }
+
+    #[test]
+    fn skipped_folders_and_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, ".git/config.txt", "secret");
+        write(d, "node_modules/x/readme.md", "secret");
+        write(d, "AppData/Local/x.txt", "secret");
+        write(d, "~$draft.docx", "secret");
+        write(d, "ok.txt", "secret");
+        let (idx, _) = build(d, None);
+        assert_eq!(names(&idx, "secret"), ["ok.txt"]);
+    }
+
+    #[test]
+    fn snippets_show_the_match_on_one_line() {
+        let text = format!(
+            "{}\n\nThe   quarterly\tbudget was approved.\n{}",
+            "intro ".repeat(40),
+            "outro ".repeat(60)
+        );
+        let q = parse_query("budget");
+        let s = snippet(&text, &q);
+        assert!(s.starts_with('…') && s.ends_with('…'), "{s}");
+        assert!(s.contains("The quarterly budget was approved."), "{s}");
+        assert!(!s.contains('\n') && !s.contains('\t'));
+        assert_eq!(snippet("Budget first", &q), "Budget first");
+
+        // PDF pages are separated by form feeds: the snippet says its page, and every place is listed.
+        let pdf = "Cover page\u{c}Nothing here\u{c}The budget is on page three. More budget text.";
+        let (s, page) = snippet_and_page(pdf, &q, None);
+        assert!(s.contains("budget"), "{s}");
+        assert_eq!(page, Some(3));
+        assert_eq!(
+            snippet_and_page("budget", &q, None).1,
+            None,
+            "plain text has no pages"
+        );
+        assert!(!s.contains('\u{c}'), "a page break reads as a space");
+        assert_eq!(find_word_ci("unbudgeted budget", "budget"), Some(11));
+        assert_eq!(find_word_ci("unbudgeted", "budget"), Some(2));
+    }
+
+    #[test]
+    fn phrases_count_every_word_in_the_quotes() {
+        let q = parse_query(r#"red "red apple""#);
+        assert_eq!(q.phrases, ["red apple"]);
+        assert_eq!(q.terms, [("red".into(), false), ("apple".into(), false)]);
+        assert_eq!(parse_query(r#""red x apple""#).phrases, ["red x apple"]);
+
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, "one.txt", "red x apple");
+        write(d, "two.txt", "red apple pie");
+        write(d, "three.txt", "apple red");
+        let (idx, _) = build(d, None);
+        assert_eq!(names(&idx, r#"red "red apple""#), ["two.txt"]);
+        assert_eq!(names(&idx, r#""red x apple""#), ["one.txt"]);
+    }
+
+    #[test]
+    fn every_exact_phrase_match_is_found_and_previewed_from_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        for i in 0..30 {
+            write(
+                d,
+                &format!("decoy{i}.txt"),
+                "apple red, red pear, apple pie",
+            );
+        }
+        write(d, "match.txt", "only here: red apple");
+        let (idx, _) = build(d, None);
+        let a = idx.search(&ContentQuery {
+            query: r#""red apple""#.into(),
+            ..Default::default()
+        });
+        assert_eq!((a.total, a.hits.len()), (1, 1));
+        assert!(
+            a.hits[0].snippet.contains("red apple"),
+            "{}",
+            a.hits[0].snippet
+        );
+    }
+
+    #[test]
+    fn folder_filters_accept_forward_slashes() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = canonical(dir.path());
+        write(&d, "Sub/a.txt", "kiwi");
+        write(&d, "Submarine/b.txt", "kiwi");
+        let (idx, _) = build(&d, None);
+        let folder = d.join("Sub").to_string_lossy().replace('\\', "/") + "/";
+        let q = ContentQuery {
+            query: "kiwi".into(),
+            folder: Some(folder),
+            ..Default::default()
+        };
+        assert_eq!(
+            idx.search(&q)
+                .hits
+                .iter()
+                .map(|h| h.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a.txt"]
+        );
+    }
+
+    #[test]
+    fn snippets_start_after_a_wide_space() {
+        let text = format!("{}\u{a0}budget follows", "x".repeat(69));
+        let s = snippet(&text, &parse_query("budget"));
+        assert!(s.contains("budget follows"), "{s}");
+        let text = format!("{}\u{3000}budget", "あ".repeat(30));
+        assert!(snippet(&text, &parse_query("budget")).contains("budget"));
+    }
+
+    #[test]
+    fn a_change_within_the_same_second_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, "note.txt", "alpha");
+        let (idx, _) = build(d, None);
+        // Same size, same second. (The clock behind file times moves in ticks of up to about 16 ms; two writes
+        // within one tick get the same time, which no index based on file times can tell apart.)
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        write(d, "note.txt", "omega");
+        let (idx2, r) = build(d, Some(&idx));
+        assert_eq!(r.read, 1, "{r:?}");
+        assert_eq!(names(&idx2, "omega"), ["note.txt"]);
+        assert!(names(&idx2, "alpha").is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_locked_during_a_build_is_read_at_the_next_one() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let p = write(d, "busy.txt", "lockedword");
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&p)
+            .unwrap();
+        let (idx, r) = build(d, None);
+        assert_eq!(r.failed, 1, "{r:?}");
+        assert_eq!(idx.docs[0].state, ReadState::Retry);
+        drop(lock);
+        let (idx2, r2) = build(d, Some(&idx));
+        assert_eq!((r2.read, r2.failed), (1, 0), "{r2:?}");
+        assert_eq!(names(&idx2, "lockedword"), ["busy.txt"]);
+
+        // A file that is damaged stays failed until it changes.
+        write(d, "bad.docx", "not a zip");
+        let (idx3, r3) = build(d, Some(&idx2));
+        assert_eq!(r3.failed, 1);
+        let (_, r4) = build(d, Some(&idx3));
+        assert_eq!((r4.read, r4.failed), (0, 0), "{r4:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_cannot_be_read_keeps_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = canonical(dir.path());
+        write(&d, "open/a.txt", "visible");
+        write(&d, "closed/b.txt", "hidden");
+        let (idx, _) = build(&d, None);
+        assert_eq!(names(&idx, "hidden"), ["b.txt"]);
+
+        let closed = d.join("closed");
+        let user = std::env::var("USERNAME").unwrap();
+        let icacls = |args: &[&str]| {
+            std::process::Command::new("icacls")
+                .arg(&closed)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        let denied = icacls(&["/deny", &format!("{user}:(RX)")]);
+        assert!(denied.status.success(), "{denied:?}");
+        if std::fs::read_dir(&closed).is_ok() {
+            // This account can read through a deny rule (an administrator's backup rights): nothing to test here.
+            icacls(&["/remove:d", &user]);
+            return;
+        }
+        let result = std::panic::catch_unwind(|| build(&d, Some(&idx)));
+        icacls(&["/remove:d", &user]);
+        let (idx2, r) = result.unwrap();
+        assert_eq!(r.kept_unreadable, 1, "{r:?}");
+        assert_eq!(r.removed, 0);
+        assert_eq!(
+            names(&idx2, "hidden"),
+            ["b.txt"],
+            "kept, not treated as deleted"
+        );
+
+        std::fs::remove_dir_all(&closed).unwrap();
+        let (idx3, r3) = build(&d, Some(&idx2));
+        assert_eq!(
+            r3.removed, 1,
+            "a folder that is really gone drops its files"
+        );
+        assert!(names(&idx3, "hidden").is_empty());
+    }
+
+    #[test]
+    fn a_listed_folder_that_cannot_be_reached_keeps_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = canonical(dir.path());
+        let usb = d.join("usb");
+        write(&d, "home/a.txt", "local");
+        write(&usb, "b.txt", "portable");
+        let opts = |folders: Vec<&Path>| BuildOptions {
+            folders: folders
+                .iter()
+                .map(|f| f.to_string_lossy().into_owned())
+                .collect(),
+            ocr: false,
+        };
+        let ctrl = BuildControl::default();
+        let both = opts(vec![&d.join("home"), &usb]);
+        let (idx, _) = ContentIndex::build(None, &both, &ctrl).unwrap();
+
+        std::fs::rename(&usb, d.join("unplugged")).unwrap();
+        let (idx2, r) = ContentIndex::build(Some(&idx), &both, &ctrl).unwrap();
+        assert_eq!((r.kept_unreadable, r.removed), (1, 0), "{r:?}");
+        assert_eq!(names(&idx2, "portable"), ["b.txt"]);
+
+        let (idx3, r3) =
+            ContentIndex::build(Some(&idx2), &opts(vec![&d.join("home")]), &ctrl).unwrap();
+        assert_eq!(
+            r3.removed, 1,
+            "removing the folder from the list drops its files"
+        );
+        assert!(names(&idx3, "portable").is_empty());
+    }
+
+    #[test]
+    fn long_stored_text_survives_compression_and_phrases_reach_its_end() {
+        let big = format!(
+            "{} closing rental agreement",
+            "filler words here ".repeat(20_000)
+        );
+        let z = deflate(&big);
+        assert!(z.len() < big.len() / 10);
+        assert_eq!(inflate(&z).unwrap(), big);
+        assert!(contains_words(&normalized(&big), "rental agreement"));
+        let doc = Doc {
+            text_z: Some(z),
+            modified_ns: -1_500_000_000,
+            ..Default::default()
+        };
+        assert_eq!(doc.text().unwrap().len(), big.len());
+        assert_eq!(doc.modified(), Some(-2), "before 1970 stays before 1970");
+        assert_eq!(
+            Doc {
+                modified_ns: NO_TIME,
+                ..Default::default()
+            }
+            .modified(),
+            None
+        );
+    }
+
+    #[test]
+    fn phrases_of_short_words_and_previews_at_the_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(d, "grades.txt", "Plan B: a b c; then the rest");
+        write(d, "other.txt", "nothing here");
+        let filler = "words ".repeat(60);
+        write(
+            d,
+            "fruit.txt",
+            &format!("red pear first. {filler} later on the red apple pie"),
+        );
+        let (idx, _) = build(d, None);
+        assert_eq!(
+            names(&idx, r#""a b c""#),
+            ["grades.txt"],
+            "a phrase of words too short to index"
+        );
+
+        let hit = &idx
+            .search(&ContentQuery {
+                query: r#""red apple""#.into(),
+                ..Default::default()
+            })
+            .hits[0];
+        assert!(hit.snippet.contains("red apple pie"), "{}", hit.snippet);
+        assert_eq!(find_phrase("Red  Pear, red\tAPPLE", "red apple"), Some(11));
+        assert_eq!(find_phrase("red pear", "red apple"), None);
+    }
+
+    #[test]
+    fn a_pdf_with_scan_pages_read_without_ocr_is_read_again_when_ocr_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        pdf(&d.join("empty.pdf"), ""); // a page without text, as a scan looks to the text reader
+        let (idx, report) = build(d, None);
+        assert_eq!(report.ocr_read, 0, "OCR was off: nothing was read with OCR");
+        let doc = &idx.docs[0];
+        assert!(
+            doc.note.as_deref().unwrap().contains("OCR is off"),
+            "{:?}",
+            doc.note
+        );
+        assert!(needs_ocr_retry(doc));
+    }
+
+    #[test]
+    fn an_offline_folder_typed_another_way_keeps_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = canonical(dir.path());
+        let usb = d.join("Usb");
+        write(&usb, "b.txt", "portable");
+        let ctrl = BuildControl::default();
+        // Typed with "/" and a trailing separator; on Windows also in other letter case (a case-sensitive file
+        // system elsewhere would see another folder).
+        let typed = usb.to_string_lossy().replace('\\', "/") + "/";
+        #[cfg(windows)]
+        let typed = typed.to_lowercase();
+        let opts = BuildOptions {
+            folders: vec![typed.clone()],
+            ocr: false,
+        };
+        let (idx, _) = ContentIndex::build(None, &opts, &ctrl).unwrap();
+        assert_eq!(
+            idx.roots,
+            [usb.to_string_lossy().into_owned()],
+            "the real path is kept with the folder"
+        );
+
+        std::fs::rename(&usb, d.join("away")).unwrap();
+        let (idx2, r) = ContentIndex::build(Some(&idx), &opts, &ctrl).unwrap();
+        assert_eq!((r.kept_unreadable, r.removed), (1, 0), "{r:?}");
+        assert_eq!(names(&idx2, "portable"), ["b.txt"]);
+        assert!(same_folder(&typed, &usb.to_string_lossy()));
+
+        let file = d.join("index.bin");
+        idx2.save(&file).unwrap();
+        assert_eq!(ContentIndex::load(&file).unwrap().roots, idx2.roots);
+    }
+}

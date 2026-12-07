@@ -17,7 +17,7 @@ def install(e2e):
         # copy onto an existing name with F5 -> unique name, original untouched
         before = open(os.path.join(R, 'IMG_0002.jpg'), encoding='utf-8').read() if os.path.exists(os.path.join(R, 'IMG_0002.jpg')) else None
         ui('select', Index=0, Value='IMG_0002.jpg'); ui('keys', Value='{F5}')
-        e2e.wait(lambda: 'invoked' in ui('btnname', Value='Keep both'), 8, 0.4)  # 1.8: the transfers panel asks
+        e2e.wait(lambda: 'invoked' in ui('btnname', Value='Keep Both'), 8, 0.4)  # 1.8: the transfers panel asks
         check('F5 onto an existing name creates "name (1)"', wait(lambda: 'IMG_0002 (1).jpg' in ls(R)), ','.join(ls(R)))
         # drive button navigates the pane to the drive root, path box updates
         ui('btnname', Value='C:\\', Index=0); time.sleep(1.5)
@@ -32,7 +32,7 @@ def install(e2e):
         ui('select', Index=0, Value='beta.txt')
         out = ui('btnhelp', Value='Copy to other pane (F5)')
         # beta.txt can already be on the right from an earlier step: answer the name conflict so the queue moves on
-        e2e.wait(lambda: 'invoked' in ui('btnname', Value='Keep both'), 3, 0.4)
+        e2e.wait(lambda: 'invoked' in ui('btnname', Value='Keep Both'), 3, 0.4)
         check('toolbar Copy button works', 'invoked' in out and wait(lambda: any(n.startswith('beta') for n in ls(R))), out)
         status = ui('texts', Value='Copied')
         check('status bar reports the copy', 'Copied' in status, status)

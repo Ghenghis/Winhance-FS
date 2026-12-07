@@ -19,8 +19,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// a keep rule or by hand, and move the marked copies to the Recycle Bin. Every group keeps at least one copy and
     /// every file is re-verified right before it is deleted.
     /// </summary>
-    public partial class DuplicateFinderViewModel : ObservableObject
+    public partial class DuplicateFinderViewModel : ObservableObject, IFileListHost
     {
+        /// <summary>Opens a folder in the File Browser tab (set by the File Manager).</summary>
+        public Action<string>? OpenInBrowser { get; set; }
+
+        void IFileListHost.SayStatus(string text) => StatusMessage = text;
+
         public static readonly IReadOnlyList<SizeOption> SizeOptions = new[]
         {
             new SizeOption("Any size", 1),
@@ -347,6 +352,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var allMarkedSets = Files.GroupBy(f => f.Group).Count(g => g.All(r => r.IsMarked));
             var bytes = marked.Sum(r => r.Group.FileSize);
             var message = $"Move {marked.Count:N0} duplicate file(s) ({FormatBytes(bytes)}) to the Recycle Bin?\n\n" +
+                          string.Join("\n", marked.Take(8).Select(r => "  " + System.IO.Path.Combine(r.Folder, r.Name))) +
+                          (marked.Count > 8 ? $"\n  and {marked.Count - 8:N0} more" : string.Empty) + "\n\n" +
                           "Every file is re-checked right before it is removed: it must still match the copy being kept byte for byte.\n" +
                           (allMarkedSets > 0 ? $"\n{allMarkedSets} set(s) have every copy marked; those are skipped so one copy always remains.\n" : string.Empty) +
                           "\nYou can restore them from the Recycle Bin.";
@@ -413,7 +420,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             try
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{row.Entry.Path}\"") { UseShellExecute = true });
+                Winhance.WPF.Features.Common.Utilities.Explorer.Select(row.Entry.Path);
             }
             catch (Exception ex)
             {
@@ -456,7 +463,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     public sealed record KeepRule(string Label, DuplicateKeepStrategy Strategy);
 
     /// <summary>One file in a duplicate set.</summary>
-    public partial class DuplicateRow : ObservableObject
+    public partial class DuplicateRow : ObservableObject, IListedFile
     {
         private readonly Action _onMarkedChanged;
         private readonly int _index;
@@ -473,6 +480,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public DuplicateFileGroup Group { get; }
 
         public DuplicateFileEntry Entry { get; }
+
+        public string ListedPath => Entry.Path;
+
+        public long Size => Group.FileSize;
 
         public string Name => Entry.Name;
 

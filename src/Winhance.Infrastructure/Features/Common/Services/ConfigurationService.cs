@@ -87,8 +87,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
             {
                 if (File.Exists(_configFilePath))
                 {
-                    var json = await File.ReadAllTextAsync(_configFilePath);
-                    var loadedSettings = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json);
+                    var loadedSettings = SettingsFile.Load(_configFilePath, j => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(j), null);
                     
                     if (loadedSettings != null)
                     {
@@ -121,7 +120,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
                     WriteIndented = true
                 });
                 
-                await File.WriteAllTextAsync(_configFilePath, json);
+                await SettingsFile.SaveAsync(_configFilePath, json);
             }
             catch (Exception)
             {

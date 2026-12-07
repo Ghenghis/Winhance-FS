@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Winhance.Core.Features.FileManager.Interfaces;
@@ -593,9 +594,59 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
+        /// <summary>Shows the recent changes in a folder in the Activity tab (set by the File Manager).</summary>
+        public Action<string>? ShowChanges { get; set; }
+
+        /// <summary>
+        /// "What changed here" (plan C7): a folder's own changes, the changes in a file's folder, or the active
+        /// pane's folder when nothing is selected.
+        /// </summary>
+        [RelayCommand]
+        private void ShowChangesHere(FileItemViewModel? item)
+        {
+            var folder = item is { IsParentDirectory: false } && !string.IsNullOrEmpty(item.FullPath)
+                ? item.IsDirectory ? item.FullPath : System.IO.Path.GetDirectoryName(item.FullPath)
+                : IsLeftPaneActive ? LeftPanePath : RightPanePath;
+            if (!string.IsNullOrEmpty(folder))
+            {
+                ShowChanges?.Invoke(folder);
+            }
+        }
+
+        /// <summary>Reads the kinds of file on every indexed drive (set by the File Manager; null: bars show fullness).</summary>
+        public Func<Task<IReadOnlyList<NexusKindScope>>>? DriveKinds { get; set; }
+
+        /// <summary>Colours each drive's bar by the kinds of file on it, from the search index (2.0).</summary>
+        public async Task ColourDrivesAsync()
+        {
+            if (DriveKinds == null || Drives.Count == 0)
+            {
+                return;
+            }
+
+            IReadOnlyList<NexusKindScope> scopes;
+            try
+            {
+                scopes = await DriveKinds();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                return; // no index yet: the bars keep showing how full each drive is
+            }
+
+            foreach (var drive in Drives.ToList())
+            {
+                drive.SetKinds(scopes.FirstOrDefault(s => SameRoot(s.Path, drive.Name)));
+            }
+        }
+
+        private static bool SameRoot(string a, string b) =>
+            string.Equals(a.TrimEnd(System.IO.Path.DirectorySeparatorChar), b.TrimEnd(System.IO.Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+
         private async Task InitializeAsync()
         {
             await LoadDrivesAsync();
+            await ColourDrivesAsync();
             if (_favoritesService != null)
             {
                 try
@@ -1185,6 +1236,58 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             await RefreshAsync();
         }
 
+        /// <summary>The delete question: what goes to the Recycle Bin and what is deleted for good, by name.</summary>
+        internal static string DeleteQuestion(IReadOnlyList<string> recyclable, IReadOnlyList<string> permanent)
+        {
+            static string Names(IReadOnlyList<string> names) =>
+                names.Count == 1
+                    ? $"\"{names[0]}\""
+                    : $"{names.Count} items ({string.Join(", ", names.Take(5))}{(names.Count > 5 ? $", and {names.Count - 5} more" : string.Empty)})";
+
+            if (permanent.Count == 0)
+            {
+                return $"Delete {Names(recyclable)}?\n\n{(recyclable.Count == 1 ? "It goes" : "They go")} to the Recycle Bin. Ctrl+Z restores {(recyclable.Count == 1 ? "it" : "them")}.";
+            }
+
+            var text = $"Permanently delete {Names(permanent)}?\n\nThis drive has no Recycle Bin (network and removable drives do not). This cannot be undone.";
+            return recyclable.Count == 0
+                ? text
+                : text + $"\n\nAlso delete {Names(recyclable)} to the Recycle Bin.";
+        }
+
+        /// <summary>Deletes items for good (asked for by name first). Returns how many were deleted.</summary>
+        internal static int DeletePermanently(IReadOnlyList<string> paths, List<string> errors)
+        {
+            var removed = 0;
+            foreach (var path in paths)
+            {
+                try
+                {
+                    if (Directory.Exists(path))
+                    {
+                        Directory.Delete(path, recursive: true);
+                    }
+                    else if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                    }
+                    else
+                    {
+                        errors.Add($"{Path.GetFileName(path)}: it no longer exists");
+                        continue;
+                    }
+
+                    removed++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    errors.Add($"{Path.GetFileName(path)}: {ex.Message}");
+                }
+            }
+
+            return removed;
+        }
+
         /// <summary>
         /// Delete selected items (to recycle bin).
         /// </summary>
@@ -1208,11 +1311,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
+            // Network and removable drives have no Recycle Bin: a delete there is permanent and is asked as one.
+            var permanent = itemsToDelete.Where(i => !Winhance.Infrastructure.Features.FileManager.Services.RecycleBinInfo.Available(i.FullPath)).ToList();
+            var recyclable = itemsToDelete.Except(permanent).ToList();
             var result = MessageBox.Show(
-                $"Delete {itemsToDelete.Count} item(s)?\n\nThis will move them to the Recycle Bin.",
-                "Confirm Delete",
+                DeleteQuestion(recyclable.Select(i => i.Name).ToList(), permanent.Select(i => i.Name).ToList()),
+                permanent.Count > 0 ? "Confirm Permanent Delete" : "Confirm Delete",
                 MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
+                permanent.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question,
+                permanent.Count > 0 ? MessageBoxResult.No : MessageBoxResult.Yes);
 
             if (result != MessageBoxResult.Yes)
             {
@@ -1224,15 +1331,33 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             try
             {
-                var recycled = await TransferEngine.RecycleAsync(itemsToDelete.Select(i => i.FullPath).ToList());
-                if (recycled.Undo != null)
+                var errors = new List<string>();
+                var recycledCount = 0;
+                if (recyclable.Count > 0)
                 {
-                    RecordUndo(recycled.Undo);
+                    var recycled = await TransferEngine.RecycleAsync(recyclable.Select(i => i.FullPath).ToList());
+                    if (recycled.Undo != null)
+                    {
+                        RecordUndo(recycled.Undo);
+                    }
+
+                    recycledCount = recycled.Recycled.Count;
+                    errors.AddRange(recycled.Errors);
                 }
 
-                StatusMessage = recycled.Errors.Count == 0
-                    ? $"Deleted {recycled.Recycled.Count} item(s) to the Recycle Bin. Ctrl+Z restores them"
-                    : $"Deleted {recycled.Recycled.Count} item(s); {recycled.Errors.Count} not deleted: {string.Join("; ", recycled.Errors.Take(3))}";
+                var removed = 0;
+                if (permanent.Count > 0)
+                {
+                    var paths = permanent.Select(i => i.FullPath).ToList();
+                    removed = await Task.Run(() => DeletePermanently(paths, errors));
+                }
+
+                var done = (recycledCount > 0 ? $"Deleted {recycledCount} item(s) to the Recycle Bin. Ctrl+Z restores them" : string.Empty)
+                    + (recycledCount > 0 && removed > 0 ? ". " : string.Empty)
+                    + (removed > 0 ? $"Deleted {removed} item(s) permanently (no Recycle Bin on that drive)" : string.Empty);
+                StatusMessage = errors.Count == 0
+                    ? done
+                    : $"{(done.Length > 0 ? done + ". " : string.Empty)}{errors.Count} not deleted: {string.Join("; ", errors.Take(3))}";
                 await RefreshAsync();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1503,21 +1628,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
-        /// <summary>
-        /// Show keyboard shortcuts help (WS-KEY features).
-        /// </summary>
-        [RelayCommand]
-        private void ShowKeyboardHelp()
-        {
-            if (KeyboardShortcutViewModel != null)
-            {
-                var shortcuts = KeyboardShortcutViewModel.GetAllShortcuts();
-                var message = string.Join("\n", shortcuts.Take(50)); // Show first 50 shortcuts
-                
-                MessageBox.Show(message, "Keyboard Shortcuts", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        }
-
         // Navigation commands (keyboard navigation)
         [RelayCommand]
         private void NavigateDown()
@@ -1718,32 +1828,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
-        [RelayCommand]
-        private void ShowCommandPalette()
-        {
-            var commands = new System.Text.StringBuilder();
-            commands.AppendLine("Available Commands:");
-            commands.AppendLine("F2 - Rename");
-            commands.AppendLine("F3 - Quick View");
-            commands.AppendLine("F4 - Edit");
-            commands.AppendLine("F5 - Copy");
-            commands.AppendLine("F6 - Move");
-            commands.AppendLine("F7 - New Folder");
-            commands.AppendLine("Del - Delete");
-            commands.AppendLine("Ctrl+A - Select All");
-            commands.AppendLine("Ctrl+F - Search");
-            commands.AppendLine("Ctrl+T - New Tab");
-            commands.AppendLine("Ctrl+W - Close Tab");
-            commands.AppendLine("Tab - Switch Panel");
+        /// <summary>Asks the File Manager to open its command palette (Ctrl+K).</summary>
+        public event EventHandler? CommandPaletteRequested;
 
-            System.Windows.MessageBox.Show(
-                commands.ToString(),
-                "Command Palette",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            
-            StatusMessage = "Command palette shown";
-        }
+        [RelayCommand]
+        private void ShowCommandPalette() => CommandPaletteRequested?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -1771,6 +1860,97 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public double UsedPercentage => TotalSize > 0 ? (double)UsedSpace / TotalSize * 100 : 0;
 
         public string SpaceDisplay => $"{FormatSize(FreeSpace)} free of {FormatSize(TotalSize)}";
+
+        /// <inheritdoc/>
+        public override string ToString() => string.IsNullOrEmpty(Label) ? $"{Name}, {SpaceDisplay}" : $"{Label} ({Name}), {SpaceDisplay}";
+
+        private IReadOnlyList<MeterPart>? _bar;
+        private string? _barTip;
+
+        /// <summary>A light grey for used space the index has no kind for (files not indexed, the system's own).</summary>
+        private static readonly Brush UnsortedBrush = Frozen("#5A6470");
+
+        /// <summary>
+        /// Gets the drive's bar (2.0): the used space split into kinds of file in the Drive Atlas colours when the
+        /// search index has the drive, otherwise coloured by how full it is; then the free space.
+        /// </summary>
+        public IReadOnlyList<MeterPart> Bar => _bar ??= BuildBar(null);
+
+        /// <summary>Gets the tooltip: free space, then the kinds taking the most space.</summary>
+        public string BarTip => _barTip ?? SpaceDisplay;
+
+        public bool HasKinds { get; private set; }
+
+        /// <summary>Colours the bar by the kinds of file in <paramref name="scope"/> (null: by how full the drive is).</summary>
+        public void SetKinds(NexusKindScope? scope)
+        {
+            _bar = BuildBar(scope);
+            HasKinds = scope is { Size: > 0 };
+            _barTip = HasKinds
+                ? SpaceDisplay + Environment.NewLine + string.Join(
+                    Environment.NewLine,
+                    scope!.Kinds.Where(k => k.Size > 0).OrderByDescending(k => k.Size).Take(5)
+                        .Select(k => $"{DriveAtlasViewModel.TitleOf(k.Kind)}: {FormatSize(k.Size)}"))
+                : null;
+            OnPropertyChanged(nameof(Bar));
+            OnPropertyChanged(nameof(BarTip));
+            OnPropertyChanged(nameof(HasKinds));
+        }
+
+        partial void OnTotalSizeChanged(long value) => ResetBar();
+
+        partial void OnFreeSpaceChanged(long value) => ResetBar();
+
+        private void ResetBar()
+        {
+            _bar = null;
+            OnPropertyChanged(nameof(Bar));
+            OnPropertyChanged(nameof(SpaceDisplay));
+            OnPropertyChanged(nameof(BarTip));
+        }
+
+        private IReadOnlyList<MeterPart> BuildBar(NexusKindScope? scope)
+        {
+            if (TotalSize <= 0)
+            {
+                return Array.Empty<MeterPart>();
+            }
+
+            double total = TotalSize;
+            var used = Math.Clamp(UsedSpace, 0, TotalSize);
+            var parts = new List<MeterPart>();
+            if (scope is { Size: > 0 })
+            {
+                // Hard links and compressed files can make the indexed total larger than the used space.
+                var scale = scope.Size > used && used > 0 ? (double)used / scope.Size : 1;
+                long shown = 0;
+                foreach (var k in scope.Kinds.Where(k => k.Size > 0).OrderByDescending(k => k.Size))
+                {
+                    var size = (long)(k.Size * scale);
+                    shown += size;
+                    parts.Add(new MeterPart(size / total, DriveAtlasViewModel.BrushOf(k.Kind), $"{DriveAtlasViewModel.TitleOf(k.Kind)}: {FormatSize(k.Size)}"));
+                }
+
+                if (used - shown > 0)
+                {
+                    parts.Add(new MeterPart((used - shown) / total, UnsortedBrush, $"Not sorted by kind: {FormatSize(used - shown)}"));
+                }
+            }
+            else if (used > 0)
+            {
+                parts.Add(new MeterPart(used / total, DriveAtlasViewModel.FullnessBrush(used / total), $"Used: {FormatSize(used)}"));
+            }
+
+            parts.Add(new MeterPart(Math.Max(0, TotalSize - used) / total, Brushes.Transparent, $"Free: {FormatSize(FreeSpace)}"));
+            return parts;
+        }
+
+        private static Brush Frozen(string color)
+        {
+            var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+            b.Freeze();
+            return b;
+        }
 
         private static string FormatSize(long bytes)
         {

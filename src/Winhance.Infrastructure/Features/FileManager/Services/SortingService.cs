@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Core.Features.FileManager.Models;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -253,7 +254,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 };
 
                 var json = JsonSerializer.Serialize(preferences, new JsonSerializerOptions { WriteIndented = true });
-                await File.WriteAllTextAsync(_preferencesPath, json);
+                await SettingsFile.SaveAsync(_preferencesPath, json);
             }
             catch
             {
@@ -269,8 +270,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 if (!File.Exists(_preferencesPath))
                     return;
 
-                var json = await File.ReadAllTextAsync(_preferencesPath);
-                var preferences = JsonSerializer.Deserialize<SortingPreferences>(json);
+                var preferences = SettingsFile.Load(_preferencesPath, j => JsonSerializer.Deserialize<SortingPreferences>(j), null);
 
                 if (preferences != null)
                 {

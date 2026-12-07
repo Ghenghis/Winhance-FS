@@ -47,6 +47,7 @@
                 </TextBlock.Style>
             </TextBlock>
             <TextBox x:Name="SearchTextBox"
+                     AutomationProperties.Name="{loc:Localize Common_Search_Placeholder}"
                      Text="{Binding SearchText, RelativeSource={RelativeSource AncestorType=UserControl}, UpdateSourceTrigger=PropertyChanged}"
                      Foreground="{DynamicResource PrimaryTextColor}"
                      Background="Transparent"

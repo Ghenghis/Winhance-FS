@@ -35,6 +35,14 @@ namespace Winhance.Core.Features.FileManager.Interfaces
         Task<OrganizationResult> RelocateModelsAsync(string sourcePath, string destinationPath, bool createSymlinks, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Undoes Relocate: moves the folder a link at <paramref name="linkPath"/> points to back to the link's place.
+        /// Everything is moved into a folder beside the link first; only then does the link give way. If anything
+        /// fails, what was moved is put back and the link keeps working.
+        /// </summary>
+        /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+        Task<OrganizationResult> MoveBackAsync(string linkPath, CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Finds duplicate files in a path.
         /// </summary>
         /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
@@ -210,6 +218,9 @@ namespace Winhance.Core.Features.FileManager.Interfaces
         public string Priority { get; set; } = string.Empty;
 
         public bool IsSafeToClean { get; set; }
+
+        /// <summary>Where Relocate moved this folder (the path here is a link to it), or null.</summary>
+        public string? MovedTo { get; set; }
     }
 
     /// <summary>

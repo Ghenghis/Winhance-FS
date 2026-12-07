@@ -3,7 +3,7 @@ resolver = "2"
 members = ["nexus_core"]
 
 [workspace.package]
-version = "1.9.0"
+version = "2.0.0"
 edition = "2021"
 license = "MIT"
 authors = ["Ghenghis"]
@@ -23,6 +23,15 @@ windows = { version = "0.58", features = [
     "Win32_System_IO",
     "Win32_System_Ioctl",
     "Win32_Security",
+    "Win32_System_WinRT",
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage",
+    "Storage_Streams",
+    "Data_Pdf",
 ] }
 
 # Serialization

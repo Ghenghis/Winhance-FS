@@ -148,7 +148,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             try
             {
                 // Process files
-                foreach (var file in Directory.EnumerateFiles(path))
+                foreach (var fi in ExactPath.Files(path, recursive: false)) // keeps odd names
                 {
                     if (ct.IsCancellationRequested)
                     {
@@ -157,7 +157,6 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
                     try
                     {
-                        var fi = new FileInfo(file);
 
                         if (!options.IncludeHiddenFiles && fi.Attributes.HasFlag(FileAttributes.Hidden))
                         {
@@ -197,7 +196,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 }
 
                 // Process subdirectories
-                foreach (var dir in Directory.EnumerateDirectories(path))
+                foreach (var di in ExactPath.Folders(path, recursive: false)) // never a junction or link
                 {
                     if (ct.IsCancellationRequested)
                     {
@@ -206,7 +205,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
                     try
                     {
-                        var di = new DirectoryInfo(dir);
+                        var dir = di.FullName;
 
                         if (!options.IncludeHiddenFiles && di.Attributes.HasFlag(FileAttributes.Hidden))
                         {
@@ -357,7 +356,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 try
                 {
-                    foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                    foreach (var fi in ExactPath.Files(path))
                     {
                         if (ct.IsCancellationRequested)
                         {
@@ -366,7 +365,6 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
                         try
                         {
-                            var fi = new FileInfo(file);
                             files.Add(new FileSpaceInfo
                             {
                                 Path = fi.FullName,
@@ -405,7 +403,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 try
                 {
-                    foreach (var dir in Directory.EnumerateDirectories(path, "*", SearchOption.AllDirectories))
+                    foreach (var dir in ExactPath.Folders(path).Select(d => d.FullName))
                     {
                         if (ct.IsCancellationRequested)
                         {
@@ -446,11 +444,11 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             long size = 0;
             try
             {
-                foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                foreach (var fi in ExactPath.Files(path))
                 {
                     try
                     {
-                        size += new FileInfo(file).Length;
+                        size += fi.Length;
                     }
                     catch (UnauthorizedAccessException)
                     { /* Skip inaccessible */
@@ -501,7 +499,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             {
                 try
                 {
-                    foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+                    foreach (var fi in ExactPath.Files(path))
                     {
                         if (ct.IsCancellationRequested)
                         {
@@ -510,7 +508,6 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
                         try
                         {
-                            var fi = new FileInfo(file);
                             var age = now - fi.LastWriteTime;
                             var group = age.TotalDays switch
                             {
@@ -564,10 +561,9 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             await Task.Run(
                 () =>
             {
-                var option = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
                 try
                 {
-                    foreach (var dir in Directory.EnumerateDirectories(path, "*", option))
+                    foreach (var dir in ExactPath.Folders(path, recursive).Select(d => d.FullName))
                     {
                         if (ct.IsCancellationRequested)
                         {
@@ -674,14 +670,13 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
             try
             {
-                foreach (var file in Directory.EnumerateFiles(path, pattern, SearchOption.AllDirectories))
+                foreach (var fi in ExactPath.Files(path, pattern))
                 {
                     try
                     {
-                        var fi = new FileInfo(file);
                         items.Add(new CleanupItem
                         {
-                            Path = file,
+                            Path = fi.FullName,
                             Description = description,
                             Size = fi.Length,
                             Risk = risk,

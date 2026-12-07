@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace Winhance.WPF.Features.FileManager.Controls
 {
@@ -23,6 +27,18 @@ namespace Winhance.WPF.Features.FileManager.Controls
 
         public event EventHandler<TreeMapItem>? ItemClicked;
         public event EventHandler<TreeMapItem>? ItemDoubleClicked;
+
+        /// <summary>Tiles drawn now, each with the handler that recolours it in place (plan H3).</summary>
+        private readonly List<(TreeMapItem Item, PropertyChangedEventHandler Handler)> _tiles = new();
+        private bool _renderPending;
+
+        /// <summary>Gets the colours of boxes that have no <see cref="TreeMapItem.Fill"/> (also used by the rings).</summary>
+        internal static Brush DefaultBrush(int index)
+        {
+            var brush = new SolidColorBrush(CategoryColors[index % CategoryColors.Length]);
+            brush.Freeze();
+            return brush;
+        }
 
         private static readonly Color[] CategoryColors = new[]
         {
@@ -99,8 +115,37 @@ namespace Winhance.WPF.Features.FileManager.Controls
         {
             if (d is TreeMapControl control)
             {
+                if (e.OldValue is INotifyCollectionChanged old)
+                {
+                    old.CollectionChanged -= control.OnItemsChanged;
+                }
+
+                if (e.NewValue is INotifyCollectionChanged now)
+                {
+                    now.CollectionChanged += control.OnItemsChanged;
+                }
+
                 control.RenderTreeMap();
             }
+        }
+
+        /// <summary>
+        /// Plan H3: a new folder's items arrive one by one; the map is laid out once, after the last (it was only
+        /// laid out again when the window changed size).
+        /// </summary>
+        private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (_renderPending)
+            {
+                return;
+            }
+
+            _renderPending = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                _renderPending = false;
+                RenderTreeMap();
+            }));
         }
 
         private void OnSizeChanged(object sender, SizeChangedEventArgs e)
@@ -110,6 +155,12 @@ namespace Winhance.WPF.Features.FileManager.Controls
 
         public void RenderTreeMap()
         {
+            foreach (var (item, handler) in _tiles)
+            {
+                item.PropertyChanged -= handler;
+            }
+
+            _tiles.Clear();
             TreeMapCanvas.Children.Clear();
 
             var items = ItemsSource?.Where(i => i.Size > 0).ToList();
@@ -124,7 +175,9 @@ namespace Winhance.WPF.Features.FileManager.Controls
             var totalSize = items.Sum(i => i.Size);
             var sortedItems = items.OrderByDescending(i => i.Size).ToList();
 
-            var rect = new Rect(0, 0, ActualWidth, ActualHeight);
+            // The canvas, not the whole control (its header, footer and margins took part of it, so boxes at the
+            // bottom and right were cut off).
+            var rect = new Rect(0, 0, TreeMapCanvas.ActualWidth, TreeMapCanvas.ActualHeight);
             LayoutSquarified(sortedItems, rect, totalSize);
         }
 
@@ -256,8 +309,7 @@ namespace Winhance.WPF.Features.FileManager.Controls
         {
             if (bounds.Width < 3 || bounds.Height < 3) return;
 
-            var color = CategoryColors[colorIndex % CategoryColors.Length];
-            var brush = new SolidColorBrush(color);
+            var brush = item.Fill ?? DefaultBrush(colorIndex);
 
             var border = new Border
             {
@@ -268,12 +320,14 @@ namespace Winhance.WPF.Features.FileManager.Controls
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(2),
                 Cursor = Cursors.Hand,
-                ToolTip = $"{item.Name}\n{FormatSize(item.Size)}\n{item.ItemCount} items",
+                ToolTip = Tip(item),
                 Tag = item,
             };
 
+            var labels = new List<TextBlock>();
             if (bounds.Width > 60 && bounds.Height > 30)
             {
+                var text = TextOn(brush);
                 var stack = new StackPanel
                 {
                     VerticalAlignment = VerticalAlignment.Center,
@@ -281,29 +335,53 @@ namespace Winhance.WPF.Features.FileManager.Controls
                     Margin = new Thickness(4),
                 };
 
-                stack.Children.Add(new TextBlock
+                labels.Add(new TextBlock
                 {
                     Text = item.Name,
                     FontSize = Math.Min(14, Math.Max(10, bounds.Width / 10)),
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = Brushes.White,
+                    Foreground = text,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     HorizontalAlignment = HorizontalAlignment.Center,
                 });
 
                 if (bounds.Height > 50)
                 {
-                    stack.Children.Add(new TextBlock
+                    labels.Add(new TextBlock
                     {
                         Text = FormatSize(item.Size),
                         FontSize = Math.Min(12, Math.Max(9, bounds.Width / 12)),
-                        Foreground = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255)),
+                        Foreground = text,
                         HorizontalAlignment = HorizontalAlignment.Center,
                     });
                 }
 
+                foreach (var label in labels)
+                {
+                    stack.Children.Add(label);
+                }
+
                 border.Child = stack;
             }
+
+            // Plan H3: a new colour is painted on this box; the map is not laid out again.
+            PropertyChangedEventHandler recolour = (_, e) =>
+            {
+                if (e.PropertyName is nameof(TreeMapItem.Fill) or nameof(TreeMapItem.KindTitle))
+                {
+                    var now = item.Fill ?? DefaultBrush(colorIndex);
+                    border.Background = now;
+                    var text = TextOn(now);
+                    foreach (var label in labels)
+                    {
+                        label.Foreground = text;
+                    }
+
+                    border.ToolTip = Tip(item);
+                }
+            };
+            item.PropertyChanged += recolour;
+            _tiles.Add((item, recolour));
 
             border.MouseLeftButtonUp += (s, e) => ItemClicked?.Invoke(this, item);
             border.MouseLeftButtonDown += (s, e) =>
@@ -314,7 +392,22 @@ namespace Winhance.WPF.Features.FileManager.Controls
 
             Canvas.SetLeft(border, bounds.X);
             Canvas.SetTop(border, bounds.Y);
+            // Boxes appear one after another, largest first (skipped when Windows' animations are off).
+            Motion.FadeIn(border, TimeSpan.FromMilliseconds(Math.Min(TreeMapCanvas.Children.Count * 18, 600)));
             TreeMapCanvas.Children.Add(border);
+        }
+
+        private static string Tip(TreeMapItem item) =>
+            $"{item.Name}\n{FormatSize(item.Size)}\n{item.ItemCount} items" + (item.KindTitle.Length > 0 ? $"\n{item.KindTitle}" : string.Empty);
+
+        /// <summary>Plan C1: dark text on light tiles, white on dark ones, whichever reads better.</summary>
+        internal static Brush TextOn(Brush fill)
+        {
+            var color = fill is SolidColorBrush s ? s.Color : Colors.Gray;
+            var dark = Color.FromRgb(0x11, 0x11, 0x11);
+            return Winhance.WPF.Features.Common.Utilities.WindowsLook.Contrast(color, Colors.White) >= Winhance.WPF.Features.Common.Utilities.WindowsLook.Contrast(color, dark)
+                ? Brushes.White
+                : new SolidColorBrush(dark);
         }
 
         private static string FormatSize(long bytes)
@@ -331,8 +424,17 @@ namespace Winhance.WPF.Features.FileManager.Controls
         }
     }
 
-    public class TreeMapItem
+    /// <summary>Plan H3: one part of an item in the rings' outer ring (a kind, an age, copies or the rest).</summary>
+    public sealed record TreeMapPart(string Title, Brush Brush, long Size);
+
+    public class TreeMapItem : INotifyPropertyChanged
     {
+        private Brush? _fill;
+        private string _kindTitle = string.Empty;
+        private IReadOnlyList<TreeMapPart>? _parts;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
         public string Name { get; set; } = string.Empty;
         public string Path { get; set; } = string.Empty;
         public long Size { get; set; }
@@ -340,9 +442,50 @@ namespace Winhance.WPF.Features.FileManager.Controls
         public string Category { get; set; } = string.Empty;
         public bool IsDirectory { get; set; }
 
+        /// <summary>Gets or sets the colour of the item's box; null uses the map's own colours. A change repaints the box.</summary>
+        public Brush? Fill
+        {
+            get => _fill;
+            set
+            {
+                if (!Equals(_fill, value))
+                {
+                    _fill = value;
+                    Changed();
+                }
+            }
+        }
+
+        /// <summary>Gets or sets what most of the item is ("Pictures", "This year", ...), empty when not known.</summary>
+        public string KindTitle
+        {
+            get => _kindTitle;
+            set
+            {
+                if (_kindTitle != value)
+                {
+                    _kindTitle = value;
+                    Changed();
+                }
+            }
+        }
+
+        /// <summary>Gets or sets what the item holds by the map's colouring (the rings' outer ring); null when not known.</summary>
+        public IReadOnlyList<TreeMapPart>? Parts
+        {
+            get => _parts;
+            set
+            {
+                _parts = value;
+                Changed();
+            }
+        }
+
         /// <summary>Gets the size for display ("1.5 GB").</summary>
         public string SizeDisplay => ViewModels.FileItemViewModel.FormatBytes(Size);
 
         public override string ToString() => Name;
+
+        private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }

@@ -39,7 +39,7 @@
                 <TextBlock Text="{Binding DisplayText}"/>
                 <TextBlock Text="[Active]"
                            FontWeight="Bold"
-                           Foreground="{DynamicResource AccentColor}"
+                           Foreground="{DynamicResource AccentBrush}"
                            Margin="4,0,0,0">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">

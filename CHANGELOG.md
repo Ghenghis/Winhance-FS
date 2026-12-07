@@ -7,6 +7,264 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.0] - 2026-12-07
+
+2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use). The release notes,
+a summary of everything below for users, are in `docs/release-notes/v2.0.0.md`; the sections below are the full
+record, newest first.
+
+### Faster pages, help for every page (2026-12-07)
+- **Optimize and Customize open fast**: the first open of Optimize froze the window for about 7 seconds, Customize
+  for 2. Each setting row now builds only the control it uses, and a page shows its first section at once and the
+  others right after: Optimize now pauses at most 0.6 s, Customize 0.15 s.
+- **User guide for every page**: an open-book button in the title bar opens the illustrated guide at the page you
+  are on, in your browser, offline (the guide is installed with Winhance). New guide pages cover Software & Apps,
+  Optimize (every setting), Customize, WIM Util and answer files, and Settings. In the File Manager, **Help** →
+  **Open the illustrated guide** opens the page for the tab you are on.
+- The File Browser's path bar no longer cuts a folder in half when the path is long: the first folders are hidden
+  whole.
+- Fixed: "Error during shutdown" was logged at every exit.
+
+### Space map, safety and checks (2026-12-07)
+- **Space map in four colourings**: colour the boxes by **kind of file**, **age** (changed this month, this year,
+  1 to 3 years ago, or earlier), **copies** (files of 1 MB or more with another file of the same name and size) or
+  **safe to clean** (temporary files and caches). A new colouring repaints the same boxes at once; the legend and
+  the "Mostly" column follow. One pass over the index gives all four.
+- **Rings**: tick **Rings** to see the space as a sunburst: the inner ring is each item of the folder, the outer
+  ring what it holds in the chosen colouring, the total in the middle. Click and double-click work as in the boxes.
+- **Move Back** (Space Recovery) undoes **Relocate**: the model folder comes back to where it was and the link
+  there gives way to it. Everything is moved beside the link first; if anything fails, what moved is put back and
+  the link keeps working.
+- WIM Util: emptying the working folder before extracting an ISO no longer uses Windows PowerShell's
+  `Remove-Item -Recurse`, which could follow a junction inside the folder and empty the folder it points to; a link
+  inside is now removed as a link. Adding an answer file keeps a different `autounattend.xml` already in the image,
+  as "autounattend (before adding date time).xml". Cleaning up removes only a `WinhanceWIM` working folder.
+- Fixed: the space map is drawn again as soon as a folder is opened, and fills its whole area (boxes at the bottom
+  and right were cut off by the map's own header).
+- The search index checks its checksum before it unpacks its columns, so a damaged file never gets the memory its
+  columns claim. The nightly damaged-input test now also feeds damaged search indexes, and measures memory: every
+  reader stays under 1.1 MB per input (limit 1 GB).
+
+### Safety (2026-12-06)
+- **Replace with previous version** (Forensics) no longer overwrites the current file: it is kept next to it as
+  "name (before restore date time).ext".
+- **Remove hidden streams** names each stream in its question and says which were removed; **Restore backup**
+  (Environment) names every variable that will change, be removed or come back, and says when there is nothing to
+  restore.
+- Downloading **autounattend.xml** in WIM Util keeps a different file that was already there, as
+  "autounattend (before download date time).xml".
+- Opening the File Manager no longer fails when a drive disappears while its name is read.
+
+### Safety (2026-12-05)
+- Deleting on a network or removable drive is no longer called "to the Recycle Bin": those drives have none and
+  Windows deletes there for good. The File Browser asks for a permanent delete by name; Cleanup, Space Map and
+  Duplicate Finder keep the files and say why.
+- Delete questions name what they delete (File Browser, Cleanup, Duplicate Finder).
+- WIM Util: the questions before deleting `install.wim` / `install.esd` showed a placeholder instead of text;
+  converting now says that the source image is deleted; extracting an ISO asks before it empties a working folder
+  that has files in it.
+- Search inside files: stopping a build or a search can no longer be lost when it comes early, and a file that
+  crashes a reader fails only that file. The readers are tested nightly with damaged files.
+- All actions that delete, overwrite or end something are listed in `docs/DESTRUCTIVE_ACTIONS.md`.
+- Search inside files keeps itself current: a saved or deleted file in an indexed folder is reflected within about
+  a minute, without clicking Build. It runs silently, reads only changed files, and waits while on battery.
+- Paths real drives have (`docs/PATH_EDGE_CASES.md`): Space Recovery no longer counts files again through a
+  junction that points back up (it counted 384 files for 8), copying works for paths over 260 characters and for
+  names ending in a dot or a space, a copied case-sensitive folder stays case-sensitive, and Duplicates no longer
+  downloads online-only OneDrive files to compare them.
+- Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
+
+### Fixed
+- **No "Location is not available" from Explorer**: places where Winhance shows a file or folder in Explorer now
+  check it is still there first. If it is gone they show the nearest folder above it that is there; if nothing is
+  left, they open nothing. Save report, notices, inside-files results, What changed, Drive Atlas, Duplicates,
+  Clean-up, the space map and quick search all use one helper.
+
+### Added
+- **Memory Cleaner says what each program and service is, and whether ending it is safe**: a "Safe to end?" column
+  for processes and "Safe to stop?" for services, in green (safe), amber (ask first), red (Windows needs it) or grey
+  (unknown). Each row's tooltip says what it is, who makes it, what stops working and how to undo it. The knowledge
+  base ships with the app: 327 common programs and every Windows 11 service. Anything not in it says "unknown",
+  never "safe". Sources and how to update it are in `docs/KNOWLEDGE_BASE.md`.
+- **Search index file 4.4 times smaller and 6 times faster to open**: on a drive with 7.3 million files the file
+  went from 384 MB to 88 MB and opens in about 0.2 s instead of 1.2 s. The old file is read once and saved in the new
+  form; search results are the same.
+- **Safer recovery of deleted files**: on a drive no program is using, Winhance now locks the drive while it copies
+  a deleted file back, so nothing else can write over the freed space during the copy. After each recovery the status
+  line says whether the drive was locked or in use. Files copied from a drive in use, such as the Windows drive,
+  should be checked.
+- **Choose black or white**: Settings now offers **Winhance Dark**, **Winhance Light** or **Same as Windows** (the
+  default), which follows Windows as soon as you change it there.
+- **Readable in both themes**: every 2.0 screen was checked in the dark and the light theme, and all text now reads at
+  4.5:1 or better. Fixed on the way: the File Browser's file names were dark blue on black in the dark theme, the
+  selected section's name was white on yellow, delete buttons and the Memory Cleaner's colours were too faint, and
+  grey text on a selected row was hard to read.
+- **Windows 11 look**: Mica behind the main window on Windows 11 (22H2 and later, when transparency effects are on),
+  rounded corners from Windows, and the light theme uses your Windows accent colour. Darker shades are used where
+  needed so text stays readable. The theme follows Windows when you change it there, unless you picked one in
+  Winhance.
+- **Ready for translation**: all text in the 2.0 screens (File Manager and Memory Cleaner) now comes from the
+  language files, 746 strings in all. Menu items and buttons use one style of capitals ("Copy Path", "New Folder").
+- **No more pauses when switching File Manager tabs**: each tab's page is built once and kept, so switching back
+  is instant and keeps what you typed and where you scrolled. Before, every switch froze the window for
+  0.1 to 0.25 s. What changed adds only the new changes on top instead of rebuilding its list every few seconds,
+  and search results fill in one step. Long lists build only the rows on screen.
+- **Fits smaller windows and high display scaling**: at 1280x720 (or 150 % scaling on a 1920x1080 screen) nothing
+  is cut off on any File Manager tab, Advanced Tools or Settings. Changes:
+  - The File Manager tabs are always wide enough for their names. On narrow windows the icons go first, then the
+    strip scrolls, with arrows, and the chosen tab is always in view.
+  - On short windows the page header gets smaller and the search syntax help steps aside, so lists keep their room.
+  - The left menu and the Settings page scroll when the window is too short for them.
+  - The File Browser's switches keep their room on narrow windows.
+- **Screen readers can name everything**: every button, box, list and row on every page has a name that a screen
+  reader (Narrator, NVDA) can read. Rows used to read out program names such as "...FileItemViewModel". They now read
+  the file, the drive or the setting, and a change in What changed reads "Changed: report.docx, 14:02". Icon-only
+  buttons are named after their tooltip, and switches and boxes in a settings row after the setting. Status lines and
+  empty-list messages are read out when they change.
+- **Keyboard**: Help and the welcome take the keyboard when they open (Tab stays inside) and give it back where it
+  was when they close. Enter on a Drive Atlas file type lists its files, as a double-click does. A check confirms
+  that no control on any tab is out of the keyboard's reach.
+- **Empty lists say why**: every list shows the same way what is going on when it has no rows: a hint before the
+  first run, "working" with a moving bar during one, and "none found" after a run that found nothing (instead of the
+  hint again). Previous versions, Drive Atlas, the space map and Environment backups had nothing to say before.
+  Space Recovery's drive analysis and Smart Organizer's analysis can now be cancelled. Screen readers hear each
+  change. The table is in `docs/UI_STATES.md`.
+- **Every file list works the same way**: Search, Inside files, What changed, Duplicates, Deleted files and the
+  Recycle Bin list all let you select several rows (Ctrl, Shift, Ctrl+A), copy their paths with Ctrl+C, open with
+  Enter or a double-click, and right-click for the same menu: Open, Show in Folder, Open Folder in File Browser,
+  Copy Path, Copy Name (counting the selection, such as "Copy 3 Paths"). Clicking a column header sorts by it
+  (sizes and dates largest or newest first, names in Explorer's order); a second click reverses, a third goes
+  back. Grouped lists keep their groups in order. Deleted files open their recovered copy once there is one.
+- **Notices for finished work**: when a search index build, a clean-up or a recovery of deleted files finishes
+  while Winhance is in the background (or after a long wait), a notice appears under the page, never as a pop-up,
+  and the taskbar button flashes. Routine updates never notify. "Don't show these" on a notice, or Winhance
+  Settings > Notices, turns each kind off.
+- **Search inside files shows why a file matched**: the searched words are marked in each result, a PDF result
+  says which page the words are on, and a panel beside the list shows every place the words appear in the selected
+  file (with their pages). Results sort by best match, newest, name or size, and can be grouped by folder. PDFs
+  indexed before this version show their page after the next Build Index.
+- **Activity**: changes are grouped by day ("Today", "Yesterday", then the date), can be narrowed to one drive or
+  folder, and the list shown saves as a CSV file. Right-click a folder in the File Browser and choose **What changed
+  here** to see its recent changes.
+- **Command palette** (Ctrl+K): recent folders, every tab's main action (find duplicates, check PATH, build the
+  index, analyze a drive, the Drive Atlas, ...), Memory Cleaner, Settings and the other Winhance pages; typing words
+  offers **Search inside files for ...**, and typing a folder offers its size and its recent changes.
+- **Consistent buttons and colours**: 90 buttons in the File Manager asked for a button style that did not exist, so
+  they showed the plain grey Windows look with text against the edges (Batch Rename's rule buttons, Forensics'
+  checks, ...). They now share one rounded, padded style in the theme's colours; delete actions are red and the main
+  action of a view is outlined in the accent colour, in the same size and font as the buttons beside it. Five theme
+  colours the views used (accent, card background, borders, selection) are now defined for light and dark, so
+  accent icons, card shading and list selection show.
+- **Colours from the start**: in the File Browser each drive has a bar under its name showing its used space split
+  by kind of file (documents, pictures, video, ...) in the Drive Atlas colours, then its free space; hover for the
+  sizes. A drive that is not indexed yet shows how full it is (green, amber, red). File icons in the File Browser
+  and in Search results take their kind's colour. Space Recovery now opens on the Drive Atlas.
+- **Help in the File Manager**: the Help button opens a panel in place (it was a message box) with every tab, every
+  keyboard shortcut, and how to get started. The first time the File Manager opens, a welcome explains the
+  file-name index, the search-inside-files index and why Winhance runs as Administrator, says whether each index
+  is built, and goes to the right place to build it; it is shown once. F3 now opens Quick View, as the command
+  palette said; shortcuts the palette listed that did nothing (F4 for Notepad, Tab to switch panes) are no longer
+  listed.
+- **Less memory** (`docs/PERFORMANCE.md` → Memory): with both indexes loaded for a million files the app holds
+  321 MB instead of 417 MB. The inside-files index takes a fifth of the memory it did (its file format changed;
+  indexes from earlier 2.0 builds still load); a drive kept up to date live needs 56 MB more instead of 425 MB, and
+  saving it no longer doubles the memory for a moment.
+- **What the words mean**: Deleted Files explains each verdict ("Partly recoverable", "Erased by the drive", ...)
+  and Memory Cleaner each figure ("Standby", "Committed", ...), one click away, under the list.
+- **Measured performance** (`docs/PERFORMANCE.md`, `tests/perf/scale.py`): 1,000,000 names and 100,000
+  documents, and a real 6-million-file drive. The test found and fixed two problems: exact-phrase search inside
+  files is 5 times faster (8.3 s to 1.7 s in the worst case), and building the inside-files index needs less than
+  half the memory (1,064 MB to 401 MB) and half the time. Files too large to read are now counted and named in the
+  build summary instead of being left out silently.
+- **Search index catches up by itself**: when Windows has discarded the drive changes the index needed (for
+  example after the app was closed for a long time), the index is built again quietly in the background, shown in
+  the status strip, and live updates turn on again. Before, the Search tab asked you to click Build Index.
+- **Error notice and reports**: when something fails and the app recovers, a notice under the page says so,
+  with Save report (the app's logs and the error, no file contents) and Dismiss. After a crash, the next start
+  says the app closed unexpectedly. Errors were silently ignored before.
+- **Memory Cleaner guard rails**: Windows services, Defender and Windows Security, protected processes and the
+  services Windows needs can no longer be ended, stopped or restarted from Memory Cleaner; each refusal says why.
+- **Background work strip**: a strip under every page says what the app is doing by itself (rebuilding or
+  updating an index, with how far it got) and has one Pause button that stops it until you resume. It is
+  hidden when nothing runs. Background jobs now start once the main window is up, so start-up stays quick.
+- **Settings files that survive a power cut**: settings and state files are saved in one step, with the
+  previous copy kept as `.bak`. A damaged file no longer resets your settings: it is moved to `.damaged`
+  and the last good copy is used, silently (a line in the log).
+- **Search index self-check**: shortly after start the saved file-name index and the search-inside-files index
+  are checked (a checksum now ends every saved file), half-written files from an interrupted save are removed,
+  and a damaged index is set aside and built again in the background from the folders it named, with no window
+  or question. Search is ready before the tab is opened. `WINHANCE_INDEX_GUARD=0` turns it off.
+- **Drive Atlas** (Space Recovery): one coloured bar per indexed drive by kind of file (12 kinds), a legend with
+  size, share and file count, and every file type with its size, count, largest and newest file. Click a colour
+  to see its types, list the files in Search, copy the table as CSV. Read from the search index (engine
+  `nexus_index_kinds`), no disk scan.
+- Motion: every progress bar has a colour gradient with a moving light sweep (a flowing bar when progress is
+  unknown); Drive Atlas bars grow in, Space map boxes fade in,
+  progress grows smoothly, and pages, tabs and sections fade and slide into place. Nothing moves when Windows' animation effects
+  are off.
+- Drive Atlas: each drive shows how full it is, as a meter that turns amber from 75% and red from 90%, with
+  the used and free space.
+- Motion: rows fade in and settle one after another when a list fills (search results, activity, duplicates,
+  cleanup, deleted files and more); rows that only scroll into view stay still.
+- Space map boxes are coloured by what most of each item is (pictures, video, ...), with a legend and a "Mostly" column.
+- **Deleted files** (Forensics → Deleted Files): files deleted for good whose entries are still in an NTFS
+  drive's file table, newest first, with the folder they were in (rebuilt through deleted folders too), size,
+  date and an honest verdict: recoverable, partly recoverable (space reused by other files or reading back
+  blank), erased by the drive (SSD TRIM, detected by sampling the space), overwritten, or cannot recover
+  (compressed, encrypted or split records). **Recover To...** copies files to a folder on another drive only,
+  re-checks that the entry still describes the same file, never overwrites, and refuses a copy that would be
+  all blank. Engine: `undelete.rs` (`nexus_undelete_scan` / `_recover` / `_cancel` / `_progress`); the raw MFT
+  reader is shared through `Mft`.
+- MCP tool `deleted_files` (read-only).
+- **Activity tab ("What changed")**: files created, changed, renamed, moved or deleted on live drives, newest first,
+  with time, folder, size and the old name or folder of renames and moves; filters for period, kind and name; open,
+  show in folder, open in the File Browser, copy path. "Only my files" hides Windows, program, app-data and temporary
+  churn. One event per file close (a download written in pieces is one "new" event). Changes made while the app was
+  closed are replayed with their real times; 30 days are kept next to the index. Engine: `activity.rs`,
+  `apply_changes_logged`, journal timestamps, `nexus_activity`.
+- MCP tool `recent_changes` (read-only): reads the activity the app recorded.
+- **Command palette (Ctrl+K or Ctrl+Shift+P)** on every File Manager tab: type part of a name and press Enter. Over 50
+  File Browser actions with their shortcuts, every tab and Forensics section, Quick Access folders, typed paths
+  (environment variables work; a file opens its folder selected) and "Search all files for ..." for anything else.
+  Matches word starts, initials ("nf"), other words for an action ("trash") and letters in order; recently used
+  actions come first and are remembered in `%LOCALAPPDATA%\Winhance-FS\command-palette.json`. It replaces the old
+  message box that only listed shortcuts.
+
+- **Search inside files** (Search → Inside files): a word index of folders you choose. Text and code, HTML, RTF,
+  Word, Excel, PowerPoint, OpenDocument, EPUB and PDF, plus pictures and scanned PDFs read with Windows' on-device
+  OCR (Windows.Media.Ocr; PDF pages drawn with Windows.Data.Pdf). All words must match, "exact phrases", word
+  prefixes, kind filters, ranked results with the text around the match; open, show in folder, open in the File
+  Browser. Updates read only new and changed files; online-only cloud files are never downloaded. Engine:
+  `search/content.rs` (own index, BM25 ranking; Tantivy was not used because its C code breaks the x86 and ARM64
+  builds), `search/extract.rs`, `search/ocr.rs`, `nexus_content_*`. Command palette: "Search Inside Files".
+- MCP tool `search_file_contents` (read-only): searches the content index the app built; it never builds it, and
+  never runs the PDF reader (PDF and OCR text is stored in the index), so nothing can write to the MCP console.
+- **Memory Cleaner** (Advanced Tools): the live memory map (in use, modified, standby by priority, free,
+  compressed, commit, file cache, kernel pools); Quick Clean, Deep Clean and custom cleaning with seven operations
+  (trim working sets, flush file cache, flush modified list, purge low-priority or all standby, combine identical
+  pages, flush registry cache) reporting memory made available and emptied; automatic cleaning below a threshold;
+  "Find What to Clean" (hung and suspended apps, idle background memory, groups of helpers, stuck services, large
+  lists) with Apply and Apply All; every process (one kernel snapshot) with trim, end, end tree, Efficiency mode, end
+  all not responding, trim all background, restart Explorer; every service with stop, restart and force stop (ends
+  the process of a stuck service only when it runs that service alone and was seen as its process while it ran). Processes
+  Windows needs are never ended. Engine: `IMemoryCleanerService`, `MemoryCleanerService`, `MemoryAdvisor`.
+- MCP tool `memory_status` (read-only): memory map, top programs, hung or suspended programs, stuck services, leak
+  suspects from the recorded history, and the Memory Cleaner's suggestions.
+- **Memory history and leak detection** (plan G3, G4, Z3): every 30 seconds, hidden and silent, the memory, CPU,
+  handles, threads and GPU memory of the programs that hold memory or are growing (growing ones first, so a leak in
+  a small program is caught), plus system memory and kernel pools; 7 days in daily files (about 11 MB a week), held
+  in memory on battery. Leaks are found by measurement: steady straight-line growth with almost no drops for 25
+  minutes or more (memory, handles, or kernel pools for driver leaks); a program in normal use is not flagged.
+  Memory Cleaner > History and Leaks charts any program; the Overview names a leak; one switch turns it off.
+  Engine: `IMemoryHistoryService`, `MemoryHistoryService`, `MemoryHistoryStore`, `LeakDetector`, `GpuMemoryReader`.
+  Growth is judged only on continuous recording (a gap of more than 5 minutes starts a new run).
+- **Memory Cleaner in motion** (plan C15): a live, colourful memory bar whose parts glide to new sizes and grow in
+  when the map is redrawn (Refresh Memory Map), a gradient progress bar for long operations and batches, sections
+  that slide in, memory bars in the process and history lists; nothing moves when Windows' animations are off.
+
+### Changed
+- File Manager tabs are a little narrower so the ninth tab (Activity) fits.
+
 ## [1.9.0] - 2026-11-30
 
 Live index and space: the search index keeps itself up to date, and finding what to clean up gets a space map,

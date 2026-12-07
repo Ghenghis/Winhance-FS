@@ -51,7 +51,7 @@ namespace Winhance.Core.Features.Common.Interfaces
 
         public override string ToString()
         {
-            return $"{DisplayText} (Value: {Value})";
+            return DisplayText; // what a screen reader reads for the item (plan C3)
         }
     }
 }

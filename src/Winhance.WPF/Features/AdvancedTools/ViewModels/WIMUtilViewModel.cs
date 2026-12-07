@@ -719,6 +719,18 @@ namespace Winhance.WPF.Features.AdvancedTools.ViewModels
         {
             try
             {
+                // Extraction empties the working folder first: ask when something is in it.
+                if (Directory.Exists(WorkingDirectory) && Directory.EnumerateFileSystemEntries(WorkingDirectory).Any()
+                    && !_dialogService.ShowLocalizedConfirmationDialog(
+                        "Dialog_ReplaceWorkingFolder",
+                        "WIMUtil_Msg_ReplaceWorkingFolderConfirm",
+                        DialogType.Warning,
+                        "Alert",
+                        WorkingDirectory))
+                {
+                    return;
+                }
+
                 SelectIsoCard.IsEnabled = false;
                 SelectIsoCard.Opacity = 0.5;
                 SelectDirectoryCard.IsEnabled = false;

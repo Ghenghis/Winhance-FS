@@ -1,807 +1,187 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="Winhance-FS: AI-Powered Windows Enhancement with Advanced File Management, Self-Healing Systems, and Intelligent Storage Intelligence" />
-  <meta name="keywords" content="Winhance, Windows, AI, File Manager, Self-Healing, Storage, Optimization, MCP, Rust, .NET" />
-  <meta property="og:title" content="Winhance-FS — AI-Powered Windows Enhancement" />
-  <meta property="og:description" content="The evolution of Winhance with AI agents, advanced file management, and intelligent system optimization" />
-  <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://ghenghis.github.io/Winhance-FS" />
-  <title>Winhance-FS — AI-Powered Windows Enhancement</title>
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    
-    :root {
-      --bg: #020510;
-      --bg-card: rgba(8, 18, 45, 0.85);
-      --bg-glass: rgba(0, 212, 255, 0.05);
-      --border: rgba(0, 212, 255, 0.18);
-      --text: #c8d8f0;
-      --text-dim: #6a85aa;
-      --accent: #00d4ff;
-      --accent-glow: rgba(0, 212, 255, 0.4);
-      --accent-2: #e94560;
-      --accent-3: #533483;
-      --green: #00ff88;
-      --green-glow: rgba(0, 255, 136, 0.3);
-      --purple: #9b59ff;
-      --orange: #ff8800;
-      --red: #ff0066;
-    }
-    
-    html { scroll-behavior: smooth; }
-    
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: 'Segoe UI', system-ui, sans-serif;
-      line-height: 1.6;
-      overflow-x: hidden;
-    }
-    
-    /* Matrix Rain Canvas */
-    #matrix-canvas {
-      position: fixed;
-      top: 0; left: 0;
-      width: 100%; height: 100%;
-      pointer-events: none;
-      z-index: 0;
-      opacity: 0.13;
-    }
-    
-    /* Navigation */
-    nav {
-      position: fixed;
-      top: 0; left: 0; right: 0;
-      z-index: 1000;
-      padding: 1rem 2rem;
-      background: rgba(2, 5, 16, 0.8);
-      backdrop-filter: blur(20px);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    
-    .nav-brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: var(--accent);
-      text-decoration: none;
-    }
-    
-    .nav-brand::before {
-      content: '◆';
-      color: var(--green);
-      animation: pulse 2s ease-in-out infinite;
-    }
-    
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.5; transform: scale(1.2); }
-    }
-    
-    .nav-links {
-      display: flex;
-      gap: 2rem;
-      list-style: none;
-    }
-    
-    .nav-links a {
-      color: var(--text-dim);
-      text-decoration: none;
-      font-weight: 500;
-      transition: color 0.3s;
-    }
-    
-    .nav-links a:hover {
-      color: var(--accent);
-    }
-    
-    /* Hero Section */
-    .hero {
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      text-align: center;
-      padding: 2rem;
-      position: relative;
-      z-index: 1;
-    }
-    
-    .hero-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.5rem 1rem;
-      background: var(--bg-glass);
-      border: 1px solid var(--border);
-      border-radius: 50px;
-      font-size: 0.85rem;
-      color: var(--green);
-      margin-bottom: 2rem;
-    }
-    
-    .hero-badge::before {
-      content: '';
-      width: 8px; height: 8px;
-      background: var(--green);
-      border-radius: 50%;
-      animation: blink 1s ease-in-out infinite;
-    }
-    
-    @keyframes blink {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.3; }
-    }
-    
-    .hero h1 {
-      font-size: clamp(2.5rem, 8vw, 5rem);
-      font-weight: 800;
-      line-height: 1.1;
-      margin-bottom: 1.5rem;
-      background: linear-gradient(135deg, var(--accent) 0%, var(--purple) 50%, var(--accent-2) 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-    
-    .hero-subtitle {
-      font-size: clamp(1.1rem, 3vw, 1.5rem);
-      color: var(--text-dim);
-      max-width: 700px;
-      margin-bottom: 2rem;
-    }
-    
-    .hero-cta {
-      display: flex;
-      gap: 1rem;
-      flex-wrap: wrap;
-      justify-content: center;
-    }
-    
-    .btn {
-      padding: 1rem 2rem;
-      border-radius: 8px;
-      font-weight: 600;
-      text-decoration: none;
-      transition: all 0.3s ease;
-      border: none;
-      cursor: pointer;
-      font-size: 1rem;
-    }
-    
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent) 0%, var(--purple) 100%);
-      color: #000;
-      box-shadow: 0 0 30px var(--accent-glow);
-    }
-    
-    .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 0 50px var(--accent-glow);
-    }
-    
-    .btn-secondary {
-      background: transparent;
-      color: var(--accent);
-      border: 2px solid var(--accent);
-    }
-    
-    .btn-secondary:hover {
-      background: var(--accent);
-      color: #000;
-    }
-    
-    /* Comparison Section */
-    .comparison {
-      padding: 6rem 2rem;
-      position: relative;
-      z-index: 1;
-    }
-    
-    .container {
-      max-width: 1400px;
-      margin: 0 auto;
-    }
-    
-    .section-title {
-      text-align: center;
-      font-size: 2.5rem;
-      margin-bottom: 1rem;
-      color: var(--accent);
-    }
-    
-    .section-subtitle {
-      text-align: center;
-      color: var(--text-dim);
-      margin-bottom: 4rem;
-      font-size: 1.1rem;
-    }
-    
-    .comparison-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
-      gap: 2rem;
-    }
-    
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 2rem;
-      transition: all 0.3s ease;
-    }
-    
-    .card:hover {
-      border-color: var(--accent);
-      box-shadow: 0 0 40px rgba(0, 212, 255, 0.1);
-      transform: translateY(-4px);
-    }
-    
-    .card-header {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      margin-bottom: 1.5rem;
-    }
-    
-    .card-icon {
-      width: 48px;
-      height: 48px;
-      border-radius: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.5rem;
-    }
-    
-    .card-icon.ai { background: rgba(0, 212, 255, 0.1); }
-    .card-icon.file { background: rgba(0, 255, 136, 0.1); }
-    .card-icon.heal { background: rgba(233, 69, 96, 0.1); }
-    .card-icon.mcp { background: rgba(155, 89, 255, 0.1); }
-    .card-icon.rust { background: rgba(222, 165, 132, 0.1); }
-    .card-icon.storage { background: rgba(255, 136, 0, 0.1); }
-    
-    .card h3 {
-      font-size: 1.3rem;
-      color: #fff;
-    }
-    
-    .card p {
-      color: var(--text-dim);
-      margin-bottom: 1rem;
-    }
-    
-    .feature-list {
-      list-style: none;
-    }
-    
-    .feature-list li {
-      padding: 0.5rem 0;
-      padding-left: 1.5rem;
-      position: relative;
-      color: var(--text);
-    }
-    
-    .feature-list li::before {
-      content: '✓';
-      position: absolute;
-      left: 0;
-      color: var(--green);
-      font-weight: bold;
-    }
-    
-    /* VS Section */
-    .vs-section {
-      padding: 6rem 2rem;
-      background: linear-gradient(180deg, transparent 0%, rgba(0, 212, 255, 0.03) 50%, transparent 100%);
-    }
-    
-    .vs-grid {
-      display: grid;
-      grid-template-columns: 1fr auto 1fr;
-      gap: 3rem;
-      align-items: center;
-      max-width: 1200px;
-      margin: 0 auto;
-    }
-    
-    .vs-card {
-      padding: 3rem 2rem;
-      border-radius: 20px;
-      text-align: center;
-    }
-    
-    .vs-card.stock {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-    
-    .vs-card.fs {
-      background: var(--bg-glass);
-      border: 1px solid var(--accent);
-      box-shadow: 0 0 60px rgba(0, 212, 255, 0.15);
-    }
-    
-    .vs-divider {
-      font-size: 2rem;
-      font-weight: 800;
-      color: var(--accent);
-      text-shadow: 0 0 20px var(--accent-glow);
-    }
-    
-    .vs-card h2 {
-      font-size: 2rem;
-      margin-bottom: 1rem;
-    }
-    
-    .vs-card.stock h2 { color: var(--text-dim); }
-    .vs-card.fs h2 { 
-      background: linear-gradient(135deg, var(--accent) 0%, var(--green) 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    
-    .vs-features {
-      list-style: none;
-      text-align: left;
-      margin-top: 2rem;
-    }
-    
-    .vs-features li {
-      padding: 0.75rem 0;
-      border-bottom: 1px solid rgba(255,255,255,0.05);
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-    }
-    
-    .vs-features li:last-child { border-bottom: none; }
-    
-    .check { color: var(--green); }
-    .cross { color: var(--red); opacity: 0.5; }
-    
-    /* Features Grid */
-    .features {
-      padding: 6rem 2rem;
-    }
-    
-    .features-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 1.5rem;
-    }
-    
-    .feature-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      transition: all 0.3s;
-    }
-    
-    .feature-card:hover {
-      border-color: var(--accent);
-      transform: translateY(-4px);
-    }
-    
-    .feature-tag {
-      display: inline-block;
-      padding: 0.25rem 0.75rem;
-      border-radius: 50px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      margin-bottom: 1rem;
-    }
-    
-    .tag-new { background: var(--green); color: #000; }
-    .tag-ai { background: var(--purple); color: #fff; }
-    .tag-enhanced { background: var(--accent); color: #000; }
-    
-    /* Architecture Diagram */
-    .architecture {
-      padding: 6rem 2rem;
-      background: linear-gradient(180deg, transparent 0%, rgba(0, 212, 255, 0.02) 50%, transparent 100%);
-    }
-    
-    .arch-diagram {
-      max-width: 1000px;
-      margin: 3rem auto;
-      padding: 2rem;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      font-family: 'Consolas', monospace;
-      font-size: 0.85rem;
-      line-height: 1.8;
-      overflow-x: auto;
-    }
-    
-    .arch-layer {
-      padding: 1rem;
-      margin: 0.5rem 0;
-      border-radius: 8px;
-      border-left: 3px solid;
-    }
-    
-    .arch-layer.ui { border-color: var(--accent); background: rgba(0, 212, 255, 0.05); }
-    .arch-layer.core { border-color: var(--green); background: rgba(0, 255, 136, 0.05); }
-    .arch-layer.ai { border-color: var(--purple); background: rgba(155, 89, 255, 0.05); }
-    .arch-layer.infra { border-color: var(--orange); background: rgba(255, 136, 0, 0.05); }
-    .arch-layer.rust { border-color: #dea584; background: rgba(222, 165, 132, 0.05); }
-    
-    /* CTA Section */
-    .cta {
-      padding: 6rem 2rem;
-      text-align: center;
-      position: relative;
-    }
-    
-    .cta-box {
-      max-width: 800px;
-      margin: 0 auto;
-      padding: 4rem 2rem;
-      background: linear-gradient(135deg, rgba(0, 212, 255, 0.1) 0%, rgba(155, 89, 255, 0.1) 100%);
-      border: 1px solid var(--accent);
-      border-radius: 24px;
-    }
-    
-    .cta h2 {
-      font-size: 2.5rem;
-      margin-bottom: 1rem;
-    }
-    
-    /* Footer */
-    footer {
-      padding: 3rem 2rem;
-      border-top: 1px solid var(--border);
-      text-align: center;
-      color: var(--text-dim);
-    }
-    
-    footer a {
-      color: var(--accent);
-    }
-    
-    /* Responsive */
-    @media (max-width: 900px) {
-      .vs-grid {
-        grid-template-columns: 1fr;
-        gap: 2rem;
-      }
-      .vs-divider {
-        transform: rotate(90deg);
-      }
-      .nav-links {
-        display: none;
-      }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>What's new in Winhance-FS 2.0</title>
+<meta name="description" content="Winhance-FS 2.0, find anything, get it back: Drive Atlas, colours by kind of file, search inside files with OCR, Activity, deleted-file recovery, the command palette, Memory Cleaner with leak detection, help in place, background work that pauses, and measured performance.">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script src="assets/site.js" defer></script>
 </head>
 <body>
-  <canvas id="matrix-canvas"></canvas>
-  
-  <nav>
-    <a href="#" class="nav-brand">Winhance-FS</a>
-    <ul class="nav-links">
-      <li><a href="#features">Features</a></li>
-      <li><a href="#comparison">vs Stock</a></li>
-      <li><a href="#architecture">Architecture</a></li>
-      <li><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a></li>
-    </ul>
-  </nav>
-  
-  <section class="hero">
-    <div class="hero-badge">AI-Powered Evolution of Winhance</div>
-    <h1>Winhance-FS</h1>
-    <p class="hero-subtitle">
-      The next generation of Windows enhancement. AI agents, advanced file management, 
-      self-healing systems, and intelligent storage optimization — all working together.
-    </p>
-    <div class="hero-cta">
-      <a href="https://github.com/Ghenghis/Winhance-FS/releases" class="btn btn-primary">Download v1.0.0</a>
-      <a href="https://github.com/Ghenghis/Winhance-FS" class="btn btn-secondary">View on GitHub</a>
-    </div>
-  </section>
-  
-  <section class="comparison" id="features">
-    <div class="container">
-      <h2 class="section-title">What Makes It Different</h2>
-      <p class="section-subtitle">Winhance-FS isn't just an update — it's a complete reimagining with AI at its core</p>
-      
-      <div class="comparison-grid">
-        <div class="card">
-          <div class="card-header">
-            <div class="card-icon ai">🤖</div>
-            <h3>AI Agent System</h3>
-          </div>
-          <p>Intelligent agents that monitor, analyze, and optimize your system automatically.</p>
-          <ul class="feature-list">
-            <li>File Classifier Agent — Auto-categorizes files by content</li>
-            <li>Smart Organizer Agent — AI-powered file organization</li>
-            <li>Content Analyzer — Deep document & code analysis</li>
-            <li>Self-Healing Agent — Detects and fixes system issues</li>
-          </ul>
-        </div>
-        
-        <div class="card">
-          <div class="card-header">
-            <div class="card-icon file">📁</div>
-            <h3>Advanced File Manager</h3>
-          </div>
-          <p>Professional-grade file management that puts Windows Explorer to shame.</p>
-          <ul class="feature-list">
-            <li>Dual-pane browser with drag & drop</li>
-            <li>Tabbed interface — work with multiple locations</li>
-            <li>Advanced search with filters and preview</li>
-            <li>Bulk rename with live preview</li>
-            <li>TreeMap visualization for space analysis</li>
-          </ul>
-        </div>
-        
-        <div class="card">
-          <div class="card-header">
-            <div class="card-icon heal">🔧</div>
-            <h3>Self-Healing System</h3>
-          </div>
-          <p>Proactive system maintenance that fixes problems before they impact you.</p>
-          <ul class="feature-list">
-            <li>Automatic error detection and recovery</li>
-            <li>Registry monitoring and repair</li>
-            <li>Service health monitoring</li>
-            <li>Performance degradation alerts</li>
-            <li>One-click system repair</li>
-          </ul>
-        </div>
-        
-        <div class="card">
-          <div class="card-header">
-            <div class="card-icon mcp">🔌</div>
-            <h3>MCP Server Integration</h3>
-          </div>
-          <p>Model Context Protocol integration enables AI assistants to control your system.</p>
-          <ul class="feature-list">
-            <li>Claude Code / Windsurf IDE integration</li>
-            <li>Natural language file operations</li>
-            <li>AI-powered organization suggestions</li>
-            <li>Semantic file search</li>
-          </ul>
-        </div>
-        
-        <div class="card">
-          <div class="card-header">
-            <div class="card-icon rust">⚡</div>
-            <h3>Rust-Powered Backend</h3>
-          </div>
-          <p>Blazing fast performance with memory-safe systems programming.</p>
-          <ul class="feature-list">
-            <li>MFT (Master File Table) direct access</li>
-            <li>10+ GB/s indexing throughput</li>
-            <li>USN Journal real-time monitoring</li>
-            <li>Zero-copy file operations</li>
-          </ul>
-        </div>
-        
-        <div class="card">
-          <div class="card-header">
-            <div class="card-icon storage">💾</div>
-            <h3>Storage Intelligence</h3>
-          </div>
-          <p>Deep storage analysis and forensics capabilities.</p>
-          <ul class="feature-list">
-            <li>Duplicate detection with xxHash3</li>
-            <li>Space reclamation recommendations</li>
-            <li>Large file identification</li>
-            <li>Unused file detection</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  </section>
-  
-  <section class="vs-section" id="comparison">
-    <div class="container">
-      <h2 class="section-title">Winhance vs Winhance-FS</h2>
-      <p class="section-subtitle">See how the AI-powered fork extends and enhances the original</p>
-      
-      <div class="vs-grid">
-        <div class="vs-card stock">
-          <h2>Stock Winhance</h2>
-          <p>System optimization basics</p>
-          <ul class="vs-features">
-            <li><span class="check">✓</span> Windows debloating</li>
-            <li><span class="check">✓</span> Privacy settings</li>
-            <li><span class="check">✓</span> Basic system tweaks</li>
-            <li><span class="cross">✗</span> File manager</li>
-            <li><span class="cross">✗</span> AI agents</li>
-            <li><span class="cross">✗</span> Self-healing</li>
-            <li><span class="cross">✗</span> MCP integration</li>
-            <li><span class="cross">✗</span> Rust backend</li>
-          </ul>
-        </div>
-        
-        <div class="vs-divider">VS</div>
-        
-        <div class="vs-card fs">
-          <h2>Winhance-FS</h2>
-          <p>AI-powered system intelligence</p>
-          <ul class="vs-features">
-            <li><span class="check">✓</span> All stock features included</li>
-            <li><span class="check">✓</span> Advanced File Manager</li>
-            <li><span class="check">✓</span> 6 AI Agent Types</li>
-            <li><span class="check">✓</span> Self-Healing System</li>
-            <li><span class="check">✓</span> MCP Server for AI IDEs</li>
-            <li><span class="check">✓</span> Rust Core + WPF UI</li>
-            <li><span class="check">✓</span> Storage Intelligence</li>
-            <li><span class="check">✓</span> Transaction Safety</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  </section>
-  
-  <section class="architecture" id="architecture">
-    <div class="container">
-      <h2 class="section-title">System Architecture</h2>
-      <p class="section-subtitle">Multi-layer architecture combining Rust performance with .NET flexibility</p>
-      
-      <div class="arch-diagram">
-        <div class="arch-layer ui">
-          <strong>[WPF Presentation Layer]</strong> Modern UI with MVVM pattern, tabbed file manager, TreeMap visualizations
-        </div>
-        <div class="arch-layer core">
-          <strong>[Core Services]</strong> File operations, indexing, search, organization logic
-        </div>
-        <div class="arch-layer ai">
-          <strong>[AI Agent Layer]</strong> Classifier, Organizer, Analyzer, Search AI, Model Manager, Transaction Agent
-        </div>
-        <div class="arch-layer infra">
-          <strong>[Infrastructure]</strong> MCP server, self-healing, update system, settings management
-        </div>
-        <div class="arch-layer rust">
-          <strong>[Rust Backend]</strong> MFT scanner, USN journal, xxHash3 engine, SIMD-optimized search
-        </div>
-      </div>
-    </div>
-  </section>
-  
-  <section class="features">
-    <div class="container">
-      <h2 class="section-title">Enhanced Features</h2>
-      <p class="section-subtitle">Every feature from stock Winhance, enhanced and extended</p>
-      
-      <div class="features-grid">
-        <div class="feature-card">
-          <span class="feature-tag tag-enhanced">Enhanced</span>
-          <h4>Windows Debloating</h4>
-          <p>Remove bloatware with AI-suggested preservation of critical components</p>
-        </div>
-        
-        <div class="feature-card">
-          <span class="feature-tag tag-new">New</span>
-          <h4>Batch Rename System</h4>
-          <p>Live preview renaming with regex, counters, and pattern matching</p>
-        </div>
-        
-        <div class="feature-card">
-          <span class="feature-tag tag-new">New</span>
-          <h4>Duplicate Finder</h4>
-          <p>xxHash3-powered duplicate detection across multiple drives</p>
-        </div>
-        
-        <div class="feature-card">
-          <span class="feature-tag tag-ai">AI</span>
-          <h4>Smart Organizer</h4>
-          <p>AI categorizes files by type, date, project, or custom rules</p>
-        </div>
-        
-        <div class="feature-card">
-          <span class="feature-tag tag-enhanced">Enhanced</span>
-          <h4>Privacy Controls</h4>
-          <p>Advanced telemetry blocking with real-time monitoring</p>
-        </div>
-        
-        <div class="feature-card">
-          <span class="feature-tag tag-new">New</span>
-          <h4>Self-Healing</h4>
-          <p>Detects and repairs system issues automatically</p>
-        </div>
-        
-        <div class="feature-card">
-          <span class="feature-tag tag-ai">AI</span>
-          <h4>Content Analysis</h4>
-          <p>Deep analysis of documents, code, and media files</p>
-        </div>
-        
-        <div class="feature-card">
-          <span class="feature-tag tag-new">New</span>
-          <h4>MCP Integration</h4>
-          <p>Control via Claude, Windsurf, or any MCP-compatible AI</p>
-        </div>
-      </div>
-    </div>
-  </section>
-  
-  <section class="cta">
-    <div class="cta-box">
-      <h2>Ready to Experience the Future?</h2>
-      <p style="color: var(--text-dim); margin-bottom: 2rem;">
-        Join thousands of users who've upgraded from stock Winhance to the AI-powered evolution.
-      </p>
-      <div class="hero-cta">
-        <a href="https://github.com/Ghenghis/Winhance-FS/releases" class="btn btn-primary">Download Now</a>
-        <a href="https://github.com/Ghenghis/Winhance-FS/blob/main/README.md" class="btn btn-secondary">Read Docs</a>
-      </div>
-    </div>
-  </section>
-  
-  <footer>
-    <p>Winhance-FS is a community-enhanced fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a></p>
-    <p style="margin-top: 1rem;">
-      <a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a> • 
-      <a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases</a> • 
-      <a href="https://github.com/Ghenghis/Winhance-FS/issues">Issues</a>
-    </p>
-    <p style="margin-top: 2rem; font-size: 0.85rem;">
-      Built with ❤️ by the community • Powered by Rust, .NET 9, and AI
-    </p>
-  </footer>
-  
-  <script>
-    // Matrix Rain Effect
-    (function() {
-      const canvas = document.getElementById('matrix-canvas');
-      const ctx = canvas.getContext('2d');
-      
-      let width, height;
-      const chars = '01アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';
-      const charArray = chars.split('');
-      const fontSize = 14;
-      let columns;
-      let drops = [];
-      
-      function resize() {
-        width = canvas.width = window.innerWidth;
-        height = canvas.height = window.innerHeight;
-        columns = Math.floor(width / fontSize);
-        drops = [];
-        for (let i = 0; i < columns; i++) {
-          drops[i] = Math.random() * -100;
-        }
-      }
-      
-      function draw() {
-        ctx.fillStyle = 'rgba(2, 5, 16, 0.05)';
-        ctx.fillRect(0, 0, width, height);
-        
-        ctx.fillStyle = '#00d4ff';
-        ctx.font = fontSize + 'px monospace';
-        
-        for (let i = 0; i < drops.length; i++) {
-          const text = charArray[Math.floor(Math.random() * charArray.length)];
-          ctx.fillText(text, i * fontSize, drops[i] * fontSize);
-          
-          if (drops[i] * fontSize > height && Math.random() > 0.975) {
-            drops[i] = 0;
-          }
-          drops[i]++;
-        }
-        
-        requestAnimationFrame(draw);
-      }
-      
-      resize();
-      window.addEventListener('resize', resize);
-      draw();
-    })();
-  </script>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="index.html">Home</a><a href="landing.html" aria-current="page">What's new in 2.0</a><a href="guide/getting-started.html" class="keep">User guide</a><a href="guide/mcp.html">MCP server</a><a href="guide/troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<main id="main">
+<section class="hero">
+  <span class="glow a"></span><span class="glow b"></span><span class="glow c"></span>
+  <div class="wrap">
+    <span class="pill"><span class="spark"></span>Release 2.0.0</span>
+    <h1>What's new in 2.0: <span class="grad-text">find anything, get it back</span></h1>
+    <p class="lede" style="max-width:60ch">The biggest release of Winhance-FS: search inside files, what changed, deleted files, Drive Atlas, a Memory Cleaner that catches leaks, and an app that explains itself and repairs its own indexes in the background.</p>
+    <div class="buttons"><a class="btn primary" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a><a class="btn" href="guide/getting-started.html">Getting started</a><a class="btn" href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Full changelog</a></div>
+  </div>
+</section>
+
+<div class="wrap" style="padding-top:1.5rem">
+<ul class="toc">
+  <li><a href="#find">Find</a></li>
+  <li><a href="#see">See</a></li>
+  <li><a href="#recover">Recover</a></li>
+  <li><a href="#memory">Memory</a></li>
+  <li><a href="#help">Help and polish</a></li>
+  <li><a href="#quiet">Works by itself</a></li>
+  <li><a href="#fast">Faster, smaller</a></li>
+  <li><a href="#safety">Safety</a></li>
+  <li><a href="#status">Honest status</a></li>
+  <li><a href="#next">What comes next</a></li>
+</ul>
+
+<h2 id="find">Find</h2>
+<div class="split reveal">
+  <div>
+    <h3>Search inside files, with OCR</h3>
+    <p>Search → Inside files finds files by the words in them: text and code, Word, Excel, PowerPoint, OpenDocument, EPUB and PDF, plus pictures and scanned PDFs read with Windows' on-device OCR. All words must match, exact phrases, word beginnings, kind filters, ranked results with the text around the match. It keeps itself current within about a minute of a save, and never downloads cloud files.</p>
+    <p><a href="guide/inside-files.html">Search inside files →</a></p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/inside-files.png"><picture><source srcset="images/inside-files-dark.png" media="(prefers-color-scheme: dark)"><img src="images/inside-files.png" alt="Search inside files with results showing the text around each match." loading="lazy"></picture></a></figure>
+</div>
+<div class="split flip reveal">
+  <div>
+    <h3>Command palette</h3>
+    <p><kbd>Ctrl</kbd>+<kbd>K</kbd> on every File Manager tab: over 50 actions with their shortcuts, every tab and its main action (find duplicates, check PATH, build the index, analyze a drive, the Drive Atlas, ...), the Memory Cleaner, Settings and the other Winhance pages, recent and Quick Access folders, typed paths with their size and recent changes, and "Search inside files for ..." for words. It understands initials ("nf") and other words for an action ("trash"), and remembers what you use.</p>
+    <p><a href="guide/file-browser.html#palette">Command palette →</a></p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/command-palette.png"><picture><source srcset="images/command-palette-dark.png" media="(prefers-color-scheme: dark)"><img src="images/command-palette.png" alt="The command palette with matching actions." loading="lazy"></picture></a></figure>
+</div>
+
+<h2 id="see">See</h2>
+<div class="split reveal">
+  <div>
+    <h3>Drive Atlas</h3>
+    <p>Every indexed drive as one coloured bar by kind of file (12 kinds), a legend with size, share and file count, and every file type with its size, count, largest and newest file. Click a colour to see its types, list the files in Search, copy the table as CSV. Read from the search index: no disk scan. Space Recovery now opens on it.</p>
+    <p><a href="guide/space-recovery.html#atlas">Drive Atlas →</a></p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/drive-atlas.png"><picture><source srcset="images/drive-atlas-dark.png" media="(prefers-color-scheme: dark)"><img src="images/drive-atlas.png" alt="Drive Atlas." loading="lazy"></picture></a></figure>
+</div>
+<div class="split flip reveal">
+  <div>
+    <h3>Colours from the start</h3>
+    <p>In the File Browser each drive has a bar under its name showing used space by kind, then free space; a drive that is not indexed shows how full it is in green, amber or red. File icons in the File Browser and in Search take their kind's colour. The Space map colours each box by what most of it is, with a legend and a "Mostly" column.</p>
+    <p><a href="guide/file-browser.html#colours">Colours by kind →</a></p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/drive-bars.png"><picture><source srcset="images/drive-bars-dark.png" media="(prefers-color-scheme: dark)"><img src="images/drive-bars.png" alt="Drive bars coloured by kind in the File Browser." loading="lazy"></picture></a></figure>
+</div>
+<div class="split reveal">
+  <div>
+    <h3>Activity: what changed</h3>
+    <p>Files created, changed, renamed, moved or deleted on live drives, newest first and grouped by day, with the old name or folder of renames and moves. Narrow it to one drive or folder, save what is shown as CSV, or right-click a folder in the File Browser and choose <strong>What changed here</strong>. "Only my files" hides Windows, program and temporary churn; a download written in pieces is one event; changes made while the app was closed are replayed with their real times; 30 days are kept.</p>
+    <p><a href="guide/activity.html">Activity →</a></p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/activity.png"><picture><source srcset="images/activity-dark.png" media="(prefers-color-scheme: dark)"><img src="images/activity.png" alt="The Activity tab." loading="lazy"></picture></a></figure>
+</div>
+
+<h2 id="recover">Recover</h2>
+<div class="split flip reveal">
+  <div>
+    <h3>Deleted files</h3>
+    <p>Forensics → Deleted Files lists files deleted for good whose entries are still in an NTFS drive's file table, with the folder they were in (rebuilt through deleted folders too) and an honest verdict: recoverable, partly recoverable, erased by the drive (SSD TRIM, found by sampling), overwritten, or cannot recover. <strong>Recover To...</strong> copies to another drive only, checks the entry again, never overwrites, and refuses an all-blank copy. Every verdict is explained one click away.</p>
+    <p><a href="guide/forensics.html#deleted">Deleted Files →</a></p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/forensics-deleted-files.png"><img src="images/forensics-deleted-files.png" alt="Deleted Files with verdicts." loading="lazy"></a></figure>
+</div>
+
+<h2 id="memory">Memory</h2>
+<div class="split reveal">
+  <div>
+    <h3>Memory Cleaner, history and leaks</h3>
+    <p>Advanced Tools → Memory Cleaner: the live memory map, Quick Clean, Deep Clean and seven single operations, automatic cleaning below a threshold, "Find What to Clean", every process and service with trim, end, Efficiency mode and force stop. In the background it records memory, CPU, handles, threads and GPU memory every 30 seconds for 7 days (about 11 MB a week) and finds leaks by measurement: steady straight-line growth for 25 minutes or more.</p>
+    <p><a href="guide/memory-cleaner.html">Memory Cleaner →</a></p>
+  </div>
+  <figure class="shot"><a class="zoom" href="images/memory-overview.png"><picture><source srcset="images/memory-overview-dark.png" media="(prefers-color-scheme: dark)"><img src="images/memory-overview.png" alt="Memory Cleaner overview." loading="lazy"></picture></a></figure>
+</div>
+
+<h2 id="help">Help and polish</h2>
+<div class="cards reveal">
+  <div class="card"><div class="thumb"><picture><source srcset="images/help-panel-dark.png" media="(prefers-color-scheme: dark)"><img src="images/help-panel.png" alt="" loading="lazy"></picture></div><div class="body"><h3>Help in place</h3><p>The Help button opens a panel with every tab, every shortcut and how to start; a first-run welcome explains both indexes and Administrator rights.</p></div></div>
+  <div class="card"><div class="thumb"><img src="images/deleted-verdicts-help.png" alt="" loading="lazy"></div><div class="body"><h3>What the words mean</h3><p>Deleted Files explains each verdict and Memory Cleaner each figure, one click under the list.</p></div></div>
+  <div class="card"><span class="stripe" style="background:var(--grad)"></span><div class="body"><h3>In motion</h3><p>Gradient progress bars with a moving light sweep, drive bars that grow in, space-map boxes and list rows that fade in, pages that slide into place. Nothing moves when Windows' animation effects are off.</p><div class="progress" style="margin-top:.6rem" aria-hidden="true"><span style="width:68%"></span></div></div></div>
+  <div class="card"><span class="stripe" style="background:linear-gradient(90deg,#0e7490,#be185d)"></span><div class="body"><h3>One look for every button</h3><p>All File Manager buttons share one rounded, padded style in the theme's colours, in light and dark. Delete actions are red; the main action of a view is outlined in the accent colour.</p></div></div>
+</div>
+
+<h2 id="quiet">Works by itself, quietly</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Background job</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>Inside-files updates</td><td>A saved or deleted file in an indexed folder is reflected within about a minute; only changed files are read; waits on battery</td></tr>
+<tr><td>Search index catch-up</td><td>When Windows discarded changes the index needed, it is built again quietly and live updates turn back on</td></tr>
+<tr><td>Index self-check at start</td><td>Checksums, half-written files removed, a damaged index rebuilt from the drives and folders it named</td></tr>
+<tr><td>Memory history</td><td>A sample every 30 seconds, no window or console</td></tr>
+<tr><td>Background work strip</td><td>Says what is running and how far it got, with one Pause button; hidden when nothing runs</td></tr>
+<tr><td>Error notice</td><td>When something fails and the app recovers, a notice under the page with Save report (logs and the error, no file contents) and Dismiss</td></tr>
+<tr><td>Settings that survive a power cut</td><td>Saved in one step with a <code>.bak</code> copy; a damaged file is set aside and the last good copy used</td></tr>
+</tbody></table></div>
+
+<h2 id="fast">Faster, smaller</h2>
+<div class="stats reveal">
+  <div class="stat"><div class="v grad-text">321 MB</div><div class="l">the app with both indexes for 1 million files (was 417 MB)</div></div>
+  <div class="stat"><div class="v grad-text">56 MB</div><div class="l">extra to keep a 7-million-item drive live (was 425 MB)</div></div>
+  <div class="stat"><div class="v grad-text">5×</div><div class="l">faster exact phrases inside files (8.3 s to 1.7 s, worst case)</div></div>
+  <div class="stat"><div class="v grad-text">½</div><div class="l">the memory and time to build the inside-files index</div></div>
+</div>
+<p>All measured, with the machine and date: <a href="guide/performance.html">Performance and memory</a>.</p>
+
+<h2 id="safety">Safety</h2>
+<ul class="ticks">
+  <li>Deleting on a network or removable drive is no longer called "to the Recycle Bin": those drives have none. The File Browser asks for a permanent delete by name; Cleanup, Space map and Duplicates keep the files and say why.</li>
+  <li>Every delete question names what it deletes.</li>
+  <li>Memory Cleaner refuses to end or stop Windows services, Defender and Windows Security, protected processes and the services Windows needs, and says why.</li>
+  <li>Long paths, names ending in a dot or space, case-sensitive folders and junction loops are handled; Duplicates no longer downloads online-only OneDrive files.</li>
+  <li>A file that crashes a reader fails only that file; the readers are tested nightly with damaged files.</li>
+  <li>Releases are not code-signed; the README and <a href="guide/getting-started.html#check">Getting started</a> say how to check a download.</li>
+</ul>
+
+<h2 id="status">Honest status</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Area</th><th>Status</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>File Browser, Search, Inside files, Activity, Batch Rename, Smart Organizer, Space Recovery, Environment, Duplicates, Forensics</td><td><span class="badge ok">Available</span></td><td>Tested end to end by automated UI sweeps</td></tr>
+<tr><td>Memory Cleaner with history and leak detection</td><td><span class="badge ok">Available</span></td><td>Advanced Tools</td></tr>
+<tr><td>MCP server, 14 tools</td><td><span class="badge ok">Available</span></td><td>Read-only, separate download</td></tr>
+<tr><td>Activity: group by day, CSV, drive or folder filter, "What changed here"</td><td><span class="badge ok">Available</span></td><td>Plan item C7</td></tr>
+<tr><td>Inside files: highlighted matches, sort, group by folder, preview</td><td><span class="badge plan">Planned</span></td><td>Plan item C6</td></tr>
+<tr><td>Command palette: recent folders, each tab's main action, other pages, folder size</td><td><span class="badge ok">Available</span></td><td>Plan item C8; recent <em>files</em> are not listed yet</td></tr>
+<tr><td>Space map coloured by kind, age, copies or safe to clean; rings (sunburst)</td><td><span class="badge ok">Available</span></td><td>Plan item H3</td></tr>
+<tr><td>Recovery locks a drive that is not in use, so nothing else can change it during the copy</td><td><span class="badge ok">Available</span></td><td>Plan item B4; the system drive cannot be locked: recover from it while it is quiet</td></tr>
+<tr><td>Move Back: undo Relocate of a model folder</td><td><span class="badge ok">Available</span></td><td>Plan item B6</td></tr>
+<tr><td>Code signing</td><td><span class="badge bad">Not planned</span></td><td>Check the SHA-256 of each download</td></tr>
+</tbody></table></div>
+
+<h2 id="vs">Compared with stock Winhance</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Area</th><th>Stock Winhance</th><th>Winhance-FS 2.0</th></tr></thead>
+<tbody>
+<tr><td>Software &amp; Apps, Optimize, Customize, Advanced Tools</td><td>Yes</td><td>Kept, with small fixes</td></tr>
+<tr><td>File Manager (nine tabs)</td><td>No</td><td>File Browser, Search, Activity, Batch Rename, Smart Organizer, Space Recovery, Environment, Duplicates, Forensics</td></tr>
+<tr><td>File search</td><td>No</td><td>Rust engine reading the NTFS file table, live updates, search inside files with OCR</td></tr>
+<tr><td>Memory Cleaner</td><td>No</td><td>Live memory map, cleaning, processes, services, history and leaks</td></tr>
+<tr><td>AI assistants</td><td>No</td><td>Read-only MCP server with 14 tools</td></tr>
+<tr><td>Updates</td><td>Checks the upstream project</td><td>Checks this repository's releases; version history and rollback</td></tr>
+</tbody></table></div>
+
+<h2 id="next">What comes next</h2>
+<p>The owner's rule for 2.1 to 2.3: things Windows cannot do, that are useful every day, and that happen by themselves.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Release</th><th>Planned</th></tr></thead>
+<tbody>
+<tr><td>2.1.0</td><td>Space watch (a quiet note when a folder grows fast or a drive will fill within days), duplicate watch for new downloads, an offline catalog of USB drives, a deleted-file safety net, a Downloads tidy with a dry run and undo</td></tr>
+<tr><td>2.2.0</td><td>Memory Autopilot rules with a watch-only day, foreground boost, startup watch with measured cost, a ransomware tripwire, a weekly report</td></tr>
+<tr><td>2.3.0</td><td>Self-maintenance while the PC is idle, drive health warnings, and one page to control every automatic feature</td></tr>
+</tbody></table></div>
+<p>The full plan: <a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">docs/FINAL_RELEASE_PLAN.md</a>.</p>
+</div>
+</main>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="guide/getting-started.html">Getting started</a></li><li><a href="guide/file-browser.html">File Browser</a></li><li><a href="guide/search.html">Search by name</a></li><li><a href="guide/inside-files.html">Search inside files</a></li><li><a href="guide/activity.html">Activity</a></li><li><a href="guide/rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="guide/space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="guide/environment.html">Environment Doctor</a></li><li><a href="guide/duplicates.html">Duplicates</a></li><li><a href="guide/forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="guide/software-apps.html">Software &amp; Apps</a></li><li><a href="guide/optimize.html">Optimize</a></li><li><a href="guide/customize.html">Customize</a></li><li><a href="guide/settings.html">Settings</a></li><li><a href="guide/advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="guide/memory-cleaner.html">Memory Cleaner</a></li><li><a href="guide/mcp.html">MCP server for AI assistants</a></li><li><a href="guide/performance.html">Performance and memory</a></li><li><a href="guide/privacy.html">Privacy</a></li><li><a href="guide/troubleshooting.html">Troubleshooting</a></li><li><a href="landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
 </body>
 </html>

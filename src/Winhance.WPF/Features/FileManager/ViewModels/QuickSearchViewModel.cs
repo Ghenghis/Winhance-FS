@@ -127,7 +127,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             try
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{hit.Path}\"") { UseShellExecute = true });
+                Winhance.WPF.Features.Common.Utilities.Explorer.Select(hit.Path);
                 return null;
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)

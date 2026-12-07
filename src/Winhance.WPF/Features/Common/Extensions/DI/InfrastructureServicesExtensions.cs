@@ -159,6 +159,16 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IWimUtilService,
                 Winhance.Infrastructure.Features.AdvancedTools.Services.WimUtilService>();
             services.AddSingleton<Winhance.Infrastructure.Features.AdvancedTools.Services.AutounattendScriptBuilder>();
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService,
+                Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryCleanerService>();
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IProgramKnowledgeService>(_ =>
+                Winhance.Infrastructure.Features.AdvancedTools.Services.ProgramKnowledgeService.Shared);
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryHistoryService(sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
+
+            // 2.0 (plan C12): notices for finished work, one switch per kind
+            services.AddSingleton<Winhance.Core.Features.Common.Interfaces.INoticeService>(_ =>
+                new Winhance.Infrastructure.Features.Common.Services.NoticeService());
 
             // File Manager Services
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IFileManagerService,
@@ -172,6 +182,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 {
                     // 1.9.0: the app keeps whole NTFS drives up to date from their change journals.
                     StartLiveUpdatesAutomatically = true,
+
+                    // 2.0: the app checks and repairs the saved index (plan B8); the MCP server only reads it.
+                    RepairDamagedIndex = true,
+                    Work = sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>(),
                 });
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IAdvancedFileOperations,
                 Winhance.Infrastructure.Features.FileManager.Services.AdvancedFileOperationsService>();
@@ -242,6 +256,12 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 "WimUtil",
                 typeof(Winhance.WPF.Features.AdvancedTools.Views.WimUtilView),
                 typeof(Winhance.WPF.Features.AdvancedTools.ViewModels.WimUtilViewModel)
+            );
+
+            navigationService.RegisterViewMapping(
+                "MemoryCleaner",
+                typeof(Winhance.WPF.Features.AdvancedTools.Views.MemoryCleanerView),
+                typeof(Winhance.WPF.Features.AdvancedTools.ViewModels.MemoryCleanerViewModel)
             );
 
             // Settings view mapping

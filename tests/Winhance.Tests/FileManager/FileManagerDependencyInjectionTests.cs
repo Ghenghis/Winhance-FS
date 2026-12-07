@@ -19,7 +19,12 @@ namespace Winhance.Tests.FileManager;
 public class FileManagerDependencyInjectionTests
 {
     /// <summary>Builds the exact host the app uses (CompositionRoot.CreateWinhanceHost).</summary>
-    private static IHost BuildAppHost() => CompositionRoot.CreateWinhanceHost().Build();
+    /// <summary>The app's container, except that the File Browser's tabs are kept in a temporary file: resolving the
+    /// browser restores and saves its tabs, which must never touch the user's own session file.</summary>
+    private static IHost BuildAppHost() => CompositionRoot.CreateWinhanceHost()
+        .ConfigureServices(services => services.AddSingleton<IBrowserSessionStore>(
+            new BrowserSessionStore(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "winhance-di-" + Guid.NewGuid().ToString("N"), "browser-session.json"))))
+        .Build();
 
     [Fact]
     [Trait("Category", "Backend")]
@@ -79,6 +84,45 @@ public class FileManagerDependencyInjectionTests
         var resolve = () => host.Services.GetRequiredService(viewModelType);
 
         resolve.Should().NotThrow($"{viewModelType.Name} is DI-registered and must be constructible");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void CompositionRoot_Background_Jobs_Reach_The_Status_Strip()
+    {
+        using var host = BuildAppHost();
+        var work = host.Services.GetRequiredService<IBackgroundWork>();
+        var strip = host.Services.GetRequiredService<Winhance.WPF.Features.Common.ViewModels.BackgroundStatusViewModel>();
+        var index = (NexusIndexerService)host.Services.GetRequiredService<INexusIndexerService>();
+
+        index.Work.Should().BeSameAs(work, "the index repair reports to the same list the strip shows");
+        using (work.Begin("Rebuilding the search index"))
+        {
+            strip.IsVisible.Should().BeTrue();
+            strip.Title.Should().Be("Rebuilding the search index");
+        }
+
+        strip.IsVisible.Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void CompositionRoot_Notices_Reach_The_Notice_Bar()
+    {
+        using var host = BuildAppHost();
+        var fileManager = host.Services.GetRequiredService<FileManagerViewModel>();
+        var bar = host.Services.GetRequiredService<Winhance.WPF.Features.Common.ViewModels.NoticeBarViewModel>();
+        fileManager.FastSearchViewModel!.Notify.Should().NotBeNull("the File Manager hands the jobs the notice service");
+        fileManager.FastSearchViewModel.Content!.Notify.Should().NotBeNull();
+        fileManager.ForensicsViewModel!.Notify.Should().NotBeNull();
+        fileManager.SpaceRecoveryViewModel!.Notify.Should().NotBeNull();
+        fileManager.SpaceRecoveryViewModel.Cleanup!.Notify.Should().NotBeNull();
+
+        bar.AppIsActive = () => false;
+        bar.FlashTaskbar = () => { };
+        fileManager.FastSearchViewModel.Content.Notify!(new Winhance.Core.Features.Common.Interfaces.Notice(
+            Winhance.Core.Features.Common.Interfaces.NoticeKind.ContentIndexBuilt, "Inside-files index built", "x", TimeSpan.Zero));
+        bar.IsVisible.Should().BeTrue("a posted notice reaches the bar under the page");
     }
 
     [Fact]

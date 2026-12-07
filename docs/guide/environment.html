@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Environment Doctor · Winhance-FS 2.0</title>
+<meta name="description" content="Diagnose and repair Windows environment variables and PATH: 45 kinds of problems, command conflicts, runtime homes, with previewed repairs, backups, verification and automatic rollback.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html" aria-current="page"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Windows tools from Winhance</p><ul><li><a href="software-apps.html"><span class="dot" style="background:#0ea5e9"></span>Software &amp; Apps</a></li><li><a href="optimize.html"><span class="dot" style="background:#22c55e"></span>Optimize</a></li><li><a href="customize.html"><span class="dot" style="background:#a855f7"></span>Customize</a></li><li><a href="settings.html"><span class="dot" style="background:#64748b"></span>Settings</a></li><li><a href="advanced-tools.html"><span class="dot" style="background:#f97316"></span>WIM Util and answer files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · tab 7 of 9</p>
+  <h1><span class="grad-text">Environment</span> Doctor</h1>
+  <p class="lede">"Command not found", the wrong Python, a JAVA_HOME pointing nowhere: the Environment tab finds what is wrong with environment variables and PATH, and repairs it safely.</p>
+  <div class="meta"><span class="badge ok">Available</span><span class="badge info">Scan is read-only</span><span class="badge info">Backup, verify, roll back</span></div>
+</header>
+<p class="callout">All pictures on this page show a <strong>demo environment</strong> (a fictional machine used by the automated tests), not real variables.</p>
+
+<ul class="toc">
+  <li><a href="#steps">Scan and fix</a></li>
+  <li><a href="#finds">What it finds</a></li>
+  <li><a href="#safe">Why repairs are safe</a></li>
+  <li><a href="#sections">The sections</a></li>
+</ul>
+
+<figure class="shot"><a class="zoom" href="../images/env-problems.png"><picture><source srcset="../images/env-problems-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/env-problems.png" alt="Environment Doctor problems list with severity, scope and proposed fix for each problem." loading="lazy"></picture></a><figcaption><strong>Problems</strong>: severity, scope (User or System) and the proposed fix.</figcaption></figure>
+
+<h2 id="steps">Scan and fix</h2>
+<ol class="steps">
+  <li><strong>Scan</strong>Reads the User and System variables and every folder on PATH. Nothing changes.</li>
+  <li><strong>Review</strong>Only unambiguous fixes are pre-selected. <strong>Select Recommended</strong>, <strong>Select All Fixable</strong> or <strong>Select None</strong>, or tick by hand.</li>
+  <li><strong>Fix Selected...</strong>Shows the repair plan first. Confirm to apply it.</li>
+  <li><strong>Check</strong>Every value is read back. Any backup can be restored from <strong>Backups</strong>.</li>
+</ol>
+<p><strong>Back Up Now</strong> saves a backup at any time; <strong>Export Report...</strong> saves a text report with secrets hidden; <strong>Windows Editor</strong> opens Windows' own environment variables window.</p>
+<figure class="shot"><a class="zoom" href="../images/env-repair-preview.png"><img src="../images/env-repair-preview.png" alt="The repair preview listing each change to be made, noting the backup, verification and automatic rollback." loading="lazy"></a><figcaption><strong>Repair preview</strong>: backed up, verified, rolled back on any mismatch. (Picture from 1.9: the preview is unchanged in 2.0, the tab bar now has nine tabs.)</figcaption></figure>
+
+<h2 id="finds">What it finds</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Area</th><th>What it finds</th></tr></thead>
+<tbody>
+<tr><td>PATH (User and System)</td><td>Folders that no longer exist, duplicates (including <code>%VAR%</code> versus expanded forms, and User copies of System entries), quotes, stray spaces, empty <code>;;</code> entries, relative paths, files listed as folders, undefined <code>%VARIABLES%</code>, folders with no programs, user-writable folders in the System PATH, missing essential Windows folders, length over the old limits</td></tr>
+<tr><td>Registry type</td><td>Values with <code>%VARIABLES%</code> stored as <code>REG_SZ</code>, so Windows never expands them (a classic cause of "command not found")</td></tr>
+<tr><td>Command conflicts</td><td>Which copy of <code>python</code>, <code>node</code>, <code>java</code>, <code>git</code>, <code>dotnet</code>, <code>go</code>, <code>cargo</code> and 20 more actually runs, every shadowed copy with its version, the Microsoft Store <code>python</code> alias hiding a real install, Windows commands (<code>find</code>, <code>sort</code>, <code>curl</code>, <code>tar</code>, <code>ssh</code>) shadowed by Git, MSYS or conda tools. <strong>Make this run</strong> moves the folder you choose ahead.</td></tr>
+<tr><td>Runtime homes</td><td><code>JAVA_HOME</code>, <code>JDK_HOME</code>, <code>GOROOT</code>, <code>ANDROID_HOME</code>, <code>CUDA_PATH</code>, <code>DOTNET_ROOT</code>, <code>MAVEN_HOME</code>, <code>GRADLE_HOME</code>, <code>NVM_*</code> and more: a missing folder, a <code>bin</code> folder instead of the home, an invalid layout, or a different install than the one on PATH, with a suggested replacement found on disk</td></tr>
+<tr><td>Developer pitfalls</td><td>Global <code>PYTHONHOME</code> or <code>PYTHONPATH</code>, <code>NODE_ENV</code>, <code>_JAVA_OPTIONS</code>, <code>PY_PYTHON</code> naming a Python that is not installed, conda on the global PATH, conflicting SDK pairs, User values overriding System ones, manual <code>PATH_BACKUP</code> copies, Linux-style <code>/paths</code></td></tr>
+<tr><td>Core variables</td><td><code>ComSpec</code>, <code>windir</code>, <code>OS</code>, <code>PATHEXT</code> (missing <code>.EXE</code> and so on), <code>PSModulePath</code>, <code>TEMP</code>/<code>TMP</code> missing or not writable</td></tr>
+<tr><td>Security</td><td><code>SSLKEYLOGFILE</code> (TLS keys written to disk), and passwords, tokens and API keys stored as plain variables. Their values are always hidden in the app and in reports.</td></tr>
+</tbody></table></div>
+
+<h2 id="safe">Why repairs are safe</h2>
+<ul class="ticks">
+  <li>Every fix is previewed, and a full backup (JSON and a double-clickable <code>.reg</code>) is saved first.</li>
+  <li>The plan refuses anything that would empty the System PATH, drop <code>system32</code>, delete core variables or exceed Windows limits.</li>
+  <li>If another program changed a value since the scan, nothing is written.</li>
+  <li>Every value is read back after writing, and <strong>all changes roll back automatically</strong> on any mismatch.</li>
+  <li>Running programs are told about the change, as Windows does.</li>
+  <li>A restore is itself backed up. Backups are in <code>%LOCALAPPDATA%\Winhance\EnvironmentBackups\</code> (<strong>Open Backup Folder</strong>); they hold the values, so treat them like the variables themselves.</li>
+</ul>
+
+<h2 id="sections">The sections</h2>
+<div class="shots-2">
+<figure class="shot"><a class="zoom" href="../images/env-path.png"><img src="../images/env-path.png" alt="Every PATH entry with its status." loading="lazy"></a><figcaption><strong>PATH</strong>: every entry with its status.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/env-commands.png"><img src="../images/env-commands.png" alt="Command conflicts showing which copy of a command runs and which copies are shadowed." loading="lazy"></a><figcaption><strong>Command conflicts</strong>: which copy runs.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/env-variables.png"><img src="../images/env-variables.png" alt="All environment variables with secret values hidden." loading="lazy"></a><figcaption><strong>All variables</strong>, secrets always hidden.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/env-backups.png"><img src="../images/env-backups.png" alt="The list of backups with a Restore Selected button." loading="lazy"></a><figcaption><strong>Backups</strong>: restore any point.</figcaption></figure>
+</div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="space-recovery.html"><span class="dir">Previous</span>Space Recovery and Drive Atlas</a><a class="next" href="duplicates.html"><span class="dir">Next</span>Duplicates</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="software-apps.html">Software &amp; Apps</a></li><li><a href="optimize.html">Optimize</a></li><li><a href="customize.html">Customize</a></li><li><a href="settings.html">Settings</a></li><li><a href="advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

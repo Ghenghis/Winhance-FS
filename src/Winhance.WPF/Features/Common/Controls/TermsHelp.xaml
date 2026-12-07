@@ -1,0 +1,51 @@
+<UserControl x:Class="Winhance.WPF.Features.Common.Controls.TermsHelp"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
+             x:Name="Root">
+    <!-- Plan A9: what each term on screen means, one click away, opened in place (no window). -->
+    <StackPanel>
+        <ToggleButton x:Name="Toggle" Cursor="Hand" HorizontalAlignment="Left" Focusable="True"
+                      AutomationProperties.Name="{Binding Title, ElementName=Root}">
+            <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                        <iconPacks:PackIconMaterial Kind="HelpCircleOutline" Width="13" Height="13" VerticalAlignment="Center"
+                                                    Margin="0,0,5,0" Foreground="{DynamicResource HelpIconForeground}"/>
+                        <TextBlock x:Name="Label" Text="{Binding Title, ElementName=Root}" FontSize="12" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource HelpIconForeground}" TextDecorations="Underline"/>
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource PrimaryTextColor}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource PrimaryTextColor}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </ToggleButton.Template>
+        </ToggleButton>
+        <Border Margin="0,6,0,0" Padding="12,8" CornerRadius="8" Background="{DynamicResource ContentSectionBackground}"
+                BorderBrush="{DynamicResource MainContainerBorderBrush}" BorderThickness="1"
+                AutomationProperties.Name="{Binding Title, ElementName=Root}"
+                Visibility="{Binding IsChecked, ElementName=Toggle, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <ItemsControl ItemsSource="{Binding Terms, ElementName=Root}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Term}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Meaning}" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SubTextColor}"/>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+    </StackPanel>
+</UserControl>

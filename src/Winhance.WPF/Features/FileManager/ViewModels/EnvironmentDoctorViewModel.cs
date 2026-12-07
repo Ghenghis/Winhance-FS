@@ -384,11 +384,22 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var b = SelectedBackup;
-            var answer = System.Windows.MessageBox.Show(
-                $"Restore all User and System environment variables to the backup from {b.CreatedUtc.ToLocalTime():g}?\n\n\"{b.Reason}\"\n\nVariables added since then are removed. The current state is backed up first, so this can be undone too.",
-                "Restore backup", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning);
-            if (answer != System.Windows.MessageBoxResult.Yes)
+
+            // 2.0 (plan B6): the question names the variables that will change.
+            var plan = await _doctor.PlanRestoreAsync(b.Id);
+            if (plan is { Changes.Count: 0 })
             {
+                StatusMessage = $"Nothing to restore: the variables already match the backup from {b.CreatedUtc.ToLocalTime():g}.";
+                return;
+            }
+
+            var listed = plan == null ? string.Empty : "\n\n" + DescribeChanges(plan.Changes, 12, "\n");
+            var answer = Ask(
+                $"Restore the User and System environment variables to the backup from {b.CreatedUtc.ToLocalTime():g}?\n\n\"{b.Reason}\"{listed}\n\nThe current state is backed up first, so this can be undone too.",
+                "Restore backup");
+            if (!answer)
+            {
+                StatusMessage = "Cancelled - nothing was changed";
                 return;
             }
 
@@ -397,7 +408,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 var result = await _doctor.RestoreBackupAsync(b.Id);
                 StatusMessage = result.Success
-                    ? $"Restored backup {b.Id} ({result.ChangesApplied} change(s)). Restart terminals to pick up the values."
+                    ? $"Restored the backup from {b.CreatedUtc.ToLocalTime():g}: " + (plan == null ? $"{result.ChangesApplied} change(s)" : DescribeChanges(plan.Changes, 4, ", ")) + ". Restart terminals to pick up the values."
                     : (result.RolledBack ? "Restore rolled back: " : "Restore not applied: ") + string.Join(" ", result.Errors.Take(3));
                 await ScanAsync();
             }
@@ -405,6 +416,27 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 IsBusy = false;
             }
+        }
+
+        /// <summary>Asks a yes/no question (replaced in tests).</summary>
+        internal Func<string, string, bool> Ask { get; set; } = (text, title) =>
+            System.Windows.MessageBox.Show(text, title, System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning) == System.Windows.MessageBoxResult.Yes;
+
+        /// <summary>"PATH (System) changed, JAVA_HOME (User) removed, ..." for up to <paramref name="most"/> changes.</summary>
+        internal static string DescribeChanges(IReadOnlyList<EnvChange> changes, int most, string separator)
+        {
+            static string Scope(EnvScope s) => s == EnvScope.Machine ? "System" : "User";
+            var lines = changes
+                .OrderBy(c => c.Scope == EnvScope.Machine ? 0 : 1).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(most)
+                .Select(c => $"{c.Name} ({Scope(c.Scope)}) " + (c.IsDelete ? "removed" : c.IsCreate ? "added back" : "changed"))
+                .ToList();
+            if (changes.Count > most)
+            {
+                lines.Add($"and {changes.Count - most} more");
+            }
+
+            return string.Join(separator, lines);
         }
 
         [RelayCommand]

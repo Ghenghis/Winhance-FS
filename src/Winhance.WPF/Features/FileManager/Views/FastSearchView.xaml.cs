@@ -13,6 +13,15 @@ namespace Winhance.WPF.Features.FileManager.Views
         public FastSearchView()
         {
             InitializeComponent();
+
+            // The page is kept between tab switches (plan C14): the search box gets the keyboard each time it is shown.
+            IsVisibleChanged += (_, e) =>
+            {
+                if (e.NewValue is true && IsLoaded)
+                {
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => QueryBox.Focus());
+                }
+            };
         }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -24,12 +33,7 @@ namespace Winhance.WPF.Features.FileManager.Views
             }
         }
 
-        private void OnResultDoubleClick(object sender, MouseButtonEventArgs e)
-        {
-            if (DataContext is FastSearchViewModel vm && ResultsList.SelectedItem is FastSearchRow row)
-            {
-                vm.OpenItemCommand.Execute(row);
-            }
-        }
+        // A new Sort choice replaces a column the user clicked.
+        private void OnSortChanged(object sender, SelectionChangedEventArgs e) => Controls.FileList.ClearSort(ResultsList);
     }
 }
