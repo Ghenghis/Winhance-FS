@@ -18,13 +18,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     public sealed class AtlasKind
     {
         public AtlasKind(AtlasDrive drive, string kind, long size, long files, double share)
+            : this(drive, kind, DriveAtlasViewModel.TitleOf(kind), DriveAtlasViewModel.BrushOf(kind), size, files, share)
+        {
+        }
+
+        /// <summary>A legend entry with its own title and colour (plan H3: ages, copies, safe to clean).</summary>
+        public AtlasKind(AtlasDrive drive, string kind, string title, Brush brush, long size, long files, double share)
         {
             Drive = drive;
             Kind = kind;
+            Title = title;
             Size = size;
             Files = files;
             Share = share;
-            Brush = DriveAtlasViewModel.BrushOf(kind);
+            Brush = brush;
         }
 
         public AtlasDrive Drive { get; }
@@ -32,7 +39,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Gets the engine's name of the kind ("documents", "disk images", ...).</summary>
         public string Kind { get; }
 
-        public string Title => DriveAtlasViewModel.TitleOf(Kind);
+        public string Title { get; }
 
         public long Size { get; }
 

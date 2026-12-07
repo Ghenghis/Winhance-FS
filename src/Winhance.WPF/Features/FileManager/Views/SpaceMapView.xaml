@@ -34,6 +34,16 @@
       </Button>
       <Button DockPanel.Dock="Right" Content="{loc:Localize FM_SpaceMap_SendToRecycleBin}" Height="30" Padding="12,0" Command="{Binding RecycleCommand}" Style="{DynamicResource DangerButtonStyle}" ToolTip="{loc:Localize FM_SpaceMap_SendTheSelectedFileOrFolder}" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SendSelectedItemToTheRecycle}" />
       <TextBlock DockPanel.Dock="Right" Margin="0,0,12,0" VerticalAlignment="Center" Text="{Binding Total}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,16,0" VerticalAlignment="Center">
+        <TextBlock Text="{loc:Localize FM_SpaceMap_ColourBy}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SubTextColor}" />
+        <ComboBox x:Name="ColourChoice" Width="140" SelectedValuePath="Tag" SelectedValue="{Binding ColourBy}" AutomationProperties.Name="{loc:Localize FM_SpaceMap_ColourTheMapBy}">
+          <ComboBoxItem Tag="kind" Content="{loc:Localize FM_SpaceMap_ColourKind}" />
+          <ComboBoxItem Tag="age" Content="{loc:Localize FM_SpaceMap_ColourAge}" />
+          <ComboBoxItem Tag="copies" Content="{loc:Localize FM_SpaceMap_ColourCopies}" />
+          <ComboBoxItem Tag="clean" Content="{loc:Localize FM_SpaceMap_ColourClean}" />
+        </ComboBox>
+        <CheckBox Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowRings}" Content="{loc:Localize FM_SpaceMap_Rings}" ToolTip="{loc:Localize FM_SpaceMap_RingsTip}" AutomationProperties.Name="{loc:Localize FM_SpaceMap_ShowAsRings}" Foreground="{DynamicResource PrimaryTextColor}" />
+      </StackPanel>
       <ItemsControl ItemsSource="{Binding Crumbs}" VerticalAlignment="Center" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SpaceMapPath}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
@@ -57,7 +67,10 @@
         <ColumnDefinition Width="440" />
       </Grid.ColumnDefinitions>
 
-      <controls:TreeMapControl x:Name="Map" Grid.Column="0" Margin="0,0,8,0" ItemsSource="{Binding Items}" ItemClicked="Map_ItemClicked" ItemDoubleClicked="Map_ItemDoubleClicked" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SpaceMap}" />
+      <controls:TreeMapControl x:Name="Map" Grid.Column="0" Margin="0,0,8,0" ItemsSource="{Binding Items}" ItemClicked="Map_ItemClicked" ItemDoubleClicked="Map_ItemDoubleClicked" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SpaceMap}" Visibility="{Binding ShowRings, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+      <Border Grid.Column="0" Margin="0,0,8,0" Background="{DynamicResource ContentSectionBackground}" CornerRadius="4" Visibility="{Binding ShowRings, Converter={StaticResource BooleanToVisibilityConverter}}">
+        <controls:SunburstControl x:Name="Rings" Margin="8" ItemsSource="{Binding Items}" ItemClicked="Map_ItemClicked" ItemDoubleClicked="Map_ItemDoubleClicked" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SpaceMapAsRings}" />
+      </Border>
 
       <ListView Grid.Column="1" x:Name="ItemList" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" MouseDoubleClick="ItemList_MouseDoubleClick" KeyDown="ItemList_KeyDown" AutomationProperties.Name="{loc:Localize FM_SpaceMap_ItemsBySize}">
         <ListView.ContextMenu>
@@ -70,15 +83,15 @@
         </ListView.ContextMenu>
         <ListView.View>
           <GridView>
-            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Name}" Width="200">
+            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Name}" Width="175">
               <GridViewColumn.CellTemplate>
                 <DataTemplate>
                   <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
                 </DataTemplate>
               </GridViewColumn.CellTemplate>
             </GridViewColumn>
-            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Mostly}" Width="100" DisplayMemberBinding="{Binding KindTitle}" />
-            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Size}" Width="110">
+            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Mostly}" Width="140" DisplayMemberBinding="{Binding KindTitle}" />
+            <GridViewColumn Header="{loc:Localize FM_SpaceMap_Size}" Width="95">
               <GridViewColumn.CellTemplate>
                 <DataTemplate>
                   <TextBlock Text="{Binding SizeDisplay}" />

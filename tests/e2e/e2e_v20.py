@@ -1006,4 +1006,114 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2, layout_c4, look_c1, theme_c10]
+    def space_h3() -> None:
+        """Plans H3 and B6: the space map is coloured by kind, age, copies or safe to clean, and drawn as boxes or as
+        rings; a new colouring changes the legend and the "Mostly" column at once. Space Recovery has Move Back.
+        Uses its own index of the sandbox folder only."""
+        import e2e_v15
+        from PIL import Image
+        if 'WINHANCE_FS_INDEX' not in os.environ:
+            raise SystemExit("space_h3: refusing to run against the user's own search index")
+        sandbox = e2e_v15.build(SB)
+        # Two copies of a model, a five-year-old letter and a cache, so every colouring has something to show.
+        extra = os.path.join(sandbox, 'h3')
+        for sub in ('a', 'b', 'cache'):
+            os.makedirs(os.path.join(extra, sub), exist_ok=True)
+        blob = os.urandom(1 << 20) + b'x' * 64
+        for sub in ('a', 'b'):
+            with open(os.path.join(extra, sub, 'model.bin'), 'wb') as fh:
+                fh.write(blob)
+        with open(os.path.join(extra, 'cache', 'thumbs.db'), 'wb') as fh:
+            fh.write(b'c' * 200_000)
+        old = os.path.join(extra, 'a', 'letter-2019.doc')
+        with open(old, 'wb') as fh:
+            fh.write(b'd' * 300_000)
+        then = time.time() - 5 * 365 * 86400
+        os.utime(old, (then, then))
+        shared = os.environ['WINHANCE_FS_INDEX']
+        os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.path.dirname(shared), 'search-index-h3.bin')
+        if os.path.exists(os.environ['WINHANCE_FS_INDEX']):
+            os.remove(os.environ['WINHANCE_FS_INDEX'])  # built again, so the new files are in it
+
+        def colourful(name: str) -> float:
+            """Share of strongly coloured pixels in the newest screenshot."""
+            time.sleep(1.5)
+            shot(name)
+            latest = max((os.path.join(e2e.SHOTS, f) for f in os.listdir(e2e.SHOTS) if f.endswith('.png')), key=os.path.getmtime)
+            img = Image.open(latest).convert('HSV').resize((160, 100))
+            return sum(1 for _, s, v in img.getdata() if s > 110 and v > 90) / (160 * 100)
+
+        def legend() -> List[str]:
+            # Each entry reads "<title>: <size> (<share>)", followed by " on <folder>" inside a folder.
+            return [n.split(':')[0] for n in names('') if ': ' in n and ('%)' in n.split(' on ')[0])]
+
+        def mostly(item: str) -> str:
+            row = next((r for r in rows('Items by size') if r and r[0] == item), [])
+            return row[1] if len(row) > 1 else ''
+
+        try:
+            e2e.restart_app()
+            ui('resize', Value='1280x800'); time.sleep(1)
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+            ui('tab', Value='Search'); time.sleep(1.5)
+            # Only the sandbox is indexed: every drive is unticked first.
+            wait(lambda: any(l.startswith('Index drive ') for l in ui('checks').splitlines()), timeout=30, step=1)
+            for line in [l for l in ui('checks').splitlines() if l.startswith('Index drive ') and not l.endswith('= Off')]:
+                ui('check', Name=line.split(' = ')[0], Value='off')
+            if any(l.startswith('Index drive ') and not l.endswith('= Off') for l in ui('checks').splitlines()):
+                raise RuntimeError('a drive is still ticked; not building')
+            ui('setnamed', Name='Folder to index', Value=sandbox)
+            ui('btnname', Value='Add Folder'); time.sleep(1)
+            ui('btnname', Value='Build Index')
+            wait(lambda: bool(ui('texts', Value='^Indexed ')), timeout=120, step=1)
+
+            ui('tab', Value='Space Recovery'); time.sleep(1.2)
+            ui('radio', Name='Analyze drive'); time.sleep(1)
+            check('Space Recovery offers Move Back for a relocated folder', 'Move Back Selected' in names('Move Back'))
+            ui('radio', Name='Space map'); time.sleep(1)
+            ui('btnname', Value='All indexed drives'); time.sleep(2)
+            # At the top the indexed folders are listed by their full path.
+            def top_row() -> str:
+                return next((r[0] for r in rows('Items by size') if r and r[0].rstrip('\\').lower() == sandbox.rstrip('\\').lower()), '')
+            wait(lambda: top_row() != '', timeout=30, step=1)
+            top = top_row()
+            for i in range(8):
+                if ui('select', Index=i, Value=top).startswith('selected'):
+                    break
+            ui('keys', Value='{ENTER}')
+            inside = wait(lambda: any(r and r[0] == 'h3' for r in rows('Items by size')), timeout=30, step=1)
+            check('double-clicking a folder in the space map goes into it', inside, [r[:2] for r in rows('Items by size')][:6])
+            wait(lambda: len(legend()) > 0, timeout=30, step=1)
+            kinds = legend()
+            check('by kind of file: the legend lists kinds', len(kinds) > 0, kinds[:6])
+            boxes = colourful('h3-space-map-kind')
+
+            combo = next((int(l[1:l.index(']')]) for l in ui('combos').splitlines() if 'Colour the space map by' in l), None)
+            check('the space map has a Colour by choice', combo is not None, ui('combos').splitlines()[:6])
+            if combo is None:
+                return
+            for choice, wanted, cell in (
+                ('Age', ('Changed this month', 'Older than 3 years'), 'Changed this month'),
+                ('Copies', ('In copies', 'Not copied'), 'in copies'),
+                ('Safe to clean', ('Safe to clean', 'Keep'), 'safe to clean'),
+            ):
+                ui('combo', Index=combo, Value=choice)
+                shown = wait(lambda: all(w in legend() for w in wanted), timeout=10, step=0.5)
+                check(f'by {choice.lower()}: the legend changes at once', shown, legend()[:6])
+                check(f'by {choice.lower()}: the Mostly column says it ("h3": {mostly("h3")})', cell in mostly('h3'), mostly('h3'))
+                shot(f'h3-space-map-{choice.replace(" ", "-").lower()}')
+            ui('combo', Index=combo, Value='Copies'); time.sleep(1)
+            share = mostly('h3')
+            check('the folder holding two copies of a model is mostly copies', share[:2].strip('%').isdigit() and int(share.split('%')[0]) >= 50, share)
+            ui('combo', Index=combo, Value='Kind of file'); time.sleep(1)
+
+            ui('check', Name='Show the space map as rings', Value='on')
+            rings = colourful('h3-space-map-rings')
+            check('rings are drawn in colour where the boxes were', rings > 0.02 and abs(rings - boxes) > 0.002, (round(boxes, 3), round(rings, 3)))
+            ui('check', Name='Show the space map as rings', Value='off')
+            again = colourful('h3-space-map-boxes-again')
+            check('and the boxes come back', again > 0.02, round(again, 3))
+        finally:
+            os.environ['WINHANCE_FS_INDEX'] = shared
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2, layout_c4, look_c1, theme_c10, space_h3]

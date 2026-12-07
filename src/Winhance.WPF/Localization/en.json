@@ -2127,5 +2127,18 @@
   "FM_Forensics_ProtectionOff": "protection off",
   "MemoryCleaner_SafeToEnd": "Safe to end?",
   "MemoryCleaner_SafeToStop": "Safe to stop?",
-  "Theme_FollowWindows": "Same as Windows"
+  "Theme_FollowWindows": "Same as Windows",
+  "FM_SpaceRecovery_MoveBack": "Move Back...",
+  "FM_SpaceRecovery_MoveBackTip": "Return a folder moved by Relocate to where it was; the link there gives way to it",
+  "FM_SpaceRecovery_MoveBack2": "Move Back Selected",
+  "FM_SpaceMap_ColourBy": "Colour by",
+  "FM_SpaceMap_ColourTheMapBy": "Colour the space map by",
+  "FM_SpaceMap_ColourKind": "Kind of file",
+  "FM_SpaceMap_ColourAge": "Age",
+  "FM_SpaceMap_ColourCopies": "Copies",
+  "FM_SpaceMap_ColourClean": "Safe to clean",
+  "FM_SpaceMap_Rings": "Rings",
+  "FM_SpaceMap_RingsTip": "Show the space as rings: the inner ring is each item, the outer ring what it holds",
+  "FM_SpaceMap_ShowAsRings": "Show the space map as rings",
+  "FM_SpaceMap_SpaceMapAsRings": "Space map as rings"
 }

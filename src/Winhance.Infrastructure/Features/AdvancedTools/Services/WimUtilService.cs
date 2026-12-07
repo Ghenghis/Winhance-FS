@@ -958,27 +958,17 @@ catch {{
 
                     try
                     {
-                        var script = $@",
-                            Get-ChildItem -Path {PsQuote(workingDirectory)} -Recurse -Force | ForEach-Object {{ $_.Attributes = 'Normal' }}
-                            Remove-Item -Path {PsQuote(workingDirectory)} -Recurse -Force -ErrorAction Stop
-                        ";
-
-                        var removeProcess = new System.Diagnostics.Process
+                        // Plan B6: removed in .NET, which takes a link inside as a link. Windows PowerShell's
+                        // Remove-Item -Recurse could follow a junction and empty the folder it points to.
+                        var errorOutput = string.Empty;
+                        try
                         {
-                            StartInfo = new System.Diagnostics.ProcessStartInfo
-                            {
-                                FileName = "powershell.exe",
-                                Arguments = $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"",
-                                RedirectStandardOutput = true,
-                                RedirectStandardError = true,
-                                UseShellExecute = false,
-                                CreateNoWindow = true,
-                            },
-                        };
-
-                        removeProcess.Start();
-                        var errorOutput = await removeProcess.StandardError.ReadToEndAsync();
-                        await removeProcess.WaitForExitAsync(cancellationToken);
+                            await Task.Run(() => DeleteTree(workingDirectory), cancellationToken);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            errorOutput = ex.Message;
+                        }
 
                         if (Directory.Exists(workingDirectory))
                         {
@@ -1227,6 +1217,14 @@ catch {{
                 var destPath = Path.Combine(workingDirectory, "autounattend.xml");
 
                 var xmlContent = await File.ReadAllTextAsync(xmlPath);
+
+                // Plan B6: an answer file already in the image (perhaps made by hand) is kept, renamed next to it.
+                if (!string.Equals(Path.GetFullPath(xmlPath), Path.GetFullPath(destPath), StringComparison.OrdinalIgnoreCase)
+                    && KeepExisting(destPath, xmlContent, DateTime.Now, "before adding") is { } kept)
+                {
+                    _logService.LogInformation($"Kept the previous autounattend.xml as {kept}");
+                }
+
                 await File.WriteAllTextAsync(destPath, xmlContent);
 
                 _logService.LogInformation($"Added autounattend.xml to image: {destPath}");
@@ -1243,7 +1241,7 @@ catch {{
         /// Renames a different file at <paramref name="path"/> to "name (before download yyyy-MM-dd HHmm).ext" and
         /// returns its new path; null when there is none or it already holds <paramref name="content"/>.
         /// </summary>
-        internal static string? KeepExisting(string path, string content, DateTime now)
+        internal static string? KeepExisting(string path, string content, DateTime now, string why = "before download")
         {
             if (!File.Exists(path) || File.ReadAllText(path) == content)
             {
@@ -1253,10 +1251,10 @@ catch {{
             var dir = Path.GetDirectoryName(path) ?? string.Empty;
             var stem = Path.GetFileNameWithoutExtension(path);
             var ext = Path.GetExtension(path);
-            var kept = Path.Combine(dir, $"{stem} (before download {now:yyyy-MM-dd HHmm}){ext}");
+            var kept = Path.Combine(dir, $"{stem} ({why} {now:yyyy-MM-dd HHmm}){ext}");
             for (var n = 2; File.Exists(kept); n++)
             {
-                kept = Path.Combine(dir, $"{stem} (before download {now:yyyy-MM-dd HHmm}) {n}{ext}");
+                kept = Path.Combine(dir, $"{stem} ({why} {now:yyyy-MM-dd HHmm}) {n}{ext}");
             }
 
             File.Move(path, kept);
@@ -1631,6 +1629,46 @@ catch {{
             }
         }
 
+        /// <summary>
+        /// Plan B6: deletes a folder tree without following links. A junction or folder link inside is removed as a
+        /// link and what it points to is not touched. Read-only files are made writable first.
+        /// </summary>
+        internal static void DeleteTree(string path)
+        {
+            var root = new DirectoryInfo(path);
+            if (!root.Exists)
+            {
+                return;
+            }
+
+            if (root.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                root.Delete();
+                return;
+            }
+
+            var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
+            foreach (var entry in root.EnumerateFileSystemInfos("*", options))
+            {
+                if (entry is DirectoryInfo dir && !dir.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    DeleteTree(dir.FullName);
+                }
+                else
+                {
+                    if (!entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        entry.Attributes = entry is DirectoryInfo ? FileAttributes.Directory : FileAttributes.Normal;
+                    }
+
+                    entry.Delete();
+                }
+            }
+
+            root.Attributes &= ~FileAttributes.ReadOnly;
+            root.Delete();
+        }
+
         public async Task<bool> CleanupWorkingDirectoryAsync(string workingDirectory)
         {
             try
@@ -1640,12 +1678,18 @@ catch {{
                     return true;
                 }
 
+                // Plan B6: only a WIM Util working folder (named WinhanceWIM) is removed, never a drive or another
+                // folder passed by mistake.
+                var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingDirectory));
+                if (!string.Equals(Path.GetFileName(full), "WinhanceWIM", StringComparison.OrdinalIgnoreCase))
+                {
+                    _logService.LogWarning($"Not removing {full}: only a WinhanceWIM working folder is cleaned up");
+                    return false;
+                }
+
                 _logService.LogInformation($"Cleaning up working directory: {workingDirectory}");
 
-                await Task.Run(() =>
-                {
-                    Directory.Delete(workingDirectory, recursive: true);
-                });
+                await Task.Run(() => DeleteTree(workingDirectory));
 
                 _logService.LogInformation("Working directory cleaned up successfully");
                 return true;

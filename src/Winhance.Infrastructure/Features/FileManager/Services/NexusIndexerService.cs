@@ -716,7 +716,12 @@ public sealed class NexusIndexerService : INexusIndexerService
             Num(s, "files"),
             Items(s, "kinds").Select(k => new NexusKindTotal(Text(k, "kind"), Num(k, "size"), Num(k, "files"))).ToList(),
             Items(s, "types").Select(t => new NexusTypeTotal(Text(t, "ext"), Text(t, "kind"), Num(t, "size"), Num(t, "files"), Num(t, "largest"), Text(t, "largestPath"), Time(Num(t, "newest")))).ToList(),
-            Num(s, "typeCount"))).ToList();
+            Num(s, "typeCount"))
+        {
+            Facts = s.TryGetProperty("facts", out var f) && f.ValueKind == JsonValueKind.Object
+                ? new NexusScopeFacts(Items(f, "ages").Select(a => a.TryGetInt64(out var n) ? n : 0).ToList(), Num(f, "copies"), Num(f, "cleanable"))
+                : null,
+        }).ToList();
         return new NexusKindReport(scopes, !root.TryGetProperty("complete", out var c) || c.ValueKind != JsonValueKind.False, Num(root, "ms"));
     }
 

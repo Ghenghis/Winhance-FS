@@ -411,12 +411,16 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                             continue;
                         }
 
-                        var (size, count) = MeasureDirectory(fullPath, cancellationToken);
-                        if (size < c.MinSize)
+                        // Plan B6: a folder moved by Relocate is a link here. It is listed with where it went, so
+                        // Move Back can return it; its size is on the other drive and is not counted as recoverable.
+                        var movedTo = c.Action == RecoveryAction.Relocate ? LinkTarget(fullPath) : null;
+                        var (size, count) = MeasureDirectory(movedTo ?? fullPath, cancellationToken);
+                        if (size < c.MinSize && movedTo == null)
                         {
                             continue;
                         }
 
+                        var action = movedTo == null ? c.Action : RecoveryAction.Review;
                         opportunities.Add(new RecoveryOpportunity
                         {
                             Name = c.Name,
@@ -424,10 +428,11 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                             Size = size,
                             ItemCount = count,
                             Category = c.Category,
-                            Description = c.Description,
-                            Action = c.Action,
-                            RecommendedAction = c.Action,
-                            IsSafeToClean = c.Safe,
+                            Description = movedTo == null ? c.Description : $"Moved to {movedTo} by Relocate; Move Back returns it here",
+                            Action = action,
+                            RecommendedAction = action,
+                            MovedTo = movedTo,
+                            IsSafeToClean = c.Safe && movedTo == null,
                             Priority = size > 10L * 1024 * 1024 * 1024 ? "High" : size > 1024L * 1024 * 1024 ? "Medium" : "Low",
                         });
                     }
@@ -435,7 +440,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 cancellationToken);
 
             analysis.Opportunities = opportunities.OrderByDescending(o => o.Size).ToList();
-            analysis.TotalRecoverableSize = opportunities.Sum(o => o.Size);
+            analysis.TotalRecoverableSize = opportunities.Where(o => o.MovedTo == null).Sum(o => o.Size);
             analysis.RecoverableSpace = analysis.TotalRecoverableSize;
             return analysis;
         }
@@ -645,6 +650,150 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             result.Errors = errors;
             result.Success = result.FilesFailed == 0 && errors.Count == 0;
             return result;
+        }
+
+        public async Task<OrganizationResult> MoveBackAsync(string linkPath, CancellationToken cancellationToken = default)
+        {
+            var result = new OrganizationResult { Success = false };
+            var errors = new List<string>();
+            result.Errors = errors;
+
+            string link;
+            try
+            {
+                link = Path.TrimEndingDirectorySeparator(Path.GetFullPath(linkPath));
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                errors.Add($"Not a folder path: {linkPath}");
+                return result;
+            }
+
+            var target = LinkTarget(link);
+            if (target == null)
+            {
+                errors.Add($"{link} was not moved by Relocate (it is not a link), so there is nothing to move back.");
+                return result;
+            }
+
+            if (!Directory.Exists(target))
+            {
+                errors.Add($"The folder {link} links to ({target}) is missing; nothing was changed.");
+                return result;
+            }
+
+            var staging = link + ".winhance-moving-back";
+            if (Directory.Exists(staging) || File.Exists(staging))
+            {
+                errors.Add($"{staging} is in the way (left from an earlier attempt?); move or remove it, then try again.");
+                return result;
+            }
+
+            var sameVolume = string.Equals(Path.GetPathRoot(link), Path.GetPathRoot(target), StringComparison.OrdinalIgnoreCase);
+            var moved = new List<(string From, string To)>();
+            try
+            {
+                Directory.CreateDirectory(staging);
+                foreach (var entry in Directory.EnumerateFileSystemEntries(target).ToList())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var to = Path.Combine(staging, Path.GetFileName(entry));
+                    var bytes = await Task.Run(() => MoveEntry(entry, to, sameVolume, cancellationToken), cancellationToken);
+                    moved.Add((entry, to));
+                    result.FilesOrganized++;
+                    result.BytesProcessed += bytes;
+                }
+
+                // Everything is on this drive again: the link gives way to the real folder.
+                Directory.Delete(link);
+                Directory.Move(staging, link);
+                TryDeleteEmptyFolder(target);
+                result.Success = true;
+                _logService.Log(LogLevel.Info, $"Moved back: {target} -> {link} ({result.FilesOrganized} item(s))");
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ex is OperationCanceledException ? "Move Back was cancelled." : ex.Message);
+                result.FilesFailed++;
+
+                // Put back what had moved, so the folder and its link stay as they were.
+                var putBack = 0;
+                foreach (var (from, to) in moved.AsEnumerable().Reverse())
+                {
+                    try
+                    {
+                        await Task.Run(() => MoveEntry(to, from, sameVolume, CancellationToken.None));
+                        putBack++;
+                    }
+                    catch (Exception back) when (back is IOException or UnauthorizedAccessException)
+                    {
+                        errors.Add($"{to} could not be put back ({back.Message}); it is still in {staging}.");
+                    }
+                }
+
+                if (!Directory.Exists(link) && await CreateSymbolicLinkAsync(link, target) is { } linkError)
+                {
+                    errors.Add($"The link at {link} could not be made again ({linkError}). Make it with: mklink /J \"{link}\" \"{target}\"");
+                }
+
+                if (putBack == moved.Count)
+                {
+                    // Only unfinished copies are left in it; every original is back in the moved folder.
+                    TryDeleteFolder(staging);
+                    errors.Add($"Nothing was changed: the files are still in {target} and {link} still links there.");
+                }
+
+                result.FilesOrganized = 0;
+                _logService.Log(LogLevel.Warning, $"Move Back of {link} did not complete: {ex.Message}");
+            }
+
+            return result;
+        }
+
+        /// <summary>Where a junction or folder link at <paramref name="path"/> points, or null for a plain folder.</summary>
+        internal static string? LinkTarget(string path)
+        {
+            try
+            {
+                var info = new DirectoryInfo(path);
+                return info.Exists && info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                    ? info.ResolveLinkTarget(returnFinalTarget: false)?.FullName
+                    : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        private static void TryDeleteEmptyFolder(string path)
+        {
+            try
+            {
+                if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
+                {
+                    Directory.Delete(path);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // An empty folder left behind is harmless.
+            }
+        }
+
+        private static void TryDeleteFolder(string path)
+        {
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Left in place; the message names it.
+            }
         }
 
         /// <summary>Moves a file or directory; across volumes copies, verifies size, then deletes the source.</summary>

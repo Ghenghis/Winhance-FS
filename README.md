@@ -333,7 +333,7 @@ Finds space you can get back on a drive:
 | Location | Action |
 |----------|--------|
 | Windows temporary files | **Clean** — files older than 24 hours, skipping files in use, after confirmation |
-| LM Studio, Ollama and Hugging Face model folders | **Relocate Selected** — moves one folder to a drive you pick (checks free space, copies and verifies before removing the original) and leaves a link at the old path |
+| LM Studio, Ollama and Hugging Face model folders | **Relocate Selected** — moves one folder to a drive you pick (checks free space, copies and verifies before removing the original) and leaves a link at the old path; **Move Back** returns it |
 | NuGet, Cargo, npm and pip package caches | **Review** — reported only, never deleted by the app |
 
 Results show size and file count for each location, plus a treemap.
@@ -344,7 +344,9 @@ index). Nothing is removed until you tick items and choose **Send to Recycle Bin
 crash dumps are ticked for you, and Undo in the File Browser brings everything back.
 
 **Space map** shows a drive or folder as a treemap from the search index (no disk scan): double-click to go into
-a folder, and send what you don't need to the Recycle Bin.
+a folder, and send what you don't need to the Recycle Bin. **Colour by** kind of file, age, copies (same name and
+size elsewhere, 1 MB or more) or safe to clean (temporary files and caches); tick **Rings** to see it as a
+sunburst, with what each item holds in the outer ring.
 
 **Drive Atlas** shows every indexed drive as one coloured bar: documents, pictures, video, music, archives, code,
 apps, disk images, data, fonts, system files and the rest, each with its size, share and file count. Click a

@@ -66,13 +66,15 @@
           <Button Content="{loc:Localize FM_SpaceRecovery_Cancel}" MinWidth="70" Height="32" Margin="6,0,0,0" Padding="10,0" Command="{Binding CancelAnalyzeCommand}" Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{loc:Localize FM_SpaceRecovery_CancelAnalysis}" />
         </StackPanel>
 
-        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <iconPacks:PackIconMaterial Kind="HarddiskPlus" Width="24" Height="24" Foreground="{DynamicResource AccentBrush}" Margin="0,0,10,0" />
-          <TextBlock Text="{Binding RecoverableSpaceDisplay}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
-        </StackPanel>
+        <!-- Wraps in a narrow window instead of being cut off (plan C4). -->
+        <DockPanel Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,0">
+          <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="HarddiskPlus" Width="24" Height="24" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" Margin="0,0,10,0" />
+          <TextBlock Text="{Binding RecoverableSpaceDisplay}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" />
+        </DockPanel>
 
         <StackPanel Grid.Column="3" Orientation="Horizontal">
           <Button Content="{loc:Localize FM_SpaceRecovery_RelocateSelected}" Width="150" Height="32" Margin="0,0,10,0" Command="{Binding RelocateSelectedCommand}" ToolTip="{loc:Localize FM_SpaceRecovery_MoveOneSelectedModelFolderTo}" AutomationProperties.Name="{loc:Localize FM_SpaceRecovery_RelocateSelected2}" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="{loc:Localize FM_SpaceRecovery_MoveBack}" Width="110" Height="32" Margin="0,0,10,0" Command="{Binding MoveBackSelectedCommand}" ToolTip="{loc:Localize FM_SpaceRecovery_MoveBackTip}" AutomationProperties.Name="{loc:Localize FM_SpaceRecovery_MoveBack2}" Style="{DynamicResource SecondaryButtonStyle}" />
           <Button Content="{loc:Localize FM_SpaceRecovery_CleanSelected}" Width="120" Height="32" Command="{Binding ExecuteRecoveryCommand}" ToolTip="{loc:Localize FM_SpaceRecovery_DeleteOldTemporaryFilesInThe}" AutomationProperties.Name="{loc:Localize FM_SpaceRecovery_CleanSelected}" Style="{DynamicResource DangerButtonStyle}" />
         </StackPanel>
       </Grid>

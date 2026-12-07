@@ -81,6 +81,63 @@ public sealed class SpaceMapTests : IDisposable
     }
 
     [Fact]
+    public async Task Switching_The_Colouring_Repaints_The_Same_Boxes_Without_Asking_The_Index_Again()
+    {
+        var index = Index();
+        static NexusKindScope Scope(string path, long size, long[] ages, long copies, long cleanable) =>
+            new(path, size, 1, new[] { new NexusKindTotal("video", size, 1) }, Array.Empty<NexusTypeTotal>(), 1)
+            {
+                Facts = new NexusScopeFacts(ages, copies, cleanable),
+            };
+        index.Setup(i => i.GetChildKindsAsync(_root, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new NexusKindReport(new[]
+            {
+                Scope(Path.Combine(_root, "Videos"), 100, new long[] { 0, 70, 30, 0 }, 50, 0),
+                Scope(Path.Combine(_root, "notes.txt"), 10, new long[] { 0, 0, 0, 10 }, 0, 10),
+            }, true, 1));
+        var vm = new SpaceMapViewModel(index.Object, null, null);
+        await vm.ShowTopCommand.ExecuteAsync(null);
+        await vm.OpenCommand.ExecuteAsync(vm.Items[0]);
+        var boxes = vm.Items.ToList();
+        var collectionChanges = 0;
+        vm.Items.CollectionChanged += (_, _) => collectionChanges++;
+
+        vm.ColourBy = "age";
+        vm.Items[0].KindTitle.Should().Be("Changed this year");
+        vm.Items[1].KindTitle.Should().Be("Older than 3 years");
+        vm.Items[0].Parts!.Select(p => p.Size).Should().Equal(0, 70, 30, 0);
+        vm.Legend.Select(k => (k.Title, k.PercentText)).Should().Equal(
+            ("Changed this year", "64%"), ("1 to 3 years old", "27%"), ("Older than 3 years", "9.1%"));
+
+        vm.ColourBy = "copies";
+        vm.Items[0].KindTitle.Should().Be("50% in copies");
+        vm.Items[1].KindTitle.Should().Be("0% in copies");
+        vm.Items[1].Fill.Should().NotBeSameAs(vm.Items[0].Fill);
+
+        vm.ColourBy = "clean";
+        vm.Items[1].KindTitle.Should().Be("100% safe to clean");
+        vm.Legend.Select(k => k.Title).Should().Equal("Safe to clean", "Keep");
+
+        vm.ColourBy = "kind";
+        vm.Items[0].KindTitle.Should().Be("Video");
+
+        vm.Items.Should().Equal(boxes, "the same boxes are repainted, not made again");
+        collectionChanges.Should().Be(0, "switching the colouring does not rebuild the map");
+        index.Verify(i => i.GetChildKindsAsync(_root, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public void Facts_In_A_Kind_Reply_Are_Read()
+    {
+        var report = NexusIndexerService.ParseKinds(
+            """{"ok":true,"complete":true,"ms":1,"scopes":[{"path":"C:\\A","size":9,"files":1,"typeCount":1,"kinds":[],"types":[],"facts":{"ages":[1,2,3,4],"copies":5,"cleanable":6}},{"path":"C:\\B","size":0,"files":0,"typeCount":0,"kinds":[],"types":[]}]}""");
+
+        report.Scopes[0].Facts!.Ages.Should().Equal(1, 2, 3, 4);
+        (report.Scopes[0].Facts!.Copies, report.Scopes[0].Facts!.Cleanable).Should().Be((5L, 6L));
+        report.Scopes[1].Facts.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Goes_Into_Folders_Back_Up_And_Shows_The_Path()
     {
         var vm = new SpaceMapViewModel(Index().Object, null, null);

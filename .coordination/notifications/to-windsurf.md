@@ -254,6 +254,15 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-07: space map colourings and rings, Move Back (plans H3, B6; Claude Code, user-authorized edits in WPF)
+- Core: `NexusKindScope.Facts` (`NexusScopeFacts`: ages, copies, cleanable; filled by `GetChildKindsAsync` only),
+  `IOrganizerService.MoveBackAsync`, `RecoveryOpportunity.MovedTo`.
+- WPF: `TreeMapItem` raises PropertyChanged (Fill, KindTitle, Parts) and `TreeMapControl` repaints a box in place
+  and redraws when its items change; new `Controls/SunburstControl`; `SpaceMapViewModel.ColourBy`/`ShowRings`;
+  `SpaceMapView.xaml` (Colour by, Rings); `SpaceRecoveryViewModel.MoveBackSelectedCommand` and its button;
+  `RecoveryOpportunityViewModel.MovedTo`; `AtlasKind` takes its own title and brush. `ListState` drops its top
+  gap when short; Space Recovery's space total wraps (plan C4).
+
 ### 2026-12-07: text in language files, Windows 11 look, knowledge base (plans C9, C10, C1, G2; Claude Code, user-authorized edits in WPF)
 - Every 2.0 view (all `FileManager/Views/*.xaml` and `AdvancedTools/Views/MemoryCleanerView.xaml`) now takes its text
   from `Localization/en.json`: `{loc:Localize Key}`, and `{loc:LocFormat Key, Path=X}` (new,

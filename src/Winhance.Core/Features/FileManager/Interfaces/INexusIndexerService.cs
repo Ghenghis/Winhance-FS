@@ -139,7 +139,17 @@ public sealed record NexusTypeTotal(string Extension, string Kind, long Size, lo
 /// <summary>The kinds and types of one indexed drive or folder.</summary>
 /// <param name="Kinds">Every kind in display order, including those with no files.</param>
 /// <param name="Types">The types that take the most space (capped); <paramref name="TypeCount"/> is how many exist.</param>
-public sealed record NexusKindScope(string Path, long Size, long Files, IReadOnlyList<NexusKindTotal> Kinds, IReadOnlyList<NexusTypeTotal> Types, long TypeCount);
+public sealed record NexusKindScope(string Path, long Size, long Files, IReadOnlyList<NexusKindTotal> Kinds, IReadOnlyList<NexusTypeTotal> Types, long TypeCount)
+{
+    /// <summary>Gets the age, copies and safe-to-clean bytes (plan H3); only in <c>GetChildKindsAsync</c>.</summary>
+    public NexusScopeFacts? Facts { get; init; }
+}
+
+/// <summary>Plan H3: what else colours a space map box. Counts only files whose size the index knows.</summary>
+/// <param name="Ages">Bytes last changed within 30 days, within a year, within 3 years, and earlier.</param>
+/// <param name="Copies">Bytes in files of 1 MB or more with another file of the same name and size in the index.</param>
+/// <param name="Cleanable">Bytes in temporary files and caches.</param>
+public sealed record NexusScopeFacts(IReadOnlyList<long> Ages, long Copies, long Cleanable);
 
 /// <param name="Complete">False when some file sizes were not in the index (they count as 0).</param>
 public sealed record NexusKindReport(IReadOnlyList<NexusKindScope> Scopes, bool Complete, long Milliseconds);

@@ -222,11 +222,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         Description = opportunity.Description,
                         IsSafeToClean = opportunity.IsSafeToClean,
                         IsSelected = opportunity.IsSafeToClean,
+                        MovedTo = opportunity.MovedTo,
                     });
                 }
 
                 RecoverableSpace = analysis.RecoverableSpace > 0 ? analysis.RecoverableSpace : analysis.TotalRecoverableSize;
-                TreeMapItems = new ObservableCollection<TreeMapItem>(analysis.Opportunities.Select(o => new TreeMapItem
+                TreeMapItems = new ObservableCollection<TreeMapItem>(analysis.Opportunities.Where(o => o.MovedTo == null).Select(o => new TreeMapItem
                 {
                     Name = string.IsNullOrWhiteSpace(o.Name) ? o.Category : o.Name,
                     Path = o.Path,
@@ -646,6 +647,84 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         }
 
         /// <summary>
+        /// Plan B6: undoes Relocate for one selected folder. The files come back to where they were and the link
+        /// there gives way to them; if anything fails, what moved is put back and the link keeps working.
+        /// </summary>
+        [RelayCommand]
+        private async Task MoveBackSelectedAsync()
+        {
+            if (_organizerService == null)
+            {
+                StatusMessage = "Move Back is not available (organizer service missing)";
+                return;
+            }
+
+            var moved = RecoveryOpportunities.Where(o => o.IsSelected && !string.IsNullOrEmpty(o.MovedTo)).ToList();
+            if (moved.Count != 1)
+            {
+                StatusMessage = moved.Count == 0
+                    ? "Select one folder moved by Relocate (its description says where it went) to move it back"
+                    : "Select only one moved folder at a time to move back";
+                return;
+            }
+
+            var item = moved[0];
+            try
+            {
+                var root = System.IO.Path.GetPathRoot(item.Path);
+                if (!string.IsNullOrEmpty(root)
+                    && !string.Equals(root, System.IO.Path.GetPathRoot(item.MovedTo), StringComparison.OrdinalIgnoreCase))
+                {
+                    var free = new System.IO.DriveInfo(root).AvailableFreeSpace;
+                    if (free < item.Size)
+                    {
+                        StatusMessage = $"Not enough space on {root}: {FormatSize(free)} free, {item.SizeDisplay} needed";
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or UnauthorizedAccessException)
+            {
+                // Unusual paths: let the move itself report any problem.
+            }
+
+            var message = $"Move {item.Category} ({item.SizeDisplay}) back\n\n  from  {item.MovedTo}\n  to    {item.Path}\n\n" +
+                "The link at the old place is replaced by the folder itself.\n\n" +
+                "Close the app that uses this folder (for example LM Studio or Ollama) before continuing. " +
+                "If anything fails, everything already moved is put back and the link keeps working.";
+            if (System.Windows.MessageBox.Show(message, "Confirm Move Back", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question) != System.Windows.MessageBoxResult.Yes)
+            {
+                StatusMessage = "Move Back cancelled";
+                return;
+            }
+
+            IsLoading = true;
+            StatusMessage = $"Moving {item.Category} back to {item.Path}... (large folders can take a while)";
+            try
+            {
+                var result = await _organizerService.MoveBackAsync(item.Path);
+                if (result.Success)
+                {
+                    StatusMessage = $"Moved {FormatSize(result.BytesProcessed)} back to {item.Path}";
+                    await AnalyzeAsync();
+                }
+                else
+                {
+                    StatusMessage = $"Move Back did not complete: {result.Errors.FirstOrDefault()}";
+                    System.Windows.MessageBox.Show(string.Join("\n", result.Errors.Take(5)), "Move Back did not complete", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Move Back failed: {ex.Message}";
+            }
+            finally
+            {
+                IsLoading = false;
+            }
+        }
+
+        /// <summary>
         /// Moves one selected model folder (LM Studio, Ollama, Hugging Face) to another drive and leaves a
         /// junction at the old path so the app that owns it keeps working.
         /// </summary>
@@ -659,7 +738,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var relocatable = RecoveryOpportunities
-                .Where(o => o.IsSelected && o.RecommendedAction == RecoveryAction.Relocate && System.IO.Directory.Exists(o.Path))
+                .Where(o => o.IsSelected && o.RecommendedAction == RecoveryAction.Relocate && o.MovedTo == null && System.IO.Directory.Exists(o.Path))
                 .ToList();
             if (relocatable.Count != 1)
             {
@@ -718,7 +797,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 var result = await _organizerService.RelocateModelsAsync(item.Path, destination, createSymlinks: true);
                 if (result.Success)
                 {
-                    StatusMessage = $"Relocated {FormatSize(result.BytesProcessed)} to {destination}; the old path now links there";
+                    StatusMessage = $"Relocated {FormatSize(result.BytesProcessed)} to {destination}; the old path now links there (Move Back undoes it)";
                     await AnalyzeAsync();
                 }
                 else

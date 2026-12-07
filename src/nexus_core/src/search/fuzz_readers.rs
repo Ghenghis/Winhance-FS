@@ -1,15 +1,89 @@
 //! Damaged-input test of the file readers (plan B3). Each reader gets valid samples changed at random (bytes
 //! flipped, cut, repeated, spliced from another sample) for a time budget. A reader must answer (text or an
-//! error) without panicking and within 30 seconds.
+//! error) without panicking, within 30 seconds and using at most 1 GB of memory (counted per thread by the test
+//! build's allocator). The saved search index (format 3) gets the same treatment, most cases with a checksum
+//! made to match so that its columns are really read.
 //!
 //! Run: `cargo test -p nexus_core --release --lib fuzz_readers -- --ignored --nocapture`.
 //! `WINHANCE_FUZZ_SECONDS` is the budget per reader (default 5); the nightly CI job gives each 600.
 //! `WINHANCE_FUZZ_SEED` repeats a run. A failing input is kept in the temp folder and its path is printed.
 
 use super::extract::{self, Kind, Options};
+use super::name_index::{BuildControl, NameIndex};
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
+
+/// Most memory one damaged input may take.
+const MEMORY_LIMIT: usize = 1 << 30;
+
+/// Counts the memory each thread holds, so a reader's peak can be measured while other tests run.
+mod meter {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static LIVE: Cell<isize> = const { Cell::new(0) };
+        static PEAK: Cell<isize> = const { Cell::new(0) };
+    }
+
+    fn add(n: isize) {
+        let _ = LIVE.try_with(|live| {
+            let now = live.get() + n;
+            live.set(now);
+            let _ = PEAK.try_with(|peak| {
+                if now > peak.get() {
+                    peak.set(now);
+                }
+            });
+        });
+    }
+
+    struct Counting;
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let p = unsafe { System.alloc(layout) };
+            if !p.is_null() {
+                add(layout.size() as isize);
+            }
+            p
+        }
+
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            let p = unsafe { System.alloc_zeroed(layout) };
+            if !p.is_null() {
+                add(layout.size() as isize);
+            }
+            p
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) };
+            add(-(layout.size() as isize));
+        }
+
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            let p = unsafe { System.realloc(ptr, layout, new_size) };
+            if !p.is_null() {
+                add(new_size as isize - layout.size() as isize);
+            }
+            p
+        }
+    }
+
+    #[global_allocator]
+    static COUNTING: Counting = Counting;
+
+    /// Runs `f` and returns the most memory this thread held above what it held before.
+    pub fn measure<T>(f: impl FnOnce() -> T) -> (T, usize) {
+        let start = LIVE.with(Cell::get);
+        PEAK.with(|p| p.set(start));
+        let out = f();
+        let peak = PEAK.with(Cell::get);
+        (out, (peak - start).max(0) as usize)
+    }
+}
 
 struct Rng(u64);
 
@@ -178,7 +252,8 @@ fn mutate(rng: &mut Rng, base: &[u8], other: &[u8]) -> Vec<u8> {
     v
 }
 
-fn run(kind_name: &str, pick: impl Fn(&(&'static str, Kind, Vec<u8>)) -> bool) {
+/// Seconds per reader and the seed, from `WINHANCE_FUZZ_SECONDS` and `WINHANCE_FUZZ_SEED`.
+fn settings() -> (u64, u64) {
     let seconds: u64 = std::env::var("WINHANCE_FUZZ_SECONDS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -193,6 +268,11 @@ fn run(kind_name: &str, pick: impl Fn(&(&'static str, Kind, Vec<u8>)) -> bool) {
                 .unwrap_or(1)
         })
         | 1;
+    (seconds, seed)
+}
+
+fn run(kind_name: &str, pick: impl Fn(&(&'static str, Kind, Vec<u8>)) -> bool) {
+    let (seconds, seed) = settings();
     let all = samples();
     let mine: Vec<_> = all.iter().filter(|s| pick(s)).collect();
     assert!(!mine.is_empty());
@@ -205,6 +285,7 @@ fn run(kind_name: &str, pick: impl Fn(&(&'static str, Kind, Vec<u8>)) -> bool) {
     let started = Instant::now();
     let mut runs = 0u64;
     let mut slowest = Duration::ZERO;
+    let mut most = 0usize;
     while started.elapsed() < Duration::from_secs(seconds) {
         let (ext, kind, base) = mine[rng.below(mine.len())];
         let other = &all[rng.below(all.len())].2;
@@ -212,20 +293,140 @@ fn run(kind_name: &str, pick: impl Fn(&(&'static str, Kind, Vec<u8>)) -> bool) {
         let path = dir.path().join(format!("case.{ext}"));
         std::fs::write(&path, &bytes).unwrap();
         let began = Instant::now();
-        let outcome = std::panic::catch_unwind(|| extract::extract(&path, *kind, &opts).is_ok());
+        let (outcome, used) = meter::measure(|| {
+            std::panic::catch_unwind(|| extract::extract(&path, *kind, &opts).is_ok())
+        });
         let took = began.elapsed();
         slowest = slowest.max(took);
+        most = most.max(used);
         runs += 1;
-        if outcome.is_err() || took > Duration::from_secs(30) {
-            let kept = keep(&path, ext);
-            panic!(
-                "{kind_name}: {} on a damaged .{ext} (seed {seed}, run {runs}, {took:?}); input kept at {}",
-                if outcome.is_err() { "panic" } else { "too slow" },
-                kept.display()
-            );
+        check(
+            kind_name,
+            &path,
+            ext,
+            outcome.is_err(),
+            took,
+            used,
+            seed,
+            runs,
+        );
+    }
+    println!(
+        "{kind_name}: {runs} damaged inputs, slowest {slowest:?}, most memory {} KB, seed {seed}",
+        most / 1024
+    );
+}
+
+/// Fails the test, keeping the input, when a case panicked, took over 30 seconds or used over 1 GB.
+#[allow(clippy::too_many_arguments)]
+fn check(
+    kind_name: &str,
+    path: &Path,
+    ext: &str,
+    panicked: bool,
+    took: Duration,
+    used: usize,
+    seed: u64,
+    runs: u64,
+) {
+    let problem = if panicked {
+        "panic"
+    } else if took > Duration::from_secs(30) {
+        "too slow"
+    } else if used > MEMORY_LIMIT {
+        "over 1 GB of memory"
+    } else {
+        return;
+    };
+    let kept = keep(path, ext);
+    panic!(
+        "{kind_name}: {problem} on a damaged .{ext} (seed {seed}, run {runs}, {took:?}, {} MB); input kept at {}",
+        used >> 20,
+        kept.display()
+    );
+}
+
+/// A saved search index (format 3) of a small folder tree, as bytes.
+fn index_sample(dir: &Path) -> Vec<u8> {
+    let tree = dir.join("tree");
+    for d in 0..12 {
+        let sub = tree.join(format!("folder {d} \u{17c}\u{f3}\u{142}\u{107}"));
+        std::fs::create_dir_all(&sub).unwrap();
+        for f in 0..20usize {
+            let ext = ["txt", "jpg", "mp4", "docx", "zip"][f % 5];
+            std::fs::write(
+                sub.join(format!("file-{f} \u{65e5}.{ext}")),
+                vec![b'x'; f * 37],
+            )
+            .unwrap();
         }
     }
-    println!("{kind_name}: {runs} damaged inputs, slowest {slowest:?}, seed {seed}");
+    let index = NameIndex::build(
+        &[tree.to_string_lossy().into_owned()],
+        &BuildControl::default(),
+    )
+    .unwrap();
+    let file = dir.join("index.bin");
+    index.save(&file).unwrap();
+    let bytes = std::fs::read(&file).unwrap();
+    assert_eq!(&bytes[..8], b"WFSIDX03");
+    bytes
+}
+
+#[test]
+#[ignore = "time-boxed; run by the nightly job or by hand"]
+fn fuzz_readers_index() {
+    let (seconds, seed) = settings();
+    let dir = tempfile::tempdir().unwrap();
+    let good = index_sample(dir.path());
+    let (body, footer) = good.split_at(good.len() - 16);
+    assert_eq!(&footer[..8], b"WFSEND02");
+    // One worker, so all of a load's memory is counted on the thread that measures it.
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let path = dir.path().join("case.bin");
+    let mut rng = Rng(seed);
+    let started = Instant::now();
+    let (mut runs, mut loaded, mut most) = (0u64, 0u64, 0usize);
+    let mut slowest = Duration::ZERO;
+    while started.elapsed() < Duration::from_secs(seconds) {
+        let mut bytes = mutate(&mut rng, body, body);
+        match rng.below(5) {
+            0 => bytes.extend_from_slice(footer), // the old checksum: refused before the columns are unpacked
+            1 => {} // no checksum (a file edited by hand): read, so the columns must hold up alone
+            _ => {
+                let sum = xxhash_rust::xxh3::xxh3_64(&bytes);
+                bytes.extend_from_slice(b"WFSEND02");
+                bytes.extend_from_slice(&sum.to_le_bytes());
+            }
+        }
+        std::fs::write(&path, &bytes).unwrap();
+        let began = Instant::now();
+        let (outcome, used) = pool.install(|| {
+            meter::measure(|| std::panic::catch_unwind(|| NameIndex::load(&path).is_ok()))
+        });
+        let took = began.elapsed();
+        slowest = slowest.max(took);
+        most = most.max(used);
+        runs += 1;
+        loaded += u64::from(outcome.as_ref().is_ok_and(|ok| *ok));
+        check(
+            "index",
+            &path,
+            "bin",
+            outcome.is_err(),
+            took,
+            used,
+            seed,
+            runs,
+        );
+    }
+    println!(
+        "index: {runs} damaged inputs ({loaded} still loaded), slowest {slowest:?}, most memory {} KB, seed {seed}",
+        most / 1024
+    );
 }
 
 fn keep(path: &Path, ext: &str) -> std::path::PathBuf {

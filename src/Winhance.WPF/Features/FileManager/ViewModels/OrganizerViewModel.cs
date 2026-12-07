@@ -814,6 +814,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private bool _isSelected;
 
+        /// <summary>Where Relocate moved this folder, or null (plan B6: Move Back).</summary>
+        [ObservableProperty]
+        private string? _movedTo;
+
         public string SizeDisplay => FormatSize(Size);
 
         public string ActionDisplay => RecommendedAction.ToString();

@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use).
 
+### Space map, safety and checks (2026-12-07)
+- **Space map in four colourings**: colour the boxes by **kind of file**, **age** (changed this month, this year,
+  1 to 3 years ago, or earlier), **copies** (files of 1 MB or more with another file of the same name and size) or
+  **safe to clean** (temporary files and caches). A new colouring repaints the same boxes at once; the legend and
+  the "Mostly" column follow. One pass over the index gives all four.
+- **Rings**: tick **Rings** to see the space as a sunburst: the inner ring is each item of the folder, the outer
+  ring what it holds in the chosen colouring, the total in the middle. Click and double-click work as in the boxes.
+- **Move Back** (Space Recovery) undoes **Relocate**: the model folder comes back to where it was and the link
+  there gives way to it. Everything is moved beside the link first; if anything fails, what moved is put back and
+  the link keeps working.
+- WIM Util: emptying the working folder before extracting an ISO no longer uses Windows PowerShell's
+  `Remove-Item -Recurse`, which could follow a junction inside the folder and empty the folder it points to; a link
+  inside is now removed as a link. Adding an answer file keeps a different `autounattend.xml` already in the image,
+  as "autounattend (before adding date time).xml". Cleaning up removes only a `WinhanceWIM` working folder.
+- Fixed: the space map is drawn again as soon as a folder is opened, and fills its whole area (boxes at the bottom
+  and right were cut off by the map's own header).
+- The search index checks its checksum before it unpacks its columns, so a damaged file never gets the memory its
+  columns claim. The nightly damaged-input test now also feeds damaged search indexes, and measures memory: every
+  reader stays under 1.1 MB per input (limit 1 GB).
+
 ### Safety (2026-12-06)
 - **Replace with previous version** (Forensics) no longer overwrites the current file: it is kept next to it as
   "name (before restore date time).ext".

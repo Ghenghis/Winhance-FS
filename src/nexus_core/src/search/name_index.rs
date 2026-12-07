@@ -661,7 +661,56 @@ pub struct KindScope {
     pub types: Vec<TypeTotal>,
     /// How many different file types there are (can be more than `types`).
     pub type_count: u64,
+    /// Plan H3: age, copies and safe-to-clean bytes; only in [`NameIndex::child_kind_report`] (the space map).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facts: Option<ScopeFacts>,
 }
+
+/// Plan H3: what else colours a space map box. Counts only files whose size the index knows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScopeFacts {
+    /// Bytes last changed within 30 days, within a year, within 3 years, and earlier.
+    pub ages: [u64; 4],
+    /// Bytes in files of 1 MB or more that have another file of the same name and size in the index.
+    pub copies: u64,
+    /// Bytes in temporary files and caches (`Temp`, browser and shader caches, crash dumps, Windows Update
+    /// downloads, the Recycle Bin, `.tmp` and `.dmp` files).
+    pub cleanable: u64,
+}
+
+impl ScopeFacts {
+    fn add(&mut self, other: &ScopeFacts) {
+        for (a, b) in self.ages.iter_mut().zip(other.ages) {
+            *a += b;
+        }
+        self.copies += other.copies;
+        self.cleanable += other.cleanable;
+    }
+}
+
+/// Smallest file counted as a copy (small files share names and sizes by chance: `desktop.ini`, icons).
+const COPY_MIN: u64 = 1 << 20;
+
+/// Folder names whose contents are temporary or a cache, so safe to clean (lower case).
+const CLEAN_FOLDERS: &[&str] = &[
+    "temp",
+    "tmp",
+    "$recycle.bin",
+    "cache",
+    "cache2",
+    "caches",
+    "code cache",
+    "gpucache",
+    "grshadercache",
+    "shadercache",
+    "dawncache",
+    "dxcache",
+    "d3dscache",
+    "inetcache",
+    "crashdumps",
+    "_cacache",
+];
 
 /// What kinds of file take the space: per indexed root, or for one folder.
 #[derive(Debug, Clone, Serialize)]
@@ -1368,8 +1417,17 @@ impl NameIndex {
                     .collect(),
                 types: Vec::new(),
                 type_count: 0,
+                facts: None,
             })
             .collect();
+        if children {
+            for (s, f) in scopes
+                .iter_mut()
+                .zip(self.scope_facts(&scope, targets.len()))
+            {
+                s.facts = Some(f);
+            }
+        }
         let mut per_scope: Vec<Vec<([u8; 12], TypeAgg)>> = vec![Vec::new(); scopes.len()];
         for ((s, key), agg) in aggs {
             per_scope[s as usize].push((key, agg));
@@ -1407,6 +1465,124 @@ impl NameIndex {
             complete: !incomplete.load(Ordering::Relaxed),
             ms: start.elapsed().as_millis() as u64,
         })
+    }
+
+    /// Plan H3: [`ScopeFacts`] of each scope (`scope[i]` is the scope entry `i` is under, or past `count`).
+    fn scope_facts(&self, scope: &[u32], count: usize) -> Vec<ScopeFacts> {
+        let n = self.len();
+        let counted = |i: usize| {
+            self.flags[i] & (FLAG_DIR | FLAG_DELETED | FLAG_NO_STAT) == 0
+                && (scope[i] as usize) < count
+        };
+        let name_key = |i: usize| {
+            (
+                self.size[i],
+                xxhash_rust::xxh3::xxh3_64(self.name(i as u32).to_lowercase().as_bytes()),
+            )
+        };
+
+        // Copies: files of 1 MB or more by name and size, over the whole index.
+        let copies: HashMap<(u64, u64), u32> = (0..n)
+            .into_par_iter()
+            .filter(|&i| {
+                self.flags[i] & (FLAG_DIR | FLAG_DELETED | FLAG_NO_STAT) == 0
+                    && self.size[i] >= COPY_MIN
+            })
+            .fold(HashMap::new, |mut m, i| {
+                *m.entry(name_key(i)).or_insert(0) += 1;
+                m
+            })
+            .reduce(HashMap::new, |mut a, b| {
+                for (k, v) in b {
+                    *a.entry(k).or_insert(0) += v;
+                }
+                a
+            });
+
+        // Safe to clean: inside a folder named like a temporary folder or cache, found once per folder.
+        const NO: u8 = 1;
+        const YES: u8 = 2;
+        let mut clean = vec![0u8; n];
+        let mut trail: Vec<u32> = Vec::new();
+        for i in 0..n as u32 {
+            let mut at = i;
+            let mut found = NO;
+            trail.clear();
+            while at != NONE && trail.len() < 4096 {
+                let known = clean[at as usize];
+                if known != 0 {
+                    found = known;
+                    break;
+                }
+                if self.flags[at as usize] & FLAG_DIR != 0 && self.is_clean_folder(at) {
+                    clean[at as usize] = YES;
+                    found = YES;
+                    break;
+                }
+                trail.push(at);
+                at = self.parent[at as usize];
+            }
+            for &t in &trail {
+                clean[t as usize] = found;
+            }
+        }
+
+        let now = unix_now();
+        let band = |mtime: i64| -> usize {
+            const DAY: i64 = 86_400;
+            match now - mtime {
+                d if d < 30 * DAY => 0,
+                d if d < 365 * DAY => 1,
+                d if d < 3 * 365 * DAY => 2,
+                _ => 3,
+            }
+        };
+        (0..n)
+            .into_par_iter()
+            .filter(|&i| counted(i))
+            .fold(
+                || vec![ScopeFacts::default(); count],
+                |mut f, i| {
+                    let size = self.size[i];
+                    let e = &mut f[scope[i] as usize];
+                    e.ages[band(self.mtime[i])] += size;
+                    if size >= COPY_MIN && copies.get(&name_key(i)).is_some_and(|&c| c > 1) {
+                        e.copies += size;
+                    }
+                    let name = self.name(i as u32).as_bytes();
+                    let ext = |x: &[u8]| {
+                        name.len() > x.len() && name[name.len() - x.len()..].eq_ignore_ascii_case(x)
+                    };
+                    if clean[i] == YES || ext(b".tmp") || ext(b".dmp") {
+                        e.cleanable += size;
+                    }
+                    f
+                },
+            )
+            .reduce(
+                || vec![ScopeFacts::default(); count],
+                |mut a, b| {
+                    for (x, y) in a.iter_mut().zip(&b) {
+                        x.add(y);
+                    }
+                    a
+                },
+            )
+    }
+
+    /// A folder whose contents are temporary or a cache ([`CLEAN_FOLDERS`], and Windows Update's
+    /// `SoftwareDistribution\Download`).
+    fn is_clean_folder(&self, i: u32) -> bool {
+        let name = self.name(i).to_lowercase();
+        if CLEAN_FOLDERS.contains(&name.as_str()) {
+            return true;
+        }
+        let parent = self.parent[i as usize];
+        name == "download"
+            && parent != NONE
+            && self
+                .name(parent)
+                .eq_ignore_ascii_case("softwaredistribution")
     }
 
     /// Runs a query. Results are ranked: exact name, then names starting with the first term, then names
@@ -1817,7 +1993,7 @@ impl NameIndex {
         }
         if format == 3 {
             index.read_columns(r, count, file_len)?;
-            return Self::check_footer(r).map(|_| index);
+            return Ok(index);
         }
         let fits = (file_len / 25) as usize;
         index.reserve(
@@ -1843,7 +2019,7 @@ impl NameIndex {
     }
 
     /// Format 2 files saved since the self-check, and all format 3 files, end with a checksum; earlier ones end
-    /// where the entries end.
+    /// where the entries end. A file without one (or edited by hand and cut before it) is still read.
     fn check_footer<R: Read>(r: &mut Summed<R>) -> Result<()> {
         let sum = r.sum.digest();
         let mut tail = Vec::with_capacity(17);
@@ -2016,6 +2192,12 @@ impl NameIndex {
                 packed.push((c, raw as usize, bytes));
             }
         }
+        // Plan B3: the columns end the file, so its checksum is checked before they are unpacked, and a damaged
+        // file never gets the memory its columns claim. Every number column holds at least a byte per entry.
+        if sizes[1] != count || sizes[..6].iter().any(|&n| n < count) {
+            return Err(damaged());
+        }
+        Self::check_footer(r)?;
         // Each block unpacks straight into its place in its column, all blocks at once.
         let mut columns: Vec<Vec<u8>> = sizes.iter().map(|&n| vec![0u8; n]).collect();
         {
@@ -4249,7 +4431,7 @@ mod tests {
             assert!(is_damage(&e), "{e}");
         }
 
-        // A file saved before the checksum (no footer) still loads.
+        // A file without the checksum (saved before the self-check, or edited by hand) still loads.
         fs::write(&file, &good[..good.len() - 16]).unwrap();
         assert_eq!(NameIndex::load(&file).unwrap().len(), index.len());
 
@@ -4500,6 +4682,61 @@ mod tests {
         );
     }
 
+    #[test]
+    fn space_map_boxes_know_their_age_copies_and_what_is_safe_to_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let big = vec![7u8; (COPY_MIN + 10) as usize];
+        for folder in ["Projects", "Backup", "AppData\\Local\\Temp", "Old"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        fs::write(root.join("Projects").join("model.bin"), &big).unwrap();
+        fs::write(root.join("Backup").join("MODEL.bin"), &big).unwrap(); // same name (any case) and size
+        fs::write(root.join("Projects").join("notes.txt"), b"fresh").unwrap();
+        fs::write(
+            root.join("AppData\\Local\\Temp").join("setup.log"),
+            vec![1u8; 300],
+        )
+        .unwrap();
+        fs::write(root.join("Projects").join("crash.dmp"), vec![2u8; 40]).unwrap();
+        let old = root.join("Old").join("letter.doc");
+        fs::write(&old, vec![3u8; 500]).unwrap();
+        let five_years = SystemTime::now() - std::time::Duration::from_secs(5 * 365 * 86_400);
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(five_years)
+            .unwrap();
+
+        let index = build(root);
+        let report = index
+            .child_kind_report(Some(&root.to_string_lossy()), 1)
+            .unwrap();
+        let facts = |name: &str| {
+            report
+                .scopes
+                .iter()
+                .find(|s| s.path.ends_with(name))
+                .unwrap_or_else(|| panic!("{name} missing"))
+                .facts
+                .unwrap()
+        };
+        let big = COPY_MIN + 10;
+        let projects = facts("Projects");
+        assert_eq!(projects.ages, [big + 5 + 40, 0, 0, 0]);
+        assert_eq!(projects.copies, big);
+        assert_eq!(projects.cleanable, 40, "a crash dump is safe to clean");
+        assert_eq!(facts("Backup").copies, big);
+        assert_eq!(facts("AppData").cleanable, 300, "everything inside Temp");
+        assert_eq!(facts("Old").ages, [0, 0, 0, 500]);
+        assert_eq!(facts("Old").copies + facts("Old").cleanable, 0);
+        // The plain kind report does not pay for them.
+        assert!(index.kind_report(None, 1).unwrap().scopes[0]
+            .facts
+            .is_none());
+    }
+
     /// Timing on a real index: `WINHANCE_INDEX_FILE=... cargo test --release kind_report_timing -- --ignored --nocapture`.
     #[test]
     #[ignore = "needs WINHANCE_INDEX_FILE (a saved search index)"]
@@ -4529,6 +4766,12 @@ mod tests {
             report.complete
         );
         assert!(report.ms < 1000, "a kind report must take under a second");
+        let boxes = index.child_kind_report(None, 1).unwrap();
+        println!(
+            "space map of the drives (with age, copies, safe to clean): {} ms",
+            boxes.ms
+        );
+        assert!(boxes.ms < 2000, "a space map must take under two seconds");
     }
 
     #[test]

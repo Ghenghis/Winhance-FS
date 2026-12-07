@@ -132,6 +132,7 @@ namespace Winhance.WPF.Features.FileManager.Controls
                 : ("Empty", Icon, EmptyText);
             State = state;
             _icon.Visibility = icon == null || _short ? Visibility.Collapsed : Visibility.Visible;
+            _text.Margin = new Thickness(0, _short ? 0 : 12, 0, 0); // plan C4: a short list area keeps the whole text
             if (icon is { } kind)
             {
                 _icon.Kind = kind;
