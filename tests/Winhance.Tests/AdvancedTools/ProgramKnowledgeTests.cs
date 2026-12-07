@@ -123,6 +123,16 @@ public class ProgramKnowledgeTests : IDisposable
     [Fact]
     public void Every_Windows_Service_On_This_PC_Is_Described()
     {
+        // The knowledge base covers Windows 11 (the app's target). Windows Server, as on CI runners, adds server roles
+        // (IIS, Hyper-V Server and more) that a desktop never has, so the check runs on desktop Windows only.
+        using (var version = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+        {
+            if (version?.GetValue("InstallationType") is string type && !type.Equals("Client", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
         var kb = new ProgramKnowledgeService();
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         var missing = ServiceController.GetServices()

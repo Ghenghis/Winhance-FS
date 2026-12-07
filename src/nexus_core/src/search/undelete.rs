@@ -1781,7 +1781,9 @@ mod tests {
         let drive = std::env::var("WFS_IDLE_TEST_DRIVE").expect("WFS_IDLE_TEST_DRIVE=V:");
         let name = format!("wfs-lock-{}.bin", std::process::id());
         let path = format!(r"{drive}\{name}");
-        let data: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8).collect();
+        let data: Vec<u8> = (0..300_000u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8)
+            .collect();
         {
             let mut f = std::fs::File::create(&path).unwrap();
             f.write_all(&data).unwrap();
@@ -1795,9 +1797,21 @@ mod tests {
             include_overwritten: true,
         };
         let report = scan(&drive, &opts, &Default::default()).unwrap();
-        let f = report.files.iter().find(|f| f.record == record).expect("the deleted file is listed");
+        let f = report
+            .files
+            .iter()
+            .find(|f| f.record == record)
+            .expect("the deleted file is listed");
         let mut back = Vec::new();
-        let r = recover_into(&drive, f.record, &name, Some(f.seq), &Default::default(), &mut back).unwrap();
+        let r = recover_into(
+            &drive,
+            f.record,
+            &name,
+            Some(f.seq),
+            &Default::default(),
+            &mut back,
+        )
+        .unwrap();
         assert!(r.drive_locked, "an idle drive is locked for the copy");
         assert_eq!(r.verdict, Verdict::Recoverable);
         assert!(back == data, "the copy matches the deleted file");
