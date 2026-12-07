@@ -441,10 +441,20 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                     report = z.read('report.txt').decode('utf-8', 'ignore')
             check('Save report writes a zip with the error and the app logs', 'report.txt' in names and 'nexus_test_fault' in report
                   and any(n.startswith('logs/') for n in names), names)
-            # Save report shows the file in Explorer; close that window again.
+            # Save report shows the file in Explorer; close that window again, but only once Explorer has finished
+            # opening it: closing it while it is still on its way shows "Location is not available" (2026-12-06).
             subprocess.run(['powershell', '-NoProfile', '-Command',
-                            "(New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -like '*Winhance/Reports*' } | ForEach-Object { $_.Quit() }"],
-                           capture_output=True)
+                            "$sh = New-Object -ComObject Shell.Application; $sw = [Diagnostics.Stopwatch]::StartNew(); "
+                            "do { $w = @($sh.Windows() | Where-Object { $_.LocationURL -like '*Winhance/Reports*' -and -not $_.Busy }); "
+                            "if ($w.Count) { break }; Start-Sleep -Milliseconds 300 } while ($sw.ElapsedMilliseconds -lt 15000); "
+                            "Start-Sleep -Milliseconds 800; $w | ForEach-Object { $_.Quit() }"],
+                           capture_output=True, timeout=40)
+            time.sleep(1.5)
+            stray = subprocess.run(['powershell', '-NoProfile', '-Command',
+                                    "Add-Type -AssemblyName UIAutomationClient; [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', "
+                                    "[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -eq 'Location is not available' }"],
+                                   capture_output=True, text=True).stdout.strip()
+            check('showing the report leaves no Explorer error on screen', not stray, stray)
             ui('btnname', Value='Dismiss error notice')
             gone = wait(lambda: ui('texts', Value='went wrong').strip() == '', timeout=10, step=1)
             check('Dismiss hides the notice', gone)

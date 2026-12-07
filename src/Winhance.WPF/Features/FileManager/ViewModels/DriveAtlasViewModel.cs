@@ -390,7 +390,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             try
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{type.LargestPath}\"") { UseShellExecute = true });
+                Winhance.WPF.Features.Common.Utilities.Explorer.Select(type.LargestPath);
             }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
             {

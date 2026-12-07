@@ -46,8 +46,7 @@ public sealed partial class ErrorNoticeViewModel : ObservableObject
     }
 
     /// <summary>Gets or sets how a saved report is shown (Explorer with the file selected; tests replace it).</summary>
-    internal static Action<string> Reveal { get; set; } = path =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+    internal static Action<string> Reveal { get; set; } = path => Winhance.WPF.Features.Common.Utilities.Explorer.Select(path);
 
     [RelayCommand]
     private void SaveReport()

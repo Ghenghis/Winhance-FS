@@ -77,8 +77,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         internal Action<string> StartShell { get; set; } = target =>
             Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
 
-        internal Action<string> ShowInExplorer { get; set; } = path =>
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        internal Action<string> ShowInExplorer { get; set; } = path => Winhance.WPF.Features.Common.Utilities.Explorer.Select(path);
 
         internal Action<string> SetClipboard { get; set; } = text => System.Windows.Clipboard.SetText(text);
 

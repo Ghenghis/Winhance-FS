@@ -420,7 +420,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             try
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{row.Entry.Path}\"") { UseShellExecute = true });
+                Winhance.WPF.Features.Common.Utilities.Explorer.Select(row.Entry.Path);
             }
             catch (Exception ex)
             {

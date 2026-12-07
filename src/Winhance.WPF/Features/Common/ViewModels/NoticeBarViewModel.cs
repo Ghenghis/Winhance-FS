@@ -69,7 +69,16 @@ public sealed partial class NoticeBarViewModel : ObservableObject
     internal TimeSpan ShowFor { get; set; } = TimeSpan.FromSeconds(12);
 
     internal Action<string> OpenTarget { get; set; } = path =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+    {
+        if (System.IO.File.Exists(path))
+        {
+            Winhance.WPF.Features.Common.Utilities.Explorer.Select(path);
+        }
+        else
+        {
+            Winhance.WPF.Features.Common.Utilities.Explorer.OpenFolder(path);
+        }
+    };
 
     internal void Show(Notice notice)
     {

@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downloads online-only OneDrive files to compare them.
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
+### Fixed
+- **No "Location is not available" from Explorer**: places where Winhance shows a file or folder in Explorer now
+  check it is still there first. If it is gone they show the nearest folder above it that is there; if nothing is
+  left, they open nothing. Save report, notices, inside-files results, What changed, Drive Atlas, Duplicates,
+  Clean-up, the space map and quick search all use one helper.
+
 ### Added
 - **Screen readers can name everything**: every button, box, list and row on every page has a name that a screen
   reader (Narrator, NVDA) can read. Rows used to read out program names such as "...FileItemViewModel". They now read
