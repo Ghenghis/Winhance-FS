@@ -371,9 +371,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         }
     }
 
-    public partial class DeletedRow : ObservableObject
+    public partial class DeletedRow : ObservableObject, IListedFile
     {
         public DeletedRow(DeletedFile file) => File = file;
+
+        public string ListedPath => File.Path;
+
+        /// <summary>Gets the recovered copy once there is one; before that, nothing to open.</summary>
+        public string? OpenablePath => RecoveredTo;
 
         public DeletedFile File { get; }
 

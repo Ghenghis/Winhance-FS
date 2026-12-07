@@ -551,6 +551,62 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         check('Winhance Settings has a switch for each kind of notice', len(switches) == 4, switches)
         shot('notice-settings')
 
+    def lists_c13() -> None:
+        """Plan C13: every file list behaves the same: several rows selectable, Ctrl+C copies their paths, the same
+        right-click menu, and column headers that sort. Checked on the Search tab over the sandbox folder only."""
+        import e2e_v15
+        if 'WINHANCE_FS_INDEX' not in os.environ:
+            raise SystemExit("lists_c13: refusing to run against the user's own search index")
+        folder = e2e_v15.build(SB)
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        ui('tab', Value='Search'); time.sleep(1.5)
+        if not ui('texts', Value='^Indexed |fmtest.*built'):
+            # Untick every drive and add only the sandbox before building, so no real drive is indexed.
+            wait(lambda: any(l.startswith('Index drive ') for l in ui('checks').splitlines()), timeout=30, step=1)
+            for line in [l for l in ui('checks').splitlines() if l.startswith('Index drive ') and not l.endswith('= Off')]:
+                ui('check', Name=line.split(' = ')[0], Value='off')
+            if any(l.startswith('Index drive ') and not l.endswith('= Off') for l in ui('checks').splitlines()):
+                raise RuntimeError('a drive is still ticked; not building')
+            ui('setnamed', Name='Folder to index', Value=folder)
+            ui('btnname', Value='Add Folder'); time.sleep(1)
+            ui('btnname', Value='Build Index')
+            wait(lambda: bool(ui('texts', Value='^Indexed ')), timeout=120, step=1)
+
+        def shown():
+            return [r.split(' | ')[0] for r in ui('rows', Index=0).splitlines() if r.strip()]
+
+        ui('setnamed', Name='Search files', Value='ext:iso;exe')
+        wait(lambda: len(shown()) == 2, timeout=15, step=0.5)
+        check('the search lists the two files', sorted(shown()) == ['setup.exe', 'ubuntu-24.04-desktop.iso'], shown())
+
+        out = ui('header', Value='Size')
+        wait(lambda: shown()[:1] == ['ubuntu-24.04-desktop.iso'], timeout=5, step=0.3)
+        heads = ui('headers').splitlines()
+        check('clicking Size sorts largest first and marks the column', shown()[:1] == ['ubuntu-24.04-desktop.iso'] and 'Size ▼' in heads, f'{out}; {shown()}; {heads}')
+        ui('header', Value='Size'); time.sleep(0.5)
+        check('clicking it again reverses the order', shown()[:1] == ['setup.exe'] and 'Size ▲' in ui('headers').splitlines(), shown())
+        shot('list-sorted-by-size')
+        ui('header', Value='Size'); time.sleep(0.5)
+        check('a third click goes back to the list\'s own order', 'Size' in ui('headers').splitlines())
+
+        ui('select', Index=0, Value='setup.exe')
+        ui('select', Index=0, Value='ubuntu-24.04-desktop.iso', Add=True)
+        ui('keys', Value='^c'); time.sleep(0.8)
+        clip = subprocess.run(['powershell', '-NoProfile', '-Command', 'Get-Clipboard'], capture_output=True, text=True).stdout.split()
+        check('Ctrl+C copies the paths of every selected file, one per line',
+              len(clip) == 2 and all(c.lower().startswith(folder.lower()) for c in clip), clip)
+
+        ui('keys', Value='+{F10}'); time.sleep(1)
+        items = ui('menuitems')
+        check('the right-click menu is the shared one and counts the selection',
+              all(f in items for f in ('Open 2 Items', 'Show in Folder', 'Copy 2 Paths', 'Copy 2 Names')), items.replace('\n', '; ')[:300])
+        shot('list-menu-two-selected')
+        ui('menu', Value='Copy 2 Names'); time.sleep(0.8)
+        names_clip = subprocess.run(['powershell', '-NoProfile', '-Command', 'Get-Clipboard'], capture_output=True, text=True).stdout.split()
+        check('Copy Names copies just the names', sorted(names_clip) == ['setup.exe', 'ubuntu-24.04-desktop.iso'], names_clip)
+        ui('setnamed', Name='Search files', Value='')
+
     def c6_v20() -> None:
         """Plan C6: inside-files results show why each file matched (marked words, a preview of every place) and can
         be sorted and grouped by folder."""
@@ -658,4 +714,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13]

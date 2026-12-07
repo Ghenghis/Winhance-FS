@@ -4,6 +4,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:DuplicateFinderViewModel}" mc:Ignorable="d">
 
   <UserControl.Resources>
@@ -94,7 +95,7 @@
           <TextBlock Text="{Binding MarkedSummary}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
         </WrapPanel>
 
-        <ListView Grid.Row="1" ItemsSource="{Binding FilesView}" SelectedItem="{Binding SelectedFile}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Duplicate files">
+        <ListView Grid.Row="1" ItemsSource="{Binding FilesView}" SelectedItem="{Binding SelectedFile}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Duplicate files" controls:FileList.IsEnabled="True">
           <ListView.GroupStyle>
             <GroupStyle>
               <GroupStyle.HeaderTemplate>
@@ -113,21 +114,21 @@
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Name" Width="260">
+              <GridViewColumn Header="Name" Width="260" controls:FileList.SortBy="Name">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.Path}" />
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Folder" Width="520">
+              <GridViewColumn Header="Folder" Width="520" controls:FileList.SortBy="Folder">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
                     <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" />
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" />
+              <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="Size" />
               <GridViewColumn Header="Modified" Width="150" DisplayMemberBinding="{Binding Modified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
             </GridView>
           </ListView.View>

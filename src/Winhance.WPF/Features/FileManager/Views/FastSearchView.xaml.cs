@@ -24,12 +24,7 @@ namespace Winhance.WPF.Features.FileManager.Views
             }
         }
 
-        private void OnResultDoubleClick(object sender, MouseButtonEventArgs e)
-        {
-            if (DataContext is FastSearchViewModel vm && ResultsList.SelectedItem is FastSearchRow row)
-            {
-                vm.OpenItemCommand.Execute(row);
-            }
-        }
+        // A new Sort choice replaces a column the user clicked.
+        private void OnSortChanged(object sender, SelectionChangedEventArgs e) => Controls.FileList.ClearSort(ResultsList);
     }
 }

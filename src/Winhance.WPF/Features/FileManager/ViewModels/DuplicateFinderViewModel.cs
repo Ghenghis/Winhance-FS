@@ -19,8 +19,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// a keep rule or by hand, and move the marked copies to the Recycle Bin. Every group keeps at least one copy and
     /// every file is re-verified right before it is deleted.
     /// </summary>
-    public partial class DuplicateFinderViewModel : ObservableObject
+    public partial class DuplicateFinderViewModel : ObservableObject, IFileListHost
     {
+        /// <summary>Opens a folder in the File Browser tab (set by the File Manager).</summary>
+        public Action<string>? OpenInBrowser { get; set; }
+
+        void IFileListHost.SayStatus(string text) => StatusMessage = text;
+
         public static readonly IReadOnlyList<SizeOption> SizeOptions = new[]
         {
             new SizeOption("Any size", 1),
@@ -458,7 +463,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     public sealed record KeepRule(string Label, DuplicateKeepStrategy Strategy);
 
     /// <summary>One file in a duplicate set.</summary>
-    public partial class DuplicateRow : ObservableObject
+    public partial class DuplicateRow : ObservableObject, IListedFile
     {
         private readonly Action _onMarkedChanged;
         private readonly int _index;
@@ -475,6 +480,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public DuplicateFileGroup Group { get; }
 
         public DuplicateFileEntry Entry { get; }
+
+        public string ListedPath => Entry.Path;
+
+        public long Size => Group.FileSize;
 
         public string Name => Entry.Name;
 

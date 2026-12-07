@@ -112,18 +112,7 @@
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <ListBox x:Name="ResultsList" Grid.Column="0" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Files containing the words" MouseDoubleClick="OnResultDoubleClick">
-          <ListBox.InputBindings>
-            <KeyBinding Key="Enter" Command="{Binding OpenCommand}" />
-          </ListBox.InputBindings>
-          <ListBox.ContextMenu>
-            <ContextMenu>
-              <MenuItem Header="Open" Command="{Binding OpenCommand}" />
-              <MenuItem Header="Show in Folder" Command="{Binding ShowInFolderCommand}" />
-              <MenuItem Header="Open Folder in File Browser" Command="{Binding OpenFolderInBrowserCommand}" />
-              <MenuItem Header="Copy Path" Command="{Binding CopyPathCommand}" />
-            </ContextMenu>
-          </ListBox.ContextMenu>
+        <ListBox x:Name="ResultsList" Grid.Column="0" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Files containing the words" controls:FileList.IsEnabled="True">
           <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
               <Setter Property="AutomationProperties.Name" Value="{Binding Hit.Path}" /> <Setter Property="motion:MotionBehaviors.ArriveWithList" Value="True" />

@@ -20,8 +20,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// file table.
     /// Scans are read-only; removing streams and restoring files always ask first and never overwrite silently.
     /// </summary>
-    public partial class ForensicsViewModel : ObservableObject
+    public partial class ForensicsViewModel : ObservableObject, IFileListHost
     {
+        /// <summary>Opens a folder in the File Browser tab (set by the File Manager).</summary>
+        public Action<string>? OpenInBrowser { get; set; }
+
+        void IFileListHost.SayStatus(string text) => StatusMessage = text;
+
         private readonly IForensicsService? _forensics;
         private readonly IDeletedFileService? _deletedFiles;
         private readonly object _sync = new();
@@ -956,9 +961,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         };
     }
 
-    public partial class RecycleRow : ObservableObject
+    public partial class RecycleRow : ObservableObject, IListedFile
     {
         public RecycleRow(RecycleBinItem item) => Item = item;
+
+        public string ListedPath => Item.OriginalPath;
+
+        /// <summary>Gets nothing to open: the item is in the Recycle Bin until restored.</summary>
+        public string? OpenablePath => null;
 
         public RecycleBinItem Item { get; }
 

@@ -16,7 +16,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// Search tab, "Inside files": find documents, notes, code, PDFs and (with on-device OCR) pictures and scans by the
     /// words in them, in folders the user chooses. The index is updated on request and only reads changed files.
     /// </summary>
-    public partial class ContentSearchViewModel : ObservableObject
+    public partial class ContentSearchViewModel : ObservableObject, IFileListHost
     {
         public static readonly string[] KindFilters =
         {
@@ -55,6 +55,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         /// <summary>Opens a folder in the File Browser (set by the File Manager).</summary>
         public Action<string>? OpenInBrowser { get; set; }
+
+        void IFileListHost.SayStatus(string text) => StatusMessage = text;
 
         /// <summary>Asks for a folder (set by the view); null when cancelled.</summary>
         public Func<string?>? ChooseFolder { get; set; }
@@ -548,11 +550,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     }
 
     /// <summary>A file in the results.</summary>
-    public sealed class ContentRow(ContentHit hit, IReadOnlyList<string>? words = null)
+    public sealed class ContentRow(ContentHit hit, IReadOnlyList<string>? words = null) : IListedFile
     {
         private IReadOnlyList<TextPart>? _parts;
 
         public ContentHit Hit { get; } = hit;
+
+        public string ListedPath => Hit.Path;
 
         /// <summary>Gets the folder to show above this file when results are grouped by folder (first file of it).</summary>
         public string? FolderHeader { get; init; }

@@ -27,12 +27,5 @@ namespace Winhance.WPF.Features.FileManager.Views
             }
         }
 
-        private void OnResultDoubleClick(object sender, MouseButtonEventArgs e)
-        {
-            if (DataContext is ContentSearchViewModel vm && ResultsList.SelectedItem is ContentRow)
-            {
-                vm.OpenCommand.Execute(null);
-            }
-        }
     }
 }

@@ -4,6 +4,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:common="clr-namespace:Winhance.WPF.Features.Common.Controls"
   xmlns:commonVm="clr-namespace:Winhance.WPF.Features.Common.ViewModels"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:ForensicsViewModel}" mc:Ignorable="d">
@@ -112,7 +113,7 @@
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsRecycleSection, Mode=TwoWay}" AutomationProperties.Name="Recycle bin">
         <TextBlock Text="{Binding RecycleItems.Count, StringFormat='Recycle Bin ({0})'}" FontWeight="SemiBold" />
       </RadioButton>
-      <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsDeletedSection, Mode=TwoWay}" AutomationProperties.Name="Deleted files">
+      <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsDeletedSection, Mode=TwoWay}" AutomationProperties.Name="Deleted files" controls:FileList.IsEnabled="True">
         <TextBlock Text="{Binding DeletedItems.Count, StringFormat='Deleted Files ({0})'}" FontWeight="SemiBold" />
       </RadioButton>
     </StackPanel>
@@ -316,7 +317,7 @@
             <Button Margin="0,0,6,0" Content="Restore To..." Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding RestoreRecycledToFolderCommand}" ToolTip="Put the ticked items into a folder you choose" />
             <Button Margin="0,0,6,0" Content="Refresh" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding LoadRecycleBinCommand}" />
           </WrapPanel>
-          <ListView Grid.Row="1" ItemsSource="{Binding RecycleView}" SelectedItem="{Binding SelectedRecycleItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Recycle bin items">
+          <ListView Grid.Row="1" ItemsSource="{Binding RecycleView}" SelectedItem="{Binding SelectedRecycleItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="Recycle bin items" controls:FileList.IsEnabled="True">
             <ListView.View>
               <GridView>
                 <GridViewColumn Header="" Width="36">
@@ -326,22 +327,22 @@
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
-                <GridViewColumn Header="Name" Width="240">
+                <GridViewColumn Header="Name" Width="240" controls:FileList.SortBy="Name">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
                       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Item.OriginalPath}" />
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
-                <GridViewColumn Header="Was in" Width="460">
+                <GridViewColumn Header="Was in" Width="460" controls:FileList.SortBy="OriginalFolder">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
                       <TextBlock Text="{Binding OriginalFolder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding OriginalFolder}" Foreground="{DynamicResource SubTextColor}" />
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
+                <GridViewColumn Header="Size" Width="140" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="Item.Size" />
                 <GridViewColumn Header="Deleted" Width="150" DisplayMemberBinding="{Binding Deleted, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
-                <GridViewColumn Header="Size" Width="140" DisplayMemberBinding="{Binding SizeText}" />
               </GridView>
             </ListView.View>
           </ListView>
@@ -382,24 +383,24 @@
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
-                <GridViewColumn Header="Name" Width="230">
+                <GridViewColumn Header="Name" Width="230" controls:FileList.SortBy="Name">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
                       <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding File.Path}" />
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
-                <GridViewColumn Header="Was in" Width="330">
+                <GridViewColumn Header="Was in" Width="330" controls:FileList.SortBy="WasIn">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
                       <TextBlock Text="{Binding WasIn}" TextTrimming="CharacterEllipsis" ToolTip="{Binding WasIn}" Foreground="{DynamicResource SubTextColor}" />
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
+                <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="File.Size" />
                 <GridViewColumn Header="Modified" Width="140" DisplayMemberBinding="{Binding Modified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
-                <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" />
                 <GridViewColumn Header="Can it come back?" Width="150" DisplayMemberBinding="{Binding StatusText}" />
-                <GridViewColumn Header="Why" Width="360">
+                <GridViewColumn Header="Why" Width="360" controls:FileList.SortBy="Detail">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
                       <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Foreground="{DynamicResource SubTextColor}" />

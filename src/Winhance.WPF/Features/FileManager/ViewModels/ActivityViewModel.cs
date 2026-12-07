@@ -17,7 +17,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// "What changed": files created, changed, renamed, moved or deleted on the live drives, newest first, with one
     /// click to open them, show them in their folder or open their folder in the File Browser.
     /// </summary>
-    public partial class ActivityViewModel : ObservableObject, IDisposable
+    public partial class ActivityViewModel : ObservableObject, IDisposable, IFileListHost
     {
         public static readonly string[] Periods = { "Last hour", "Today", "Last 7 days", "Last 30 days" };
 
@@ -66,6 +66,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         /// <summary>Opens a folder in the File Browser (set by the File Manager).</summary>
         public Action<string>? OpenInBrowser { get; set; }
+
+        void IFileListHost.SayStatus(string text) => StatusMessage = text;
 
         /// <summary>Runs on the UI thread (set by the view; tests run inline).</summary>
         internal Action<Action> Dispatch { get; set; } = a => a();
@@ -439,7 +441,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         }
     }
 
-    public sealed class ActivityRow
+    public sealed class ActivityRow : IListedFile
     {
         public ActivityRow(NexusActivity e, DateTime now)
         {
@@ -453,6 +455,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         }
 
         public NexusActivity Event { get; }
+
+        public string ListedPath => Event.Path;
+
+        public string? OpenablePath => Exists ? Event.Path : null;
 
         public string When { get; }
 

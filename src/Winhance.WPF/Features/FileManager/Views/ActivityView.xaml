@@ -4,6 +4,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:ActivityViewModel}" mc:Ignorable="d">
 
   <UserControl.Resources>
@@ -59,15 +60,7 @@
     </WrapPanel>
 
     <!-- Changes -->
-    <ListView x:Name="List" Grid.Row="2" ItemsSource="{Binding Source={StaticResource ByDay}}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True" AutomationProperties.Name="Recent changes" MouseDoubleClick="List_MouseDoubleClick" KeyDown="List_KeyDown">
-      <ListView.ContextMenu>
-        <ContextMenu>
-          <MenuItem Header="Open" Command="{Binding OpenCommand}" />
-          <MenuItem Header="Show in Folder" Command="{Binding ShowInFolderCommand}" />
-          <MenuItem Header="Open Folder in File Browser" Command="{Binding OpenFolderInBrowserCommand}" />
-          <MenuItem Header="Copy Path" Command="{Binding CopyPathCommand}" />
-        </ContextMenu>
-      </ListView.ContextMenu>
+    <ListView x:Name="List" Grid.Row="2" ItemsSource="{Binding Source={StaticResource ByDay}}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True" AutomationProperties.Name="Recent changes" controls:FileList.IsEnabled="True">
       <ListView.GroupStyle>
         <GroupStyle>
           <!-- Each day group has a name for screen readers and UI Automation ("Changes Today", ...). -->
@@ -88,24 +81,24 @@
       </ListView.GroupStyle>
       <ListView.View>
         <GridView>
-          <GridViewColumn Header="When" Width="130" DisplayMemberBinding="{Binding When}" />
+          <GridViewColumn Header="When" Width="130" DisplayMemberBinding="{Binding When}" controls:FileList.SortBy="Event.Time" />
           <GridViewColumn Header="What" Width="90" DisplayMemberBinding="{Binding What}" />
-          <GridViewColumn Header="Name" Width="260">
+          <GridViewColumn Header="Name" Width="260" controls:FileList.SortBy="Name">
             <GridViewColumn.CellTemplate>
               <DataTemplate>
                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Event.Path}" AutomationProperties.Name="{Binding Event.Path}" />
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header="Folder" Width="380">
+          <GridViewColumn Header="Folder" Width="380" controls:FileList.SortBy="FolderPath">
             <GridViewColumn.CellTemplate>
               <DataTemplate>
                 <TextBlock Text="{Binding FolderPath}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FolderPath}" Foreground="{DynamicResource SubTextColor}" />
               </DataTemplate>
             </GridViewColumn.CellTemplate>
           </GridViewColumn>
-          <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" />
-          <GridViewColumn Header="Details" Width="300">
+          <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="Event.Size" />
+          <GridViewColumn Header="Details" Width="300" controls:FileList.SortBy="Details">
             <GridViewColumn.CellTemplate>
               <DataTemplate>
                 <TextBlock Text="{Binding Details}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Event.OldPath}" Foreground="{DynamicResource SubTextColor}" />

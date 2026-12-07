@@ -20,22 +20,5 @@ namespace Winhance.WPF.Features.FileManager.Views
             };
         }
 
-        private void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-        {
-            if (e.OriginalSource is DependencyObject d && ItemsControl.ContainerFromElement(List, d) is ListViewItem
-                && DataContext is ActivityViewModel vm && vm.OpenCommand.CanExecute(null))
-            {
-                vm.OpenCommand.Execute(null);
-            }
-        }
-
-        private void List_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Enter && DataContext is ActivityViewModel vm && vm.OpenCommand.CanExecute(null))
-            {
-                vm.OpenCommand.Execute(null);
-                e.Handled = true;
-            }
-        }
     }
 }

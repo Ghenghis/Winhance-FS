@@ -4,6 +4,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:views="clr-namespace:Winhance.WPF.Features.FileManager.Views"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:FastSearchViewModel}" mc:Ignorable="d"
   Loaded="OnLoaded">
@@ -173,17 +174,14 @@
           <Button Content="Open Location" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenLocationCommand}" ToolTip="Show the selected item in Explorer" Style="{DynamicResource SecondaryButtonStyle}" />
           <Button Content="Copy Path" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding CopyPathCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
           <TextBlock Text="Sort:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
-          <ComboBox ItemsSource="{x:Static viewModels:FastSearchViewModel.SortChoices}" SelectedItem="{Binding SelectedSort}" DisplayMemberPath="Label" Width="140" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Sort results" ToolTip="Largest or newest first also works with an empty search box: the biggest or latest files of every indexed drive" />
+          <ComboBox ItemsSource="{x:Static viewModels:FastSearchViewModel.SortChoices}" SelectedItem="{Binding SelectedSort}" SelectionChanged="OnSortChanged" DisplayMemberPath="Label" Width="140" Height="28" Margin="0,0,12,0" AutomationProperties.Name="Sort results" ToolTip="Largest or newest first also works with an empty search box: the biggest or latest files of every indexed drive" />
           <TextBlock Text="{Binding EngineText}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
         </WrapPanel>
 
-        <ListView x:Name="ResultsList" Grid.Row="1" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Search results" MouseDoubleClick="OnResultDoubleClick">
-          <ListView.InputBindings>
-            <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" />
-          </ListView.InputBindings>
+        <ListView x:Name="ResultsList" Grid.Row="1" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="Search results" controls:FileList.IsEnabled="True">
           <ListView.View>
             <GridView>
-              <GridViewColumn Header="Name" Width="330">
+              <GridViewColumn Header="Name" Width="330" controls:FileList.SortBy="Name">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal" Opacity="{Binding Opacity}">
@@ -206,15 +204,15 @@
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Folder" Width="560">
+              <GridViewColumn Header="Folder" Width="560" controls:FileList.SortBy="Folder">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
                     <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" Opacity="{Binding Opacity}" />
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
-              <GridViewColumn Header="Size" Width="95" DisplayMemberBinding="{Binding SizeText}" />
-              <GridViewColumn Header="Modified" Width="150" DisplayMemberBinding="{Binding ModifiedText}" />
+              <GridViewColumn Header="Size" Width="95" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="Entry.Size" />
+              <GridViewColumn Header="Modified" Width="150" DisplayMemberBinding="{Binding ModifiedText}" controls:FileList.SortBy="Entry.Modified" />
             </GridView>
           </ListView.View>
         </ListView>

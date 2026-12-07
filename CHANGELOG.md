@@ -41,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Every file list works the same way**: Search, Inside files, What changed, Duplicates, Deleted files and the
+  Recycle Bin list all let you select several rows (Ctrl, Shift, Ctrl+A), copy their paths with Ctrl+C, open with
+  Enter or a double-click, and right-click for the same menu: Open, Show in Folder, Open Folder in File Browser,
+  Copy Path, Copy Name (counting the selection, such as "Copy 3 Paths"). Clicking a column header sorts by it
+  (sizes and dates largest or newest first, names in Explorer's order); a second click reverses, a third goes
+  back. Grouped lists keep their groups in order. Deleted files open their recovered copy once there is one.
 - **Notices for finished work**: when a search index build, a clean-up or a recovery of deleted files finishes
   while Winhance is in the background (or after a long wait), a notice appears under the page, never as a pop-up,
   and the taskbar button flashes. Routine updates never notify. "Don't show these" on a notice, or Winhance

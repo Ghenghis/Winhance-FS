@@ -186,6 +186,13 @@ public static class M {
   }
   'checks' { foreach ($c in (All $root $CT::CheckBox)) { $tp = Pat $c ([System.Windows.Automation.TogglePattern]::Pattern); "$($c.Current.Name) = $(if($tp){$tp.Current.ToggleState})" } }
   'texts' { foreach ($t in (All $root $CT::Text)) { $n = $t.Current.Name; if ($n -match $Value) { $n } } }
+  'header' {
+    # Click the list column header whose name starts with $Value (on screen only); headers sort their list
+    $h = All $root $CT::HeaderItem | Where-Object { $_.Current.Name -like "$Value*" -and -not $_.Current.IsOffscreen } | Select-Object -First 1
+    if (-not $h) { "NOT FOUND header '$Value'"; exit 1 }
+    (Pat $h ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); "clicked header '$($h.Current.Name)'"
+  }
+  'headers' { foreach ($h in (All $root $CT::HeaderItem)) { if (-not $h.Current.IsOffscreen -and $h.Current.Name) { $h.Current.Name } } }
   'names' {
     # Names of all elements (any control type) whose accessible name starts with $Value, e.g. 'Tab '
     foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) { $n = $e.Current.Name; if ($n -and $n.StartsWith($Value)) { $n } }

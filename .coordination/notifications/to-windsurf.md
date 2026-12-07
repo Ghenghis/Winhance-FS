@@ -254,6 +254,13 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-06: one behaviour for every file list, plan C13 (Claude Code, user-authorized edits in WPF)
+- New `Controls/FileList.cs` (attached `FileList.IsEnabled` on a ListView/ListBox, `FileList.SortBy` on a
+  GridViewColumn) and `ViewModels/ListedFile.cs` (`IListedFile` rows, `IFileListHost` pages).
+- Applied in FastSearchView, ContentSearchView, ActivityView, DuplicateFinderView and ForensicsView (Deleted files,
+  Recycle Bin). Their own context menus, Enter bindings and double-click handlers were removed in favour of it.
+- Deleted files and Recycle Bin columns now show Size before the date, as the other lists do.
+
 ### 2026-12-06: notices for finished work, plan C12 (Claude Code, user-authorized edits in WPF)
 - Core `INoticeService`, `Notice`, `NoticeKind`; Infrastructure `NoticeService` (registered in
   `InfrastructureServicesExtensions`). WPF `NoticeBarViewModel` + `Controls/NoticeBar` (row 4 under the page in

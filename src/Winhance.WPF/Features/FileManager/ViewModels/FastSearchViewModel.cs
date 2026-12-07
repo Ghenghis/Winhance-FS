@@ -17,8 +17,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels;
 /// <summary>
 /// Search tab: instant file-name search over whole drives (read from the NTFS file table) and folders.
 /// </summary>
-public partial class FastSearchViewModel : ObservableObject
+public partial class FastSearchViewModel : ObservableObject, IFileListHost
 {
+    /// <summary>Opens a folder in the File Browser tab (set by the File Manager).</summary>
+    public Action<string>? OpenInBrowser { get; set; }
+
+    void IFileListHost.SayStatus(string text) => StatusMessage = text;
+
     private const int ResultLimit = 500;
     private readonly INexusIndexerService? _engine;
     private readonly object _resultsLock = new();
@@ -617,9 +622,13 @@ public partial class DriveChoice : ObservableObject
 }
 
 /// <summary>One search result row.</summary>
-public sealed class FastSearchRow
+public sealed class FastSearchRow : IListedFile
 {
     public FastSearchRow(NexusFileEntry entry) => Entry = entry;
+
+    public string ListedPath => Entry.Path;
+
+    public string? OpenablePath => Entry.Missing ? null : Entry.Path;
 
     public NexusFileEntry Entry { get; }
 
