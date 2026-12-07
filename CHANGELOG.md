@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Clean-up, the space map and quick search all use one helper.
 
 ### Added
+- **No more pauses when switching File Manager tabs**: each tab's page is built once and kept, so switching back
+  is instant and keeps what you typed and where you scrolled. Before, every switch froze the window for
+  0.1 to 0.25 s. What changed adds only the new changes on top instead of rebuilding its list every few seconds,
+  and search results fill in one step. Long lists build only the rows on screen.
 - **Fits smaller windows and high display scaling**: at 1280x720 (or 150 % scaling on a 1920x1080 screen) nothing
   is cut off on any File Manager tab, Advanced Tools or Settings. Changes:
   - The File Manager tabs are always wide enough for their names. On narrow windows the icons go first, then the

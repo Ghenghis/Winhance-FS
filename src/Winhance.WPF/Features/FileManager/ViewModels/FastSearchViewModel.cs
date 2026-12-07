@@ -168,7 +168,7 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         }
     }
 
-    public ObservableCollection<FastSearchRow> Results { get; } = new();
+    public BulkObservableCollection<FastSearchRow> Results { get; } = new();
 
     /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>
     public Action<Winhance.Core.Features.Common.Interfaces.Notice>? Notify { get; set; }
@@ -278,11 +278,7 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             ct.ThrowIfCancellationRequested();
             lock (_resultsLock)
             {
-                Results.Clear();
-                foreach (var entry in result.Results)
-                {
-                    Results.Add(new FastSearchRow(entry));
-                }
+                Results.ReplaceAll(result.Results.Select(entry => new FastSearchRow(entry)));
             }
 
             ResultSummary = result.Total == 0

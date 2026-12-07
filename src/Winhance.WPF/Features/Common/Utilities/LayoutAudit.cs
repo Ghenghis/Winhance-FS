@@ -63,6 +63,12 @@ namespace Winhance.WPF.Features.Common.Utilities
                 found.Add($"{fe.GetType().Name} | cut {cut} | '{Describe(fe)}' | in '{Place(fe)}'");
             }
 
+            // Plan C14: a long list builds only the rows on screen (virtualized); otherwise it slows the window.
+            if (d is ItemsControl list and not ComboBox && list.Items.Count > 200 && !IsVirtualized(list))
+            {
+                found.Add($"Unvirtualized | {list.Items.Count} rows | '{Describe(list)}' | in '{Place(list)}'");
+            }
+
             // Content scrolled out of view is not cut off.
             if (d is ScrollContentPresenter)
             {
@@ -73,6 +79,38 @@ namespace Winhance.WPF.Features.Common.Utilities
             {
                 Walk(VisualTreeHelper.GetChild(d, i), window, found);
             }
+        }
+
+        // Virtualized: its rows are on a virtualizing panel that is on, inside a scroll view that scrolls by item.
+        private static bool IsVirtualized(ItemsControl list)
+        {
+            if (!VirtualizingPanel.GetIsVirtualizing(list))
+            {
+                return false;
+            }
+
+            var host = FindHost(list);
+            return host is VirtualizingPanel && ScrollViewer.GetCanContentScroll(list)
+                && (list.Items.GroupDescriptions is not { Count: > 0 } || VirtualizingPanel.GetIsVirtualizingWhenGrouping(list));
+        }
+
+        private static Panel? FindHost(DependencyObject d)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var child = VisualTreeHelper.GetChild(d, i);
+                if (child is Panel { IsItemsHost: true } panel)
+                {
+                    return panel;
+                }
+
+                if (FindHost(child) is { } found)
+                {
+                    return found;
+                }
+            }
+
+            return null;
         }
 
         private static bool IsChecked(FrameworkElement fe) =>

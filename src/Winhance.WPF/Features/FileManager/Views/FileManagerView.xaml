@@ -1,6 +1,7 @@
 <UserControl x:Class="Winhance.WPF.Features.FileManager.Views.FileManagerView"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:fmControls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
@@ -255,8 +256,9 @@
 
         <!-- Content Area -->
         <Border Margin="10,65,10,10" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="10">
-          <ContentControl Content="{Binding CurrentView}" behaviors:MotionBehaviors.SlideInOnChange="True">
-            <ContentControl.Resources>
+          <!-- Plan C14: each tab's page is built once and kept; switching tabs only shows another one. -->
+          <fmControls:CachedViewHost Current="{Binding CurrentView}">
+            <fmControls:CachedViewHost.Resources>
               <DataTemplate DataType="{x:Type viewModels:DualPaneBrowserViewModel}">
                 <views:DualPaneBrowserView />
               </DataTemplate>
@@ -284,8 +286,8 @@
               <DataTemplate DataType="{x:Type viewModels:ActivityViewModel}">
                 <views:ActivityView />
               </DataTemplate>
-            </ContentControl.Resources>
-          </ContentControl>
+            </fmControls:CachedViewHost.Resources>
+          </fmControls:CachedViewHost>
         </Border>
 
         <!-- Loading Overlay -->

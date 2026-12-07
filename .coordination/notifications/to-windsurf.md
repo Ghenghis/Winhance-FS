@@ -254,6 +254,16 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-07: UI freezes, plan C14 (Claude Code, user-authorized edits in WPF)
+- FileManagerView: the tab content host is now `Controls/CachedViewHost` (pages built once, kept, and switched by
+  visibility; only the shown page is exposed to UI Automation). The DataTemplates moved to its Resources.
+  FastSearchView focuses its box each time it is shown.
+- `ViewModels/BulkObservableCollection` (`ReplaceAll`): `ActivityViewModel.Items`, `FastSearchViewModel.Results`
+  and `ContentSearchViewModel.Results`. Activity inserts only new rows on top (`NewOnTop`).
+- New `Common/Utilities/UiWatchdog.cs` (checks only, `WINHANCE_UI_WATCHDOG`). Every `e2e.py` sweep prints the UI
+  freezes it saw, with the step that was running.
+- The path-bar lists are named "Left/Right pane folders in the path" (the path boxes keep "Left/Right pane path").
+
 ### 2026-12-07: smaller windows and display scaling, plan C4 (Claude Code, user-authorized edits in WPF)
 - FileManagerView: the tab strip is in a ScrollViewer (`TabScroller`, `TabGrid`) with arrows (`TabsLeft`,
   `TabsRight`). `FitTabs` gives each tab its own width and drops the icons, then tightens the padding when the

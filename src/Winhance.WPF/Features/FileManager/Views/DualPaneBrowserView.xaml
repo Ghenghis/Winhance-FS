@@ -239,7 +239,7 @@
                     </Style.Triggers>
                   </Style>
                 </Border.Style>
-                <ItemsControl ItemsSource="{Binding LeftCrumbs}" AutomationProperties.Name="Left pane path" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
+                <ItemsControl ItemsSource="{Binding LeftCrumbs}" AutomationProperties.Name="Left pane folders in the path" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                       <StackPanel Orientation="Horizontal" />
@@ -452,7 +452,7 @@
                     </Style.Triggers>
                   </Style>
                 </Border.Style>
-                <ItemsControl ItemsSource="{Binding RightCrumbs}" AutomationProperties.Name="Right pane path" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
+                <ItemsControl ItemsSource="{Binding RightCrumbs}" AutomationProperties.Name="Right pane folders in the path" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
                   <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                       <StackPanel Orientation="Horizontal" />

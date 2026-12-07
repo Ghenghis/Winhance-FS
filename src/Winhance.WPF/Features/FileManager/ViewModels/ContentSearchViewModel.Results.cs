@@ -64,14 +64,16 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 ordered = list.Select((h, i) => (h, i)).OrderBy(x => rank[x.h.Folder]).ThenBy(x => x.i).Select(x => x.h);
             }
 
-            Results.Clear();
+            var rows = new List<ContentRow>();
             string? folder = null;
             foreach (var hit in ordered)
             {
                 var first = GroupByFolder && !string.Equals(folder, hit.Folder, StringComparison.OrdinalIgnoreCase);
                 folder = hit.Folder;
-                Results.Add(new ContentRow(hit, _words) { FolderHeader = first ? hit.Folder : null });
+                rows.Add(new ContentRow(hit, _words) { FolderHeader = first ? hit.Folder : null });
             }
+
+            Results.ReplaceAll(rows); // one update for the list, not one per file (plan C14)
 
             Selected = (keep == null ? null : Results.FirstOrDefault(r => r.Hit == keep)) ?? Results.FirstOrDefault();
         }

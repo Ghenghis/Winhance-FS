@@ -164,6 +164,9 @@ namespace Winhance.WPF
             // UI checks only (plan C4): Ctrl+Alt+Shift+L lists cut-off controls when WINHANCE_LAYOUT_AUDIT is set.
             Features.Common.Utilities.LayoutAudit.Register();
 
+            // UI checks only (plan C14): notes every UI freeze of 100 ms or more when WINHANCE_UI_WATCHDOG is set.
+            Features.Common.Utilities.UiWatchdog.Start(Dispatcher);
+
             try
             {
                 // Defensive check - ensure host was created successfully

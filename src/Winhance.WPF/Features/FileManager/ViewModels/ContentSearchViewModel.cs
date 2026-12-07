@@ -43,7 +43,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             _service = service;
         }
 
-        public ObservableCollection<ContentRow> Results { get; } = new();
+        public BulkObservableCollection<ContentRow> Results { get; } = new();
 
         /// <summary>Folders whose files are indexed (saved with the index when it is built).</summary>
         /// <summary>Posts a notice when work finishes (plan C12; set by the File Manager).</summary>

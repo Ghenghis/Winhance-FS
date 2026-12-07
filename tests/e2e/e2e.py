@@ -59,7 +59,49 @@ def shot(name):
     ps('shot.ps1', '-Out', os.path.join(SHOTS, f'{len(os.listdir(SHOTS)):02d}-{name}.png'))
 
 
+# Plan C14: the app notes every UI freeze of 100 ms or more here; the timeline says which step was running then.
+WATCHDOG = os.path.join(SHOTS, 'watchdog.txt')
+TIMELINE = os.path.join(SHOTS, 'timeline.txt')
+os.environ.setdefault('WINHANCE_UI_WATCHDOG', WATCHDOG)
+for _f in (WATCHDOG, TIMELINE):
+    if os.path.exists(_f):
+        os.remove(_f)
+
+
+def mark(text):
+    with open(TIMELINE, 'a', encoding='utf-8') as fh:
+        fh.write(f"{time.strftime('%H:%M:%S')}.{int(time.time() * 1000) % 1000:03d} {text}\n")
+
+
+def freeze_report():
+    """Plan C14: every UI freeze of 100 ms or more in this sweep, with the step that was running (from the timeline)."""
+    if not os.path.exists(WATCHDOG):
+        print('\n== UI freezes: no watchdog file (app built without it?)')
+        return []
+    steps = []
+    if os.path.exists(TIMELINE):
+        for line in open(TIMELINE, encoding='utf-8'):
+            t, _, what = line.rstrip('\n').partition(' ')
+            steps.append((t, what))
+    freezes = []
+    for line in open(WATCHDOG, encoding='utf-8'):
+        m = re.match(r'(\d\d:\d\d:\d\d\.\d+) froze (\d+) ms on (.*)', line.strip())
+        if not m:
+            continue
+        t, ms, where = m.group(1), int(m.group(2)), m.group(3)
+        before = [w for st, w in steps if st <= t]
+        freezes.append((t, ms, where, before[-1] if before else ''))
+    with open(os.path.join(SHOTS, 'freezes.txt'), 'w', encoding='utf-8') as fh:
+        for f in freezes:
+            fh.write('\t'.join(map(str, f)) + '\n')
+    print(f'\n== UI freezes of 100 ms or more: {len(freezes)}' + (f' (longest {max(f[1] for f in freezes)} ms)' if freezes else ''))
+    for t, ms, where, step in sorted(freezes, key=lambda f: -f[1])[:15]:
+        print(f'  {ms:5d} ms at {t} on {where}  after: {step[:90]}')
+    return freezes
+
+
 def check(name, ok, detail=''):
+    mark(f"check {'PASS' if ok else 'FAIL'}: {name}")
     results.append((name, bool(ok), detail))
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f'  [{detail}]' if detail and not ok else ''), flush=True)
 
@@ -103,6 +145,7 @@ def build_fixture():
 
 # ---------------------------------------------------------------- app lifecycle
 def restart_app():
+    mark('app (re)start')
     subprocess.run(['powershell', '-NoProfile', '-Command',
                     "$p=Get-Process Winhance -ErrorAction SilentlyContinue; if($p){[void]$p.CloseMainWindow(); [void]$p.WaitForExit(15000)}"],
                    capture_output=True)
@@ -374,11 +417,13 @@ if __name__ == '__main__':
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         sections = [s for s in sections if s.__name__ in only]
     for section in sections:
+        mark(f'section {section.__name__}')
         try:
             section()
         except Exception as ex:  # keep sweeping; record the crash as a failure
             check(f'{section.__name__} section ran to completion', False, repr(ex))
     log_check(base)
+    freeze_report()
     passed = sum(1 for _, ok, _ in results if ok)
     print(f'\n== {SWEEP}: {passed}/{len(results)} passed in {time.time() - t0:.0f}s; screenshots in {SHOTS}')
     with open(os.path.join(SHOTS, 'results.txt'), 'w', encoding='utf-8') as fh:

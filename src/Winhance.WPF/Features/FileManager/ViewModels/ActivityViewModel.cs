@@ -48,7 +48,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
-        public ObservableCollection<ActivityRow> Items { get; } = new();
+        public BulkObservableCollection<ActivityRow> Items { get; } = new();
 
         public IReadOnlyList<string> PeriodChoices => Periods;
 
@@ -275,10 +275,26 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     if (force || today != _shownDate || report.Total != _shownTotal || _shownEvents == null || !report.Events.SequenceEqual(_shownEvents))
                     {
                         var keep = Selected?.Event;
-                        Items.Clear();
-                        foreach (var e in report.Events)
+                        var now = Now();
+
+                        // Plan C14: usually only a few new changes arrived on top. Add just those (and drop what fell off
+                        // the end); otherwise refill the list in one step. Never 2,000 single adds on the UI thread.
+                        var added = !force && today == _shownDate ? NewOnTop(_shownEvents, report.Events) : -1;
+                        if (added >= 0)
                         {
-                            Items.Add(new ActivityRow(e, Now()));
+                            for (var i = added - 1; i >= 0; i--)
+                            {
+                                Items.Insert(0, new ActivityRow(report.Events[i], now));
+                            }
+
+                            while (Items.Count > report.Events.Count)
+                            {
+                                Items.RemoveAt(Items.Count - 1);
+                            }
+                        }
+                        else
+                        {
+                            Items.ReplaceAll(report.Events.Select(e => new ActivityRow(e, now)));
                         }
 
                         Selected = keep == null ? null : Items.FirstOrDefault(r => r.Event == keep);
@@ -339,6 +355,39 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             return $"{where}. Double-click to open; right-click for more." + (MyFilesOnly ? " System and program files are hidden." : string.Empty);
+        }
+
+        /// <summary>
+        /// How many events at the top of <paramref name="next"/> are new, when the rest of it is the start of what is
+        /// shown (the usual live update); -1 when the list changed in another way. Few enough to insert one by one.
+        /// </summary>
+        internal static int NewOnTop(IReadOnlyList<NexusActivity>? shown, IReadOnlyList<NexusActivity> next)
+        {
+            if (shown is not { Count: > 0 } || next.Count == 0)
+            {
+                return -1;
+            }
+
+            var k = 0;
+            while (k < next.Count && k <= 50 && !Equals(next[k], shown[0]))
+            {
+                k++;
+            }
+
+            if (k > 50 || k == next.Count)
+            {
+                return -1;
+            }
+
+            for (var i = k; i < next.Count; i++)
+            {
+                if (i - k >= shown.Count || !Equals(next[i], shown[i - k]))
+                {
+                    return -1;
+                }
+            }
+
+            return k;
         }
 
         private bool HasSelection() => Selected != null;

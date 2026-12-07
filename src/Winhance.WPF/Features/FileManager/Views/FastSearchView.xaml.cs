@@ -13,6 +13,15 @@ namespace Winhance.WPF.Features.FileManager.Views
         public FastSearchView()
         {
             InitializeComponent();
+
+            // The page is kept between tab switches (plan C14): the search box gets the keyboard each time it is shown.
+            IsVisibleChanged += (_, e) =>
+            {
+                if (e.NewValue is true && IsLoaded)
+                {
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => QueryBox.Focus());
+                }
+            };
         }
 
         private async void OnLoaded(object sender, RoutedEventArgs e)
