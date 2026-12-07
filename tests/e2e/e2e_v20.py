@@ -320,6 +320,7 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             fh.write(b'\0' * 2048)
 
         old_content = os.environ.get('WINHANCE_CONTENT_INDEX')
+        old_index = os.environ.get('WINHANCE_FS_INDEX')
         os.environ['WINHANCE_FS_INDEX'] = idx
         os.environ['WINHANCE_CONTENT_INDEX'] = cidx
         try:
@@ -349,9 +350,12 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             ui('setnamed', Name='Words to find inside files', Value='')
             ui('radio', Name='Search file names'); time.sleep(0.5)
         finally:
-            del os.environ['WINHANCE_FS_INDEX']
-            if old_content is None:
-                os.environ.pop('WINHANCE_CONTENT_INDEX', None)
+            # Put back what the run set (the sweep's own index files): a later section must never reach the user's.
+            for key, value in (('WINHANCE_FS_INDEX', old_index), ('WINHANCE_CONTENT_INDEX', old_content)):
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
             else:
                 os.environ['WINHANCE_CONTENT_INDEX'] = old_content
             e2e.restart_app()
@@ -377,6 +381,7 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             fh.write(head + struct.pack('<I', 4) + b'\xff\xff\xff\xff\x08')
 
         old_content = os.environ.get('WINHANCE_CONTENT_INDEX')
+        old_index = os.environ.get('WINHANCE_FS_INDEX')
         os.environ['WINHANCE_FS_INDEX'] = idx
         os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(idx_dir, 'no-content-index.bin')
         try:
@@ -407,9 +412,12 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             gone = wait(lambda: ui('texts', Value='Rebuilding the search index|Background work paused').strip() == '', timeout=15, step=1)
             check('the strip goes away when nothing runs', gone)
         finally:
-            del os.environ['WINHANCE_FS_INDEX']
-            if old_content is None:
-                os.environ.pop('WINHANCE_CONTENT_INDEX', None)
+            # Put back what the run set (the sweep's own index files): a later section must never reach the user's.
+            for key, value in (('WINHANCE_FS_INDEX', old_index), ('WINHANCE_CONTENT_INDEX', old_content)):
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
             else:
                 os.environ['WINHANCE_CONTENT_INDEX'] = old_content
             e2e.restart_app()
