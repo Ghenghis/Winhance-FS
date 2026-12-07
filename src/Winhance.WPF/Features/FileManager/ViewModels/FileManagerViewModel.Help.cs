@@ -116,6 +116,31 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             IsHelpOpen = !IsHelpOpen;
         }
 
+        /// <summary>Gets the illustrated guide's page for the tab shown now.</summary>
+        public string GuidePage =>
+            IsSearchTabSelected ? "guide/search.html"
+            : IsActivityTabSelected ? "guide/activity.html"
+            : IsBatchRenameTabSelected || IsOrganizerTabSelected ? "guide/rename-organize.html"
+            : IsSpaceRecoveryTabSelected ? "guide/space-recovery.html"
+            : IsEnvironmentTabSelected ? "guide/environment.html"
+            : IsDuplicatesTabSelected ? "guide/duplicates.html"
+            : IsForensicsTabSelected ? "guide/forensics.html"
+            : "guide/file-browser.html";
+
+        /// <summary>Opens the illustrated guide (offline, beside the app) at the page for the tab shown now.</summary>
+        [RelayCommand]
+        private void OpenGuide()
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Winhance.WPF.Features.Common.Utilities.UserGuide.Target(GuidePage)) { UseShellExecute = true });
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                StatusMessage = $"Could not open the guide: {ex.Message}";
+            }
+        }
+
         [RelayCommand]
         private void CloseHelp()
         {

@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Settings · Winhance-FS 2.0</title>
+<meta name="description" content="Winhance Settings: language, Winhance theme (Same as Windows, Winhance Dark, Winhance Light), notices, and Backup &amp; Restore of your configuration, plus the title bar buttons and the More menu.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Windows tools from Winhance</p><ul><li><a href="software-apps.html"><span class="dot" style="background:#0ea5e9"></span>Software &amp; Apps</a></li><li><a href="optimize.html"><span class="dot" style="background:#22c55e"></span>Optimize</a></li><li><a href="customize.html"><span class="dot" style="background:#a855f7"></span>Customize</a></li><li><a href="settings.html" aria-current="page"><span class="dot" style="background:#64748b"></span>Settings</a></li><li><a href="advanced-tools.html"><span class="dot" style="background:#f97316"></span>WIM Util and answer files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">Windows tools from Winhance</p>
+  <h1><span class="grad-text">Settings</span></h1>
+  <p class="lede">Winhance's own settings: its language and look, which notices it shows, and saving or loading your whole Winhance configuration.</p>
+  <div class="meta"><span class="badge info">Changes Winhance, not Windows</span><span class="badge info">No restart</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#language">Language</a></li>
+  <li><a href="#theme">Winhance Theme</a></li>
+  <li><a href="#notices">Notices</a></li>
+  <li><a href="#backup">Backup &amp; Restore</a></li>
+  <li><a href="#titlebar">Title bar buttons</a></li>
+  <li><a href="#more">The More menu</a></li>
+  <li><a href="#updates">Updates</a></li>
+  <li><a href="#stored">Where settings are kept</a></li>
+</ul>
+
+<p>Click <strong>Settings</strong> in the left menu. The page is titled <strong>Winhance Settings</strong> and has three groups: <strong>General</strong>, <strong>Notices</strong> and <strong>Configuration</strong>. Every change applies at once; there is no Save button.</p>
+<figure class="shot"><a class="zoom" href="../images/stock-settings.png"><picture><source srcset="../images/stock-settings-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/stock-settings.png" alt="Winhance Settings: under General, Language set to English and Winhance Theme set to Winhance Light; under Notices, four ticked check boxes for Search index built, Inside-files index built, Clean-up finished and Deleted files recovered; under Configuration, Backup and Restore with Import and Export buttons." loading="lazy"></picture></a><figcaption><strong>Winhance Settings.</strong> Language, theme, notices and Backup &amp; Restore.</figcaption></figure>
+
+<h2 id="general">General</h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Setting</th><th scope="col">Choices</th><th scope="col">What it changes</th></tr></thead>
+<tbody>
+<tr><td id="language"><strong>Language</strong><br><small>Select the application display language</small></td><td>English, Español, Français, Deutsch, Português (Brazil), Português, Italiano, Русский, 简体中文, 繁體中文, Čeština, हिन्दी, 日本語, Lietuviškai, Latviešu, Nederlands, Nederlands (België), Polski, Svenska, Tiếng Việt, Українська</td><td>The language of Winhance's text, at once. The text new in Winhance-FS 2.0 (File Manager and Memory Cleaner) is shown in English in the other languages until it is translated.</td></tr>
+<tr><td id="theme"><strong>Winhance Theme</strong></td><td><strong>Same as Windows</strong> (the default), <strong>Winhance Dark</strong>, <strong>Winhance Light</strong></td><td>Winhance's own colours. Same as Windows follows the Windows app mode live, also when you change it while Winhance is open. Dark and Light stay as chosen.</td></tr>
+</tbody></table></div>
+<p>The theme only changes Winhance. To switch Windows itself between light and dark, use <a href="customize.html#theme">Customize → Windows Theme → Choose your mode</a>. On Windows 11 (22H2 and later) with transparency effects on, the window lets the desktop colour show through slightly (Mica), and the light theme uses your Windows accent colour.</p>
+
+<h2 id="notices">Notices</h2>
+<p>A notice is a line under the page saying that long work has finished. It is never a pop-up, and it appears only when you may have looked away: Winhance was in the background, or the work took a while. Each kind has its own check box; all are ticked until you clear them.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Check box</th><th scope="col">Shows a notice when</th></tr></thead>
+<tbody>
+<tr><td><strong>Search index built</strong></td><td>A build of the file-name index you started finishes (<a href="search.html">Search by name</a>).</td></tr>
+<tr><td><strong>Inside-files index built</strong></td><td>A build of the search-inside-files index you started finishes (<a href="inside-files.html">Search inside files</a>).</td></tr>
+<tr><td><strong>Clean-up finished</strong></td><td>Clean Selected or cleanup suggestions finish (<a href="space-recovery.html">Space Recovery</a>).</td></tr>
+<tr><td><strong>Deleted files recovered</strong></td><td>Forensics finishes recovering deleted files (<a href="forensics.html">Forensics</a>).</td></tr>
+</tbody></table></div>
+
+<h2 id="backup">Configuration: Backup &amp; Restore</h2>
+<p><strong>Import or export your Winhance configuration.</strong> A configuration is a <code>.winhance</code> file (JSON) with your Winhance choices, to keep or to use on another PC.</p>
+<h3>Export</h3>
+<p>Saves <code>Winhance_Config_<em>yyyyMMdd</em>.winhance</code> where you choose. It holds the current state of every <a href="optimize.html">Optimize</a> and <a href="customize.html">Customize</a> setting (for your Windows version only while the Windows version filter is on) and the items ticked on <a href="software-apps.html">Software &amp; Apps</a>. The <strong>Save Configuration</strong> button in the title bar does the same.</p>
+<h3>Import</h3>
+<ol class="steps">
+  <li><strong>Choose the source</strong><strong>Import my own config</strong> (a <code>.winhance</code> file) or <strong>Import recommended config</strong>, the configuration built into Winhance. The Optimize and Customize pages list, per setting, where the recommended config differs from the Suggested value.</li>
+  <li><strong>Choose what to apply</strong>Tick the sections: Software &amp; Apps (Windows Apps, External Software), Optimization Settings, Customization Settings. For apps choose <strong>Process app removals now</strong> or <strong>Only select, I'll process manually</strong> (and the same for installations). For Customize you can also tick <strong>Apply default wallpaper for selected theme</strong>, <strong>Apply clean Taskbar</strong> and <strong>Apply clean Start Menu</strong>.</li>
+  <li><strong>Winhance applies it</strong>It removes apps, applies the settings, then refreshes the Windows interface, and reports "Configuration Applied".</li>
+</ol>
+<div class="callout warn"><p class="title">An import changes Windows</p><p>Importing applies every setting in the chosen sections at once, as if you changed each yourself, and app removals and the clean-ups cannot be undone from Winhance. Export your current configuration first if you may want to go back; see <a href="optimize.html#undo">Undoing changes</a>. Files from older Winhance versions are refused with "Unsupported Configuration Version".</p></div>
+
+<h2 id="titlebar">Title bar buttons</h2>
+<p>The buttons at the top right of the window, on every page:</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Button</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><strong>Save Configuration</strong></td><td>The same as Export above.</td></tr>
+<tr><td><strong>Import Config</strong></td><td>The same as Import above.</td></tr>
+<tr><td><strong>User guide for this page</strong> (open book)</td><td>Opens this guide in your browser at the page for the screen you are on (Software &amp; Apps, Optimize, Customize, WIM Util, Memory Cleaner, Settings; the guide's home for the File Manager). The guide is installed with Winhance and works offline. In the File Manager, <strong>Help</strong> → <strong>Open the illustrated guide</strong> opens the page for the tab you are on.</td></tr>
+<tr><td><strong>Windows Version Filter</strong></td><td>On (the default): only settings for your Windows version are shown and exported. Off: all Windows 10 and 11 settings are shown, those for the other version marked, and exports include both, which is useful for answer files and configurations for other PCs. It asks before switching, with "Don't show this message again".</td></tr>
+<tr><td><strong>Donate</strong></td><td>Opens the Ko-fi page of memstechtips, the developer of stock Winhance, in your browser.</td></tr>
+<tr><td><strong>Report a Bug</strong></td><td>Opens this project's issue page on GitHub in your browser.</td></tr>
+</tbody></table></div>
+
+<h2 id="more">The More menu</h2>
+<p><strong>More</strong>, at the bottom of the left menu:</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Entry</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><strong>Report a Bug</strong></td><td>Opens <a href="https://github.com/Ghenghis/Winhance-FS/issues">the issue page</a> in your browser.</td></tr>
+<tr><td><strong>Check for Updates</strong></td><td>Asks GitHub for a newer release now (see <a href="#updates">Updates</a>).</td></tr>
+<tr><td><strong>Winhance Logs</strong></td><td>Opens <code>C:\ProgramData\Winhance\Logs</code>, Winhance's log files. Attach them to a bug report.</td></tr>
+<tr><td><strong>Winhance Scripts</strong></td><td>Opens <code>C:\ProgramData\Winhance\Scripts</code>, the app removal scripts (<a href="software-apps.html#keep">Software &amp; Apps</a>).</td></tr>
+<tr><td><strong>Close Winhance</strong></td><td>Closes the app.</td></tr>
+</tbody></table></div>
+
+<h2 id="updates">Updates</h2>
+<p>At start-up, and when you choose <strong>Check for Updates</strong>, Winhance asks <code>api.github.com</code> for this project's releases. When a newer one exists, <strong>Update Available</strong> shows your version and the latest, with <strong>Remind Later</strong> and <strong>Install Now</strong>. Install Now downloads the release from GitHub, checks its SHA-256 and installs it. There is no setting to turn the start-up check off. Winhance sends no usage data; see <a href="privacy.html">Privacy</a>.</p>
+
+<h2 id="stored">Where settings are kept</h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead>
+<tbody>
+<tr><td>Language and other preferences</td><td><code>%LOCALAPPDATA%\Winhance\Config\UserPreferences.json</code></td></tr>
+<tr><td>Notice check boxes</td><td><code>%LOCALAPPDATA%\Winhance\notices.json</code></td></tr>
+<tr><td>Winhance Theme</td><td>Winhance's own user settings in your profile</td></tr>
+<tr><td>Logs</td><td><code>C:\ProgramData\Winhance\Logs</code></td></tr>
+<tr><td>First-start registry backups</td><td><code>C:\ProgramData\Winhance\Backups</code> (<a href="optimize.html#undo">Undoing changes</a>)</td></tr>
+</tbody></table></div>
+<p>All of these are per Windows user, except the folders under <code>C:\ProgramData</code>, which are shared by the PC.</p>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="customize.html"><span class="dir">Previous</span>Customize</a><a class="next" href="advanced-tools.html"><span class="dir">Next</span>WIM Util and answer files</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="software-apps.html">Software &amp; Apps</a></li><li><a href="optimize.html">Optimize</a></li><li><a href="customize.html">Customize</a></li><li><a href="settings.html">Settings</a></li><li><a href="advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

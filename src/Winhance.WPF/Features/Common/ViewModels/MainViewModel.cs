@@ -117,6 +117,9 @@ namespace Winhance.WPF.Features.Common.ViewModels
         public ICommand ImportUnifiedConfigCommand { get; }
         public ICommand OpenDonateCommand { get; }
         public ICommand OpenBugReportCommand { get; }
+
+        /// <summary>Opens the illustrated guide at the page shown now (offline, from the Guide folder beside the app).</summary>
+        public ICommand OpenGuideCommand { get; }
         public ICommand MoreCommand { get; }
         public ICommand AdvancedToolsCommand { get; }
         public ICommand ToggleWindowsVersionFilterCommand { get; }
@@ -166,6 +169,7 @@ namespace Winhance.WPF.Features.Common.ViewModels
             ImportUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ImportConfigurationAsync());
             OpenDonateCommand = new RelayCommand(OpenDonate);
             OpenBugReportCommand = new RelayCommand(OpenBugReport);
+            OpenGuideCommand = new RelayCommand(OpenGuide);
             MoreCommand = new RelayCommand(HandleMoreButtonClick);
             AdvancedToolsCommand = new RelayCommand(HandleAdvancedToolsButtonClick);
             ToggleWindowsVersionFilterCommand = new AsyncRelayCommand(ToggleWindowsVersionFilterAsync);
@@ -274,6 +278,18 @@ namespace Winhance.WPF.Features.Common.ViewModels
                     Message = $"Error opening donation page: {ex.Message}",
                     Level = LogLevel.Error,
                     Exception = ex,
+                });
+            }
+        }
+
+        private void OpenGuide()
+        {
+            if (Winhance.WPF.Features.Common.Utilities.UserGuide.Open(CurrentViewName) is { } error)
+            {
+                _eventBus.Publish(new LogEvent
+                {
+                    Message = $"Error opening the guide: {error}",
+                    Level = LogLevel.Error,
                 });
             }
         }

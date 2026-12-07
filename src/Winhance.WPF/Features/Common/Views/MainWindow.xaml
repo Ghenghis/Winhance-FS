@@ -123,6 +123,11 @@
                                                                 <iconPacks:PackIconMaterial Width="16" Height="16" Kind="{Binding IsWindowsVersionFilterEnabled, Converter={StaticResource BooleanToFilterIconConverter}}"/>
                                                         </Button>
 
+                                                        <!-- User guide: the illustrated guide at this page, offline -->
+                                                        <Button Width="28" Height="28" Margin="0,0,0,0" Command="{Binding OpenGuideCommand}" ToolTip="{loc:Localize Tooltip_OpenGuide}" AutomationProperties.Name="{loc:Localize Tooltip_OpenGuide}" Style="{StaticResource WindowControlButton}" WindowChrome.IsHitTestVisibleInChrome="True">
+                                                                <iconPacks:PackIconMaterial Kind="BookOpenPageVariant" Width="16" Height="16" Foreground="{DynamicResource PrimaryTextColor}"/>
+                                                        </Button>
+
                                                         <!-- Donation Button -->
                                                         <Button Width="28" Height="28" Margin="0,0,0,0" Command="{Binding OpenDonateCommand}" ToolTip="{loc:Localize Tooltip_Donate}" Style="{StaticResource WindowControlButton}" WindowChrome.IsHitTestVisibleInChrome="True">
                                                                 <iconPacks:PackIconMaterial Kind="Heart" Width="16" Height="16" Foreground="Red"/>

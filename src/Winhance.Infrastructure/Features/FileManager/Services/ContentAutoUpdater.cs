@@ -272,12 +272,23 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
         _watchers.Clear();
     }
 
+    /// <summary>
+    /// Safe to call more than once: the app registers this both as itself and as a hosted service, so the container
+    /// disposes it twice at exit (the second call threw "The CancellationTokenSource has been disposed").
+    /// </summary>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
         _stop.Cancel();
         StopWatching();
         _stop.Dispose();
     }
+
+    private int _disposed;
 
     private static bool OnBattery() =>
         GetSystemPowerStatus(out var s) && s.ACLineStatus == 0;

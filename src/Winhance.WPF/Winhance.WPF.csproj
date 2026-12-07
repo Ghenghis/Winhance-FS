@@ -71,6 +71,14 @@
     <PackageReference Include="Microsoft.Windows.Compatibility" />
     <PackageReference Include="System.Text.Json" />
   </ItemGroup>
+  <!-- The illustrated user guide (docs) ships beside the app in Guide and opens offline from the title bar and the
+       File Manager's help (UserGuide). -->
+  <ItemGroup>
+    <None Include="..\..\docs\index.html;..\..\docs\landing.html" Link="Guide\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\guide\**\*" Link="Guide\guide\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\assets\**\*" Exclude="..\..\docs\assets\**\*.py" Link="Guide\assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\images\**\*.png" Link="Guide\images\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
 
 

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>WIM Util and answer files · Winhance-FS 2.0</title>
+<meta name="description" content="Advanced Tools: WIM Util builds a custom Windows installation ISO (extract, convert WIM and ESD, add an answer file and drivers, create the ISO with oscdimg), and Create Autounattend XML writes an answer file from your Winhance choices.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Windows tools from Winhance</p><ul><li><a href="software-apps.html"><span class="dot" style="background:#0ea5e9"></span>Software &amp; Apps</a></li><li><a href="optimize.html"><span class="dot" style="background:#22c55e"></span>Optimize</a></li><li><a href="customize.html"><span class="dot" style="background:#a855f7"></span>Customize</a></li><li><a href="settings.html"><span class="dot" style="background:#64748b"></span>Settings</a></li><li><a href="advanced-tools.html" aria-current="page"><span class="dot" style="background:#f97316"></span>WIM Util and answer files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">Windows tools from Winhance</p>
+  <h1><span class="grad-text">WIM Util and answer files</span></h1>
+  <p class="lede">Build your own Windows installation ISO with an answer file and your PC's drivers, or write an <code>autounattend.xml</code> that applies your Winhance choices while Windows installs.</p>
+  <div class="meta"><span class="badge info">Administrator (Winhance has it)</span><span class="badge warn">Windows ADK for Create ISO</span><span class="badge warn">Some steps delete files</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#menu">The Advanced Tools menu</a></li>
+  <li><a href="#wimutil">WIM Util</a></li>
+  <li><a href="#step1">1. Select Windows ISO</a></li>
+  <li><a href="#convert">Convert WIM and ESD</a></li>
+  <li><a href="#step2">2. Add XML File</a></li>
+  <li><a href="#step3">3. Drivers</a></li>
+  <li><a href="#step4">4. Create New ISO</a></li>
+  <li><a href="#deleted">What is deleted, and when</a></li>
+  <li><a href="#xml">Create Autounattend XML</a></li>
+  <li><a href="#memory">Memory Cleaner</a></li>
+</ul>
+
+<h2 id="menu">The Advanced Tools menu</h2>
+<p>Click <strong>Advanced Tools</strong> in the left menu. A small menu opens with three entries: <strong>Memory Cleaner</strong>, <strong>WIMUtil</strong> and <strong>Create Autounattend XML</strong>.</p>
+<figure class="shot"><a class="zoom" href="../images/stock-advanced-tools.png"><picture><source srcset="../images/stock-advanced-tools-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/stock-advanced-tools.png" alt="The Advanced Tools menu open beside the left menu, over the Settings page, with the entries Memory Cleaner, WIMUtil and Create Autounattend XML." loading="lazy"></picture></a><figcaption><strong>Advanced Tools.</strong> One click opens the menu.</figcaption></figure>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Entry</th><th scope="col">What it is for</th></tr></thead>
+<tbody>
+<tr><td><a href="memory-cleaner.html"><strong>Memory Cleaner</strong></a></td><td>Free memory, end hung programs and find memory leaks. New in Winhance-FS; it has its own guide page.</td></tr>
+<tr><td><a href="#wimutil"><strong>WIMUtil</strong></a></td><td>Windows Installation Media Utility: turn a Windows ISO into your own installation ISO, in four steps.</td></tr>
+<tr><td><a href="#xml"><strong>Create Autounattend XML</strong></a></td><td>Save an <code>autounattend.xml</code> answer file built from your current Winhance choices.</td></tr>
+</tbody></table></div>
+
+<h2 id="wimutil">WIM Util</h2>
+<p>The page is titled <strong>Windows Installation Media Utility</strong> ("Create Custom Windows Installation Media"). Each of its four steps is a panel that folds open and shows its state under the title ("No ISO Selected", "Complete Step 1"); steps 2 to 4 stay locked ("Complete Previous Step First") until step 1 is done, and while an image is being converted. Steps 2 and 3 are optional.</p>
+<figure class="shot"><a class="zoom" href="../images/stock-wimutil.png"><picture><source srcset="../images/stock-wimutil-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/stock-wimutil.png" alt="The Windows Installation Media Utility with step 1, Select Windows ISO, open: Select ISO, Select Working Directory with the default path %TEMP%\WinhanceWIM, the box I have extracted ISO contents already, Select Folder, Start Extraction, and Windows 10 and Windows 11 download buttons. Add XML File, Extract and Add Drivers and Create New ISO are locked with Complete Step 1." loading="lazy"></picture></a><figcaption><strong>WIM Util.</strong> Four steps from a Windows ISO to your own installation ISO.</figcaption></figure>
+<div class="callout"><p class="title">Before you start</p><p>You need a Windows 10 or 11 ISO (the <strong>Windows 10</strong> and <strong>Windows 11</strong> buttons under "Download Windows ISO" open Microsoft's download pages), enough free space for the extracted files and the new ISO (Winhance checks and says how much more is needed), and internet only for the optional downloads. Mounting the ISO, DISM and <code>oscdimg</code> need Administrator rights, which Winhance has.</p></div>
+
+<h3 id="step1">Step 1: Select Windows ISO</h3>
+<ol class="steps">
+  <li><strong>Select Windows ISO</strong>Click <strong>Select ISO</strong> and pick the <code>.iso</code> file. The card then says "ISO selected, ready to start extraction".</li>
+  <li><strong>Select Working Directory</strong>By default Winhance works in <code>%TEMP%\WinhanceWIM</code>. <strong>Select Folder</strong> picks another drive or folder; Winhance creates a <code>WinhanceWIM</code> folder inside it.</li>
+  <li><strong>Start Extraction</strong>Winhance mounts the ISO, copies its files into the working folder and unmounts it. If the working folder already has files, it asks first: extracting <strong>deletes everything in that folder first</strong>, and this cannot be undone.</li>
+</ol>
+<p>Already extracted? Tick <strong>I have extracted ISO contents already</strong> and <strong>Select Folder</strong>. The folder must be a writable folder on a disk, not a drive's root, a CD or DVD drive or a mounted ISO, and contain the <code>sources</code> and <code>boot</code> folders. Winhance uses it as it is and deletes nothing in it.</p>
+<p>After extraction the card shows the image found, for example "Format detected: WIM, 11 editions, 5.2 GB".</p>
+
+<h3 id="convert">Optional: convert WIM and ESD</h3>
+<p>Windows images come as <code>install.wim</code> or the more compressed <code>install.esd</code> in the <code>sources</code> folder. <strong>Convert Image Format</strong> exports every edition to the other format with DISM. It takes 10 to 20 minutes.</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Convert to</th><th scope="col">Effect</th></tr></thead>
+<tbody>
+<tr><td>ESD</td><td>Smaller ISO (the question says how much smaller), slower Windows installation.</td></tr>
+<tr><td>WIM</td><td>Faster Windows installation, larger ISO (needs more space).</td></tr>
+</tbody></table></div>
+<p>The question says so before it starts: once the conversion succeeds, <strong>the original image is deleted</strong>. If both <code>install.wim</code> and <code>install.esd</code> are in the folder, WIM Util shows both with their sizes and a delete button for each. Deleting asks first, removes that file permanently (not to the Recycle Bin) and keeps the other.</p>
+
+<h3 id="step2">Step 2: Add XML File (optional)</h3>
+<p>An answer file named <code>autounattend.xml</code> in the root of the installation media answers Windows Setup's questions. Choose <strong>one</strong> of:</p>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Card</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><strong>Generate and add Winhance XML</strong></td><td>Builds the file from your current Winhance choices, as <a href="#xml">Create Autounattend XML</a> does, and puts it in the working folder.</td></tr>
+<tr><td><strong>Download &amp; add UnattendedWinstall XML</strong></td><td>Downloads the latest preconfigured file of the UnattendedWinstall project (by memstechtips, the author of Winhance) from GitHub. Needs internet.</td></tr>
+<tr><td><strong>Select XML File</strong></td><td>Adds a file you made yourself or with another service. Winhance checks that it is valid XML first.</td></tr>
+</tbody></table></div>
+<p>If a different <code>autounattend.xml</code> is already there, it is kept, renamed "autounattend (before adding <em>date time</em>).xml" (or "before download" for a download). The <strong>Schneegans XML</strong> button opens the Schneegans unattend generator website in your browser.</p>
+
+<h3 id="step3">Step 3: Extract and Add Drivers (optional)</h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Card</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><strong>Extract and add drivers from current OS (Recommended)</strong></td><td>Asks first, then exports every third-party driver installed on this PC (<code>Export-WindowsDriver</code>). It may take several minutes. Built-in Windows drivers are not exported; if there are no others, it says "No Drivers Found".</td></tr>
+<tr><td><strong>Add other drivers</strong></td><td>Adds the drivers in a folder you choose. The folder must contain <code>.inf</code> driver files.</td></tr>
+</tbody></table></div>
+<p>Winhance sorts the drivers: storage drivers go to <code>sources\$WinpeDriver$</code>, which Windows Setup loads so it can see the disks; the rest go to <code>sources\$OEM$\$$\Drivers</code> and are installed with <code>pnputil</code> by a <code>SetupComplete.cmd</code> script when Setup finishes.</p>
+
+<h3 id="step4">Step 4: Create New ISO</h3>
+<ol class="steps">
+  <li><strong>Download &amp; install oscdimg.exe (Required)</strong>Creating a bootable ISO needs Microsoft's <code>oscdimg.exe</code> from the Windows ADK. If it is already installed, the card says "oscdimg.exe found". Otherwise Winhance downloads the official ADK installer from Microsoft and installs only its Deployment Tools, silently; if that fails it tries <code>winget install Microsoft.WindowsADK</code>. Needs internet; the time depends on your connection.</li>
+  <li><strong>Select output location</strong>Choose where to save the new <code>.iso</code>. Windows asks before replacing an existing file.</li>
+  <li><strong>Create ISO</strong>Builds an ISO that boots on both BIOS and UEFI PCs. When it is done, Winhance offers to open the folder. Cancelling deletes the unfinished ISO.</li>
+</ol>
+<p>Write the ISO to a USB stick with a tool such as Rufus or Ventoy, or use it in a virtual machine.</p>
+
+<h3 id="deleted">What is deleted, and when</h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Action</th><th scope="col">Asks first</th><th scope="col">What is deleted</th><th scope="col">Undo</th></tr></thead>
+<tbody>
+<tr><td>Start Extraction</td><td>Yes, when the working folder has files</td><td>Everything in the working folder. A link inside it is removed as a link; what it points to is not touched.</td><td>No</td></tr>
+<tr><td>Convert Image Format</td><td>Yes</td><td>The original <code>install.wim</code> or <code>install.esd</code>, after a successful conversion</td><td>No</td></tr>
+<tr><td>Delete install.wim / install.esd</td><td>Yes</td><td>That file only, permanently</td><td>No</td></tr>
+<tr><td>Add an XML file</td><td>No</td><td>Nothing: a different existing <code>autounattend.xml</code> is renamed and kept</td><td>Rename it back</td></tr>
+<tr><td>Extract drivers from this PC</td><td>Yes</td><td>The temporary export folder, after copying</td><td>&mdash;</td></tr>
+<tr><td>Create ISO</td><td>Windows asks before replacing</td><td>An existing ISO of the same name; an unfinished ISO when you cancel</td><td>No</td></tr>
+</tbody></table></div>
+<p>Winhance does not remove the working folder when you are done. Delete it yourself when you no longer need it; it holds a full copy of the ISO's files. See also <a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a>.</p>
+
+<h2 id="xml">Create Autounattend XML</h2>
+<p><strong>Advanced Tools → Create Autounattend XML</strong> writes an answer file from your current choices, for any Windows 10 or 11 installation media.</p>
+<ol class="steps">
+  <li><strong>Review your choices first</strong>Winhance explains what goes into the file: apps ticked on <a href="software-apps.html">Software &amp; Apps → Windows Apps</a> are removed, and the <a href="optimize.html">Optimize</a> and <a href="customize.html">Customize</a> settings are added as they are set now. Answer <strong>No</strong> to go back and check them.</li>
+  <li><strong>Save the file</strong>The file must be named exactly <code>autounattend.xml</code>; another name is refused.</li>
+  <li><strong>Use it</strong>Winhance offers <strong>Open WIMUtil</strong> to add it to an ISO (<a href="#step2">step 2</a>), or <strong>I'll Do It Later</strong>. You can also copy it to the root of a Windows USB stick.</li>
+</ol>
+<figure class="shot"><a class="zoom" href="../images/stock-autounattend.png"><picture><source srcset="../images/stock-autounattend-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/stock-autounattend.png" alt="The Generate Autounattend XML question: apps selected on the Windows Apps screen will be uninstalled automatically, and settings in the Optimize and Customize screens are added according to their current state, with Yes and No buttons." loading="lazy"></picture></a><figcaption><strong>Generate Autounattend XML.</strong> The same question in WIM Util and from the Advanced Tools menu.</figcaption></figure>
+<p>Settings follow the <strong>Windows version filter</strong> in the title bar: with the filter on, only settings for the Windows version you run now are included. Turn it off to make a file for both Windows 10 and 11.</p>
+<h3>What the answer file does during setup</h3>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">When</th><th scope="col">What happens</th></tr></thead>
+<tbody>
+<tr><td>Windows Setup starts</td><td>Skips the Windows 11 hardware checks (TPM, Secure Boot, storage, CPU, RAM and disk), and uses a blank product key (<code>00000-00000-00000-00000-00000</code>).</td></tr>
+<tr><td>Before the first start (specialize)</td><td>Allows a local account without a Microsoft account; turns the network adapters off for now, so Windows does not update during setup; turns on .NET Framework 3.5 from the installation media when it is there; and runs <code>C:\ProgramData\Winhance\Unattend\Scripts\Winhancements.ps1</code> for everything that applies to the whole PC: removing your chosen apps (with the same <a href="software-apps.html#keep">sign-in re-removal tasks</a>), your power plan and power settings, other This PC settings, scheduled tasks, and the clean Start Menu.</td></tr>
+<tr><td>Out-of-box setup</td><td>Skips the licence, OEM registration, online account, wireless and privacy pages. Network adapters are turned back on after this phase.</td></tr>
+<tr><td>A user's first sign-in</td><td>A scheduled task applies the settings that belong to each account (Your account settings, theme and wallpaper), then restarts the PC once, with 20 seconds' notice.</td></tr>
+</tbody></table></div>
+<p>Everything is logged to <code>C:\ProgramData\Winhance\Unattend\Logs\Winhancements.txt</code> on the new installation. The file contains no password and creates no user: you make your account during setup.</p>
+<div class="callout warn"><p class="title">Skipped hardware checks</p><p>The file installs Windows 11 on PCs that do not meet its requirements. Microsoft does not support such installations and may withhold updates from them.</p></div>
+
+<h2 id="memory">Memory Cleaner</h2>
+<p>The third Advanced Tools entry frees memory, ends hung and stale programs, stops stuck services and finds programs that leak memory by measuring them over hours. Read the <a href="memory-cleaner.html">Memory Cleaner guide</a>.</p>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="settings.html"><span class="dir">Previous</span>Settings</a><a class="next" href="memory-cleaner.html"><span class="dir">Next</span>Memory Cleaner</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="software-apps.html">Software &amp; Apps</a></li><li><a href="optimize.html">Optimize</a></li><li><a href="customize.html">Customize</a></li><li><a href="settings.html">Settings</a></li><li><a href="advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

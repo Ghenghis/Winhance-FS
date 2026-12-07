@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Software &amp; Apps · Winhance-FS 2.0</title>
+<meta name="description" content="Software &amp; Apps: remove the apps, capabilities and optional features Windows ships with, keep them removed, get them back, and install other programs through WinGet.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.0</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li></ul></div><div class="group"><p class="group-title">Windows tools from Winhance</p><ul><li><a href="software-apps.html" aria-current="page"><span class="dot" style="background:#0ea5e9"></span>Software &amp; Apps</a></li><li><a href="optimize.html"><span class="dot" style="background:#22c55e"></span>Optimize</a></li><li><a href="customize.html"><span class="dot" style="background:#a855f7"></span>Customize</a></li><li><a href="settings.html"><span class="dot" style="background:#64748b"></span>Settings</a></li><li><a href="advanced-tools.html"><span class="dot" style="background:#f97316"></span>WIM Util and answer files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">Windows tools from Winhance</p>
+  <h1><span class="grad-text">Software &amp; Apps</span></h1>
+  <p class="lede">Remove the apps Windows ships with, turn Windows capabilities and optional features off or on, and install other programs through WinGet.</p>
+  <div class="meta"><span class="badge info">Administrator (Winhance has it)</span><span class="badge warn">Installing needs internet</span><span class="badge warn">Some removals cannot be undone here</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#page">The page</a></li>
+  <li><a href="#remove">Removing items</a></li>
+  <li><a href="#keep">Keeping them removed</a></li>
+  <li><a href="#back">Getting an item back</a></li>
+  <li><a href="#apps">Windows Apps</a></li>
+  <li><a href="#caps">Capabilities</a></li>
+  <li><a href="#features">Optional Features</a></li>
+  <li><a href="#external">External Software</a></li>
+  <li><a href="#needs">Rights and internet</a></li>
+</ul>
+
+<p>Open <strong>Software &amp; Apps</strong> in the left menu. The page has two tabs: <strong>Windows Apps &amp; Features</strong> (what Windows ships with) and <strong>External Software</strong> (168 other programs you can install). This page works as in stock Winhance.</p>
+<figure class="shot"><a class="zoom" href="../images/stock-software-apps.png"><picture><source srcset="../images/stock-software-apps-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/stock-software-apps.png" alt="Software &amp; Apps on the Windows Apps &amp; Features tab: the buttons Install Selected Items, Remove Selected Items, Refresh and Help with a search box, the Select All boxes, and the Windows Apps and Windows Capabilities lists, each item with a check box, a green or red dot and a reinstall icon." loading="lazy"></picture></a><figcaption><strong>Windows Apps &amp; Features.</strong> A green dot: installed. A red dot: not installed.</figcaption></figure>
+
+<h2 id="page">The page</h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Control</th><th scope="col">What it does</th></tr></thead>
+<tbody>
+<tr><td><strong>Install Selected Items</strong></td><td>Installs every ticked item. Windows apps come from the Microsoft Store through WinGet; capabilities and optional features are turned on by Windows itself.</td></tr>
+<tr><td><strong>Remove Selected Items</strong></td><td>On Windows Apps &amp; Features: removes every ticked item (see <a href="#remove">Removing items</a>). On External Software the button reads <strong>Uninstall Selected Items</strong>.</td></tr>
+<tr><td><strong>Refresh</strong></td><td>Checks again which items are installed (Refresh installation status).</td></tr>
+<tr><td><strong>Help</strong></td><td>Explains the tab in place, with the <strong>Winhance Status</strong> icons described in <a href="#keep">Keeping them removed</a>.</td></tr>
+<tr><td>Search box</td><td>Shows only the items whose name matches what you type.</td></tr>
+<tr><td><strong>Select All</strong>, <strong>Select All Installed</strong>, <strong>Select All Not Installed</strong></td><td>Tick every item, only the installed ones, or only the missing ones.</td></tr>
+<tr><td>Dot next to an item</td><td>Green: installed. Red: not installed.</td></tr>
+<tr><td>Icon next to the dot</td><td>Says whether Winhance can install the item again: <strong>Can be Reinstalled</strong> or <strong>Cannot Reinstall</strong> (crossed out).</td></tr>
+</tbody></table></div>
+<p>Both buttons ask first and list the items ("These items will be removed. Do you want to continue?"). Progress is shown while the work runs.</p>
+
+<h2 id="remove">Removing items</h2>
+<p>You can tick items that are not installed: Winhance then keeps them from coming back. When you click <strong>Remove Selected Items</strong> and confirm:</p>
+<ol class="steps">
+  <li><strong>A removal script is written</strong>Winhance writes (or adds to) <code>C:\ProgramData\Winhance\Scripts\BloatRemoval.ps1</code>, listing the apps, capabilities and optional features you chose.</li>
+  <li><strong>The script runs, hidden</strong>Apps are removed for every user account and taken out of the Windows image, so new accounts do not get them either. Capabilities are removed and optional features turned off (without restarting).</li>
+  <li><strong>A scheduled task is registered</strong><code>\Winhance\WinhanceBloatRemoval</code> runs the same script again at each sign-in (see <a href="#keep">Keeping them removed</a>).</li>
+</ol>
+<p><strong>Microsoft Edge</strong> and <strong>OneDrive</strong> have their own scripts and tasks, <code>EdgeRemoval.ps1</code> and <code>OneDriveRemoval.ps1</code>:</p>
+<ul>
+  <li><strong>Edge:</strong> removes Edge (the current and the old version) and Edge Update. The <strong>Edge WebView2</strong> runtime, which other programs need, is not removed.</li>
+  <li><strong>OneDrive:</strong> uninstalls OneDrive, its scheduled tasks and Start Menu shortcuts, and stops it installing itself for new accounts. Your files in <code>%USERPROFILE%\OneDrive</code> are kept.</li>
+</ul>
+<div class="callout warn"><p class="title">A restore point does not bring apps back</p><p>On its first start Winhance creates a restore point and registry backups (see <a href="optimize.html#undo">Undoing changes</a>), but System Restore does not reinstall removed apps. Items marked <strong>Cannot Reinstall</strong> cannot be installed again from Winhance.</p></div>
+
+<h2 id="keep">Keeping them removed</h2>
+<p>Windows sometimes brings removed apps back, for example with a feature update. The scheduled tasks run the removal scripts again at each sign-in, so those apps are removed again. The Help panel on the Windows Apps tab shows three <strong>Winhance Status</strong> icons: <strong>Bloat Removal</strong>, <strong>Microsoft Edge</strong> and <strong>OneDrive</strong>. An icon is active while its script and task exist.</p>
+<ul>
+  <li><strong>To stop the re-removal</strong>, click an active icon. Winhance asks ("Are you sure you want to remove the ... script and scheduled task? This action cannot be undone.") and deletes the script and its task. Apps Windows brings back afterwards stay.</li>
+  <li><strong>The More menu → Winhance Scripts</strong> opens the scripts folder.</li>
+</ul>
+
+<h2 id="back">Getting an item back</h2>
+<p>Tick the item and click <strong>Install Selected Items</strong>. Winhance first takes it out of <code>BloatRemoval.ps1</code> (and, for Edge or OneDrive, removes their own script and task), so the sign-in task does not remove it again. Then:</p>
+<ul>
+  <li><strong>Windows apps</strong> are installed through WinGet. If WinGet cannot find a package, usually because of regional restrictions, Winhance offers <strong>Alternative Download Method</strong>: the package files come from Microsoft's servers through <code>store.rg-adguard.net</code>. It asks each time unless you tick "Don't ask me again for future installations".</li>
+  <li><strong>Capabilities and optional features</strong> are turned on by Windows. A PowerShell window opens and shows progress; when it says it is done, press any key to close it.</li>
+  <li>Items marked <strong>Cannot Reinstall</strong> cannot be installed from Winhance. Of the lists below: Cortana, Skype, Office Hub, Paint 3D and Tips, and the capabilities Internet Explorer, Quick Assist, WordPad and Paint (Legacy).</li>
+</ul>
+
+<h2 id="apps">Windows Apps</h2>
+<p>The 47 apps on the <strong>Windows Apps</strong> list, by name. The page shows installed apps first.</p>
+<div class="table-wrap"><table><caption class="visually-hidden">Windows Apps: every app</caption><thead><tr><th scope="col">Item</th><th scope="col">What it is</th><th scope="col">Category</th><th scope="col">Winhance can install it back</th><th scope="col">Notes</th></tr></thead><tbody><tr><td><strong>3D Viewer</strong><br><small><code>Microsoft.Microsoft3DViewer</code></small></td><td>View 3D models and animations.</td><td>3D/Mixed Reality</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Alarms &amp; Clock</strong><br><small><code>Microsoft.WindowsAlarms</code></small></td><td>Clock, alarms, timer, and stopwatch app.</td><td>System Utilities</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Bing Search</strong><br><small><code>Microsoft.BingSearch</code></small></td><td>Bing search integration for Windows.</td><td>Bing</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Calculator</strong><br><small><code>Microsoft.WindowsCalculator</code></small></td><td>Calculator app with standard, scientific, and programmer modes.</td><td>System Utilities</td><td>Yes</td><td>&mdash;</td></tr>
+<tr><td><strong>Camera</strong><br><small><code>Microsoft.WindowsCamera</code></small></td><td>Windows Camera app.</td><td>Camera/Media</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Clipchamp</strong><br><small><code>Clipchamp.Clipchamp</code></small></td><td>Video editor app.</td><td>Camera/Media</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Copilot</strong><br><small><code>Microsoft.Copilot</code></small></td><td>AI assistant for Windows, includes Copilot provider and Store components.</td><td>AI</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Cortana</strong><br><small><code>Microsoft.549981C3F5F10</code></small></td><td>Microsoft's virtual assistant.</td><td>System Utilities</td><td><span class="badge warn">No</span></td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Dev Home</strong><br><small><code>Microsoft.Windows.DevHome</code></small></td><td>Development environment for Windows.</td><td>Development</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Feedback Hub</strong><br><small><code>Microsoft.WindowsFeedbackHub</code></small></td><td>App for sending feedback to Microsoft.</td><td>System Tools</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Get Help</strong><br><small><code>Microsoft.GetHelp</code></small></td><td>Microsoft support app.</td><td>System Utilities</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Mail and Calendar</strong><br><small><code>microsoft.windowscommunicationsapps</code></small></td><td>Microsoft Mail and Calendar apps.</td><td>Communication</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Maps</strong><br><small><code>Microsoft.WindowsMaps</code></small></td><td>Microsoft Maps app.</td><td>System Tools</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Media Player</strong><br><small><code>Microsoft.ZuneMusic</code></small></td><td>Music player app.</td><td>Media</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Microsoft Edge</strong><br><small><code>Microsoft.MicrosoftEdge.Stable</code></small></td><td>Microsoft's web browser.</td><td>Browsers</td><td>Yes</td><td>own removal script; removed by the recommended config</td></tr>
+<tr><td><strong>Microsoft Family Safety</strong><br><small><code>MicrosoftCorporationII.MicrosoftFamily</code></small></td><td>Family safety and screen time management.</td><td>Communication</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Microsoft News</strong><br><small><code>Microsoft.BingNews</code></small></td><td>Microsoft News app.</td><td>Bing</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Microsoft Store</strong><br><small><code>Microsoft.WindowsStore</code></small></td><td>App store for Windows.</td><td>Store</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Microsoft Teams</strong><br><small><code>MSTeams</code></small></td><td>Team collaboration and communication app.</td><td>Communication</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Mixed Reality Portal</strong><br><small><code>Microsoft.MixedReality.Portal</code></small></td><td>Portal for Windows Mixed Reality experiences.</td><td>3D/Mixed Reality</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Movies &amp; TV</strong><br><small><code>Microsoft.ZuneVideo</code></small></td><td>Video player app.</td><td>Media</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>MSN Weather</strong><br><small><code>Microsoft.BingWeather</code></small></td><td>Weather forecasts and information.</td><td>Bing/Search</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Notepad</strong><br><small><code>Microsoft.WindowsNotepad</code></small></td><td>Text editing app.</td><td>Productivity</td><td>Yes</td><td>&mdash;</td></tr>
+<tr><td><strong>Office Hub</strong><br><small><code>Microsoft.MicrosoftOfficeHub</code></small></td><td>Microsoft Office app hub.</td><td>Office</td><td><span class="badge warn">No</span></td><td>removed by the recommended config</td></tr>
+<tr><td><strong>OneDrive</strong><br><small><code>Microsoft.OneDriveSync</code></small></td><td>Microsoft's cloud storage service.</td><td>System</td><td>Yes</td><td>own removal script; removed by the recommended config</td></tr>
+<tr><td><strong>OneNote</strong><br><small><code>Microsoft.Office.OneNote</code></small></td><td>Microsoft note-taking app.</td><td>Office</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Outlook for Windows</strong><br><small><code>Microsoft.OutlookForWindows</code></small></td><td>Reimagined Outlook app for Windows.</td><td>Office</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Paint</strong><br><small><code>Microsoft.Paint</code></small></td><td>Traditional image editing app.</td><td>Graphics</td><td>Yes</td><td>&mdash;</td></tr>
+<tr><td><strong>Paint 3D</strong><br><small><code>Microsoft.MSPaint</code></small></td><td>3D modeling and editing app.</td><td>Graphics</td><td><span class="badge warn">No</span></td><td>removed by the recommended config</td></tr>
+<tr><td><strong>People</strong><br><small><code>Microsoft.People</code></small></td><td>Contact management app.</td><td>Social</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Phone Link</strong><br><small><code>Microsoft.YourPhone</code></small></td><td>Connect your Android or iOS device to Windows.</td><td>Phone</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Photos</strong><br><small><code>Microsoft.Windows.Photos</code></small></td><td>Photo viewing and editing app.</td><td>Graphics</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Power Automate</strong><br><small><code>Microsoft.PowerAutomateDesktop</code></small></td><td>Desktop automation tool.</td><td>Automation</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Quick Assist</strong><br><small><code>MicrosoftCorporationII.QuickAssist</code></small></td><td>Remote assistance tool.</td><td>Support</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Skype</strong><br><small><code>Microsoft.SkypeApp</code></small></td><td>Video calling and messaging app.</td><td>Communication</td><td><span class="badge warn">No</span></td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Snipping Tool</strong><br><small><code>Microsoft.ScreenSketch</code></small></td><td>Screen capture and annotation tool.</td><td>Graphics</td><td>Yes</td><td>&mdash;</td></tr>
+<tr><td><strong>Solitaire Collection</strong><br><small><code>Microsoft.MicrosoftSolitaireCollection</code></small></td><td>Microsoft Solitaire Collection games.</td><td>Games</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Sound Recorder</strong><br><small><code>Microsoft.WindowsSoundRecorder</code></small></td><td>Audio recording app.</td><td>Media</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Sticky Notes</strong><br><small><code>Microsoft.MicrosoftStickyNotes</code></small></td><td>Note-taking app.</td><td>Productivity</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Terminal</strong><br><small><code>Microsoft.WindowsTerminal</code></small></td><td>Modern terminal application for Windows.</td><td>System Tools</td><td>Yes</td><td>&mdash;</td></tr>
+<tr><td><strong>Tips</strong><br><small><code>Microsoft.Getstarted</code></small></td><td>Windows tutorial app.</td><td>Productivity</td><td><span class="badge warn">No</span></td><td>removed by the recommended config</td></tr>
+<tr><td><strong>To Do: Lists, Tasks &amp; Reminders</strong><br><small><code>Microsoft.Todos</code></small></td><td>Task management app.</td><td>Productivity</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Xbox</strong><br><small><code>Microsoft.GamingApp</code></small></td><td>Xbox App for Windows.</td><td>Games</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Xbox Game Bar</strong><br><small><code>Microsoft.XboxGamingOverlay</code></small></td><td>Gaming overlay with screen capture, performance monitoring, and social features.</td><td>Games</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Xbox Game Bar Plugin</strong><br><small><code>Microsoft.XboxGameOverlay</code></small></td><td>Extension component for Xbox Game Bar providing additional functionality.</td><td>Games</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Xbox Identity Provider</strong><br><small><code>Microsoft.XboxIdentityProvider</code></small></td><td>Authentication service for Xbox Live and related Microsoft gaming services.</td><td>Games</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Xbox Live In-Game Experience</strong><br><small><code>Microsoft.Xbox.TCUI</code></small></td><td>Core component for Xbox Live services within games.</td><td>Games</td><td>Yes</td><td>removed by the recommended config</td></tr></tbody></table></div>
+
+<h2 id="caps">Windows Capabilities</h2>
+<p>Parts of Windows that are installed separately (Windows calls them "optional features" in Settings → System). Removing one uninstalls it; installing it again may download it from Windows Update.</p>
+<div class="table-wrap"><table><caption class="visually-hidden">Windows Capabilities</caption><thead><tr><th scope="col">Item</th><th scope="col">What it is</th><th scope="col">Category</th><th scope="col">Winhance can install it back</th><th scope="col">Notes</th></tr></thead><tbody><tr><td><strong>Internet Explorer</strong><br><small><code>Browser.InternetExplorer</code></small></td><td>Legacy web browser.</td><td>Browser</td><td><span class="badge warn">No</span></td><td>&mdash;</td></tr>
+<tr><td><strong>OpenSSH Client</strong><br><small><code>OpenSSH.Client</code></small></td><td>Secure Shell client for remote connections.</td><td>Networking</td><td>Yes</td><td>&mdash;</td></tr>
+<tr><td><strong>OpenSSH Server</strong><br><small><code>OpenSSH.Server</code></small></td><td>Secure Shell server for remote connections.</td><td>Networking</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Paint (Legacy)</strong><br><small><code>Microsoft.Windows.MSPaint</code></small></td><td>Classic Paint app.</td><td>Graphics</td><td><span class="badge warn">No</span></td><td>&mdash;</td></tr>
+<tr><td><strong>PowerShell ISE</strong><br><small><code>Microsoft.Windows.PowerShell.ISE</code></small></td><td>PowerShell Integrated Scripting Environment.</td><td>Development</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Quick Assist</strong><br><small><code>App.Support.QuickAssist</code></small></td><td>Remote assistance app.</td><td>System</td><td><span class="badge warn">No</span></td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Steps Recorder</strong><br><small><code>App.StepsRecorder</code></small></td><td>Screen recording tool.</td><td>Utilities</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Windows Media Player</strong><br><small><code>Media.WindowsMediaPlayer</code></small></td><td>Classic media player.</td><td>Media</td><td>Yes</td><td>&mdash;</td></tr>
+<tr><td><strong>WordPad</strong><br><small><code>Microsoft.Windows.WordPad</code></small></td><td>Rich text editor.</td><td>Productivity</td><td><span class="badge warn">No</span></td><td>removed by the recommended config</td></tr></tbody></table></div>
+
+<h2 id="features">Windows Optional Features</h2>
+<p>The features of "Turn Windows features on or off". Removing turns the feature off; installing turns it on. Most need a restart before the change is complete.</p>
+<div class="table-wrap"><table><caption class="visually-hidden">Windows Optional Features</caption><thead><tr><th scope="col">Item</th><th scope="col">What it is</th><th scope="col">Category</th><th scope="col">Winhance can install it back</th><th scope="col">Notes</th></tr></thead><tbody><tr><td><strong>.NET Framework 3.5</strong><br><small><code>NetFx3</code></small></td><td>Legacy .NET Framework for older applications.</td><td>Development</td><td>Yes</td><td>restart after changing</td></tr>
+<tr><td><strong>Hyper-V</strong><br><small><code>Microsoft-Hyper-V-All</code></small></td><td>Virtualization platform for running multiple operating systems.</td><td>Virtualization</td><td>Yes</td><td>restart after changing</td></tr>
+<tr><td><strong>Hyper-V Management Tools</strong><br><small><code>Microsoft-Hyper-V-Tools-All</code></small></td><td>Tools for managing Hyper-V virtual machines.</td><td>Virtualization</td><td>Yes</td><td>&mdash;</td></tr>
+<tr><td><strong>Recall</strong><br><small><code>Recall</code></small></td><td>Windows 11 feature that records user activity.</td><td>System</td><td>Yes</td><td>removed by the recommended config</td></tr>
+<tr><td><strong>Subsystem for Linux</strong><br><small><code>Microsoft-Windows-Subsystem-Linux</code></small></td><td>Allows running Linux binary executables natively on Windows.</td><td>Development</td><td>Yes</td><td>restart after changing</td></tr>
+<tr><td><strong>Windows Hypervisor Platform</strong><br><small><code>Microsoft-Hyper-V-Hypervisor</code></small></td><td>Core virtualization platform without Hyper-V management tools.</td><td>Virtualization</td><td>Yes</td><td>restart after changing</td></tr>
+<tr><td><strong>Windows Sandbox</strong><br><small><code>Containers-DisposableClientVM</code></small></td><td>Isolated desktop environment for running applications.</td><td>Security</td><td>Yes</td><td>restart after changing</td></tr></tbody></table></div>
+
+<h2 id="external">External Software</h2>
+<p>The second tab lists 168 programs from other publishers in 16 categories. Tick what you want and click <strong>Install Selected Items</strong>; <strong>Uninstall Selected Items</strong> removes ticked programs.</p>
+<ul>
+  <li><strong>Installing</strong> runs <code>winget install</code> silently. It accepts the program's licence and the WinGet source agreements for you, so read them on the program's site first (each item has a <strong>Visit website</strong> button). If WinGet is missing or broken, Winhance installs or repairs it first. Two programs, Sniffnet and Teleguard, are downloaded directly from their publishers instead.</li>
+  <li><strong>Uninstalling</strong> uses WinGet; if that fails, Winhance runs the program's own uninstaller from Windows' list of installed programs.</li>
+  <li>Winhance installs programs; it does not update them. The help suggests <strong>UniGetUI</strong> (Other Utilities) as a program manager for updates.</li>
+</ul>
+<div class="table-wrap"><table><caption class="visually-hidden">External Software: every category and program</caption><thead><tr><th scope="col">Category</th><th scope="col" class="num">Programs</th><th scope="col">Programs (bold: in the recommended config)</th></tr></thead><tbody><tr><th scope="row">Browsers</th><td class="num">21</td><td>Microsoft Edge WebView, Thorium, Thorium AVX2, Mercury, Firefox, Chrome, Ungoogled Chromium, <strong>Brave</strong>, Opera, Opera GX, Arc Browser, Tor Browser, Vivaldi, Waterfox, Zen Browser, Mullvad Browser, Pale Moon Browser, Maxthon Browser, Floorp, DuckDuckGo, LibreWolf</td></tr>
+<tr><th scope="row">Compression</th><td class="num">4</td><td><strong>7-Zip</strong>, WinRAR, PeaZip, NanaZip</td></tr>
+<tr><th scope="row">Customization Utilities</th><td class="num">9</td><td><strong>Nilesoft Shell</strong>, <strong>StartAllBack</strong>, Open-Shell, Windhawk, Lively Wallpaper, Sucrose Wallpaper Engine, Rainmeter, ExplorerPatcher, Nexus</td></tr>
+<tr><th scope="row">Development Apps</th><td class="num">10</td><td>Python 3.13, <strong>Notepad++</strong>, WinSCP, PuTTY, WinMerge, Eclipse, Visual Studio Code, Git, GitHub Desktop, Meld</td></tr>
+<tr><th scope="row">Document Viewers</th><td class="num">11</td><td>LibreOffice, <strong>ONLYOFFICE Desktop Editors</strong>, Foxit Reader, <strong>SumatraPDF</strong>, OpenOffice, Adobe Acrobat Reader DC, Evernote, CherryTree, Okular, PDF24 Creator, Microsoft 365</td></tr>
+<tr><th scope="row">File &amp; Disk Management</th><td class="num">11</td><td>WinDirStat, WizTree, TreeSize Free, Everything, TeraCopy, <strong>File Converter</strong>, Crystal Disk Info, Bulk Rename Utility, IObit Unlocker, HiBit Uninstaller, Ventoy</td></tr>
+<tr><th scope="row">Gaming</th><td class="num">3</td><td><strong>Steam</strong>, Epic Games Launcher, GOG Galaxy</td></tr>
+<tr><th scope="row">Imaging</th><td class="num">13</td><td>IrfanView, Krita, Blender, Paint.NET, GIMP, XnViewMP, XnView Classic, Inkscape, <strong>Greenshot</strong>, ShareX, Flameshot, <strong>FastStone</strong>, ImageGlass</td></tr>
+<tr><th scope="row">Messaging, Email &amp; Calendar</th><td class="num">10</td><td>Telegram, Whatsapp, Zoom, Discord, Pidgin, Thunderbird, eMClient, Proton Mail, Trillian, Element</td></tr>
+<tr><th scope="row">Multimedia (Audio &amp; Video)</th><td class="num">21</td><td>VLC, iTunes, AIMP, foobar2000, MusicBee, Audacity, GOM, Spotify, MediaMonkey, HandBrake, <strong>OBS Studio</strong>, Streamlabs OBS, <strong>MPC-BE</strong>, K-Lite Codec Pack (Mega), CapCut, PotPlayer, Kdenlive, MediaInfo GUI, fre:ac, SMPlayer, Volume2</td></tr>
+<tr><th scope="row">Online Storage &amp; Backup</th><td class="num">6</td><td>Google Drive, Dropbox, SugarSync, NextCloud, Proton Drive, Hekasoft Backup &amp; Restore</td></tr>
+<tr><th scope="row">Optical Disc Tools</th><td class="num">3</td><td>ImgBurn, AnyBurn, MakeMKV</td></tr>
+<tr><th scope="row">Other Utilities</th><td class="num">8</td><td>Snappy Driver Installer Origin, Wise Registry Cleaner, <strong>UniGetUI</strong>, OpenRGB, JDownloader 2, OpenAudible, NAPS2, VirtualBox</td></tr>
+<tr><th scope="row">Privacy &amp; Security</th><td class="num">7</td><td>Malwarebytes, Malwarebytes AdwCleaner, Malwarebytes WFC, OnionShare, Sniffnet (direct download), Teleguard (direct download), O&amp;O ShutUp10++</td></tr>
+<tr><th scope="row">Remote Access</th><td class="num">10</td><td>RustDesk, Input Leap, AnyDesk, TeamViewer 15, RealVNC Server, RealVNC Viewer, Chrome Remote Desktop, Parsec, Parsec Virtual Display Driver, Parsec Virtual USB Adapter Driver</td></tr>
+<tr><th scope="row">Runtimes &amp; Dependencies</th><td class="num">21</td><td>Microsoft .NET Runtime 3.1, Microsoft .NET Runtime 5.0, Microsoft .NET Runtime 6.0, Microsoft .NET Runtime 7.0, Microsoft .NET Runtime 8.0, .NET Framework 4.8.1, DirectX End-User Runtime, Java Runtime Environment, Visual C++ 2005 (x86), Visual C++ 2005 (x64), Visual C++ 2008 (x86), Visual C++ 2008 (x64), Visual C++ 2010 (x86), Visual C++ 2010 (x64), Visual C++ 2012 (x86), Visual C++ 2012 (x64), Visual C++ 2013 (x86), Visual C++ 2013 (x64), Visual C++ 2015-2022 (x86), Visual C++ 2015-2022 (x64), Visual C++ 2022 (ARM64)</td></tr></tbody></table></div>
+
+<h2 id="needs">Rights and internet</h2>
+<div class="table-wrap"><table>
+<thead><tr><th scope="col">Action</th><th scope="col">Administrator</th><th scope="col">Internet</th><th scope="col">Restart</th></tr></thead>
+<tbody>
+<tr><td>Remove Windows apps, capabilities, features</td><td>Yes (Winhance runs as Administrator)</td><td>No</td><td>Only for some optional features</td></tr>
+<tr><td>Install a Windows app</td><td>Yes</td><td>Yes (Microsoft Store through WinGet)</td><td>No</td></tr>
+<tr><td>Turn a capability or optional feature on</td><td>Yes</td><td>Capabilities: yes (Windows Update)</td><td>Most optional features</td></tr>
+<tr><td>Install External Software</td><td>Yes</td><td>Yes; Winhance checks the connection first and stops with "No internet connection available" when there is none</td><td>As the program's installer decides</td></tr>
+</tbody></table></div>
+<p>To check whether the internet is reachable, the Software &amp; Apps pages contact <code>www.microsoft.com</code>, <code>www.google.com</code> and <code>www.cloudflare.com</code>. See <a href="privacy.html">Privacy</a>.</p>
+<div class="callout tip"><p class="title">Save your choices</p><p>The <strong>Save Configuration</strong> button in the title bar, or <a href="settings.html#backup">Settings → Backup &amp; Restore</a>, writes your ticked apps and all settings to a <code>.winhance</code> file you can import on another PC.</p></div>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="forensics.html"><span class="dir">Previous</span>Forensics and deleted files</a><a class="next" href="optimize.html"><span class="dir">Next</span>Optimize</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="software-apps.html">Software &amp; Apps</a></li><li><a href="optimize.html">Optimize</a></li><li><a href="customize.html">Customize</a></li><li><a href="settings.html">Settings</a></li><li><a href="advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

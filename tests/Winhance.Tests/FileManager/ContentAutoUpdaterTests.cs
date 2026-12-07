@@ -60,6 +60,20 @@ public sealed class ContentAutoUpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task Disposing_Twice_At_Exit_Does_Not_Throw()
+    {
+        // The app registers it as itself and as a hosted service, so the container disposes it twice.
+        var updater = new ContentAutoUpdater(Status(exists: true).Object, null, Fast, () => false);
+        await updater.StartAsync(CancellationToken.None);
+        await updater.StopAsync(CancellationToken.None);
+
+        updater.Dispose();
+        var again = () => updater.Dispose();
+
+        again.Should().NotThrow();
+    }
+
+    [Fact]
     public async Task A_Saved_File_In_An_Indexed_Folder_Updates_The_Index_By_Itself()
     {
         var builds = new List<IReadOnlyList<string>>();

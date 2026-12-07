@@ -2140,5 +2140,8 @@
   "FM_SpaceMap_Rings": "Rings",
   "FM_SpaceMap_RingsTip": "Show the space as rings: the inner ring is each item, the outer ring what it holds",
   "FM_SpaceMap_ShowAsRings": "Show the space map as rings",
-  "FM_SpaceMap_SpaceMapAsRings": "Space map as rings"
+  "FM_SpaceMap_SpaceMapAsRings": "Space map as rings",
+  "Tooltip_OpenGuide": "User guide for this page",
+  "FM_FileManager_OpenGuide": "Open the illustrated guide",
+  "FM_FileManager_OpenGuideTip": "Every feature with pictures and step-by-step instructions, in your browser (works offline)"
 }

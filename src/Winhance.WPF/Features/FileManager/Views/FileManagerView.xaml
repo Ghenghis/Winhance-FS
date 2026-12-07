@@ -424,7 +424,10 @@
                 </Style>
               </TextBlock.Style>
             </TextBlock>
-            <Button x:Name="HelpCloseButton" Grid.Column="2" Content="{loc:Localize FM_FileManager_Close}" MinWidth="70" Height="32" Command="{Binding CloseHelpCommand}" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="{loc:Localize FM_FileManager_CloseHelp}" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+              <Button Content="{loc:Localize FM_FileManager_OpenGuide}" Height="32" Padding="12,0" Margin="0,0,8,0" Command="{Binding OpenGuideCommand}" ToolTip="{loc:Localize FM_FileManager_OpenGuideTip}" AutomationProperties.Name="{loc:Localize FM_FileManager_OpenGuide}" Style="{DynamicResource SecondaryButtonStyle}" />
+              <Button x:Name="HelpCloseButton" Content="{loc:Localize FM_FileManager_Close}" MinWidth="70" Height="32" Command="{Binding CloseHelpCommand}" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="{loc:Localize FM_FileManager_CloseHelp}" />
+            </StackPanel>
           </Grid>
           <ScrollViewer Grid.Row="1" Margin="0,10,0,0" MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>

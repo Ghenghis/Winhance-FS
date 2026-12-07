@@ -28,6 +28,11 @@ GUIDE = [
     ('File Manager', 'guide/environment.html', 'Environment Doctor', '#D4C24A'),
     ('File Manager', 'guide/duplicates.html', 'Duplicates', '#F778BA'),
     ('File Manager', 'guide/forensics.html', 'Forensics and deleted files', '#E5534B'),
+    ('Windows tools from Winhance', 'guide/software-apps.html', 'Software &amp; Apps', '#0ea5e9'),
+    ('Windows tools from Winhance', 'guide/optimize.html', 'Optimize', '#22c55e'),
+    ('Windows tools from Winhance', 'guide/customize.html', 'Customize', '#a855f7'),
+    ('Windows tools from Winhance', 'guide/settings.html', 'Settings', '#64748b'),
+    ('Windows tools from Winhance', 'guide/advanced-tools.html', 'WIM Util and answer files', '#f97316'),
     ('Advanced Tools', 'guide/memory-cleaner.html', 'Memory Cleaner', '#ec4899'),
     ('Reference', 'guide/mcp.html', 'MCP server for AI assistants', '#8b5cf6'),
     ('Reference', 'guide/performance.html', 'Performance and memory', '#22c55e'),
@@ -106,9 +111,11 @@ def footer(page):
     def li(path, label):
         return f'<li><a href="{rel(page, path)}">{label}</a></li>'
     fm = ''.join(li(p, t) for g, p, t, _ in GUIDE if g in ('Start', 'File Manager'))
+    win = ''.join(li(p, t) for g, p, t, _ in GUIDE if g == 'Windows tools from Winhance')
     ref = ''.join(li(p, t) for g, p, t, _ in GUIDE if g in ('Advanced Tools', 'Reference'))
     return ('<footer class="footer"><div class="wrap"><div class="cols">'
             f'<div><h2>Guide</h2><ul>{fm}</ul></div>'
+            f'<div><h2>Windows tools</h2><ul>{win}</ul></div>'
             f'<div><h2>More</h2><ul>{ref}{li("landing.html", "What is new in 2.0")}</ul></div>'
             '<div><h2>Project</h2><ul>'
             f'<li><a href="{REPO_URL}/releases">Releases and downloads</a></li>'

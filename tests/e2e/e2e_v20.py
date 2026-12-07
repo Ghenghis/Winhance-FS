@@ -1116,4 +1116,51 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         finally:
             os.environ['WINHANCE_FS_INDEX'] = shared
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2, layout_c4, look_c1, theme_c10, space_h3]
+    def stock_pictures() -> None:
+        """Pictures of the pages from stock Winhance for the guide (docs/images/stock-*.png), in the light and the
+        dark theme: Software & Apps, Optimize, Customize, Advanced Tools and its WIM Util and Autounattend XML pages,
+        Settings. Each page must open; the pictures are copied into docs/images by the caller."""
+        import shutil
+        out_dir = os.path.join(e2e.SHOTS, 'stock')
+        os.makedirs(out_dir, exist_ok=True)
+
+        def take(name: str) -> None:
+            time.sleep(2)
+            shot(name)
+            latest = max((os.path.join(e2e.SHOTS, f) for f in os.listdir(e2e.SHOTS) if f.endswith('.png')), key=os.path.getmtime)
+            shutil.copyfile(latest, os.path.join(out_dir, name + '.png'))
+
+        from PIL import Image
+
+        def brightness(name: str) -> float:
+            img = Image.open(os.path.join(out_dir, name + '.png')).convert('L').resize((64, 40))
+            return sum(img.getdata()) / (64 * 40)
+
+        for theme in ('dark', 'light'):
+            suffix = '' if theme == 'light' else '-dark'
+            os.environ['WINHANCE_THEME'] = theme
+            e2e.restart_app()
+            ui('resize', Value='1280x800'); time.sleep(1.5)
+            for page, name in (('Software & Apps', 'stock-software-apps'), ('Optimize', 'stock-optimize'),
+                               ('Customize', 'stock-customize'), ('Settings', 'stock-settings')):
+                said = e2e.ps('uia.ps1', '-Action', 'click', '-Name', page)
+                check(f'{theme}: {page} opens', 'invoked' in said, said)
+                time.sleep(3 if page == 'Optimize' else 2)
+                take(name + suffix)
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Advanced  Tools'); time.sleep(2)
+            take('stock-advanced-tools' + suffix)
+            said = e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'WIMUtil'); time.sleep(3)
+            check(f'{theme}: WIM Util opens', 'invoked' in said, said)
+            take('stock-wimutil' + suffix)
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Advanced  Tools'); time.sleep(2)
+            said = e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Create Autounattend XML'); time.sleep(3)
+            check(f'{theme}: Autounattend XML opens', 'invoked' in said, said)
+            take('stock-autounattend' + suffix)  # its question, before anything is written
+            answer = e2e.ps('dlg.ps1', '-Title', 'Generate Autounattend XML', '-Click', 'No')
+            check(f'{theme}: No on the Autounattend question writes nothing', not answer.startswith('NO DIALOG'), answer)
+            check(f'{theme}: the pictures are in the {theme} theme', (brightness('stock-settings' + suffix) < 110) == (theme == 'dark'),
+                  round(brightness('stock-settings' + suffix)))
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Software & Apps'); time.sleep(1.5)  # leave the tool pages before closing
+        os.environ.pop('WINHANCE_THEME', None)
+
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2, layout_c4, look_c1, theme_c10, space_h3, stock_pictures]
