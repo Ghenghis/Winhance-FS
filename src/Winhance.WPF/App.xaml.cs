@@ -158,6 +158,9 @@ namespace Winhance.WPF
             LogStartupMessage("OnStartup method beginning");
             LoadingWindow? loadingWindow = null;
 
+            // 2.0 (plan C3): list rows read out a readable name, not their .NET type.
+            Features.Common.Controls.ReadableNames.Register();
+
             try
             {
                 // Defensive check - ensure host was created successfully

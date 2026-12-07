@@ -121,7 +121,12 @@ namespace Winhance.WPF.Features.FileManager.Controls
 
             _bar.Visibility = IsBusy ? Visibility.Visible : Visibility.Collapsed;
             _text.Text = text ?? string.Empty;
+            var changed = AutomationProperties.GetName(this) != _text.Text;
             AutomationProperties.SetName(this, _text.Text);
+            if (changed && IsVisible)
+            {
+                Winhance.WPF.Features.Common.Controls.LiveText.Announce(_text);
+            }
         }
     }
 }

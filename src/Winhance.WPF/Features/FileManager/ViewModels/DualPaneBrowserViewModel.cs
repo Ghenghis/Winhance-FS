@@ -1861,6 +1861,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public string SpaceDisplay => $"{FormatSize(FreeSpace)} free of {FormatSize(TotalSize)}";
 
+        /// <inheritdoc/>
+        public override string ToString() => string.IsNullOrEmpty(Label) ? $"{Name}, {SpaceDisplay}" : $"{Label} ({Name}), {SpaceDisplay}";
+
         private IReadOnlyList<MeterPart>? _bar;
         private string? _barTip;
 

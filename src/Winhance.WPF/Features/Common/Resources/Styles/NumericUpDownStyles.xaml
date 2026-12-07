@@ -95,6 +95,7 @@
                             <Button Grid.Column="1"
                                     Style="{StaticResource NumericUpDownButtonStyle}"
                                     Command="{x:Static controls:NumericUpDown.IncreaseCommand}"
+                                    AutomationProperties.Name="Increase"
                                     CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
                                     Margin="0,0,0,0">
                                 <iconPacks:PackIconMaterialDesign Kind="ArrowDropUpRound"
@@ -107,6 +108,7 @@
                             <Button Grid.Column="2"
                                     Style="{StaticResource NumericUpDownButtonStyle}"
                                     Command="{x:Static controls:NumericUpDown.DecreaseCommand}"
+                                    AutomationProperties.Name="Decrease"
                                     CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
                                     Margin="0,0,0,0">
                                 <iconPacks:PackIconMaterialDesign Kind="ArrowDropDownRound"

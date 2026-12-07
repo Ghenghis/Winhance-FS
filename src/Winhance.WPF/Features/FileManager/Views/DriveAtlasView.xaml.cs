@@ -12,6 +12,16 @@ namespace Winhance.WPF.Features.FileManager.Views
             InitializeComponent();
         }
 
+        // Plan C2: Enter does what a double-click does.
+        private void TypeList_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && DataContext is DriveAtlasViewModel { SelectedType: { } type } vm)
+            {
+                vm.SearchFilesCommand.Execute(type);
+                e.Handled = true;
+            }
+        }
+
         private void TypeList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
             if (DataContext is DriveAtlasViewModel { SelectedType: { } type } vm)

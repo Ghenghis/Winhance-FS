@@ -112,7 +112,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <ItemsControl ItemsSource="{Binding Legend}" Margin="0,6,0,0" Focusable="False">
+              <ItemsControl ItemsSource="{Binding Legend}" Margin="0,6,0,0" Focusable="False" AutomationProperties.Name="Colour legend">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <WrapPanel />
@@ -144,7 +144,7 @@
       <TextBlock x:Name="TypesTitle" VerticalAlignment="Center" Text="{Binding TypesTitle}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="{Binding TypesTitle}" />
     </DockPanel>
 
-    <ListView Grid.Row="3" x:Name="TypeList" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="TypeList_MouseDoubleClick" AutomationProperties.Name="File types">
+    <ListView Grid.Row="3" x:Name="TypeList" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="TypeList_MouseDoubleClick" KeyDown="TypeList_KeyDown" AutomationProperties.Name="File types">
       <ListView.ContextMenu>
         <ContextMenu>
           <MenuItem Header="List files in Search" Command="{Binding PlacementTarget.DataContext.SearchFilesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />

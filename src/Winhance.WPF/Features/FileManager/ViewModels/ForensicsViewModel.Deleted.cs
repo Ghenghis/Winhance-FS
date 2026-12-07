@@ -377,6 +377,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public string ListedPath => File.Path;
 
+        /// <summary>Gets what a screen reader says for this row: the file and whether it can come back.</summary>
+        public string AccessibleName => $"{Name}, {StatusText}";
+
         /// <summary>Gets the recovered copy once there is one; before that, nothing to open.</summary>
         public string? OpenablePath => RecoveredTo;
 

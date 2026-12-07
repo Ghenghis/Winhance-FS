@@ -419,7 +419,7 @@
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource SubTextColor}" VerticalAlignment="Center" />
+        <TextBlock common:LiveText.IsPolite="True" Grid.Column="0" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource SubTextColor}" VerticalAlignment="Center" />
         <StackPanel Grid.Column="1" Orientation="Horizontal" Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}">
           <iconPacks:PackIconMaterial Kind="Loading" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" Spin="True" Margin="0,0,8,0" />
           <TextBlock Text="Working..." FontSize="14" Foreground="{DynamicResource AccentBrush}" />

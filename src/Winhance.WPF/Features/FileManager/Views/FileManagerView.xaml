@@ -283,7 +283,7 @@
     </Border>
 
     <!-- Command palette (Ctrl+K): type part of any action, folder or path; Enter runs it, Esc closes. -->
-    <Grid x:Name="PaletteOverlay" DataContext="{Binding CommandPalette}" Panel.ZIndex="1000" Visibility="{Binding IsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+    <Grid x:Name="PaletteOverlay" DataContext="{Binding CommandPalette}" Panel.ZIndex="1000" KeyboardNavigation.TabNavigation="Cycle" Visibility="{Binding IsOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
       <Border Background="#99000000" CornerRadius="10" MouseLeftButtonDown="PaletteBackdrop_MouseLeftButtonDown" />
       <Border Width="680" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,60,0,0" Padding="12" CornerRadius="10" Background="{DynamicResource MainContainerBorderBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1">
         <Border.Effect>
@@ -354,7 +354,7 @@
       </Border>
     </Grid>
     <!-- Help and first-run welcome (plan A8): in place, never a message box. Esc or a click outside closes it. -->
-    <Grid x:Name="HelpOverlay" Panel.ZIndex="1001" Visibility="{Binding IsGuideOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+    <Grid x:Name="HelpOverlay" Panel.ZIndex="1001" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained" Visibility="{Binding IsGuideOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
       <Grid.Resources>
         <DataTemplate x:Key="GuideRow">
           <Grid Margin="0,0,0,8">
@@ -403,7 +403,7 @@
                 </Style>
               </TextBlock.Style>
             </TextBlock>
-            <Button Grid.Column="2" Content="Close" MinWidth="70" Height="32" Command="{Binding CloseHelpCommand}" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="Close help" />
+            <Button x:Name="HelpCloseButton" Grid.Column="2" Content="Close" MinWidth="70" Height="32" Command="{Binding CloseHelpCommand}" Style="{DynamicResource PrimaryButtonStyle}" AutomationProperties.Name="Close help" />
           </Grid>
           <ScrollViewer Grid.Row="1" Margin="0,10,0,0" MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>

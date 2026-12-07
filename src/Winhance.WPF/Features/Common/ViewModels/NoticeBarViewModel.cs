@@ -216,5 +216,8 @@ public sealed partial class NoticeSettingRow : ObservableObject
 
     public string Description => INoticeService.DescriptionOf(Kind);
 
+    /// <inheritdoc/>
+    public override string ToString() => Title;
+
     partial void OnIsEnabledChanged(bool value) => _notices.SetEnabled(Kind, value);
 }

@@ -41,6 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Releases are not code-signed; the README says how to check a download and pass the SmartScreen warning.
 
 ### Added
+- **Screen readers can name everything**: every button, box, list and row on every page has a name that a screen
+  reader (Narrator, NVDA) can read. Rows used to read out program names such as "...FileItemViewModel". They now read
+  the file, the drive or the setting, and a change in What changed reads "Changed: report.docx, 14:02". Icon-only
+  buttons are named after their tooltip, and switches and boxes in a settings row after the setting. Status lines and
+  empty-list messages are read out when they change.
+- **Keyboard**: Help and the welcome take the keyboard when they open (Tab stays inside) and give it back where it
+  was when they close. Enter on a Drive Atlas file type lists its files, as a double-click does. A check confirms
+  that no control on any tab is out of the keyboard's reach.
 - **Empty lists say why**: every list shows the same way what is going on when it has no rows: a hint before the
   first run, "working" with a moving bar during one, and "none found" after a run that found nothing (instead of the
   hint again). Previous versions, Drive Atlas, the space map and Environment backups had nothing to say before.

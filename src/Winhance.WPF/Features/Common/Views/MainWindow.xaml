@@ -116,7 +116,7 @@
                                                         </Button>
 
                                                         <!-- Windows Version Filter Button -->
-                                                        <Button Width="28" Height="28" Margin="0,0,0,0" Command="{Binding ToggleWindowsVersionFilterCommand}" Style="{StaticResource WindowControlButton}" WindowChrome.IsHitTestVisibleInChrome="True">
+                                                        <Button Width="28" Height="28" Margin="0,0,0,0" Command="{Binding ToggleWindowsVersionFilterCommand}" AutomationProperties.Name="{Binding WindowsVersionFilterTooltip}" Style="{StaticResource WindowControlButton}" WindowChrome.IsHitTestVisibleInChrome="True">
                                                                 <Button.ToolTip>
                                                                         <TextBlock Text="{Binding WindowsVersionFilterTooltip}"/>
                                                                 </Button.ToolTip>
@@ -134,13 +134,13 @@
                                                         </Button>
 
                                                         <!-- Use commands with direct event handlers as fallback -->
-                                                        <Button x:Name="MinimizeButton" Style="{StaticResource WindowControlButton}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="0,0,0,0" Command="{Binding MinimizeWindowCommand}">
+                                                        <Button x:Name="MinimizeButton" AutomationProperties.Name="Minimize" Style="{StaticResource WindowControlButton}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="0,0,0,0" Command="{Binding MinimizeWindowCommand}">
                                                                 <iconPacks:PackIconMaterial Kind="WindowMinimize" Width="12" Height="12"/>
                                                         </Button>
-                                                        <Button x:Name="MaximizeRestoreButton" Style="{StaticResource WindowControlButton}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="0,0,0,0" Command="{Binding MaximizeRestoreWindowCommand}">
+                                                        <Button x:Name="MaximizeRestoreButton" AutomationProperties.Name="Maximize or restore" Style="{StaticResource WindowControlButton}" WindowChrome.IsHitTestVisibleInChrome="True" Margin="0,0,0,0" Command="{Binding MaximizeRestoreWindowCommand}">
                                                                 <iconPacks:PackIconMaterial Kind="{Binding MaximizeButtonContent, Converter={StaticResource StringToMaximizeIconConverter}, FallbackValue=WindowMaximize}" Width="12" Height="12"/>
                                                         </Button>
-                                                        <Button x:Name="CloseButton" Style="{StaticResource WindowCloseButton}" WindowChrome.IsHitTestVisibleInChrome="True" Command="{Binding CloseWindowCommand}">
+                                                        <Button x:Name="CloseButton" AutomationProperties.Name="Close" Style="{StaticResource WindowCloseButton}" WindowChrome.IsHitTestVisibleInChrome="True" Command="{Binding CloseWindowCommand}">
                                                                 <iconPacks:PackIconMaterial Kind="Close" Width="12" Height="12"/>
                                                         </Button>
                                                 </StackPanel>

@@ -1,6 +1,7 @@
 <UserControl x:Class="Winhance.WPF.Features.FileManager.Views.DuplicateFinderView"
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:common="clr-namespace:Winhance.WPF.Features.Common.Controls"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
@@ -146,7 +147,7 @@
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource SubTextColor}" VerticalAlignment="Center" />
+        <TextBlock common:LiveText.IsPolite="True" Grid.Column="0" Text="{Binding StatusMessage}" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource SubTextColor}" VerticalAlignment="Center" />
         <StackPanel Grid.Column="1" Orientation="Horizontal" Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}">
           <iconPacks:PackIconMaterial Kind="Loading" Width="16" Height="16" Foreground="{DynamicResource AccentBrush}" Spin="True" Margin="0,0,8,0" />
           <TextBlock Text="Working..." FontSize="14" Foreground="{DynamicResource AccentBrush}" />

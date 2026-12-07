@@ -458,6 +458,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public string ListedPath => Event.Path;
 
+        /// <summary>Gets what a screen reader says for this row: the change, the file and when.</summary>
+        public string AccessibleName => $"{What}: {Name}, {When}";
+
         public string? OpenablePath => Exists ? Event.Path : null;
 
         public string When { get; }

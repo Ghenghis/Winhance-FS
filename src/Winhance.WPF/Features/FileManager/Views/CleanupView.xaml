@@ -78,7 +78,7 @@
 
     <StackPanel Grid.Row="2" Margin="0,8,0,0">
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.LiveSetting="Polite" />
-      <ItemsControl ItemsSource="{Binding Skipped}">
+      <ItemsControl ItemsSource="{Binding Skipped}" AutomationProperties.Name="Skipped">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <TextBlock Text="{Binding StringFormat='Not checked: {0}'}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />

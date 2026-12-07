@@ -551,6 +551,91 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         check('Winhance Settings has a switch for each kind of notice', len(switches) == 4, switches)
         shot('notice-settings')
 
+    def keys_c2() -> None:
+        """Plan C2: the keyboard reaches every action: no on-screen control it cannot focus, Tab moves through each
+        page without leaving the window or stopping on something unnamed, and Help takes the keyboard while open and
+        gives it back when closed."""
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        tabs = {
+            'File Browser': [], 'Search': ['Search file names', 'Search inside files'], 'Activity': [], 'Batch Rename': [],
+            'Smart Organizer': [], 'Space Recovery': ['Analyze drive', 'Drive Atlas', 'Cleanup suggestions', 'Space map'],
+            'Environment': ['Problems', 'PATH', 'Command conflicts', 'All variables', 'Backups'], 'Duplicates': [],
+            'Forensics': ['Hidden streams', 'Content check', 'Previous versions', 'Recycle bin', 'Deleted files'],
+        }
+        unreachable = {}
+
+        def look(where):
+            time.sleep(1.2)
+            bad = sorted(set(l for l in ui('unfocusable').splitlines() if l.strip()))
+            if bad:
+                unreachable[where] = bad
+
+        for tab, sections in tabs.items():
+            ui('tab', Value=tab); time.sleep(1.5)
+            if not sections:
+                look(tab)
+            for sec in sections:
+                ui('radio', Name=sec)
+                look(f'{tab} > {sec}')
+        check('no on-screen control on any tab is out of the keyboard\'s reach', not unreachable, {k: v[:3] for k, v in unreachable.items()})
+
+        for tab in ('Search', 'Duplicates', 'Forensics'):
+            ui('tab', Value=tab); time.sleep(1.5)
+            stops = [l for l in ui('tabwalk', Index=40).splitlines() if l.strip()]
+            outside = [s for s in stops if s == 'OUTSIDE']
+            unnamed = [s for s in stops if s != 'OUTSIDE' and s.rstrip().endswith('|')]
+            check(f'{tab}: Tab moves through the page, stays in the window and every stop has a name',
+                  len(set(stops)) >= 8 and not outside and not unnamed, (len(set(stops)), outside[:2], unnamed[:3]))
+
+        ui('btnname', Value='Help'); time.sleep(1.5)
+        inside = ui('focused')
+        check('Help takes the keyboard when it opens', 'Close help' in inside, inside)
+        ui('keys', Value='{ESC}'); time.sleep(1)
+        back = ui('focused')
+        check('Esc closes Help and the keyboard is back where it was', 'Help' in back and 'Close help' not in back, back)
+
+        ui('tab', Value='Space Recovery'); time.sleep(1)
+        ui('radio', Name='Drive Atlas'); time.sleep(2)
+        if ui('rows', Index=0).strip():
+            ui('select', Index=0, Value=ui('rows', Index=0).splitlines()[0].split(' | ')[0].strip())
+            ui('keys', Value='{ENTER}'); time.sleep(2)
+            check('Enter on a Drive Atlas type lists its files in Search, as a double-click does',
+                  bool(ui('texts', Value='^(\\d[\\d,]* match|No matches)')) or 'Search files' in names('Search files'))
+
+    def names_c3() -> None:
+        """Plan C3: a screen reader can name every control: no on-screen button, box, list or row without a name,
+        and no row that reads out a .NET type name, on any File Manager tab or section or any other page."""
+        e2e.restart_app()
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+        tabs = {
+            'File Browser': [], 'Search': ['Search file names', 'Search inside files'], 'Activity': [], 'Batch Rename': [],
+            'Smart Organizer': [], 'Space Recovery': ['Analyze drive', 'Drive Atlas', 'Cleanup suggestions', 'Space map'],
+            'Environment': ['Problems', 'PATH', 'Command conflicts', 'All variables', 'Backups'], 'Duplicates': [],
+            'Forensics': ['Hidden streams', 'Content check', 'Previous versions', 'Recycle bin', 'Deleted files'],
+        }
+        found = {}
+
+        def look(where):
+            time.sleep(1.2)
+            bad = sorted(set(l for l in ui('unnamed').splitlines() if l.strip()))
+            if bad:
+                found[where] = bad
+
+        for tab, sections in tabs.items():
+            ui('tab', Value=tab); time.sleep(1.5)
+            if not sections:
+                look(tab)
+            for sec in sections:
+                ui('radio', Name=sec)
+                look(f'{tab} > {sec}')
+        check('every File Manager tab and section names all its controls', not any(k.split(' > ')[0] in tabs for k in found),
+              {k: v[:3] for k, v in found.items()})
+        for page in ('Advanced Tools', 'Settings', 'Software & Apps', 'Optimize', 'Customize'):
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', page); time.sleep(2.5)
+            look(page)
+            check(f'{page}: every control has a name', page not in found, found.get(page, [])[:5])
+
     def states_c5() -> None:
         """Plan C5: an empty list says why: a first-time hint, "working" with a bar while a run goes, and "none
         found" after a run that found nothing (not the hint again). Uses an empty sandbox folder only."""
@@ -586,7 +671,13 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         if 'WINHANCE_FS_INDEX' not in os.environ:
             raise SystemExit("lists_c13: refusing to run against the user's own search index")
         folder = e2e_v15.build(SB)
-        e2e.restart_app()
+        # Its own index file: the sweep's index (which other checks read, such as Drive Atlas) is left as it was.
+        shared = os.environ['WINHANCE_FS_INDEX']
+        os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.path.dirname(shared), 'search-index-c13.bin')
+        try:
+            e2e.restart_app()
+        finally:
+            os.environ['WINHANCE_FS_INDEX'] = shared
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         ui('tab', Value='Search'); time.sleep(1.5)
         if not ui('texts', Value='^Indexed |fmtest.*built'):
@@ -742,4 +833,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2]

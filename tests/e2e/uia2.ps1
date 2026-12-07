@@ -272,5 +272,49 @@ public static class M {
     while ($sw.ElapsedMilliseconds -lt 2500) { $samples += "$(Width)@$($sw.ElapsedMilliseconds)"; Start-Sleep -Milliseconds 20 }
     $samples -join ' '
   }
+  'unnamed' {
+    # Plan C3: controls a screen reader cannot name. On-screen interactive controls with no name, and list rows
+    # whose name is a .NET type name (a row without AutomationProperties.Name reads out its class).
+    $types = @($CT::Button, $CT::CheckBox, $CT::ComboBox, $CT::Edit, $CT::RadioButton, $CT::Slider, $CT::Hyperlink,
+               $CT::MenuItem, $CT::TabItem, $CT::List, $CT::DataGrid, $CT::Tree, $CT::ListItem, $CT::DataItem, $CT::TreeItem)
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $c = $e.Current
+      if ($c.IsOffscreen -or ($types -notcontains $c.ControlType) -or $c.ClassName -eq 'RepeatButton') { continue }  # scroll bar parts
+      $bad = (-not $c.Name) -or ($c.Name -match '^(Winhance|System|MahApps)\.[\w.`+]+$')
+      if (-not $bad) { continue }
+      # Context: the nearest ancestor with a name
+      $p2 = $walker.GetParent($e); $ctx = ''
+      while ($p2 -and -not $ctx) { $ctx = $p2.Current.Name; $p2 = $walker.GetParent($p2) }
+      "$($c.ControlType.ProgrammaticName -replace 'ControlType.','') | name='$($c.Name)' | id='$($c.AutomationId)' | class='$($c.ClassName)' | in='$ctx'"
+    }
+  }
+  'unfocusable' {
+    # Plan C2: on-screen, enabled controls the keyboard can never reach (list rows are reached with the arrow keys)
+    $types = @($CT::Button, $CT::CheckBox, $CT::ComboBox, $CT::Edit, $CT::RadioButton, $CT::Slider, $CT::Hyperlink, $CT::TabItem)
+    foreach ($e in $root.FindAll($TS::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      $c = $e.Current
+      if ($c.IsOffscreen -or -not $c.IsEnabled -or ($types -notcontains $c.ControlType) -or $c.ClassName -eq 'RepeatButton') { continue }
+      if (-not $c.IsKeyboardFocusable) { "$($c.ControlType.ProgrammaticName -replace 'ControlType.','') | name='$($c.Name)' | id='$($c.AutomationId)' | class='$($c.ClassName)'" }
+    }
+  }
+  'focused' {
+    $f = $AE::FocusedElement
+    if (-not $f -or $f.Current.ProcessId -ne $p.Id) { "OUTSIDE" } else { "$($f.Current.ControlType.ProgrammaticName -replace 'ControlType.','') | $($f.Current.Name)" }
+  }
+  'tabwalk' {
+    # Press Tab $Index times; print each focused element (type | name). 'OUTSIDE' when focus leaves the window.
+    Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class TW { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
+"@
+    [TW]::SetForegroundWindow($p.MainWindowHandle) | Out-Null; Start-Sleep -Milliseconds 300
+    for ($i = 0; $i -lt $Index; $i++) {
+      [System.Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep -Milliseconds 120
+      $f = $AE::FocusedElement
+      if (-not $f -or $f.Current.ProcessId -ne $p.Id) { "OUTSIDE"; continue }
+      "$($f.Current.ControlType.ProgrammaticName -replace 'ControlType.','') | $($f.Current.Name)"
+    }
+  }
   default { "unknown action $Action"; exit 9 }
 }

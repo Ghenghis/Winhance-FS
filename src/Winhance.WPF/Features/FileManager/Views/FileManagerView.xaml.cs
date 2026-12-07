@@ -12,6 +12,8 @@ namespace Winhance.WPF.Features.FileManager.Views
         private Window? _window;
         private CommandPaletteViewModel? _palette;
         private IInputElement? _focusBeforePalette;
+        private IInputElement? _focusBeforeGuide;
+        private FileManagerViewModel? _guideOwner;
 
         public FileManagerView()
         {
@@ -37,7 +39,38 @@ namespace Winhance.WPF.Features.FileManager.Views
                 _palette.PropertyChanged += Palette_PropertyChanged;
             }
 
+            _guideOwner = DataContext as FileManagerViewModel;
+            if (_guideOwner != null)
+            {
+                _guideOwner.PropertyChanged += Guide_PropertyChanged;
+            }
+
             (DataContext as FileManagerViewModel)?.SetOnScreen(IsVisible);
+        }
+
+        // Plan C2: Help and the welcome take the keyboard while open (Tab stays inside), and give it back on close.
+        private void Guide_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(FileManagerViewModel.IsGuideOpen) || sender is not FileManagerViewModel vm)
+            {
+                return;
+            }
+
+            if (vm.IsGuideOpen)
+            {
+                var focused = Keyboard.FocusedElement;
+                _focusBeforeGuide = focused is DependencyObject d && IsAncestorOf(d) && !HelpOverlay.IsAncestorOf(d) ? focused : null;
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, () => HelpCloseButton.Focus());
+            }
+            else
+            {
+                var back = _focusBeforeGuide;
+                _focusBeforeGuide = null;
+                if (back is UIElement element && element.IsVisible)
+                {
+                    element.Focus();
+                }
+            }
         }
 
         private void View_Unloaded(object sender, RoutedEventArgs e)
@@ -54,6 +87,12 @@ namespace Winhance.WPF.Features.FileManager.Views
             {
                 _palette.PropertyChanged -= Palette_PropertyChanged;
                 _palette = null;
+            }
+
+            if (_guideOwner != null)
+            {
+                _guideOwner.PropertyChanged -= Guide_PropertyChanged;
+                _guideOwner = null;
             }
         }
 

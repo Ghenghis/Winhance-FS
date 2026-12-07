@@ -66,6 +66,7 @@
                               Style="{StaticResource ModernComboBoxStyle}"
                               Width="150"
                               ItemsSource="{Binding Languages}"
+                              AutomationProperties.Name="{loc:Localize Settings_Menu_Language}"
                               SelectedValue="{Binding SelectedLanguage}"
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"/>
@@ -95,6 +96,7 @@
                               Style="{StaticResource ModernComboBoxStyle}"
                               Width="150"
                               ItemsSource="{Binding Themes}"
+                              AutomationProperties.Name="{loc:Localize Settings_Theme_Title}"
                               SelectedValue="{Binding SelectedTheme}"
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"/>
@@ -110,7 +112,7 @@
                        FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource SecondaryTextColor}"
                        Margin="5,0,0,10"/>
-            <ItemsControl ItemsSource="{Binding NoticeSettings}" Margin="0,0,0,20" Focusable="False">
+            <ItemsControl ItemsSource="{Binding NoticeSettings}" Margin="0,0,0,20" Focusable="False" AutomationProperties.Name="Notices">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,6" Padding="15,8">

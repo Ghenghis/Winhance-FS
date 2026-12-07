@@ -254,6 +254,18 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-06: keyboard and screen reader, plans C2 and C3 (Claude Code, user-authorized edits in WPF)
+- New `Common/Controls/ReadableNames.cs` (registered in `App.OnStartup`). It gives a readable
+  `AutomationProperties.Name` to rows, icon buttons and fields that have no name from anywhere. New
+  `Common/Controls/LiveText.cs` (`common:LiveText.IsPolite="True"` on the status TextBlocks).
+- `AutomationProperties.Name` was added in MainWindow (window buttons, version filter), SearchBox,
+  WinhanceSettingsView, NumericUpDownStyles (Increase/Decrease), TreeMapControl, BatchRename, Organizer,
+  SpaceRecovery, DriveAtlas, Cleanup, Environment and DualPaneBrowser.
+- FileManagerView: Help and the welcome take the keyboard and give it back (`HelpCloseButton`; Tab cycles in the
+  overlays). DriveAtlasView: Enter on a type.
+- If you add a list or a control, it needs no name of its own unless what it shows has no name, title, label or
+  path. `e2e.py c3` will say.
+
 ### 2026-12-06: what empty lists say, plan C5 (Claude Code, user-authorized edits in WPF)
 - New `Controls/ListState.cs`, which replaces the hand-made "empty" StackPanels in Activity, Cleanup, Content search,
   Duplicates, Environment, Search, Forensics (5 lists), Organizer and Space Recovery. It was also added to Drive

@@ -452,7 +452,7 @@
           <ProgressBar Width="160" Height="10" Margin="0,0,10,0" VerticalAlignment="Center" Minimum="0" Maximum="100"
                        Value="{Binding ProgressValue}" IsIndeterminate="{Binding ProgressIndeterminate}" behaviors:MotionBehaviors.SmoothProgress="True"
                        Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Operation progress" />
-          <TextBlock Grid.Column="1" Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+          <TextBlock common:LiveText.IsPolite="True" Grid.Column="1" Text="{Binding StatusMessage}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
         </Grid>
       </Grid>
     </Border>
