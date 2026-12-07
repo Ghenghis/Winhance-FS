@@ -10,6 +10,10 @@ on:
         description: "Version tag (e.g., v1.0.0)"
         required: true
         default: "v0.0.0-dev"
+      draft:
+        description: "Make a draft release: the exact files that will be published, for the release-candidate checks. Publishing the draft later creates the tag."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -1345,8 +1349,16 @@ jobs:
           PREVIOUS_TAG=$(git describe --tags --abbrev=0 "$CURRENT_TAG^" 2>/dev/null || echo "")
 
           V="${{ steps.version.outputs.version }}"
+          # Release notes written for this version (docs/release-notes/<version>.md) replace the list of commits.
+          NOTES="docs/release-notes/$V.md"
           {
-            echo "## Winhance-FS $V"
+            if [ -f "$NOTES" ]; then
+              cat "$NOTES"
+              echo ""
+              echo "---"
+            else
+              echo "## Winhance-FS $V"
+            fi
             echo ""
             echo "### Which file should I download?"
             echo ""
@@ -1364,17 +1376,28 @@ jobs:
               -printf '%f\n' | sort | sed 's/^/- `/; s/$/`/'
           } > release_body.md
 
-          echo "" >> release_body.md
-          echo "### Changes" >> release_body.md
-          echo "" >> release_body.md
+          if [ ! -f "$NOTES" ]; then
+            echo "" >> release_body.md
+            echo "### Changes" >> release_body.md
+            echo "" >> release_body.md
 
-          if [ -z "$PREVIOUS_TAG" ]; then
-            echo "Initial release" >> release_body.md
-          else
-            git log --pretty=format:"- %s" $PREVIOUS_TAG..HEAD --no-merges >> release_body.md
+            if [ -z "$PREVIOUS_TAG" ]; then
+              echo "Initial release" >> release_body.md
+            else
+              git log --pretty=format:"- %s" $PREVIOUS_TAG..HEAD --no-merges >> release_body.md
+            fi
           fi
 
-          echo "" >> release_body.md
+          {
+            echo ""
+            echo ""
+            echo "### The files are not code-signed"
+            echo ""
+            echo "Windows SmartScreen may say \"Windows protected your PC\" the first time you run one. Check the download first:"
+            echo "in PowerShell, \`Get-FileHash .\\<file> -Algorithm SHA256\` must print the same value as the file's \`.sha256\` file"
+            echo "and the list below. Then choose **More info**, then **Run anyway**."
+          } >> release_body.md
+
           echo "" >> release_body.md
           echo "### Checksums (SHA256)" >> release_body.md
           echo "" >> release_body.md
@@ -1384,14 +1407,30 @@ jobs:
 
           cat release_body.md
 
+      # Publishing a draft release creates its tag, which starts this workflow again; the published files (the ones
+      # checked as the release candidate, with their recorded SHA-256) must not be replaced by a second build.
+      - name: Check for a published release
+        id: existing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && \
+             gh release view "${{ steps.version.outputs.version }}" --repo "${{ github.repository }}" --json isDraft --jq '.isDraft' 2>/dev/null | grep -qx false; then
+            echo "published=true" >> $GITHUB_OUTPUT
+            echo "Release ${{ steps.version.outputs.version }} is already published; its files are kept as they are."
+          else
+            echo "published=false" >> $GITHUB_OUTPUT
+          fi
+
       - name: Create GitHub Release
+        if: steps.existing.outputs.published != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.version }}
           target_commitish: ${{ github.sha }}
           name: Winhance-FS ${{ steps.version.outputs.version }}
           body_path: release_body.md
-          draft: false
+          draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft }}
           prerelease: ${{ contains(steps.version.outputs.version, '-') }}
           fail_on_unmatched_files: false
           files: |

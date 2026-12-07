@@ -213,6 +213,22 @@ public sealed class MemoryHistoryTests : IDisposable
         var service = new MemoryHistoryService(_folder, TimeSpan.FromSeconds(1), onBattery: () => false);
         try
         {
+            // PowerShell can take many seconds to start on a busy CI runner; recording starts once the leaker really
+            // allocates, so it grows for the whole recording (a late start left it too little time to be judged).
+            var startedAt = Stopwatch.StartNew();
+            leaker.Refresh();
+            var first = leaker.PrivateMemorySize64;
+            while (startedAt.Elapsed < TimeSpan.FromSeconds(90))
+            {
+                await Task.Delay(500);
+                leaker.Refresh();
+                if (leaker.HasExited || leaker.PrivateMemorySize64 - first > 20 * MB)
+                {
+                    break;
+                }
+            }
+
+            leaker.HasExited.Should().BeFalse("the leaking test program runs");
             var watch = Stopwatch.StartNew();
             var took = new List<TimeSpan>();
             for (var i = 0; i < 45; i++)
