@@ -14,7 +14,8 @@ sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 W = os.path.dirname(os.path.abspath(__file__)).replace('\\', '/')
 SB = r'C:\Temp\fmtest'
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-EXE = os.path.join(REPO, 'src', 'Winhance.WPF', 'bin', 'Debug', 'net9.0-windows', 'Winhance.exe')
+# WINHANCE_E2E_EXE runs a sweep on another build, such as the release candidate's files (plan Phase F gate).
+EXE = os.environ.get('WINHANCE_E2E_EXE') or os.path.join(REPO, 'src', 'Winhance.WPF', 'bin', 'Debug', 'net9.0-windows', 'Winhance.exe')
 SHOTS = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', SWEEP)
 LOGDIR = r'C:\ProgramData\Winhance\Logs'
 os.makedirs(SHOTS, exist_ok=True)
