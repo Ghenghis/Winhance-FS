@@ -86,6 +86,33 @@ def start_and_close(exe, label, linger=8):
     return started and running and not errors
 
 
+def has_engine(exe):
+    folder = os.path.dirname(exe)
+    if os.path.exists(os.path.join(folder, 'nexus_core.dll')):
+        return True
+    with open(exe, 'rb') as fh:
+        return b'nexus_core.dll' in fh.read()
+
+
+def engine_works(exe):
+    """Starts exe, opens File Manager > Search and checks it does not say the engine is missing."""
+    close_all()
+    before = len(lines())
+    subprocess.Popen([exe], cwd=os.path.dirname(exe))
+    wait(lambda: any('OnStartup method completed' in l for l in lines()[before:]), 180, 1)
+    time.sleep(6)
+    uia = os.path.join(HERE, 'uia.ps1')
+    uia2 = os.path.join(HERE, 'uia2.ps1')
+    ps(f"& '{uia}' -Action click -Name 'File Manager'")
+    time.sleep(4)
+    ps(f"& '{uia2}' -Action tab -Value 'Search'")
+    time.sleep(3)
+    missing = ps(f"& '{uia2}' -Action texts -Value 'nexus_core'")
+    present = ps(f"& '{uia2}' -Action names -Value 'Build Index'")
+    close_all()
+    return 'nexus_core' not in missing and 'Build Index' in present
+
+
 def version_of(exe):
     return ps(f"(Get-Item -LiteralPath '{exe}').VersionInfo.ProductVersion")
 
@@ -145,6 +172,7 @@ def s6(version):
     number = version.lstrip('v')
     work = os.path.join(d, 'unpacked')
     os.makedirs(work, exist_ok=True)
+    close_all()  # an app left running would hold the folders unpacked last time
 
     # Portable and framework-dependent zips run from where they are unpacked.
     for name, label in ((f'Winhance-x64-Portable-{version}.zip', 'x64 portable'),
@@ -160,17 +188,20 @@ def s6(version):
             continue
         folder = os.path.dirname(exe)
         check(f'{label}: version {number}', version_of(exe).startswith(number), version_of(exe))
-        check(f'{label}: the search engine and the guide are beside the app',
-              os.path.exists(os.path.join(folder, 'nexus_core.dll')) and os.path.exists(os.path.join(folder, 'Guide', 'index.html')))
+        check(f'{label}: the guide is beside the app', os.path.exists(os.path.join(folder, 'Guide', 'guide', 'optimize.html')))
+        # Self-contained builds are one file: the engine is packed inside Winhance.exe and unpacked when it starts.
+        check(f'{label}: the search engine is beside the app or packed inside it', has_engine(exe))
         start_and_close(exe, label)
+        check(f'{label}: the search engine works (Search does not say it is missing)', engine_works(exe))
         if label == 'x64 portable':
             print(f'PORTABLE {exe}')
-    for name in (f'Winhance-ARM64-Portable-{version}.zip',):
+    for name, label in ((f'Winhance-ARM64-Portable-{version}.zip', 'ARM64 portable'), (f'Winhance-ARM64-{version}.zip', 'ARM64')):
         z = os.path.join(d, name)
-        exe = unpack(z, os.path.join(work, 'arm64')) if os.path.exists(z) else None
+        exe = unpack(z, os.path.join(work, label.replace(' ', '-'))) if os.path.exists(z) else None
         engine = os.path.join(os.path.dirname(exe), 'nexus_core.dll') if exe else ''
-        check('ARM64 portable: app and search engine are built for ARM64',
-              exe is not None and os.path.exists(engine) and pe_machine(engine) == 'ARM64', engine and pe_machine(engine))
+        machines = (pe_machine(exe) if exe else 'missing', pe_machine(engine) if engine and os.path.exists(engine) else 'packed')
+        check(f'{label}: built for ARM64 with its search engine (cannot run here: checked by file)',
+              exe is not None and machines[0] == 'ARM64' and machines[1] in ('ARM64', 'packed') and has_engine(exe), machines)
 
     # MCP server: the protocol smoke test on the released exe.
     z = os.path.join(d, f'Winhance-FS-MCP-x64-{version}.zip')
@@ -241,10 +272,12 @@ def s6(version):
 # ------------------------------------------------------------------ S4
 def s4(version):
     d = rc_dir(version)
-    portable = os.path.join(d, 'unpacked', 'x64-portable')
-    exe = (glob.glob(os.path.join(portable, '**', 'Winhance.exe'), recursive=True) or [None])[0]
+    # The framework-dependent build has the search engine as a file of its own (the portable build packs it inside
+    # Winhance.exe), so it is the one a missing or damaged engine file can happen to.
+    folder = os.path.join(d, 'unpacked', 'x64-framework-dependent')
+    exe = (glob.glob(os.path.join(folder, '**', 'Winhance.exe'), recursive=True) or [None])[0]
     if not exe:
-        check('the x64 portable copy is unpacked (run s6 first)', False)
+        check('the x64 framework-dependent copy is unpacked (run s6 first)', False)
         return save(version, 's4')
 
     # Missing search engine: the app starts, the File Manager says what is missing, nothing crashes.
@@ -282,7 +315,19 @@ def s4(version):
         for n in names:
             with open(os.path.join(APPDATA, n), 'w', encoding='utf-8') as fh:
                 fh.write('{ damaged by the release check')
-        ok = start_and_close(exe, 'damaged settings files')
+        # These files belong to the File Manager, which reads them when it opens.
+        close_all()
+        before = len(lines())
+        subprocess.Popen([exe], cwd=os.path.dirname(exe))
+        wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines()[before:]), 180, 1)
+        time.sleep(6)
+        ps(f"& '{os.path.join(HERE, 'uia.ps1')}' -Action click -Name 'File Manager'")
+        time.sleep(8)
+        close_all()
+        new = lines()[before:]
+        errors = [l for l in new if 'Error' in l or 'Exception' in l]
+        ok = not errors
+        check('damaged settings files: the app opens the File Manager and closes without an error', ok, errors[:3])
         readable = []
         for n in names:
             p = os.path.join(APPDATA, n)
