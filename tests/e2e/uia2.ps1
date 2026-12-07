@@ -302,6 +302,18 @@ public static class M {
     $f = $AE::FocusedElement
     if (-not $f -or $f.Current.ProcessId -ne $p.Id) { "OUTSIDE" } else { "$($f.Current.ControlType.ProgrammaticName -replace 'ControlType.','') | $($f.Current.Name)" }
   }
+  'resize' {
+    # Restore the window and size it to $Value ('1280x720'), top-left of the primary screen (plan C4)
+    Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class RS { [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f); }
+"@
+    if ($Value -eq 'max') { [RS]::ShowWindow($p.MainWindowHandle, 3) | Out-Null; Start-Sleep -Milliseconds 500; $r = $root.Current.BoundingRectangle; "window $([int]$r.Width)x$([int]$r.Height)"; break }
+    $wh = $Value.Split('x'); [RS]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; Start-Sleep -Milliseconds 300
+    [RS]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, 0, 0, [int]$wh[0], [int]$wh[1], 0x0040) | Out-Null
+    $r = $root.Current.BoundingRectangle; "window $([int]$r.Width)x$([int]$r.Height)"
+  }
   'tabwalk' {
     # Press Tab $Index times; print each focused element (type | name). 'OUTSIDE' when focus leaves the window.
     Add-Type @"

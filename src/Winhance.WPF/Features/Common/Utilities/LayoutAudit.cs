@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace Winhance.WPF.Features.Common.Utilities
+{
+    /// <summary>
+    /// Plan C4, for UI checks only: lists every visible label, button and box the layout cuts off. It is active only
+    /// when the environment variable <c>WINHANCE_LAYOUT_AUDIT</c> names a file. Ctrl+Alt+Shift+L then writes one line
+    /// per cut-off control of the window in front to that file.
+    /// </summary>
+    public static class LayoutAudit
+    {
+        private static string? _file;
+
+        public static void Register()
+        {
+            _file = Environment.GetEnvironmentVariable("WINHANCE_LAYOUT_AUDIT");
+            if (string.IsNullOrWhiteSpace(_file))
+            {
+                return;
+            }
+
+            EventManager.RegisterClassHandler(typeof(Window), Keyboard.PreviewKeyDownEvent, new KeyEventHandler(OnKey));
+        }
+
+        private static void OnKey(object sender, KeyEventArgs e)
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key != Key.L || Keyboard.Modifiers != (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift) || sender is not Window w)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            var lines = Audit(w);
+            File.WriteAllText(_file!, $"window {w.ActualWidth:0}x{w.ActualHeight:0}\n" + string.Join("\n", lines) + "\n", Encoding.UTF8);
+        }
+
+        /// <summary>One line per cut-off control: type, how much is cut, its text or name, and where it is.</summary>
+        public static List<string> Audit(Window window)
+        {
+            var found = new List<string>();
+            Walk(window, window, found);
+            return found;
+        }
+
+        private static void Walk(DependencyObject d, Window window, List<string> found)
+        {
+            if (d is UIElement { IsVisible: false })
+            {
+                return;
+            }
+
+            if (d is FrameworkElement fe && IsChecked(fe) && Cut(fe) is { } cut)
+            {
+                found.Add($"{fe.GetType().Name} | cut {cut} | '{Describe(fe)}' | in '{Place(fe)}'");
+            }
+
+            // Content scrolled out of view is not cut off.
+            if (d is ScrollContentPresenter)
+            {
+                return;
+            }
+
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                Walk(VisualTreeHelper.GetChild(d, i), window, found);
+            }
+        }
+
+        private static bool IsChecked(FrameworkElement fe) =>
+            fe is ButtonBase or ComboBox or TextBox
+            || (fe is TextBlock tb && tb.TextTrimming == TextTrimming.None && tb.Text.Length > 0 && tb.TemplatedParent is not TextBox);
+
+        // Cut when the layout gave the element less room than it needs: WPF then clips it to the room it got (the
+        // layout clip is narrower or shorter than the element by more than a pixel).
+        private static string? Cut(FrameworkElement fe)
+        {
+            if (fe.ActualWidth < 1 || fe.ActualHeight < 1)
+            {
+                return null;
+            }
+
+            if (LayoutInformation.GetLayoutClip(fe) is { } clip && !clip.Bounds.IsEmpty)
+            {
+                var b = clip.Bounds;
+                var w = fe.ActualWidth - b.Width;
+                var h = fe.ActualHeight - b.Height;
+                if (w > 1.5 || h > 1.5)
+                {
+                    return $"{Math.Max(w, 0):0}x{Math.Max(h, 0):0}";
+                }
+            }
+
+            // Cut by a container above it: a row too wide for the window clips the row, not each button in it.
+            var rect = new Rect(0, 0, fe.ActualWidth, fe.ActualHeight);
+            for (var p = VisualTreeHelper.GetParent(fe); p != null; p = VisualTreeHelper.GetParent(p))
+            {
+                if (p is Canvas)
+                {
+                    return null; // drawn shapes (the space map) cut their labels to their boxes on purpose
+                }
+
+                if (p is ScrollContentPresenter or Window || p is not FrameworkElement up)
+                {
+                    break; // scrolled content is not cut; the window edge is checked below
+                }
+
+                Rect? visible = LayoutInformation.GetLayoutClip(up) is { } c && !c.Bounds.IsEmpty ? c.Bounds
+                    : up.ClipToBounds ? new Rect(0, 0, up.ActualWidth, up.ActualHeight) : null;
+                if (visible is not { } v)
+                {
+                    continue;
+                }
+
+                Rect inUp;
+                try
+                {
+                    inUp = fe.TransformToAncestor(up).TransformBounds(rect);
+                }
+                catch (InvalidOperationException)
+                {
+                    break;
+                }
+
+                var w = Math.Max(0, Math.Max(v.Left - inUp.Left, 0) + Math.Max(inUp.Right - v.Right, 0));
+                var h = Math.Max(0, Math.Max(v.Top - inUp.Top, 0) + Math.Max(inUp.Bottom - v.Bottom, 0));
+                if ((w > 1.5 || h > 1.5) && w < inUp.Width && h < inUp.Height)
+                {
+                    return $"{w:0}x{h:0} by {up.GetType().Name}";
+                }
+            }
+
+            // Past the window's edge.
+            if (Window.GetWindow(fe) is { } win)
+            {
+                try
+                {
+                    var inWin = fe.TransformToAncestor(win).TransformBounds(rect);
+                    var w = Math.Max(inWin.Right - win.ActualWidth, 0);
+                    var h = Math.Max(inWin.Bottom - win.ActualHeight, 0);
+                    if ((w > 1.5 || h > 1.5) && w < inWin.Width && h < inWin.Height)
+                    {
+                        return $"{w:0}x{h:0} by the window edge";
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            }
+
+            return null;
+        }
+
+        private static string Describe(FrameworkElement fe) => fe switch
+        {
+            TextBlock tb => tb.Text.Length > 60 ? tb.Text[..60] + "..." : tb.Text,
+            ContentControl { Content: string s } => s,
+            _ => System.Windows.Automation.AutomationProperties.GetName(fe) is { Length: > 0 } n ? n : fe.Name,
+        };
+
+        // The nearest named ancestor (accessible name or x:Name), to find it in the XAML.
+        private static string Place(FrameworkElement fe)
+        {
+            for (var p = VisualTreeHelper.GetParent(fe); p != null; p = VisualTreeHelper.GetParent(p))
+            {
+                if (p is FrameworkElement f)
+                {
+                    var n = System.Windows.Automation.AutomationProperties.GetName(f);
+                    if (!string.IsNullOrEmpty(n))
+                    {
+                        return n;
+                    }
+
+                    if (f is UserControl uc)
+                    {
+                        return uc.GetType().Name;
+                    }
+                }
+            }
+
+            return string.Empty;
+        }
+    }
+}

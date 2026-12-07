@@ -121,7 +121,7 @@
         <StackPanel Grid.Column="1" Orientation="Horizontal">
           <Button Content="Analyze" Width="100" Height="35" Margin="0,0,10,0" Command="{Binding AnalyzeCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
           <Button Content="Cancel" MinWidth="70" Height="35" Margin="0,0,10,0" Padding="10,0" Command="{Binding CancelAnalyzeCommand}" Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="Cancel analysis" />
-          <Button Content="Preview Changes" Width="120" Height="35" Margin="0,0,10,0" Command="{Binding AnalyzeCommand}" ToolTip="Re-analyze the source folder and show where each category will go" Style="{DynamicResource SecondaryButtonStyle}" />
+          <Button Content="Preview Changes" MinWidth="120" Padding="12,0" Height="35" Margin="0,0,10,0" Command="{Binding AnalyzeCommand}" ToolTip="Re-analyze the source folder and show where each category will go" Style="{DynamicResource SecondaryButtonStyle}" />
           <Button Content="Apply Organization" MinWidth="160" Padding="12,0" Height="35" Margin="0,0,10,0" Command="{Binding ApplyOrganizationCommand}" Style="{DynamicResource PrimaryButtonStyle}" />
           <Button Content="Undo" Width="80" Height="35" Command="{Binding UndoOrganizationCommand}" IsEnabled="{Binding CanUndo}" Style="{DynamicResource SecondaryButtonStyle}" />
         </StackPanel>

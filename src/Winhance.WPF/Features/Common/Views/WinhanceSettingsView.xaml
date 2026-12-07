@@ -35,7 +35,8 @@
         </StackPanel>
 
         <!-- Centered Content -->
-        <StackPanel Grid.Row="1" HorizontalAlignment="Stretch" Margin="20,0">
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel HorizontalAlignment="Stretch" Margin="20,0">
             
             <!-- General Settings Group -->
             <TextBlock Text="{loc:Localize Category_General}" 
@@ -181,5 +182,6 @@
             </Border>
 
         </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

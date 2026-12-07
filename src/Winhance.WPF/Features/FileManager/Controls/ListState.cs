@@ -39,6 +39,9 @@ namespace Winhance.WPF.Features.FileManager.Controls
         // Set when a run that this list showed has ended, so an empty list then means "none found".
         private bool _ran;
 
+        // The list it covers is short (a small window): the text only, no icon.
+        private bool _short;
+
         public ListState()
         {
             HorizontalAlignment = HorizontalAlignment.Center;
@@ -53,6 +56,21 @@ namespace Winhance.WPF.Features.FileManager.Controls
             panel.Children.Add(_bar);
             panel.Children.Add(_text);
             Child = panel;
+            Loaded += (_, _) =>
+            {
+                if (Parent is FrameworkElement area)
+                {
+                    area.SizeChanged += (_, e) =>
+                    {
+                        var isShort = e.NewSize.Height < 170;
+                        if (isShort != _short)
+                        {
+                            _short = isShort;
+                            Update();
+                        }
+                    };
+                }
+            };
             Update();
         }
 
@@ -113,7 +131,7 @@ namespace Winhance.WPF.Features.FileManager.Controls
                 : _ran && !string.IsNullOrEmpty(NoneFoundText) ? ("NoneFound", PackIconMaterialKind.CheckCircleOutline, NoneFoundText)
                 : ("Empty", Icon, EmptyText);
             State = state;
-            _icon.Visibility = icon == null ? Visibility.Collapsed : Visibility.Visible;
+            _icon.Visibility = icon == null || _short ? Visibility.Collapsed : Visibility.Visible;
             if (icon is { } kind)
             {
                 _icon.Kind = kind;

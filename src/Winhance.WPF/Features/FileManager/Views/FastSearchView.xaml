@@ -100,7 +100,7 @@
           </TextBox.InputBindings>
         </TextBox>
         <TextBlock Grid.Column="2" Text="{Binding ResultSummary}" Margin="14,0,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" MinWidth="200" TextAlignment="Right" />
-        <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{x:Static viewModels:FastSearchViewModel.SyntaxHelp}" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
+        <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" common:Compact.HideBelowHeight="470" Text="{x:Static viewModels:FastSearchViewModel.SyntaxHelp}" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
       </Grid>
     </Border>
 
@@ -152,7 +152,7 @@
           <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" Width="200" Height="28" Margin="0,0,6,0" AutomationProperties.Name="Indexed folders" ToolTip="Folders added to the index" />
           <Button Content="Remove" Height="28" Padding="10,0" Command="{Binding RemoveFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="Remove the selected folder from the index" />
         </WrapPanel>
-        <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0">
+        <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" common:Compact.HideBelowHeight="470">
           <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding LiveSummary}" Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" AutomationProperties.Name="Live index updates" />
         </StackPanel>

@@ -154,7 +154,8 @@
                                                 </Grid.ColumnDefinitions>
 
                                                 <!-- Navigation -->
-                                                <Grid Grid.Column="0" Margin="10,24,0,10">
+                                                <ScrollViewer Grid.Column="0" Margin="10,24,0,10" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                                <Grid MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
                                                         <Grid.RowDefinitions>
                                                                 <RowDefinition Height="Auto"/>
                                                                 <!-- Top navigation buttons -->
@@ -206,6 +207,7 @@
                                                                 </Button>
                                                         </StackPanel>
                                                 </Grid>
+                                                </ScrollViewer>
 
                                                 <!-- Content Area -->
                                                 <Grid Grid.Column="1" Margin="10,24,10,10">

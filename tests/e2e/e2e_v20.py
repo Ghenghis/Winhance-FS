@@ -561,6 +561,59 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         check('Winhance Settings has a switch for each kind of notice', len(switches) == 4, switches)
         shot('notice-settings')
 
+    def layout_c4() -> None:
+        """Plan C4: no label, button or box cut off at 1280x720 (100 %, or 150 % on a 1920x1080 screen) or 1100x660,
+        on any File Manager tab or section, Advanced Tools or Settings. The app lists cut-off controls itself
+        (WINHANCE_LAYOUT_AUDIT, Ctrl+Alt+Shift+L). At the smallest window (960x600) what is left is reported."""
+        audit_file = os.path.join(os.path.dirname(e2e.SHOTS), 'layout-audit.txt')
+        os.environ['WINHANCE_LAYOUT_AUDIT'] = audit_file
+        tabs = {
+            'File Browser': [], 'Search': ['Search file names', 'Search inside files'], 'Activity': [], 'Batch Rename': [],
+            'Smart Organizer': [], 'Space Recovery': ['Analyze drive', 'Drive Atlas', 'Cleanup suggestions', 'Space map'],
+            'Environment': ['Problems', 'PATH', 'Command conflicts', 'All variables', 'Backups'], 'Duplicates': [],
+            'Forensics': ['Hidden streams', 'Content check', 'Previous versions', 'Recycle bin', 'Deleted files'],
+        }
+
+        def audit():
+            time.sleep(1.0)
+            if os.path.exists(audit_file):
+                os.remove(audit_file)
+            ui('keys', Value='^%+l')
+            wait(lambda: os.path.exists(audit_file), timeout=6, step=0.25)
+            lines = open(audit_file, encoding='utf-8-sig').read().splitlines()[1:] if os.path.exists(audit_file) else ['no audit written']
+            return sorted(set(l for l in lines if l.strip()))
+
+        try:
+            e2e.restart_app()
+            for size, strict in (('1280x720', True), ('1100x660', True), ('960x600', False)):
+                ui('resize', Value=size)
+                e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
+                cut = {}
+                for tab, sections in tabs.items():
+                    ui('tab', Value=tab); time.sleep(1.2)
+                    for sec in sections or [None]:
+                        if sec:
+                            ui('radio', Name=sec)
+                        found = audit()
+                        if found:
+                            cut[f'{tab} > {sec}' if sec else tab] = found
+                    if tab in ('Search', 'File Browser'):
+                        shot(f'layout-{size}-{tab.replace(" ", "")}')
+                for page in ('Advanced Tools', 'Settings'):
+                    e2e.ps('uia.ps1', '-Action', 'click', '-Name', page); time.sleep(2.5)
+                    found = audit()
+                    if found:
+                        cut[page] = found
+                if strict:
+                    check(f'{size}: nothing cut off on any tab, section, Advanced Tools or Settings', not cut, {k: v[:2] for k, v in cut.items()})
+                else:
+                    print(f'  {size} (smallest window), still cut:', sum(len(v) for v in cut.values()), {k: v[:2] for k, v in cut.items()})
+                    buttons = [l for v in cut.values() for l in v if l.startswith(('Button', 'ComboBox', 'CheckBox', 'RadioButton')) and "'Open " not in l]
+                    check(f'{size}: no button, box or switch cut off (path crumbs aside)', not buttons, buttons[:5])
+        finally:
+            ui('resize', Value='max')
+            del os.environ['WINHANCE_LAYOUT_AUDIT']
+
     def keys_c2() -> None:
         """Plan C2: the keyboard reaches every action: no on-screen control it cannot focus, Tab moves through each
         page without leaving the window or stopping on something unnamed, and Help takes the keyboard while open and
@@ -843,4 +896,4 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Close help'); time.sleep(1)
         check('Close shuts it', ui('texts', Value='File Manager help').strip() == '')
 
-    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2]
+    return [forensics_v20, activity_v20, palette_v20, content_v20, atlas_v20, selfcheck_v20, background_v20, errors_v20, help_v20, guide_a8, colours_v20, c78_v20, c6_v20, notices_c12, lists_c13, states_c5, names_c3, keys_c2, layout_c4]

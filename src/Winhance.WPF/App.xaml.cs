@@ -161,6 +161,9 @@ namespace Winhance.WPF
             // 2.0 (plan C3): list rows read out a readable name, not their .NET type.
             Features.Common.Controls.ReadableNames.Register();
 
+            // UI checks only (plan C4): Ctrl+Alt+Shift+L lists cut-off controls when WINHANCE_LAYOUT_AUDIT is set.
+            Features.Common.Utilities.LayoutAudit.Register();
+
             try
             {
                 // Defensive check - ensure host was created successfully

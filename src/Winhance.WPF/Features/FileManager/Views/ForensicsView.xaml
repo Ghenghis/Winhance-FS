@@ -279,6 +279,7 @@
             <controls:ListState Grid.Row="2" Count="{Binding Versions.Count}" Icon="History" IsBusy="{Binding IsBusy}" BusyText="Looking for earlier versions..." EmptyText="Pick a file and click Find Versions to list the copies Windows kept" NoneFoundText="Windows kept no earlier versions of this file" />
           </Grid>
           <Border Grid.Column="1" Margin="12,0,0,0" Padding="10" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>
               <TextBlock Text="Snapshots per drive" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,0,6" />
               <ItemsControl ItemsSource="{Binding Protection}" AutomationProperties.Name="Snapshots per drive">
@@ -295,6 +296,7 @@
               <Button Content="System Protection..." HorizontalAlignment="Left" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Margin="0,10,0,0" Command="{Binding OpenSystemProtectionCommand}" ToolTip="Open Windows System Protection to turn snapshots on for a drive and create a restore point" />
               <TextBlock Text="Snapshots are made by System Restore, Windows Update and backup tools. Previous versions only exist for files that were on a protected drive when a snapshot was taken." TextWrapping="Wrap" Margin="0,10,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
             </StackPanel>
+            </ScrollViewer>
           </Border>
         </Grid>
 

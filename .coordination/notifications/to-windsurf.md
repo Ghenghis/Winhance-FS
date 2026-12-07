@@ -254,6 +254,17 @@ WPF edits, please pull before editing these files:
   `NexusIndexerService` then rebuilds the same roots in the background (status strip), at most every 30 minutes.
 - `FastSearchViewModel.DescribeLive` (user-authorized): says the index is being built again instead of "rebuild".
 
+### 2026-12-07: smaller windows and display scaling, plan C4 (Claude Code, user-authorized edits in WPF)
+- FileManagerView: the tab strip is in a ScrollViewer (`TabScroller`, `TabGrid`) with arrows (`TabsLeft`,
+  `TabsRight`). `FitTabs` gives each tab its own width and drops the icons, then tightens the padding when the
+  strip is narrow. `FileManagerTabStyle` takes `Padding`. A compact header is used below 700 px (`FitHeader`).
+- New `Common/Controls/Compact.cs`: `Compact.HideBelowHeight` / `HideBelowWidth` on optional lines (search syntax
+  help, index details, the quick-search hint in the File Browser).
+- MainWindow: the left menu is in a ScrollViewer (bar hidden). WinhanceSettingsView: the body scrolls.
+  ForensicsView: the snapshots panel scrolls. OrganizerView: "Preview Changes" is MinWidth.
+- New `Common/Utilities/LayoutAudit.cs` (checks only, `WINHANCE_LAYOUT_AUDIT`). Please run `e2e.py c4` after
+  layout changes.
+
 ### 2026-12-06: keyboard and screen reader, plans C2 and C3 (Claude Code, user-authorized edits in WPF)
 - New `Common/Controls/ReadableNames.cs` (registered in `App.OnStartup`). It gives a readable
   `AutomationProperties.Name` to rows, icon buttons and fields that have no name from anywhere. New

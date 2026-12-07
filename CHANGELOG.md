@@ -47,6 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Clean-up, the space map and quick search all use one helper.
 
 ### Added
+- **Fits smaller windows and high display scaling**: at 1280x720 (or 150 % scaling on a 1920x1080 screen) nothing
+  is cut off on any File Manager tab, Advanced Tools or Settings. Changes:
+  - The File Manager tabs are always wide enough for their names. On narrow windows the icons go first, then the
+    strip scrolls, with arrows, and the chosen tab is always in view.
+  - On short windows the page header gets smaller and the search syntax help steps aside, so lists keep their room.
+  - The left menu and the Settings page scroll when the window is too short for them.
+  - The File Browser's switches keep their room on narrow windows.
 - **Screen readers can name everything**: every button, box, list and row on every page has a name that a screen
   reader (Narrator, NVDA) can read. Rows used to read out program names such as "...FileItemViewModel". They now read
   the file, the drive or the setting, and a change in What changed reads "Changed: report.docx, 14:02". Icon-only

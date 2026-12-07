@@ -663,18 +663,18 @@
       <Button DockPanel.Dock="Left" Width="24" Height="24" Margin="2,0,0,0" Command="{Binding ClearPaneFilterCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="Clear filter (Esc)" AutomationProperties.Name="Clear filter">
         <iconPacks:PackIconMaterial Kind="Close" Width="10" Height="10" />
       </Button>
-      <Button DockPanel.Dock="Left" Height="24" Margin="14,0,0,0" Command="{Binding UndoLastCommand}" IsEnabled="{Binding CanUndo}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding UndoToolTip}" AutomationProperties.Name="Undo">
+      <Button DockPanel.Dock="Left" Height="24" Margin="8,0,0,0" Command="{Binding UndoLastCommand}" IsEnabled="{Binding CanUndo}" Style="{DynamicResource IconButtonStyle}" ToolTip="{Binding UndoToolTip}" AutomationProperties.Name="Undo">
         <StackPanel Orientation="Horizontal" Margin="6,0">
           <iconPacks:PackIconMaterial Kind="Undo" Width="12" Height="12" VerticalAlignment="Center" />
           <TextBlock Text=" Undo" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
-      <CheckBox DockPanel.Dock="Left" Margin="16,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowHiddenFiles}" Content="Hidden items" ToolTip="Show hidden and system files and folders (Ctrl+H)" Foreground="{DynamicResource PrimaryTextColor}" />
-      <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowFolderSizes}" Content="Folder sizes" ToolTip="Show folder sizes from the search index (File Manager → Search → Build Index) when it covers the folder" Foreground="{DynamicResource PrimaryTextColor}" />
-      <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding FoldersFirst}" Content="Folders first" ToolTip="List folders before files" Foreground="{DynamicResource PrimaryTextColor}" />
-      <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Text="{Binding Path=(services:QuickSearchHotkey.Hint)}" ToolTip="Search file names from any app while Winhance is running (needs the search index: Search tab, Build Index)" Foreground="{DynamicResource SubTextColor}" />
-      <CheckBox DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding IsPreviewVisible}" Content="Preview" ToolTip="Show a preview of the selected file (Alt+P)" Foreground="{DynamicResource PrimaryTextColor}" />
-      <CheckBox DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowQuickAccess}" Content="Quick Access" ToolTip="Show the Quick Access list" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowHiddenFiles}" Content="Hidden items" ToolTip="Show hidden and system files and folders (Ctrl+H)" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Left" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowFolderSizes}" Content="Folder sizes" ToolTip="Show folder sizes from the search index (File Manager → Search → Build Index) when it covers the folder" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Left" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding FoldersFirst}" Content="Folders first" ToolTip="List folders before files" Foreground="{DynamicResource PrimaryTextColor}" />
+      <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" common:Compact.HideBelowWidth="1100" Text="{Binding Path=(services:QuickSearchHotkey.Hint)}" ToolTip="Search file names from any app while Winhance is running (needs the search index: Search tab, Build Index)" Foreground="{DynamicResource SubTextColor}" />
+      <CheckBox DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding IsPreviewVisible}" Content="Preview" ToolTip="Show a preview of the selected file (Alt+P)" Foreground="{DynamicResource PrimaryTextColor}" />
+      <CheckBox DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" IsChecked="{Binding ShowQuickAccess}" Content="Quick Access" ToolTip="Show the Quick Access list" Foreground="{DynamicResource PrimaryTextColor}" />
     </DockPanel>
   </Border>
 
