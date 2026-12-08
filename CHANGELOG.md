@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.1.0] - Unreleased
+## [2.0.1] - 2026-12-08
+
+A fixes-only update to 2.0.0: no new features. The release notes are in
+`docs/release-notes/v2.0.1.md`.
 
 ### Full disk, clock change, sleep and resume, no OCR language (plan S4)
 - **A full disk loses nothing and says so**: when the drive that holds the search index is full, a fresh name index
