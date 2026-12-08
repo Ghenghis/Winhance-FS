@@ -21,6 +21,10 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 static INDEX: Lazy<RwLock<Option<Arc<NameIndex>>>> = Lazy::new(|| RwLock::new(None));
+/// A build whose save failed (a full disk), with the build its file still holds: `(build, build in the file)`.
+/// Its live checkpoints may write over that older build, which is not "a newer index from another program".
+static UNSAVED_BUILD: Lazy<parking_lot::Mutex<Option<(u64, u64)>>> =
+    Lazy::new(|| parking_lot::Mutex::new(None));
 static CONTROL: Lazy<RwLock<Arc<BuildControl>>> =
     Lazy::new(|| RwLock::new(Arc::new(BuildControl::default())));
 
@@ -107,9 +111,14 @@ pub unsafe extern "C" fn nexus_index_build(request: *const c_char) -> *mut c_cha
             Err(e) => return failure(e.to_string()),
         };
         let mut out = info(&index);
+        *UNSAVED_BUILD.lock() = None;
         if let Some(file) = req.save_to.filter(|f| !f.is_empty()) {
             if let Err(e) = index.save(Path::new(&file)) {
                 out["saveError"] = json!(e.to_string());
+                // Live checkpoints may replace the file this build could not (plan S4: full disk).
+                if let Some(held) = name_index::saved_build_id(Path::new(&file)) {
+                    *UNSAVED_BUILD.lock() = Some((index.build_id, held));
+                }
             }
         }
         *INDEX.write() = Some(Arc::new(index));
@@ -545,8 +554,15 @@ fn live_loop(
         let (Some(path), Some(index)) = (save_to.as_deref(), INDEX.read().clone()) else {
             return true;
         };
-        match index.save_checked(path, true) {
+        let replaces = UNSAVED_BUILD
+            .lock()
+            .filter(|(build, _)| *build == index.build_id)
+            .map(|(_, held)| held);
+        match index.save_replacing(path, true, replaces) {
             Ok(true) => {
+                if replaces.is_some() {
+                    *UNSAVED_BUILD.lock() = None;
+                }
                 let mut st = status.lock();
                 st.saved = now();
                 st.error = None;
