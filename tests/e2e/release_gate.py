@@ -68,6 +68,12 @@ def lines():
     return open(STARTUP, encoding='utf-8', errors='ignore').read().splitlines() if os.path.exists(STARTUP) else []
 
 
+def lines_since(before):
+    """Startup-log lines written since it had `before` lines; all of them if the app started the log afresh."""
+    now = lines()
+    return now[before:] if len(now) >= before else now
+
+
 def close_all():
     ps("Get-Process Winhance -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow(); if (-not $_.WaitForExit(30000)) { Stop-Process -Id $_.Id -Force } }", 90)
 
@@ -77,12 +83,12 @@ def start_and_close(exe, label, linger=8):
     close_all()
     before = len(lines())
     subprocess.Popen([exe], cwd=os.path.dirname(exe))
-    started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines()[before:]), 180, 1)
+    started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines_since(before)), 180, 1)
     time.sleep(linger)
     running = 'Winhance' in ps('(Get-Process Winhance -ErrorAction SilentlyContinue).ProcessName')
     close_all()
     time.sleep(2)
-    new = lines()[before:]
+    new = lines_since(before)
     errors = [l for l in new if 'Error' in l or 'Exception' in l]
     check(f'{label}: starts, runs and closes without an error', started and running and not errors, (started, running, errors[:3]))
     return started and running and not errors
@@ -101,16 +107,20 @@ def engine_works(exe):
     close_all()
     before = len(lines())
     subprocess.Popen([exe], cwd=os.path.dirname(exe))
-    wait(lambda: any('OnStartup method completed' in l for l in lines()[before:]), 180, 1)
+    wait(lambda: any('OnStartup method completed' in l for l in lines_since(before)), 180, 1)
     time.sleep(6)
     uia = os.path.join(HERE, 'uia.ps1')
     uia2 = os.path.join(HERE, 'uia2.ps1')
     ps(f"& '{uia}' -Action click -Name 'File Manager'")
     time.sleep(4)
-    ps(f"& '{uia2}' -Action tab -Value 'Search'")
-    time.sleep(3)
+    present = ''
+    for _ in range(10):  # up to about a minute: open the Search tab, wait for its Build Index button
+        ps(f"& '{uia2}' -Action tab -Value 'Search'")
+        time.sleep(3)
+        present = ps(f"& '{uia2}' -Action names -Value 'Build Index'")
+        if 'Build Index' in present:
+            break
     missing = ps(f"& '{uia2}' -Action texts -Value 'nexus_core'")
-    present = ps(f"& '{uia2}' -Action names -Value 'Build Index'")
     close_all()
     return 'nexus_core' not in missing and 'Build Index' in present
 
@@ -332,7 +342,7 @@ def s4_engine_settings(d, cases):
         close_all()
         before = len(lines())
         subprocess.Popen([os.path.join(broken, 'Winhance.exe')], cwd=broken)
-        started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines()[before:]), 180, 1)
+        started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines_since(before)), 180, 1)
         time.sleep(6)
         ps(f"& '{UIA}' -Action click -Name 'File Manager'")
         time.sleep(4)
@@ -362,12 +372,12 @@ def s4_engine_settings(d, cases):
         close_all()
         before = len(lines())
         subprocess.Popen([exe], cwd=os.path.dirname(exe))
-        wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines()[before:]), 180, 1)
+        wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines_since(before)), 180, 1)
         time.sleep(6)
         ps(f"& '{UIA}' -Action click -Name 'File Manager'")
         time.sleep(8)
         close_all()
-        new = lines()[before:]
+        new = lines_since(before)
         errors = [l for l in new if 'Error' in l or 'Exception' in l]
         ok = not errors
         check('damaged settings files: the app opens the File Manager and closes without an error', ok, errors[:3])
@@ -430,7 +440,7 @@ def launch(exe, env):
     close_all()
     before = len(lines())
     subprocess.Popen([exe], cwd=os.path.dirname(exe), env=dict(os.environ, **env))
-    started = wait(lambda: any('OnStartup method completed' in l for l in lines()[before:]), 180, 1)
+    started = wait(lambda: any('OnStartup method completed' in l for l in lines_since(before)), 180, 1)
     time.sleep(6)
     ps(f"& '{UIA}' -Action click -Name 'File Manager'")
     time.sleep(4)
@@ -704,9 +714,14 @@ def detach_vhd(vhd, mount):
 
 def fill(folder):
     """Takes all the free room of the volume `folder` is on (allocated, not written: quick)."""
-    free = shutil.disk_usage(folder).free
-    with open(os.path.join(folder, 'filler-1.bin'), 'wb') as fh:
-        fh.truncate(max(0, free - (1 << 20)))
+    for margin in (1 << 20, 8 << 20, 64 << 20):
+        free = shutil.disk_usage(folder).free
+        try:
+            with open(os.path.join(folder, 'filler-1.bin'), 'wb') as fh:
+                fh.truncate(max(0, free - margin))
+            break
+        except OSError:
+            continue  # the room changed meanwhile; measure again
     try:
         with open(os.path.join(folder, 'filler-2.bin'), 'wb') as fh:
             while True:
