@@ -248,17 +248,20 @@ def s6(version):
     check('Uninstall: removes the app', uninstall('uninstall'))
     check('Uninstall: keeps your settings', all(os.path.exists(f) for f in settings_before), [f for f in settings_before if not os.path.exists(f)])
 
-    old = os.path.join(d, 'previous', 'Winhance-FS-Setup-v1.9.0.exe')
-    if not os.path.exists(old):
-        os.makedirs(os.path.dirname(old), exist_ok=True)
-        subprocess.run(['gh', 'release', 'download', 'v1.9.0', '--pattern', 'Winhance-FS-Setup-v1.9.0.exe', '--dir', os.path.dirname(old), '--clobber'], cwd=REPO)
-    check('1.9.0 Setup is available for the upgrade check', os.path.exists(old))
-    if os.path.exists(old):
-        check('Upgrade: 1.9.0 installs', install(old, 'install-1.9') and version_of(app).startswith('1.9'), version_of(app))
-        start_and_close(app, '1.9.0 app')
+    # Upgrade from 1.9 and from every published 2.x before this one (2.0.1 over 2.0.0, ...).
+    for prev in [p for p in ('1.9.0', '2.0.0') if p != number]:
+        old = os.path.join(d, 'previous', f'Winhance-FS-Setup-v{prev}.exe')
+        if not os.path.exists(old):
+            os.makedirs(os.path.dirname(old), exist_ok=True)
+            subprocess.run(['gh', 'release', 'download', f'v{prev}', '--pattern', f'Winhance-FS-Setup-v{prev}.exe', '--dir', os.path.dirname(old), '--clobber'], cwd=REPO)
+        check(f'{prev} Setup is available for the upgrade check', os.path.exists(old))
+        if not os.path.exists(old):
+            continue
+        check(f'Upgrade: {prev} installs', install(old, f'install-{prev}') and version_of(app).startswith(prev), version_of(app))
+        start_and_close(app, f'{prev} app')
         kept = sorted(os.path.basename(f) for f in glob.glob(os.path.join(APPDATA, '*.json')))
-        check(f'Upgrade: {version} installs over 1.9.0', install(setup, 'upgrade') and version_of(app).startswith(number), version_of(app))
-        start_and_close(app, 'upgraded app')
+        check(f'Upgrade: {version} installs over {prev}', install(setup, f'upgrade-{prev}') and version_of(app).startswith(number), version_of(app))
+        start_and_close(app, f'app upgraded from {prev}')
         now = sorted(os.path.basename(f) for f in glob.glob(os.path.join(APPDATA, '*.json')))
         readable = True
         for f in glob.glob(os.path.join(APPDATA, '*.json')):
@@ -266,8 +269,8 @@ def s6(version):
                 json.load(open(f, encoding='utf-8-sig'))
             except (ValueError, OSError):
                 readable = False
-        check('Upgrade: settings files kept and readable', set(kept) <= set(now) and readable, (kept, now))
-        check('Upgrade: uninstall afterwards', uninstall('uninstall-after-upgrade'))
+        check(f'Upgrade from {prev}: settings files kept and readable', set(kept) <= set(now) and readable, (kept, now))
+        check(f'Upgrade from {prev}: uninstall afterwards', uninstall(f'uninstall-after-upgrade-{prev}'))
     return save(version, 's6')
 
 

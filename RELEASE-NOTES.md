@@ -1,5 +1,17 @@
 # Winhance-FS Release Notes
 
+## Version 2.0.1 - December 8, 2026
+
+Fixes for 2.0.0, no new features.
+
+- **A full drive no longer leaves the search index unsaved**: when the drive holding the index is full, the index
+  is still used, the Search tab says it was not saved, and a drive kept up to date saves it with its next change
+  once there is room.
+- A save that fails part-way no longer leaves a half-written temporary file behind.
+- With no Windows OCR language, building the inside-files index says why pictures were not read.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#201---2026-12-08).
+
 ## Version 2.0.0 - November 30, 2026
 
 Find anything, get it back, and keep the PC responsive.
