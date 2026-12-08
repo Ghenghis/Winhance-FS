@@ -75,7 +75,7 @@
             </Border>
 
             <!-- Theme Card -->
-            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,20" Padding="15,10">
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,10" Padding="15,10">
                 <Border.Effect>
                     <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
                 </Border.Effect>
@@ -102,6 +102,94 @@
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"/>
                 </Grid>
+            </Border>
+
+            <!-- 2.1: colour scheme, on top of the light or dark base. Picking a swatch recolours the app at once. -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,20" Padding="15,10">
+                <Border.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
+                </Border.Effect>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <iconPacks:PackIconMaterial Kind="Palette" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Localize Settings_Scheme_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_Scheme_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <ListBox x:Name="SchemePicker"
+                             ItemsSource="{Binding Schemes}"
+                             SelectedItem="{Binding SelectedScheme}"
+                             AutomationProperties.Name="{loc:Localize Settings_Scheme_Title}"
+                             Background="Transparent" BorderThickness="0" Margin="35,12,0,0" Padding="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             KeyboardNavigation.DirectionalNavigation="Cycle">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                                <Setter Property="ToolTip" Value="{Binding Name}"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Margin" Value="0,0,10,10"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Ring" Width="88" Padding="6" CornerRadius="8" BorderThickness="2" BorderBrush="Transparent" Background="Transparent">
+                                                <StackPanel>
+                                                    <Border Height="34" CornerRadius="5" ClipToBounds="True" Background="{Binding Accent}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="12"/>
+                                                                <ColumnDefinition Width="12"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <Border Grid.Column="1" Background="{Binding Control}"/>
+                                                            <Border Grid.Column="2" Background="{Binding Scroll}" CornerRadius="0,5,5,0"/>
+                                                            <iconPacks:PackIconMaterial x:Name="Tick" Kind="Check" Width="14" Height="14" Margin="7,0,0,0"
+                                                                                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                                                        Foreground="{Binding OnAccent}" Visibility="Collapsed"/>
+                                                        </Grid>
+                                                    </Border>
+                                                    <Border Height="6" CornerRadius="3" Margin="0,5,0,0" Background="{Binding Progress}"/>
+                                                    <TextBlock Text="{Binding Name}" FontSize="12" Margin="0,5,0,0" HorizontalAlignment="Center"
+                                                               Foreground="{DynamicResource PrimaryTextColor}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource SecondaryTextColor}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource PrimaryTextColor}"/>
+                                                    <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+
+                    <!-- Live preview: these follow the scheme in use. -->
+                    <TextBlock Text="{loc:Localize Settings_Scheme_Preview}" FontSize="12" FontWeight="SemiBold" Margin="35,4,0,6" Foreground="{DynamicResource SecondaryTextColor}"/>
+                    <WrapPanel Margin="35,0,0,4" Orientation="Horizontal" AutomationProperties.Name="{loc:Localize Settings_Scheme_Preview}">
+                        <Button Style="{StaticResource AccentButtonStyle}" Content="{loc:Localize Settings_Scheme_SampleButton}" Margin="0,0,12,6" Padding="14,6" Focusable="False" IsHitTestVisible="False"/>
+                        <Button Style="{StaticResource PrimaryButtonStyle}" Content="{loc:Localize Settings_Scheme_SampleOutline}" Width="Auto" Height="Auto" FontSize="13" Margin="0,0,16,6" Padding="14,6" Focusable="False" IsHitTestVisible="False"/>
+                        <CheckBox IsChecked="True" Content="{loc:Localize Settings_Scheme_SampleCheck}" Foreground="{DynamicResource PrimaryTextColor}" VerticalAlignment="Center" Margin="0,0,16,6" Focusable="False" IsHitTestVisible="False"/>
+                        <TextBlock Text="{loc:Localize Settings_Scheme_SampleLink}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,6"/>
+                        <ProgressBar Value="65" Width="200" VerticalAlignment="Center" Margin="0,0,0,6" Focusable="False"/>
+                    </WrapPanel>
+                </StackPanel>
             </Border>
 
             <!-- 2.0 (plan C12): notices for finished work, one switch per kind -->

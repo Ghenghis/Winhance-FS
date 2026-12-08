@@ -26,10 +26,37 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             }
         }
 
+        /// <summary>Gets the colour scheme in use (2.1); Classic until the user picks another.</summary>
+        public AccentScheme Scheme { get; private set; } = AccentSchemes.Find(null);
+
+        /// <inheritdoc />
+        public void SetScheme(string schemeId)
+        {
+            var scheme = AccentSchemes.Find(schemeId);
+            if (scheme == Scheme)
+            {
+                return;
+            }
+
+            Scheme = scheme;
+            OnPropertyChanged(nameof(Scheme));
+            ApplyTheme();
+            try
+            {
+                Settings.Default.AccentScheme = scheme.Id;
+                Settings.Default.Save();
+            }
+            catch (Exception ex)
+            {
+                _logService?.LogWarning($"Failed to save the colour scheme: {ex.Message}");
+            }
+        }
+
         private readonly INavigationService _navigationService;
         private readonly IWindowsThemeQueryService _windowsThemeQueryService;
 
-        private static readonly Dictionary<string, Color> DarkThemeColors = new()
+        /// <summary>The dark base (2.0 dark theme). Accent-coloured parts come from the scheme (<see cref="AccentSchemes"/>).</summary>
+        internal static readonly Dictionary<string, Color> DarkThemeColors = new()
         {
             { "PrimaryTextColor", Color.FromRgb(255, 255, 255) },
             { "SecondaryTextColor", Color.FromRgb(170, 170, 170) },
@@ -37,18 +64,13 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             { "HelpIconColor", Color.FromRgb(255, 255, 255) },
             { "TooltipBackgroundColor", Color.FromRgb(43, 45, 48) },
             { "TooltipForegroundColor", Color.FromRgb(255, 255, 255) },
-            { "TooltipBorderColor", Color.FromRgb(255, 222, 0) },
             { "ControlForegroundColor", Color.FromRgb(255, 255, 255) },
             { "ControlFillColor", Color.FromRgb(255, 255, 255) },
-            { "ControlBorderColor", Color.FromRgb(255, 222, 0) },
             { "ToggleKnobColor", Color.FromRgb(255, 255, 255) },
-            { "ToggleKnobCheckedColor", Color.FromRgb(255, 222, 0) },
             { "ContentSectionBorderColor", Color.FromRgb(31, 32, 34) },
             { "MainContainerBorderColor", Color.FromRgb(43, 45, 48) },
             { "SettingsItemBackgroundColor", Color.FromRgb(37, 38, 40) },
             { "PrimaryButtonForegroundColor", Color.FromRgb(255, 255, 255) },
-            { "AccentColor", Color.FromRgb(255, 222, 0) },
-            { "ButtonHoverTextColor", Color.FromRgb(32, 33, 36) },
             { "ButtonDisabledForegroundColor", Color.FromRgb(153, 163, 164) },
             { "ButtonDisabledBorderColor", Color.FromRgb(43, 45, 48) },
             { "NavigationButtonBackgroundColor", Color.FromRgb(31, 32, 34) },
@@ -57,14 +79,12 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             { "BackgroundColor", Color.FromRgb(32, 32, 32) },
             { "ContentSectionBackgroundColor", Color.FromRgb(31, 32, 34) },
             { "ElevatedBackgroundColor", Color.FromRgb(60, 60, 60) },
-            { "ScrollBarThumbColor", Color.FromRgb(255, 222, 0) },
-            { "ScrollBarThumbHoverColor", Color.FromRgb(255, 233, 76) },
-            { "ScrollBarThumbPressedColor", Color.FromRgb(255, 240, 102) },
             { "CardBackgroundColor", Color.FromRgb(37, 38, 40) },
             { "SubtleBorderColor", Color.FromRgb(62, 64, 68) },
         };
 
-        private static readonly Dictionary<string, Color> LightThemeColors = new()
+        /// <summary>The light base (2.0 light theme). Accent-coloured parts come from the scheme (<see cref="AccentSchemes"/>).</summary>
+        internal static readonly Dictionary<string, Color> LightThemeColors = new()
         {
             { "PrimaryTextColor", Color.FromRgb(32, 33, 36) },
             { "SecondaryTextColor", Color.FromRgb(102, 102, 102) },
@@ -72,18 +92,13 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             { "HelpIconColor", Color.FromRgb(32, 33, 36) },
             { "TooltipBackgroundColor", Color.FromRgb(255, 255, 255) },
             { "TooltipForegroundColor", Color.FromRgb(32, 33, 36) },
-            { "TooltipBorderColor", Color.FromRgb(66, 66, 66) },
             { "ControlForegroundColor", Color.FromRgb(32, 33, 36) },
             { "ControlFillColor", Color.FromRgb(66, 66, 66) },
-            { "ControlBorderColor", Color.FromRgb(66, 66, 66) },
             { "ToggleKnobColor", Color.FromRgb(255, 255, 255) },
-            { "ToggleKnobCheckedColor", Color.FromRgb(66, 66, 66) },
             { "ContentSectionBorderColor", Color.FromRgb(234, 236, 242) },
             { "MainContainerBorderColor", Color.FromRgb(255, 255, 255) },
             { "SettingsItemBackgroundColor", Color.FromRgb(255, 255, 255) },
             { "PrimaryButtonForegroundColor", Color.FromRgb(32, 33, 36) },
-            { "AccentColor", Color.FromRgb(0, 120, 212) },
-            { "ButtonHoverTextColor", Color.FromRgb(255, 255, 255) },
             { "ButtonDisabledForegroundColor", Color.FromRgb(204, 204, 204) },
             { "ButtonDisabledBorderColor", Color.FromRgb(238, 238, 238) },
             { "NavigationButtonBackgroundColor", Color.FromRgb(246, 248, 252) },
@@ -92,9 +107,6 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             { "BackgroundColor", Color.FromRgb(246, 248, 252) },
             { "ContentSectionBackgroundColor", Color.FromRgb(234, 236, 242) },
             { "ElevatedBackgroundColor", Color.FromRgb(224, 224, 224) },
-            { "ScrollBarThumbColor", Color.FromRgb(66, 66, 66) },
-            { "ScrollBarThumbHoverColor", Color.FromRgb(102, 102, 102) },
-            { "ScrollBarThumbPressedColor", Color.FromRgb(34, 34, 34) },
             { "CardBackgroundColor", Color.FromRgb(246, 248, 252) },
             { "SubtleBorderColor", Color.FromRgb(214, 218, 226) },
         };
@@ -171,12 +183,10 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             {
                 var themeColors = IsDarkTheme ? DarkThemeColors : LightThemeColors;
 
-                // Plan C10: the light theme takes the Windows accent colour (darkened if needed so white text on it
-                // stays readable); the dark theme keeps Winhance's yellow.
-                var accent = IsDarkTheme
-                    ? themeColors["AccentColor"]
-                    : Winhance.WPF.Features.Common.Utilities.WindowsLook.Readable(
-                        Winhance.WPF.Features.Common.Utilities.WindowsLook.AccentColor() ?? themeColors["AccentColor"]);
+                // 2.1: accent-coloured parts come from the chosen scheme. Classic is 2.0: Winhance yellow on dark and,
+                // plan C10, the Windows accent on light (darkened if needed so white text on it stays readable).
+                var palette = AccentSchemes.Resolve(Scheme, IsDarkTheme, IsDarkTheme ? null : Winhance.WPF.Features.Common.Utilities.WindowsLook.AccentColor());
+                var accent = palette.Accent;
 
                 var brushes = new List<(string key, SolidColorBrush brush)>
                 {
@@ -195,7 +205,7 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     ("NavigationButtonForeground", new SolidColorBrush(themeColors["NavigationButtonForegroundColor"])),
                     ("ButtonBorderBrush", new SolidColorBrush(accent)),
                     ("ButtonHoverBackground", new SolidColorBrush(accent)),
-                    ("ButtonHoverTextColor", new SolidColorBrush(themeColors["ButtonHoverTextColor"])),
+                    ("ButtonHoverTextColor", new SolidColorBrush(palette.OnAccent)),
                     ("PrimaryButtonForeground", new SolidColorBrush(themeColors["PrimaryButtonForegroundColor"])),
                     ("ButtonDisabledForeground", new SolidColorBrush(themeColors["ButtonDisabledForegroundColor"])),
                     ("ButtonDisabledBorderBrush", new SolidColorBrush(themeColors["ButtonDisabledBorderColor"])),
@@ -203,18 +213,18 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     ("ButtonDisabledHoverForeground", new SolidColorBrush(themeColors["ButtonDisabledForegroundColor"])),
                     ("TooltipBackground", new SolidColorBrush(themeColors["TooltipBackgroundColor"])),
                     ("TooltipForeground", new SolidColorBrush(themeColors["TooltipForegroundColor"])),
-                    ("TooltipBorderBrush", new SolidColorBrush(themeColors["TooltipBorderColor"])),
+                    ("TooltipBorderBrush", new SolidColorBrush(palette.TooltipBorder)),
                     ("ControlForeground", new SolidColorBrush(themeColors["ControlForegroundColor"])),
                     ("ControlFillColor", new SolidColorBrush(themeColors["ControlFillColor"])),
-                    ("ControlBorderBrush", new SolidColorBrush(themeColors["ControlBorderColor"])),
+                    ("ControlBorderBrush", new SolidColorBrush(palette.Control)),
                     ("ToggleKnobBrush", new SolidColorBrush(themeColors["ToggleKnobColor"])),
-                    ("ToggleKnobCheckedBrush", new SolidColorBrush(themeColors["ToggleKnobCheckedColor"])),
+                    ("ToggleKnobCheckedBrush", new SolidColorBrush(palette.Control)),
                     ("SliderTrackBackground", new SolidColorBrush(themeColors["SliderTrackColor"])),
-                    ("SliderAccentColor", new SolidColorBrush(IsDarkTheme ? accent : Color.FromRgb(240, 240, 240))),
+                    ("SliderAccentColor", new SolidColorBrush(palette.Slider)),
                     ("TickBarForeground", new SolidColorBrush(themeColors["PrimaryTextColor"])),
-                    ("ScrollBarThumbBrush", new SolidColorBrush(themeColors["ScrollBarThumbColor"])),
-                    ("ScrollBarThumbHoverBrush", new SolidColorBrush(themeColors["ScrollBarThumbHoverColor"])),
-                    ("ScrollBarThumbPressedBrush", new SolidColorBrush(themeColors["ScrollBarThumbPressedColor"])),
+                    ("ScrollBarThumbBrush", new SolidColorBrush(palette.Scroll)),
+                    ("ScrollBarThumbHoverBrush", new SolidColorBrush(palette.ScrollHover)),
+                    ("ScrollBarThumbPressedBrush", new SolidColorBrush(palette.ScrollPressed)),
 
                     // 2.0: keys the File Manager views use that the theme did not define (they fell back to nothing:
                     // no card shading, no accent on icons, no list selection colour).
@@ -245,6 +255,12 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     foreach (var (key, brush) in brushes)
                     {
                         resources[key] = brush;
+                    }
+
+                    // 2.1: the progress bar gradient (MotionStyles.xaml) and the Memory Cleaner bars.
+                    for (var i = 0; i < palette.Progress.Count; i++)
+                    {
+                        resources[$"ProgressColor{i + 1}"] = palette.Progress[i];
                     }
                 }
                 finally
@@ -282,8 +298,21 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
         /// <summary>Checks only: WINHANCE_THEME=light or dark starts the app in that theme (plan C1 contrast sweep).</summary>
         private static string? ForcedTheme => Environment.GetEnvironmentVariable("WINHANCE_THEME") is "light" or "dark" ? Environment.GetEnvironmentVariable("WINHANCE_THEME") : null;
 
+        /// <summary>Checks only: WINHANCE_SCHEME=&lt;id&gt; starts the app in that colour scheme (2.1 screenshots).</summary>
+        private static string? ForcedScheme => Environment.GetEnvironmentVariable("WINHANCE_SCHEME") is { Length: > 0 } id ? id : null;
+
         public void LoadThemePreference()
         {
+            try
+            {
+                Scheme = AccentSchemes.Find(ForcedScheme ?? Settings.Default.AccentScheme);
+            }
+            catch (Exception ex)
+            {
+                _logService?.LogWarning($"Failed to load the colour scheme: {ex.Message}");
+                Scheme = AccentSchemes.Find(null);
+            }
+
             try
             {
                 if (ForcedTheme is { } forced)

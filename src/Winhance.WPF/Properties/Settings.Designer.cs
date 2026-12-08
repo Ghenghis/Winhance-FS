@@ -45,5 +45,20 @@ namespace Winhance.WPF.Properties
                 this["ThemeSetByUser"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("classic")]
+        public string AccentScheme
+        {
+            get
+            {
+                return ((string)(this["AccentScheme"]));
+            }
+            set
+            {
+                this["AccentScheme"] = value;
+            }
+        }
     }
 }
