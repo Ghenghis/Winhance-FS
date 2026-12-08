@@ -155,7 +155,7 @@
         </WrapPanel>
         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" common:Compact.HideBelowHeight="470">
           <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding LiveSummary}" Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" AutomationProperties.Name="{loc:Localize FM_FastSearch_LiveIndexUpdates}" />
+          <TextBlock Text="{Binding LiveSummary}" Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" AutomationProperties.Name="{loc:Localize FM_FastSearch_LiveIndexUpdates}" AutomationProperties.HelpText="{Binding LiveSummary}" />
         </StackPanel>
         <StackPanel Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
           <Button Content="{loc:Localize FM_FastSearch_BuildIndex}" Width="Auto" MinWidth="120" Height="34" Padding="12,0" Command="{Binding BuildIndexCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_ReadTheTickedDrivesFileTables}" />

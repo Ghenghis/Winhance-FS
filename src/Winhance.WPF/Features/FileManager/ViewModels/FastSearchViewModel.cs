@@ -430,7 +430,11 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             ShowIndex(info);
             var notes = info.Roots.Where(r => r.Note != null).Select(r => $"{r.Path}: {r.Note}").ToList();
             StatusMessage = $"Indexed {info.Files + info.Folders:N0} items in {info.BuildMilliseconds / 1000.0:0.0} s." +
-                            (notes.Count > 0 ? " " + string.Join(" ", notes) : string.Empty);
+                            (notes.Count > 0 ? " " + string.Join(" ", notes) : string.Empty) +
+                            // Plan S4 (full disk): say the index lasts only until Winhance closes.
+                            (info.SaveError != null
+                                ? $" Not saved: {info.SaveError}. It works until Winhance closes; drives kept up to date save it once there is room."
+                                : string.Empty);
             Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
                 Winhance.Core.Features.Common.Interfaces.NoticeKind.SearchIndexBuilt,
                 "Search index built",

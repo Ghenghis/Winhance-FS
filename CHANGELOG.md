@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.0] - Unreleased
+
+### Full disk, clock change, sleep and resume, no OCR language (plan S4)
+- **A full disk loses nothing and says so**: when the drive that holds the search index is full, a fresh name index
+  is still used and the Search tab now says it was not saved ("Not saved: ... It works until Winhance closes"),
+  and live updates save it by themselves once there is room. Before, a fresh index that could not be saved was
+  never saved later, and the Search tab wrongly said "A newer index was saved by another program".
+- A save that fails part-way (search index or inside-files index) no longer leaves a half-written temporary file
+  behind, which held the last free room of a full disk until the next start. The saved index is kept as it was.
+- With no OCR language in Windows, building the inside-files index says "1 picture not read: Windows has no OCR
+  language for your languages" instead of "1 could not be read".
+- Release gate: `tests/e2e/release_gate.py s4` now also runs a full disk (a small virtual disk holding the indexes),
+  the clock moved two hours forward and back while the live index, Activity and memory history run, sleep and resume
+  (simulated: the app is frozen for 90 s with the power broadcasts), and no OCR language (the engine's test switch
+  `WINHANCE_OCR_LANGUAGES=none`).
+
 ## [2.0.0] - 2026-12-07
 
 2.0 "find anything, get it back" (see `docs/ROADMAP.md`, reordered 2026-11-30 for daily use). The release notes,

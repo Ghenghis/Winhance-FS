@@ -300,6 +300,9 @@ pub struct BuildReport {
     pub removed: u64,
     /// Files that could not be read (encrypted, damaged, no OCR language).
     pub failed: u64,
+    /// Of `failed`: pictures and scans not read because Windows has no OCR language for the user (plan S4), so
+    /// the app can say why instead of "could not be read". Read again at each build until a language is added.
+    pub no_ocr_language: u64,
     /// Online-only cloud files (OneDrive and others), not downloaded.
     pub online_only: u64,
     /// Files over the size read for their kind (`Kind::max_size`), left out (plan B9: limits say so).
@@ -852,6 +855,13 @@ impl ContentIndex {
             };
             if matches!(doc.state, ReadState::Retry | ReadState::Failed) {
                 report.failed += 1;
+                if doc
+                    .note
+                    .as_deref()
+                    .is_some_and(|n| n.contains(crate::search::ocr::NO_LANGUAGE))
+                {
+                    report.no_ocr_language += 1;
+                }
                 if report.problems.len() < 20 {
                     report.problems.push(format!(
                         "{}: {}",
@@ -931,7 +941,7 @@ impl ContentIndex {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = file.with_extension("tmp");
-        {
+        let written = (|| -> Result<()> {
             let mut w = BufWriter::new(Summed {
                 inner: std::fs::File::create(&tmp)?,
                 sum: xxhash_rust::xxh3::Xxh3::new(),
@@ -983,8 +993,13 @@ impl ContentIndex {
             out.inner.write_all(FOOTER)?;
             out.inner.write_all(&sum.to_le_bytes())?;
             out.inner.sync_all()?;
+            Ok(())
+        })();
+        if let Err(e) = written.and_then(|()| std::fs::rename(&tmp, file).map_err(Into::into)) {
+            // A half-written file would hold what room is left on a full disk until the next start (plan S4).
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
         }
-        std::fs::rename(&tmp, file)?;
         Ok(())
     }
 
@@ -2059,6 +2074,37 @@ mod tests {
         let (idx3, r3) = build(d, Some(&idx2));
         assert_eq!((r3.read, r3.reused, r3.removed), (0, 2, 0));
         assert_eq!(names(&idx3, "gamma"), ["three.txt"]);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_failed_save_keeps_the_old_index_and_leaves_no_half_written_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("docs");
+        write(&d, "x.txt", "pelican");
+        let (idx, _) = build(&d, None);
+        let file = dir.path().join("content-index.bin");
+        idx.save(&file).unwrap();
+        let before = std::fs::read(&file).unwrap();
+        {
+            // Held open without sharing: the new file cannot be moved into place, as when the disk is full.
+            let _held = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&file)
+                .unwrap();
+            assert!(idx.save(&file).is_err());
+        }
+        assert!(
+            !file.with_extension("tmp").exists(),
+            "half-written file left"
+        );
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            before,
+            "the old index is kept"
+        );
     }
 
     #[test]
