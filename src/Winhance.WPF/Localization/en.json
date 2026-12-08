@@ -2143,5 +2143,6 @@
   "FM_SpaceMap_SpaceMapAsRings": "Space map as rings",
   "Tooltip_OpenGuide": "User guide for this page",
   "FM_FileManager_OpenGuide": "Open the illustrated guide",
-  "FM_FileManager_OpenGuideTip": "Every feature with pictures and step-by-step instructions, in your browser (works offline)"
+  "FM_FileManager_OpenGuideTip": "Every feature with pictures and step-by-step instructions, in your browser (works offline)",
+  "FM_DualPaneBrowser_EarlierFolders": "Earlier folders in the path"
 }

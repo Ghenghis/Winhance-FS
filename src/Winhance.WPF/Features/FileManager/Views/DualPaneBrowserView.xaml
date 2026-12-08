@@ -240,13 +240,19 @@
                     </Style.Triggers>
                   </Style>
                 </Border.Style>
-                <ItemsControl ItemsSource="{Binding LeftCrumbs}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_LeftPaneFoldersInThePath}" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <StackPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                </ItemsControl>
+                <!-- Plan C4: a path too long for the bar hides its first folders whole; "..." lists them. -->
+                <DockPanel LastChildFill="False">
+                  <Button DockPanel.Dock="Left" Width="22" Height="24" Visibility="Collapsed" Click="CrumbOverflow_Click" Cursor="Arrow" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_EarlierFolders}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_EarlierFolders}">
+                    <TextBlock Text="&#x2026;" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                  </Button>
+                  <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding LeftCrumbs}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_LeftPaneFoldersInThePath}" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </DockPanel>
               </Border>
             </Grid>
           </Grid>
@@ -453,13 +459,19 @@
                     </Style.Triggers>
                   </Style>
                 </Border.Style>
-                <ItemsControl ItemsSource="{Binding RightCrumbs}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_RightPaneFoldersInThePath}" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <StackPanel Orientation="Horizontal" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                </ItemsControl>
+                <!-- Plan C4: a path too long for the bar hides its first folders whole; "..." lists them. -->
+                <DockPanel LastChildFill="False">
+                  <Button DockPanel.Dock="Left" Width="22" Height="24" Visibility="Collapsed" Click="CrumbOverflow_Click" Cursor="Arrow" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_EarlierFolders}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_EarlierFolders}">
+                    <TextBlock Text="&#x2026;" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                  </Button>
+                  <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding RightCrumbs}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_RightPaneFoldersInThePath}" ItemTemplate="{StaticResource CrumbTemplate}" Cursor="Arrow" HorizontalAlignment="Left" VerticalAlignment="Center" SizeChanged="CrumbItems_SizeChanged" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
+                </DockPanel>
               </Border>
             </Grid>
           </Grid>

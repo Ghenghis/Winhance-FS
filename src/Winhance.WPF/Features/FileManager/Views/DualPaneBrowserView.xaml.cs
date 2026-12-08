@@ -31,16 +31,39 @@ namespace Winhance.WPF.Features.FileManager.Views
 
         private void CrumbBar_SizeChanged(object sender, SizeChangedEventArgs e) => FitCrumbs(sender as Border);
 
-        private void CrumbItems_SizeChanged(object sender, SizeChangedEventArgs e) => FitCrumbs((sender as FrameworkElement)?.Parent as Border);
+        private void CrumbItems_SizeChanged(object sender, SizeChangedEventArgs e) =>
+            FitCrumbs(((sender as FrameworkElement)?.Parent as FrameworkElement)?.Parent as Border);
+
+        /// <summary>Lists the folders a long path hides at the start of the bar; picking one opens it.</summary>
+        private void CrumbOverflow_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { Tag: IReadOnlyList<PathCrumb> hidden } button || ViewModel is not { } vm)
+            {
+                return;
+            }
+
+            var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+            foreach (var crumb in hidden)
+            {
+                var target = crumb;
+                var item = new MenuItem { Header = crumb.Name.Replace("_", "__", StringComparison.Ordinal) };
+                item.Click += (_, _) => vm.NavigateCrumbCommand.Execute(target);
+                menu.Items.Add(item);
+            }
+
+            menu.IsOpen = true;
+        }
 
         /// <summary>
         /// Short paths show whole. A path too long for the bar shows its end (the folders nearest): the first folders
-        /// are hidden whole until the rest fits, so no folder is ever cut in half (plan C4). Clicking the bar shows the
-        /// full path in the box beneath.
+        /// are hidden whole until the rest fits, so no folder is ever cut in half, and a "..." button at the start lists
+        /// them (plan C4). Clicking the bar shows the full path in the box beneath.
         /// </summary>
         private static void FitCrumbs(Border? bar)
         {
-            if (bar?.Child is not ItemsControl items || bar.ActualWidth <= 0)
+            if (bar?.Child is not DockPanel panel || bar.ActualWidth <= 0 ||
+                panel.Children.OfType<ItemsControl>().FirstOrDefault() is not { } items ||
+                panel.Children.OfType<Button>().FirstOrDefault() is not { } more)
             {
                 return;
             }
@@ -61,17 +84,29 @@ namespace Winhance.WPF.Features.FileManager.Views
                 return c.DesiredSize.Width;
             }).ToList();
             var total = widths.Sum();
+            if (total > room)
+            {
+                room -= more.Width; // the "..." button takes its place at the start
+            }
+
+            var hidden = new List<PathCrumb>();
             for (var i = 0; i < crumbs.Count; i++)
             {
                 var hide = total > room && i < crumbs.Count - 1;
                 if (hide)
                 {
                     total -= widths[i];
+                    if (items.Items[i] is PathCrumb crumb)
+                    {
+                        hidden.Add(crumb);
+                    }
                 }
 
                 crumbs[i]!.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
             }
 
+            more.Tag = hidden;
+            more.Visibility = hidden.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             items.HorizontalAlignment = HorizontalAlignment.Left;
         }
 

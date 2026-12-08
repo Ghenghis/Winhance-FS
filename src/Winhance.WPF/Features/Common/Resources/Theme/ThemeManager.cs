@@ -223,6 +223,9 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     // the filled (hover) red reads at 5:1.
                     ("DangerBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0xFF, 0x6B, 0x66) : Color.FromRgb(0xC4, 0x2B, 0x1C))),
                     ("DangerFillBrush", new SolidColorBrush(Color.FromRgb(0xC4, 0x2B, 0x1C))),
+                    // Plan C1: warning text (amber); the light theme's is darker so it reads at 4.5:1 on white.
+                    ("WarningTextBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0xF5, 0x9E, 0x0B) : Color.FromRgb(0xB4, 0x53, 0x09))),
+                    ("SuccessTextBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0x14, 0xB8, 0xA6) : Color.FromRgb(0x0F, 0x76, 0x6E))),
                     ("CardBackground", new SolidColorBrush(themeColors["CardBackgroundColor"])),
                     ("BorderBrush", new SolidColorBrush(themeColors["SubtleBorderColor"])),
                     ("AccentColorLight", new SolidColorBrush(WithAlpha(accent, 0x1A))), // plan C1: light enough that grey text on a selected row reads at 4.5:1

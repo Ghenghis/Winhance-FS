@@ -162,7 +162,7 @@
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
           <TextBlock Text="{loc:Localize FM_BatchRename_LIVEPREVIEW}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SubTextColor}" />
-          <TextBlock Text="{loc:LocFormat FM_BatchRename_0Conflicts, Path=ConflictCount}" FontSize="12" Foreground="#FF6B6B" Visibility="{Binding ConflictCount, Converter={StaticResource IntToVisibilityConverter}}" />
+          <TextBlock Text="{loc:LocFormat FM_BatchRename_0Conflicts, Path=ConflictCount}" FontSize="12" Foreground="{DynamicResource DangerBrush}" Visibility="{Binding ConflictCount, Converter={StaticResource IntToVisibilityConverter}}" />
         </StackPanel>
 
         <ListView Grid.Row="1" ItemsSource="{Binding PreviewItems}" AutomationProperties.Name="{loc:Localize FM_BatchRename_RenamePreview}" Background="Transparent" BorderThickness="0" VirtualizingPanel.IsVirtualizing="True">
