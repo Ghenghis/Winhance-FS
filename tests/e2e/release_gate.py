@@ -83,7 +83,9 @@ def start_and_close(exe, label, linger=8):
     close_all()
     before = len(lines())
     subprocess.Popen([exe], cwd=os.path.dirname(exe))
-    started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines_since(before)), 180, 1)
+    # An older version stops at its update offer once a newer release is published: that is a finished start too.
+    started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l or 'Update available:' in l
+                               for l in lines_since(before)), 180, 1)
     time.sleep(linger)
     running = 'Winhance' in ps('(Get-Process Winhance -ErrorAction SilentlyContinue).ProcessName')
     close_all()
@@ -182,6 +184,8 @@ def download(version):
 def s6(version):
     d = rc_dir(version)
     number = version.lstrip('v')
+    # Every app started here uses its own (empty) search index: never the user's, and no rebuild of a whole drive.
+    os.environ['WINHANCE_FS_INDEX'] = os.path.join(d, 's6-index.bin')
     work = os.path.join(d, 'unpacked')
     os.makedirs(work, exist_ok=True)
     close_all()  # an app left running would hold the folders unpacked last time
