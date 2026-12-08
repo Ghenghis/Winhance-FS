@@ -5,7 +5,8 @@
 Fixes for 2.0.0, no new features.
 
 - **A full drive no longer leaves the search index unsaved**: when the drive holding the index is full, the index
-  is still used, the Search tab says it was not saved, and it saves itself once there is room.
+  is still used, the Search tab says it was not saved, and a drive kept up to date saves it with its next change
+  once there is room.
 - A save that fails part-way no longer leaves a half-written temporary file behind.
 - With no Windows OCR language, building the inside-files index says why pictures were not read.
 
