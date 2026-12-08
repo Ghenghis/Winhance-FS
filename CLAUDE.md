@@ -1,8 +1,10 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-12-04, v2.0.0 held for polish)
+## PROJECT STATUS (2026-12-08, v2.0.0 published)
 
-- **2.0.0 is on PR #5** (`claude/v2.0.0-content-search`) and is held until `docs/FINAL_RELEASE_PLAN.md` is done.
+- **2.0.0 is released** (GitHub release `v2.0.0`, tag at `705b048c`, published 2026-12-08). Its release-candidate
+  sign-off table is in `docs/FINAL_RELEASE_PLAN.md`. Next: 2.1 (colour schemes are on PR #8), then 2.2 and 2.3
+  per that plan. Never move the `v2.0.0` tag; changed release files need a new version.
 - **Rust engine:** `nexus_core.dll` (`src/nexus_core/src/search/`): `name_index` + `mft_raw` (file-name search),
   `usn` (live updates), `activity` (what changed), `undelete` (deleted files), `content` + `extract` + `ocr` (search
   inside files; own index, no Tantivy). JSON FFI in `ffi/search_api.rs`. Build it with
