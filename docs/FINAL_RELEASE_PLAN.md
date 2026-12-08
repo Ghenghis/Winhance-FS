@@ -265,18 +265,16 @@ Each feature is covered by at least three sweeps of different kinds, so a gap on
 
 **Sign-off table (filled at the release candidate)**
 
-| Sweep | Build | Result | Open defects (severity) | Date |
-|-------|-------|--------|-------------------------|------|
 The 2.0.0 candidate is the draft release v2.0.0 built from `705b048c` (the merge of PR #7): 64 files, each checked
-against its SHA-256 (`SHA256SUMS.txt` on the release). Every sweep below ran on those files, unpacked from the
-download, not on a developer build.
+against its SHA-256 (`SHA256SUMS.txt` on the release). The sweeps below ran on those files, unpacked from the
+download, not on a developer build, except where a row names the first candidate or unit tests.
 
 | Sweep | Build | Result | Open defects (severity) | Date |
 |-------|-------|--------|-------------------------|------|
 | S1 | v2.0.0 draft (`705b048c`) | Full UI sweep: every check that failed on the first candidate was fixed (light-theme warning contrast, path bar overflow "..." menu) and its section passed again; 4 checks that raced the app's own timing (transfers panel, section slide, background notice x2) were corrected in the sweep and pass. Self-check 11/11, error handling 12/12 | None high | 2026-12-07 |
 | S2 | | Not part of the 2.0.0 gate (Beta/2.2.0: journeys) | | |
 | S3 | v2.0.0 draft (`705b048c`) | This candidate: delete to the Recycle Bin, replace, rename, batch rename, organize and duplicate removal, each asking first and each undone; folders pasted into themselves refused. First candidate's full sweep: Memory Cleaner end/stop with protected targets refused (only its text colours changed since). Unit tests: moving a relocated folder back, WIM utility guards | None | 2026-12-07 |
-| S4 | v2.0.0 draft (`705b048c`) | 3/3: missing search engine (app starts, Search says so), damaged settings files (opens and closes cleanly; files repaired). Not run: full disk, clock change, sleep/resume, no OCR language; no Administrator does not apply (the app requires it) | None | 2026-12-07 |
+| S4 | v2.0.0 draft (`705b048c`) | **Partial: S4 is not complete.** Run, 3/3: missing search engine (app starts, Search says so), damaged settings files (opens and closes cleanly; files repaired). Not run: full disk, clock change, sleep/resume, no OCR language; no Administrator does not apply (the app requires it). v2.0.0 was published with these four cases open; they are carried to the 2.1.0 gate | None found in the cases run | 2026-12-07 |
 | S5 | | Not part of the 2.0.0 gate (2.2.0: environment VMs) | | |
 | S6 | v2.0.0 draft (`705b048c`) | 36/36: download and SHA-256 of every file, fresh install, upgrade from 1.9, repair, uninstall, x64 and x86 copies start, run, find their search engine and close cleanly; ARM64 files checked for machine type (no ARM64 PC); MCP server smoke test | None | 2026-12-07 |
 | S7 | | Not part of the 2.0.0 gate (2.2.0: real MCP clients); protocol smoke test `tests/e2e/mcp_smoke.py` passes on the candidate's MCP server (S6) | | |
