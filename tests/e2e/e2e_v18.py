@@ -64,7 +64,13 @@ def install(e2e):
         shot('path-bar-folders')
         ui('menu', Value='sub')
         check('picking a subfolder from the arrow opens it', wait(lambda: 'gamma.txt' in rows(0), 6), ','.join(rows(0)))
-        out = ui('btnname', Value='Open fmtest', Index=0); time.sleep(1.2)
+        out = ui('btnname', Value='Open fmtest', Index=0)
+        if out.startswith('NOT FOUND'):
+            # A narrow window hides the first folders of a long path; "..." lists them (plan C4).
+            ui('btnname', Value='Earlier folders in the path', Index=0); time.sleep(1)
+            out = ui('menu', Value='fmtest')
+            out = 'invoked' if 'fmtest' in out and not out.startswith('NOT FOUND') else out
+        time.sleep(1.2)
         check('clicking a folder in the path bar opens it', 'invoked' in out and {'left', 'right'} <= set(rows(0)), out + ' ' + ','.join(rows(0)))
         set_panes(L, R)
 

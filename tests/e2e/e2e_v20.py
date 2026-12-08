@@ -435,7 +435,8 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             e2e.restart_app()
             said = wait(lambda: 'Something went wrong' in ui('texts', Value='Something went wrong'), timeout=30, step=1)
             line = ui('texts', Value='went wrong|entry point')
-            check('an unhandled failing engine call shows one notice', said and 'entry point' in line, line[:200])
+            # Release builds word .NET's message differently ("Entry point was not found."), so it is matched without case.
+            check('an unhandled failing engine call shows one notice', said and 'entry point' in line.lower(), line[:200])
             e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
             tab = ui('tab', Value='Search')
             check('the app keeps running after it (pages still open)', 'selected' in tab, tab[:120])

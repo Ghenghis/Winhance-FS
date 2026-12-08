@@ -167,8 +167,8 @@
             <TextBlock Style="{StaticResource Label}" Text="{Binding CountsText}" />
             <!-- Plan A9: what each memory figure means -->
             <common:TermsHelp Margin="0,6,0,0" Title="{loc:Localize MemoryCleaner_WhatDoTheseFiguresMean}" Terms="{x:Static commonVm:HelpTerms.MemoryFigures}" />
-            <TextBlock Text="{Binding ElevationNote}" Foreground="#F59E0B" TextWrapping="Wrap" Margin="0,4,0,0" />
-            <TextBlock Text="{Binding LeakNotice}" Foreground="#F59E0B" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <TextBlock Text="{Binding ElevationNote}" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <TextBlock Text="{Binding LeakNotice}" Foreground="{DynamicResource WarningTextBrush}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
 
             <!-- Clean -->
             <TextBlock Text="{loc:Localize MemoryCleaner_CleanMemory}" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,8" Foreground="{DynamicResource PrimaryTextColor}" />
@@ -222,7 +222,7 @@
                       <StackPanel>
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
                         <TextBlock Text="{Binding Detail}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
-                        <TextBlock Text="{Binding Result}" FontSize="12" TextWrapping="Wrap" Foreground="#14B8A6" />
+                        <TextBlock Text="{Binding Result}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SuccessTextBrush}" />
                       </StackPanel>
                       <TextBlock Grid.Column="1" Text="{Binding SizeText}" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextColor}" />
                       <Button Grid.Column="2" Content="{Binding ActionText}" Style="{StaticResource ToolButton}" Margin="0" MinWidth="90" VerticalAlignment="Center"
@@ -299,7 +299,7 @@
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_CPU}" Width="60" DisplayMemberBinding="{Binding CpuText}" />
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_Status}" Width="170">
                   <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="#F59E0B" /></DataTemplate>
+                    <DataTemplate><TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource WarningTextBrush}" /></DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_SafeToEnd}" Width="150">
@@ -380,7 +380,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Margin="0,2">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="#F59E0B" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Detail}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
                   </StackPanel>
                 </DataTemplate>
@@ -427,7 +427,7 @@
                   <GridViewColumn Header="{loc:Localize MemoryCleaner_Growth}" Width="90" DisplayMemberBinding="{Binding GrowthText}" />
                   <GridViewColumn Header="{loc:Localize MemoryCleaner_Status}" Width="170">
                     <GridViewColumn.CellTemplate>
-                      <DataTemplate><TextBlock Text="{Binding Status}" Foreground="#F59E0B" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                      <DataTemplate><TextBlock Text="{Binding Status}" Foreground="{DynamicResource WarningTextBrush}" TextTrimming="CharacterEllipsis" /></DataTemplate>
                     </GridViewColumn.CellTemplate>
                   </GridViewColumn>
                 </GridView>
