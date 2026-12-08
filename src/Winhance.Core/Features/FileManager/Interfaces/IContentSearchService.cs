@@ -100,6 +100,10 @@ public sealed record ContentBuildResult(
     /// <summary>Gets the files left out because they are larger than what is read for their kind (32 MB of text,
     /// 200 MB for Office files and PDFs, 60 MB for pictures).</summary>
     public long TooLarge { get; init; }
+
+    /// <summary>Gets how many of <see cref="Failed"/> are pictures and scans not read because Windows has no OCR
+    /// language for the user; they are read at a later build once one is added.</summary>
+    public long NoOcrLanguage { get; init; }
 }
 
 /// <summary>What the content index self-check found (plan B8, Z4).</summary>

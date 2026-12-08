@@ -5,6 +5,19 @@
 /// The text of each PDF page read with OCR, and why reading stopped early (pages read before it are kept).
 pub type PdfPages = (Vec<(u32, String)>, Option<String>);
 
+/// Why OCR cannot run: Windows has no OCR language for the user's languages (also the reason kept for a picture).
+pub const NO_LANGUAGE: &str = "Windows has no OCR language installed for your languages";
+
+/// Resilience tests only (plan S4): `WINHANCE_OCR_LANGUAGES=none` makes the engine behave as on a PC where Windows
+/// has no OCR language for the user, without uninstalling one. Read once per process.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn languages_hidden() -> bool {
+    static HIDDEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HIDDEN.get_or_init(|| {
+        std::env::var("WINHANCE_OCR_LANGUAGES").is_ok_and(|v| v.trim().eq_ignore_ascii_case("none"))
+    })
+}
+
 #[cfg(windows)]
 mod imp {
     use super::PdfPages;
@@ -60,14 +73,16 @@ mod imp {
     }
 
     fn engine() -> Result<OcrEngine, String> {
+        if super::languages_hidden() {
+            return Err(super::NO_LANGUAGE.to_string());
+        }
         init_thread();
         WINRT.with(|w| {
             if let Some(engine) = w.borrow().engine.as_ref() {
                 return Ok(engine.clone());
             }
-            let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| {
-                "Windows has no OCR language installed for your languages".to_string()
-            })?;
+            let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+                .map_err(|_| super::NO_LANGUAGE.to_string())?;
             w.borrow_mut().engine = Some(engine.clone());
             Ok(engine)
         })
@@ -224,6 +239,9 @@ mod imp {
 
     /// The OCR languages Windows has for this user ("en-US", ...), empty when OCR cannot run.
     pub fn languages() -> Vec<String> {
+        if super::languages_hidden() {
+            return Vec::new();
+        }
         init_thread();
         let Ok(list) = OcrEngine::AvailableRecognizerLanguages() else {
             return Vec::new();

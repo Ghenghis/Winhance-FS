@@ -1774,12 +1774,27 @@ impl NameIndex {
     /// checkpoint of this build: it is skipped (returns `Ok(false)`) when the file now holds another build, so a
     /// newer index saved by another program is never overwritten by an older one.
     pub fn save_checked(&self, file: &Path, only_own_build: bool) -> Result<bool> {
+        self.save_replacing(file, only_own_build, None)
+    }
+
+    /// [`save_checked`](Self::save_checked) that may also write over the build `or_replacing`: the build the file
+    /// held when this build's own first save failed (a full disk, plan S4), so a later checkpoint saves it once
+    /// there is room instead of taking the old file for a newer one.
+    pub fn save_replacing(
+        &self,
+        file: &Path,
+        only_own_build: bool,
+        or_replacing: Option<u64>,
+    ) -> Result<bool> {
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir)?;
         }
         let _lock = SaveLock::acquire(file)?;
-        if only_own_build && file.exists() && saved_build_id(file) != Some(self.build_id) {
-            return Ok(false);
+        if only_own_build && file.exists() {
+            let held = saved_build_id(file);
+            if held != Some(self.build_id) && (or_replacing.is_none() || held != or_replacing) {
+                return Ok(false);
+            }
         }
         self.write_file(file)?;
         Ok(true)
@@ -1793,7 +1808,7 @@ impl NameIndex {
         // Per-process temp name: the app and the MCP server can save at the same time without
         // writing into each other's half-finished file.
         let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
-        {
+        let written = (|| -> Result<()> {
             let mut w = Summed::new(BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?));
             w.write_all(MAGIC_V3)?;
             w.write_all(&self.built.to_le_bytes())?;
@@ -1818,8 +1833,13 @@ impl NameIndex {
             w.flush()?;
             // On disk before it replaces the old file, so a power cut leaves the old index or the new one.
             w.get_ref().sync_all()?;
+            Ok(())
+        })();
+        if let Err(e) = written.and_then(|()| fs::rename(&tmp, file).map_err(Into::into)) {
+            // A half-written file would hold what room is left on a full disk until the next start (plan S4).
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
         }
-        fs::rename(&tmp, file)?;
         Ok(())
     }
 
@@ -3786,6 +3806,59 @@ mod tests {
         );
         assert_eq!(saved_build_id(&file), Some(theirs.build_id));
         assert_eq!(NameIndex::load(&file).unwrap().build_id, theirs.build_id);
+    }
+
+    #[test]
+    fn a_checkpoint_replaces_the_build_its_own_failed_save_left() {
+        // Plan S4: a fresh build could not be saved (a full disk), so the file still holds the build before it.
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("f.txt"), "x").unwrap();
+        let file = dir.path().join("index.bin");
+        let old = build(dir.path());
+        old.save(&file).unwrap();
+        let fresh = build(dir.path());
+        assert!(
+            fresh
+                .save_replacing(&file, true, Some(old.build_id))
+                .unwrap(),
+            "the build its own save left: replaced once there is room"
+        );
+        assert_eq!(saved_build_id(&file), Some(fresh.build_id));
+
+        let theirs = build(dir.path());
+        theirs.save(&file).unwrap();
+        assert!(
+            !fresh
+                .save_replacing(&file, true, Some(old.build_id))
+                .unwrap(),
+            "a build saved by someone else meanwhile: left alone"
+        );
+        assert_eq!(saved_build_id(&file), Some(theirs.build_id));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_failed_save_leaves_no_half_written_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("f.txt"), "x").unwrap();
+        let file = dir.path().join("index.bin");
+        let index = build(dir.path());
+        index.save(&file).unwrap();
+        // Held open without sharing: the finished file cannot be moved into place, as when the disk is full.
+        let _held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&file)
+            .unwrap();
+        assert!(index.save(&file).is_err());
+        let left: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(left.is_empty(), "left behind: {left:?}");
     }
 
     #[test]

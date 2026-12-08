@@ -186,6 +186,8 @@ public static class M {
   }
   'checks' { foreach ($c in (All $root $CT::CheckBox)) { $tp = Pat $c ([System.Windows.Automation.TogglePattern]::Pattern); "$($c.Current.Name) = $(if($tp){$tp.Current.ToggleState})" } }
   'texts' { foreach ($t in (All $root $CT::Text)) { $n = $t.Current.Name; if ($n -match $Value) { $n } } }
+  # Help texts of texts matching $Value: a labelled text keeps its changing content there (e.g. live index updates)
+  'helptexts' { foreach ($t in (All $root $CT::Text)) { $h = $t.Current.HelpText; if ($h -and $h -match $Value) { $h } } }
   'header' {
     # Click the list column header whose name starts with $Value (on screen only); headers sort their list
     $h = All $root $CT::HeaderItem | Where-Object { $_.Current.Name -like "$Value*" -and -not $_.Current.IsOffscreen } | Select-Object -First 1

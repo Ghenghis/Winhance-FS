@@ -384,9 +384,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 parts.Add($"{r.Removed:N0} gone");
             }
 
-            if (r.Failed > 0)
+            if (r.Failed - r.NoOcrLanguage > 0)
             {
-                parts.Add($"{r.Failed:N0} could not be read");
+                parts.Add($"{r.Failed - r.NoOcrLanguage:N0} could not be read");
+            }
+
+            if (r.NoOcrLanguage > 0)
+            {
+                // Plan S4: say why, as the OCR line under the folder list does.
+                parts.Add($"{r.NoOcrLanguage:N0} picture{(r.NoOcrLanguage == 1 ? string.Empty : "s")} not read: Windows has no OCR language for your languages");
             }
 
             if (r.OnlineOnly > 0)
