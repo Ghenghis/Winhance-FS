@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import time
 import uuid
+import ctypes
 from types import ModuleType
 from typing import Callable, List, Protocol
 
@@ -258,9 +259,14 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         check('the space map is coloured by kind and shows what the colours mean (or says it needs the index)', coloured, legend[:4])
         shot('space-map-kinds')
         # Real motion: a section slides up into place when it is shown.
-        out = ui('slide', Name='Drive Atlas', Value='Refresh Drive Atlas')
-        tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
-        slid = len(tops) > 2 and tops[0] > tops[-1] + 2 and all(b <= a + 0.5 for a, b in zip(tops, tops[1:]))
+        for _ in range(3):
+            out = ui('slide', Name='Drive Atlas', Value='Refresh Drive Atlas')
+            seen = [t.split('@') for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+            tops = [float(a) for a, _ in seen]
+            slid = len(tops) > 2 and tops[0] > tops[-1] + 2 and all(b <= a + 0.5 for a, b in zip(tops, tops[1:]))
+            if slid or not seen or int(seen[0][1]) <= 150:
+                break  # measured in time: the answer stands
+            ui('radio', Name='Space map'); time.sleep(1)  # first sample came too late to see a 260 ms slide; again
         check('a section slides into place when shown (animation)', slid, out.split()[:8])
         ui('radio', Name='Analyze drive'); time.sleep(0.5)
 
@@ -531,6 +537,18 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         shot('search-icons-by-kind')
         ui('setnamed', Name='Search files', Value='')
 
+    def to_front(window_class: str) -> bool:
+        """Brings the first window of this class to the front; True once Windows says it is there."""
+        user32 = ctypes.windll.user32
+        h = user32.FindWindowW(window_class, None)
+        if not h:
+            return False
+        user32.keybd_event(0x12, 0, 0, 0)  # an Alt press lets a background process move the focus
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.ShowWindow(h, 9)
+        user32.SetForegroundWindow(h)
+        return wait(lambda: user32.GetForegroundWindow() == h, timeout=3, step=0.1)
+
     def notices_c12() -> None:
         """Plan C12: work that finished while Winhance was in the background leaves a notice under the page (no
         pop-up); each kind has a switch in Winhance Settings."""
@@ -549,9 +567,12 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         ui('radio', Name='Search inside files'); time.sleep(1.5)
         ui('setnamed', Name='Folder to add', Value=folder)
         ui('btnname', Value='Add Folder...'); time.sleep(0.5)
-        ui('invokename', Value='Build content index')
         other = subprocess.Popen(['notepad.exe'])  # another window takes the front while the index builds
+        wait(lambda: bool(ctypes.windll.user32.FindWindowW('Notepad', None)), timeout=15, step=0.5)
+        ui('invokename', Value='Build content index')
+        in_front = to_front('Notepad')
         try:
+            check('another window is in front while the index builds (set-up)', in_front)
             shown = wait(lambda: bool(ui('texts', Value='^Inside-files index built$')), timeout=120, step=2)
             check('an index built while Winhance was in the background leaves a notice', shown)
         finally:

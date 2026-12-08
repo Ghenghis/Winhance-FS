@@ -91,7 +91,9 @@ kinds of search; without any index the app holds about 200 MB. Five things were 
 - **Each save made a compacted copy** of the whole index first (once a minute while live). It now writes the
   kept entries straight from the index.
 
-Not yet measured: memory and handles over 8 hours (the soak test S8).
+Eight hours with the C: drive indexed and kept live (soak test S8 on the v2.0.0 release files, 2026-12-08): private
+memory 756 MB in the first hour and 760 MB in the last (peak 841 MB), handles 1488 then 1469, GDI 31 then 31, USER
+48 then 45, no error in the log. See the sign-off table in `FINAL_RELEASE_PLAN.md`.
 
 ## Limits
 
