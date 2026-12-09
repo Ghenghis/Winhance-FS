@@ -1029,8 +1029,19 @@ def x86big(version, minutes=10):
         gone = [x for x in samples if x == 'gone']
         stuck = [x for x in samples if x.startswith('False')]
         peak = max((int(x.split(',')[1]) for x in samples if ',' in x), default=0)
-        check('x86 big index: the rebuild started with Build Index finishes while the old index is loaded', done,
-              [l[:160] for l in app_log_lines() if 'Search index' in l][-3:])
+        # Any rebuild finished after the button (the one it started, or a background catch-up of the same drive) held
+        # the old index and the new one side by side: the case being tested. It must cover the system drive.
+        drive = os.environ.get('SystemDrive', 'C:')
+        finished = [l for l in app_log_lines() if re.search(REBUILT, l)][built_before:]
+        check('x86 big index: a rebuild finishes after Build Index while the old index is loaded', done and bool(finished),
+              [l[:160] for l in finished][-2:])
+        check(f'x86 big index: the rebuilt index covers {drive}', any(drive in l or 'caught up' in l for l in finished),
+              [l[:200] for l in finished][-2:])
+        live = ''
+        if any(x != 'gone' for x in samples[-1:]):
+            ps(f"& '{uia2}' -Action tab -Value 'Search'")
+            live = wait(lambda: 'Kept up to date' in ps(f"& '{uia2}' -Action helptexts -Value '.'"), 120, 5)
+        check('x86 big index: live updates are on again after the rebuild', bool(live))
         check(f'x86 big index: keeps running for {minutes:g} min', not gone, samples[-3:])
         check('x86 big index: the window keeps answering (no sample "not responding")', not stuck, (len(stuck), len(samples)))
         check(f'x86 big index: memory stays under 2.5 GB (peak {peak} MB)', 0 < peak < 2560, peak)
