@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
@@ -12,10 +13,17 @@ namespace Winhance.Infrastructure.Features.Common.Services;
 
 public class CommandService(ILogService logService) : ICommandService
 {
+    // cmd.exe runs short system tools here (bcdedit, powercfg, schtasks, reg import). Ten minutes is far beyond
+    // any of them; it only exists so a wedged command cannot hang a settings apply forever.
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(10);
+
     public async Task<(bool Success, string Output, string Error)> ExecuteCommandAsync(
         string command,
-        bool requiresElevation = true)
+        bool requiresElevation = true,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default)
     {
+        var limit = timeout ?? DefaultTimeout;
         try
         {
             logService.Log(LogLevel.Info, $"[CommandService] Executing command: {GetTruncatedCommand(command)}");
@@ -33,45 +41,32 @@ public class CommandService(ILogService logService) : ICommandService
                 StandardErrorEncoding = Encoding.UTF8,
             };
 
-            using var process = new Process { StartInfo = startInfo };
+            var result = await ProcessRunner.RunAsync(startInfo, limit, cancellationToken, logService: logService);
 
-            var outputBuilder = new StringBuilder();
-            var errorBuilder = new StringBuilder();
+            var output = result.StandardOutput.TrimEnd();
+            var error = result.StandardError.TrimEnd();
 
-            process.OutputDataReceived += (_, e) =>
+            var terminationNote = ProcessRunner.DescribeTermination(result, "Command", limit);
+            if (terminationNote != null)
             {
-                if (!string.IsNullOrEmpty(e.Data))
-                {
-                    outputBuilder.AppendLine(e.Data);
-                }
-            };
+                logService.Log(LogLevel.Warning, $"[CommandService] {terminationNote} Command: {GetTruncatedCommand(command)}");
+                cancellationToken.ThrowIfCancellationRequested();
+                return (false, output, string.IsNullOrEmpty(error) ? terminationNote : $"{terminationNote}{Environment.NewLine}{error}");
+            }
 
-            process.ErrorDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
-                {
-                    errorBuilder.AppendLine(e.Data);
-                }
-            };
+            logService.Log(LogLevel.Info, $"[CommandService] Process exit code: {result.ExitCode}, Output length: {output.Length}, Error length: {error.Length}");
 
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-
-            await process.WaitForExitAsync();
-
-            var output = outputBuilder.ToString().TrimEnd();
-            var error = errorBuilder.ToString().TrimEnd();
-
-            logService.Log(LogLevel.Info, $"[CommandService] Process exit code: {process.ExitCode}, Output length: {output.Length}, Error length: {error.Length}");
-
-            if (process.ExitCode != 0 && !string.IsNullOrEmpty(error))
+            if (result.ExitCode != 0 && !string.IsNullOrEmpty(error))
             {
                 logService.Log(LogLevel.Warning, $"[CommandService] Command failed with error: {error}");
                 return (false, output, error);
             }
 
             return (true, output, string.Empty);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {

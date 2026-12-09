@@ -296,6 +296,20 @@ x86 `Winhance.exe` of the final draft has the flag (checked in its header).
 | S1 (changed screens) | first draft `b8a52c02` | Self-check 11/11, Search tab 25/25, search inside files 8/8 | None | 2026-12-08 |
 | S8 | first draft `b8a52c02` | 8/8: eight hours with C: indexed live; private memory first hour 756 MB, last hour 760 MB, peak 843 MB; handles 1495 then 1468; GDI 31 then 31; USER 47 then 45; no error in the log | None | 2026-12-08 |
 
+**Sign-off table: 2.0.2 (fixes ported from upstream Winhance)**
+
+v2.0.2 is the draft release built from `488c6281` on `release/2.0.x` (the 2.0 line, cut from `main` at `d6b95748`
+before the 2.1 themes merge; PR #14): 64 files, each checked against its SHA-256. It changes the stock Windows tools
+only (setting definitions and defaults, process and winget runs, installed-app detection, answer files); the search
+index, file manager, Drive Atlas, Memory Cleaner and the x86 build flag are unchanged since 2.0.1, so their sweeps
+were not rerun. Unit tests: 759/759 with an engine built from the same source.
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `488c6281` | 3/3: every file downloads and matches its SHA-256 (file by file with retries: the connection to GitHub dropped several times) | None | 2026-12-09 |
+| S6 | `488c6281` | 43/43: install, repair, uninstall, upgrade over 1.9.0 and over 2.0.0 (settings kept), x64 and x86 copies start, find their engine and close cleanly; ARM64 checked by file; MCP smoke test | None | 2026-12-09 |
+| S1 (changed screens) | `488c6281` | Self-check 11/11; every stock page (Software & Apps, Optimize, Customize, Settings, WIM Util, Autounattend XML) opens in the dark and the light theme, No on the Autounattend question writes nothing, no error logged: 20/20. A first run had blank white main windows in both 2.0.1 and 2.0.2 (this PC's graphics state before a restart); after the restart 20/20 | None | 2026-12-09 |
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |

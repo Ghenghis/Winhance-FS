@@ -272,17 +272,21 @@ public class AutounattendXmlGeneratorService : IAutounattendXmlGeneratorService
         return reader.ReadToEnd();
     }
 
-    private string InjectScriptIntoTemplate(string template, string scriptContent)
+    internal static string InjectScriptIntoTemplate(string template, string scriptContent)
     {
         // Replace the placeholder with CDATA containing the script
         // This preserves all formatting and the UTF-8 declaration from the template
         const string placeholder = "<!--SCRIPT_PLACEHOLDER-->";
-        const string replacement = "<![CDATA[{0}]]>";
 
         if (!template.Contains(placeholder))
             throw new InvalidOperationException("Script placeholder not found in template");
 
         // Replace the placeholder with CDATA containing the script content
-        return template.Replace(placeholder, string.Format(replacement, scriptContent));
+        return template.Replace(placeholder, SafeCData(scriptContent));
     }
+
+    // A "]]>" in the script would end the CDATA section early and break the answer file. Each one is split across two
+    // sections, so the text Setup reads back (the element's InnerText) is the script unchanged.
+    internal static string SafeCData(string content) =>
+        "<![CDATA[" + content.Replace("]]>", "]]]]><![CDATA[>", StringComparison.Ordinal) + "]]>";
 }

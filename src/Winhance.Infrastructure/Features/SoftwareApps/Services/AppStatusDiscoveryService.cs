@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Management;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.Win32;
 using Winhance.Core.Features.Common.Interfaces;
@@ -325,8 +326,10 @@ public class AppStatusDiscoveryService(
 
                 foreach (var def in remainingToCheck.ToList())
                 {
-                    var wmiMatch = FuzzyMatchProgram(def.WinGetPackageId, wmiPrograms);
-                    var registryMatch = FuzzyMatchProgram(def.WinGetPackageId, registryPrograms);
+                    // A known uninstall display name is exact; the WinGet-ID fuzzy match cannot see runtimes and
+                    // redistributables (their display names share nothing with "Microsoft.VCRedist.2015+.x64").
+                    var wmiMatch = MatchesInstalledProgram(def, wmiPrograms);
+                    var registryMatch = MatchesInstalledProgram(def, registryPrograms);
 
                     if (wmiMatch || registryMatch)
                     {
@@ -482,7 +485,7 @@ public class AppStatusDiscoveryService(
         }
     }
 
-    private void ParseWinGetTableOutput(string output, HashSet<string> installedPackageIds, HashSet<string> installedPackageNames)
+    internal void ParseWinGetTableOutput(string output, HashSet<string> installedPackageIds, HashSet<string> installedPackageNames)
     {
         try
         {
@@ -534,7 +537,7 @@ public class AppStatusDiscoveryService(
 
                     var packageId = idSection.Trim();
 
-                    if (!string.IsNullOrEmpty(packageId) && packageId.Contains('.'))
+                    if (IsListedPackageId(packageId))
                     {
                         installedPackageIds.Add(packageId);
                     }
@@ -649,6 +652,49 @@ public class AppStatusDiscoveryService(
             {
             }
         }
+    }
+
+    // A WinGet package ID has a dot (Publisher.Product); a Microsoft Store install is listed under its dotless Store
+    // product ID (9NKSQGP7F2NH, XPFCG5NRKXQPKT), which the catalog uses as the app's WinGet ID.
+    internal static bool IsListedPackageId(string? packageId)
+    {
+        if (string.IsNullOrEmpty(packageId))
+        {
+            return false;
+        }
+
+        return packageId.Contains('.') || IsStoreProductId(packageId);
+    }
+
+    internal static bool IsStoreProductId(string? packageId) =>
+        !string.IsNullOrEmpty(packageId)
+        && Regex.IsMatch(packageId, "^(9[A-Z0-9]{11}|XP[A-Z0-9]{12})$", RegexOptions.IgnoreCase);
+
+    internal static bool MatchesDisplayNamePattern(string input, string pattern)
+    {
+        if (string.IsNullOrEmpty(input) || string.IsNullOrEmpty(pattern))
+        {
+            return false;
+        }
+
+        return pattern.Split('|', StringSplitOptions.RemoveEmptyEntries).Any(alternative =>
+        {
+            var regexPattern = Regex.Escape(alternative)
+                .Replace(@"\{version}", ".+?", StringComparison.Ordinal)
+                .Replace(@"\{arch}", ".+?", StringComparison.Ordinal)
+                .Replace(@"\{locale}", ".+?", StringComparison.Ordinal);
+            return Regex.IsMatch(input, $"^{regexPattern}$", RegexOptions.IgnoreCase);
+        });
+    }
+
+    internal bool MatchesInstalledProgram(ItemDefinition definition, HashSet<(string DisplayName, string Publisher)> installedPrograms)
+    {
+        if (!string.IsNullOrEmpty(definition.RegistryDisplayName))
+        {
+            return installedPrograms.Any(p => MatchesDisplayNamePattern(p.DisplayName, definition.RegistryDisplayName));
+        }
+
+        return !string.IsNullOrEmpty(definition.WinGetPackageId) && FuzzyMatchProgram(definition.WinGetPackageId, installedPrograms);
     }
 
     private bool MatchWinGetName(string definitionName, HashSet<string> wingetPackageNames)

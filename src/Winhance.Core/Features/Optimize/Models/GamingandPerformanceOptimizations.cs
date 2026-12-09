@@ -94,9 +94,9 @@ public static class GamingandPerformanceOptimizations
                             KeyPath = @"HKEY_CURRENT_USER\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy",
                             ValueName = "LetAppsRunInBackground",
                             RecommendedValue = 0,
-                            EnabledValue = 1,
+                            EnabledValue = null,
                             DisabledValue = 0,
-                            DefaultValue = 1,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                             AbsenceMeansEnabled = true,
                         },
@@ -105,9 +105,9 @@ public static class GamingandPerformanceOptimizations
                             KeyPath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy",
                             ValueName = "LetAppsRunInBackground",
                             RecommendedValue = 0,
-                            EnabledValue = 1,
+                            EnabledValue = null,
                             DisabledValue = 0,
-                            DefaultValue = 1,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                             AbsenceMeansEnabled = true,
                         },
@@ -127,9 +127,9 @@ public static class GamingandPerformanceOptimizations
                             KeyPath = @"HKEY_CURRENT_USER\SOFTWARE\Policies\Microsoft\Windows\StorageSense",
                             ValueName = "AllowStorageSenseGlobal",
                             RecommendedValue = 0,
-                            EnabledValue = 1,
+                            EnabledValue = null,
                             DisabledValue = 0,
-                            DefaultValue = 1,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                             AbsenceMeansEnabled = true,
                         },
@@ -138,9 +138,9 @@ public static class GamingandPerformanceOptimizations
                             KeyPath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\StorageSense",
                             ValueName = "AllowStorageSenseGlobal",
                             RecommendedValue = 0,
-                            EnabledValue = 1,
+                            EnabledValue = null,
                             DisabledValue = 0,
-                            DefaultValue = 1,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                             AbsenceMeansEnabled = true,
                         },
@@ -228,7 +228,7 @@ public static class GamingandPerformanceOptimizations
                             RecommendedValue = 3,
                             EnabledValue = 3,
                             DisabledValue = 0,
-                            DefaultValue = 3, // Default value when registry key exists but no value is set
+                            DefaultValue = 0,
                             ValueType = RegistryValueKind.DWord,
                         },
                     },
@@ -473,8 +473,23 @@ public static class GamingandPerformanceOptimizations
                             RecommendedValue = 2,
                             EnabledValue = 0,
                             DisabledValue = 2,
+                            DefaultValue = 2,
+                            ValueType = RegistryValueKind.DWord,
+                        },
+
+                        // Windows honours GameDVR_FSEBehaviorMode only while this flag is 1. Clean installs ship
+                        // FSEBehaviorMode=2 with the flag at 0, so the flag decides: 0 or absent means the
+                        // optimizations are on (the Windows default).
+                        new RegistrySetting
+                        {
+                            KeyPath = @"HKEY_CURRENT_USER\System\GameConfigStore",
+                            ValueName = "GameDVR_HonorUserFSEBehaviorMode",
+                            RecommendedValue = 1,
+                            EnabledValue = 0,
+                            DisabledValue = 1,
                             DefaultValue = 0,
                             ValueType = RegistryValueKind.DWord,
+                            AbsenceMeansEnabled = true,
                         },
                     },
                 },
@@ -772,13 +787,15 @@ public static class GamingandPerformanceOptimizations
                     Icon = "Printer",
                     InputType = InputType.Selection,
                     RequiresRestart = true,
+
+                    // Automatic is how Windows ships the spooler, so printing works whenever it is needed.
                     CustomProperties = new Dictionary<string, object>
                     {
                         [CustomPropertyKeys.ComboBoxDisplayNames] = new string[]
                         {
                             "ServiceOption_Disabled",
-                            "ServiceOption_ManualRecommended",
-                            "ServiceOption_Automatic",
+                            "ServiceOption_Manual",
+                            "ServiceOption_AutomaticRecommended",
                         },
                         [CustomPropertyKeys.ValueMappings] = new Dictionary<int, Dictionary<string, object?>>
                         {
@@ -793,7 +810,7 @@ public static class GamingandPerformanceOptimizations
                         {
                             KeyPath = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\Spooler",
                             ValueName = "Start",
-                            RecommendedValue = 3,
+                            RecommendedValue = 2,
                             ValueType = RegistryValueKind.DWord,
                         },
                     },
@@ -2651,7 +2668,7 @@ public static class GamingandPerformanceOptimizations
                             RecommendedValue = 0,
                             EnabledValue = 1,
                             DisabledValue = 0,
-                            DefaultValue = 1,
+                            DefaultValue = 0,
                             ValueType = RegistryValueKind.Binary,
                             BinaryByteIndex = 1,
                             BitMask = 0x20,
