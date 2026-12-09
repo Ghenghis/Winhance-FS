@@ -26,10 +26,26 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         // legitimately takes well over an hour. Two hours only stops a run that is stuck; the user can cancel sooner.
         internal static readonly TimeSpan InstallTimeout = TimeSpan.FromHours(2);
 
+        // Outcome of "winget --version". Unknown (it timed out or failed unexpectedly) is not proof that WinGet is
+        // missing, so nothing is installed or repaired on it.
+        internal enum WinGetProbe
+        {
+            Installed,
+            Missing,
+            Unknown,
+        }
+
         private static readonly Regex SourceArgument = new(@"--source\s+""?(?<name>[\w.-]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private readonly ILocalizationService _localization = localization;
         private string? _wingetExePath = null;
+
+        // The command and limits used for winget runs; tests point them at a stand-in with short limits.
+        internal string WinGetCommand { get; init; } = "winget";
+
+        internal TimeSpan QueryLimit { get; init; } = QueryTimeout;
+
+        internal TimeSpan InstallLimit { get; init; } = InstallTimeout;
 
         private async Task<string?> GetWinGetFromAppXAsync(CancellationToken cancellationToken = default)
         {
@@ -70,11 +86,11 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         {
             try
             {
-                var result = await ExecuteProcessAsync("winget", "--version", "Checking WinGet", cancellationToken, timeout: QueryTimeout);
+                var result = await ExecuteProcessAsync(WinGetCommand, "--version", "Checking WinGet", cancellationToken, timeout: QueryLimit);
                 if (result.ExitCode == 0)
                 {
                     logService?.LogInformation("WinGet is available in PATH");
-                    return "winget";
+                    return WinGetCommand;
                 }
             }
             catch (Exception ex)
@@ -87,7 +103,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             string directPath = await GetWinGetFromAppXAsync(cancellationToken);
             if (!string.IsNullOrEmpty(directPath))
             {
-                var testResult = await ExecuteProcessAsync(directPath, "--version", "Testing WinGet", cancellationToken, timeout: QueryTimeout);
+                var testResult = await ExecuteProcessAsync(directPath, "--version", "Testing WinGet", cancellationToken, timeout: QueryLimit);
                 if (testResult.ExitCode == 0)
                 {
                     logService?.LogInformation($"Found working WinGet at: {directPath}");
@@ -123,28 +139,51 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             }
         }
 
-        private async Task InitializeWinGetSourcesAsync(CancellationToken cancellationToken = default)
+        // True when the sources are confirmed initialised. A "source list" that times out is not a source failure, so
+        // it never triggers "source reset --force"; a reset that times out or fails leaves initialisation incomplete.
+        internal async Task<bool> InitializeWinGetSourcesAsync(CancellationToken cancellationToken = default)
         {
             try
             {
-                string wingetPath = _wingetExePath ?? "winget";
+                string wingetPath = _wingetExePath ?? WinGetCommand;
                 logService?.LogInformation("Triggering WinGet source initialization...");
 
-                var result = await ExecuteProcessAsync(wingetPath, "source list", "Initializing WinGet", cancellationToken, timeout: QueryTimeout);
+                var result = await ExecuteProcessAsync(wingetPath, "source list", "Initializing WinGet", cancellationToken, timeout: QueryLimit);
 
-                if (result.ExitCode != 0)
+                if (result.TerminationNote != null)
                 {
-                    logService?.LogWarning($"WinGet source list returned exit code {result.ExitCode}, attempting reset");
-                    await ExecuteProcessAsync(wingetPath, "source reset --force", "Resetting WinGet sources", cancellationToken, timeout: QueryTimeout);
+                    logService?.LogWarning("WinGet source list did not finish; sources were not reset and initialization is incomplete");
+                    return false;
                 }
-                else
+
+                if (result.ExitCode == 0)
                 {
                     logService?.LogInformation("WinGet sources initialized successfully");
+                    return true;
                 }
+
+                logService?.LogWarning($"WinGet source list returned exit code {result.ExitCode}, attempting reset");
+                var reset = await ExecuteProcessAsync(wingetPath, "source reset --force", "Resetting WinGet sources", cancellationToken, timeout: QueryLimit);
+
+                if (reset.TerminationNote != null || reset.ExitCode != 0)
+                {
+                    logService?.LogWarning(reset.TerminationNote != null
+                        ? "WinGet source reset did not finish; initialization is incomplete"
+                        : $"WinGet source reset returned exit code {reset.ExitCode}; initialization is incomplete");
+                    return false;
+                }
+
+                logService?.LogInformation("WinGet sources reset and initialized");
+                return true;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 logService?.LogWarning($"Failed to initialize WinGet sources: {ex.Message}");
+                return false;
             }
         }
 
@@ -158,7 +197,14 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             displayName ??= packageId;
 
             taskProgressService?.UpdateProgress(10, _localization.GetString("Progress_WinGet_CheckingPrerequisites", displayName));
-            if (!await IsWinGetInstalledAsync(cancellationToken))
+            var probe = await ProbeWinGetAsync(cancellationToken);
+            if (probe == WinGetProbe.Unknown)
+            {
+                taskProgressService?.UpdateProgress(0, $"WinGet did not respond, so {displayName} was not installed. Please try again.");
+                return false;
+            }
+
+            if (probe == WinGetProbe.Missing)
             {
                 taskProgressService?.UpdateProgress(20, _localization.GetString("Progress_WinGet_InstallingManager"));
                 if (!await InstallWinGetAsync(cancellationToken))
@@ -185,9 +231,9 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             {
                 taskProgressService?.UpdateProgress(30, _localization.GetString("Progress_WinGet_StartingInstallation", displayName));
 
-                string wingetPath = _wingetExePath ?? "winget";
+                string wingetPath = _wingetExePath ?? WinGetCommand;
                 var args = $"install --id {EscapeArgument(packageId)} --accept-package-agreements --accept-source-agreements --disable-interactivity --silent --force";
-                var result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Installing {displayName}", InstallTimeout);
+                var result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Installing {displayName}", InstallLimit);
 
                 if (result.ExitCode == 0)
                 {
@@ -221,11 +267,14 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                         return false;
                     }
 
-                    await InitializeWinGetSourcesAsync(cancellationToken);
+                    if (!await InitializeWinGetSourcesAsync(cancellationToken))
+                    {
+                        logService?.LogWarning("WinGet sources are not fully initialized after the repair; retrying the installation anyway");
+                    }
 
                     taskProgressService?.UpdateProgress(60, _localization.GetString("Progress_WinGet_RetryingInstallation", displayName));
                     wingetPath = _wingetExePath;
-                    result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Installing {displayName}", InstallTimeout);
+                    result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Installing {displayName}", InstallLimit);
 
                     if (result.ExitCode == 0)
                     {
@@ -266,9 +315,12 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             displayName ??= packageId;
 
             taskProgressService?.UpdateProgress(10, _localization.GetString("Progress_WinGet_CheckingPrerequisitesUninstall", displayName));
-            if (!await IsWinGetInstalledAsync(cancellationToken))
+            var probe = await ProbeWinGetAsync(cancellationToken);
+            if (probe != WinGetProbe.Installed)
             {
-                taskProgressService?.UpdateProgress(0, _localization.GetString("Progress_WinGet_NotInstalled"));
+                taskProgressService?.UpdateProgress(0, probe == WinGetProbe.Unknown
+                    ? $"WinGet did not respond, so {displayName} was not uninstalled. Please try again."
+                    : _localization.GetString("Progress_WinGet_NotInstalled"));
                 return false;
             }
 
@@ -276,9 +328,9 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             {
                 taskProgressService?.UpdateProgress(30, _localization.GetString("Progress_WinGet_StartingUninstallation", displayName));
 
-                string wingetPath = _wingetExePath ?? "winget";
+                string wingetPath = _wingetExePath ?? WinGetCommand;
                 var args = $"uninstall --id {EscapeArgument(packageId)} --silent --force";
-                var result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Uninstalling {displayName}", InstallTimeout);
+                var result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Uninstalling {displayName}", InstallLimit);
 
                 if (result.ExitCode == 0)
                 {
@@ -305,9 +357,18 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
 
         public async Task<bool> InstallWinGetAsync(CancellationToken cancellationToken = default)
         {
-            if (await IsWinGetInstalledAsync(cancellationToken))
+            var probe = await ProbeWinGetAsync(cancellationToken);
+            if (probe == WinGetProbe.Installed)
             {
                 return true;
+            }
+
+            if (probe == WinGetProbe.Unknown)
+            {
+                // Only a confirmed absence starts the installer.
+                logService?.LogWarning("WinGet did not respond; not starting the WinGet installer because it may already be installed");
+                taskProgressService?.UpdateProgress(0, "WinGet did not respond. Please try again.");
+                return false;
             }
 
             var progress = new Progress<TaskProgressDetail>(p => taskProgressService?.UpdateDetailedProgress(p));
@@ -345,7 +406,11 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 }
 
                 taskProgressService?.UpdateProgress(75, _localization.GetString("Progress_WinGet_InitializingSources"));
-                await InitializeWinGetSourcesAsync(cancellationToken);
+                if (!await InitializeWinGetSourcesAsync(cancellationToken))
+                {
+                    taskProgressService?.UpdateProgress(0, "WinGet was installed, but setting up its package sources did not complete. Please try again.");
+                    return false;
+                }
 
                 taskProgressService?.UpdateProgress(100, _localization.GetString("Progress_WinGet_InstalledSuccessfully"));
                 return true;
@@ -367,8 +432,8 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
 
             try
             {
-                string wingetPath = _wingetExePath ?? "winget";
-                var result = await ExecuteProcessAsync(wingetPath, $"list --id {packageId} --exact", packageId, cancellationToken, $"Checking if {packageId} is installed", QueryTimeout);
+                string wingetPath = _wingetExePath ?? WinGetCommand;
+                var result = await ExecuteProcessAsync(wingetPath, $"list --id {packageId} --exact", packageId, cancellationToken, $"Checking if {packageId} is installed", QueryLimit);
                 return result.ExitCode == 0;
             }
             catch (Exception ex)
@@ -388,8 +453,9 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 : "[winget]";
         }
 
-        // Runs winget with a wall-clock limit. Exceeding it kills the process tree and returns exit code -1 with a
-        // TerminationNote saying so; cancellation kills the process tree and throws OperationCanceledException.
+        // Runs winget with a wall-clock limit. Exceeding it stops winget and everything it started and returns a non-zero
+        // exit code (ProcessRunner.StoppedExitCode) with a TerminationNote saying so; cancellation stops it the same way
+        // and throws OperationCanceledException.
         internal async Task<(int ExitCode, string Output, string? TerminationNote)> ExecuteProcessAsync(
             string fileName,
             string arguments,
@@ -598,15 +664,38 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
 
         public async Task<bool> IsWinGetInstalledAsync(CancellationToken cancellationToken = default)
         {
+            return await ProbeWinGetAsync(cancellationToken) == WinGetProbe.Installed;
+        }
+
+        // "winget --version": Installed on exit code 0; Missing when winget cannot be started or exits with an error;
+        // Unknown when the probe timed out or failed unexpectedly, which callers must not treat as "not installed".
+        internal async Task<WinGetProbe> ProbeWinGetAsync(CancellationToken cancellationToken = default)
+        {
             try
             {
-                var result = await ExecuteProcessAsync("winget", "--version", "Checking WinGet availability", cancellationToken, timeout: QueryTimeout);
-                return result.ExitCode == 0;
+                var result = await ExecuteProcessAsync(WinGetCommand, "--version", "Checking WinGet availability", cancellationToken, timeout: QueryLimit);
+                if (result.TerminationNote != null)
+                {
+                    logService?.LogWarning("WinGet did not answer --version in time; treating its state as unknown, not as missing");
+                    return WinGetProbe.Unknown;
+                }
+
+                return result.ExitCode == 0 ? WinGetProbe.Installed : WinGetProbe.Missing;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                // winget could not be started at all (not on PATH): it is missing.
+                logService?.LogInformation($"WinGet could not be started: {ex.Message}");
+                return WinGetProbe.Missing;
             }
             catch (Exception ex)
             {
                 logService?.LogError($"Error checking WinGet installation: {ex.Message}");
-                return false;
+                return WinGetProbe.Unknown;
             }
         }
 
@@ -642,12 +731,25 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                     StatusText = "Checking for WinGet updates...",
                 });
 
-                string wingetPath = _wingetExePath ?? "winget";
+                string wingetPath = _wingetExePath ?? WinGetCommand;
                 var arguments = "install Microsoft.AppInstaller --source winget " +
                                "--accept-source-agreements --accept-package-agreements " +
                                "--disable-interactivity --silent";
 
-                var result = await ExecuteProcessAsync(wingetPath, arguments, "WinGet Update", cancellationToken, "Updating WinGet", InstallTimeout);
+                var result = await ExecuteProcessAsync(wingetPath, arguments, "WinGet Update", cancellationToken, "Updating WinGet", InstallLimit);
+
+                if (result.TerminationNote != null)
+                {
+                    // A stopped update may have left WinGet half-updated, and nothing here confirms that it completed, so
+                    // it is reported as not done (no reinstall either: that would only find the old WinGet and say "ready").
+                    logService?.LogWarning($"WinGet self-update did not finish ({result.TerminationNote}); WinGet is not reported as up to date");
+                    progress?.Report(new TaskProgressDetail
+                    {
+                        Progress = 0,
+                        StatusText = "WinGet update did not finish",
+                    });
+                    return false;
+                }
 
                 if (result.ExitCode == 0 ||
                     result.ExitCode == -2147467260 ||
@@ -710,6 +812,10 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 });
 
                 return await InstallWinGetAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
