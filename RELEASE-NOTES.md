@@ -1,5 +1,16 @@
 # Winhance-FS Release Notes
 
+## Version 2.0.2 - December 9, 2026
+
+Fixes for the Windows tools, ported from upstream Winhance. No new features.
+
+- Setting something back to how Windows ships no longer locks it as "managed by your organization".
+- Commands, PowerShell and winget can no longer hang forever; cancelling stops what they started.
+- Microsoft Store apps, Visual C++ redistributables and .NET runtimes are detected as installed.
+- Answer files keep typing working during Windows setup.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#202---2026-12-09).
+
 ## Version 2.0.1 - December 8, 2026
 
 Fixes for 2.0.0, no new features.
