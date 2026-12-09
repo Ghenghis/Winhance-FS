@@ -1024,10 +1024,15 @@ def x86big(version, minutes=10):
         def live_lines():
             return [l for l in app_log_lines() if 'Live search index updates' in l]
 
-        def root_in_log():
-            return any(root.search(l.split(' on ', 1)[1]) for l in live_lines() if ' on ' in l)
-        # Live updates start a few seconds after the index loads: wait for the line that names the root.
-        by_log = by_summary or wait(root_in_log, 60, 2)
+        def root_live_now():
+            # The log names the root when live updates start or fall behind; the Search tab's live line shows the
+            # current state (live updates that start late are not logged).
+            if any(root.search(l.split(' on ', 1)[1]) for l in live_lines() if ' on ' in l):
+                return True
+            text = ps(f"& '{uia2}' -Action helptexts -Value '.'")
+            return 'Kept up to date as files change: ' in text and bool(
+                root.search(text.split('Kept up to date as files change: ', 1)[1].split(' · ', 1)[0]))
+        by_log = by_summary or wait(root_live_now, 60, 3)
         check(f'x86 big index: the loaded index is the {drive}\\ drive', by_summary or by_log, (summary[:120], [l[:120] for l in live_lines()][:2]))
         built_before = sum(1 for l in app_log_lines() if re.search(REBUILT, l))
         ps(f"& '{uia2}' -Action btnname -Value 'Build Index'")
