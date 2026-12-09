@@ -1014,6 +1014,10 @@ def x86big(version, minutes=10):
             if 'Build Index' in present:
                 break
         check('x86 big index: the Search tab answers (Build Index is there)', 'Build Index' in present, present[:200])
+        drive = os.environ.get('SystemDrive', 'C:')
+        root = re.compile(r'(^|[\s(,:])' + re.escape(drive + '\\') + r'(?=[\s),]|$)')
+        summary = next((t for t in ps(f"& '{uia2}' -Action texts -Value ' items '").splitlines() if ' items · ' in t), '')
+        check(f'x86 big index: the loaded index is the {drive}\\ drive', ' · ' in summary and bool(root.search(summary.split(' · ')[1])), summary[:200])
         built_before = sum(1 for l in app_log_lines() if re.search(REBUILT, l))
         ps(f"& '{uia2}' -Action btnname -Value 'Build Index'")
 
@@ -1031,14 +1035,17 @@ def x86big(version, minutes=10):
         peak = max((int(x.split(',')[1]) for x in samples if ',' in x), default=0)
         # Any rebuild finished after the button (the one it started, or a background catch-up of the same drive) held
         # the old index and the new one side by side: the case being tested. It must cover the system drive.
-        drive = os.environ.get('SystemDrive', 'C:')
         finished = [l for l in app_log_lines() if re.search(REBUILT, l)][built_before:]
         check('x86 big index: a rebuild finishes after Build Index while the old index is loaded', done and bool(finished),
               [l[:160] for l in finished][-2:])
         # The root itself (C:\), not a folder in it: "(C:\ mft)" in a build line, "building C:\ again" before a catch-up.
-        root = re.compile(r'(^|[\s(,:])' + re.escape(drive + '\\') + r'(?=[\s),]|$)')
         log = app_log_lines()
-        caught = any('caught up' in l for l in finished) and any('building' in l and root.search(l.split('building', 1)[1]) for l in log)
+        caught = False
+        if any('caught up' in l for l in finished):
+            # The catch-up that finished names its roots in the last "building ... again" line before it.
+            last = max(i for i, l in enumerate(log) if 'Search index caught up' in l)
+            started = [l for l in log[:last] if 'again in the background' in l and 'building' in l]
+            caught = bool(started) and bool(root.search(started[-1].split('building', 1)[1]))
         check(f'x86 big index: the rebuilt index is the {drive}\\ drive', any(root.search(l) for l in finished) or caught,
               [l[:200] for l in finished][-2:])
         live = ''
@@ -1047,7 +1054,10 @@ def x86big(version, minutes=10):
 
             def kept():
                 text = ps(f"& '{uia2}' -Action helptexts -Value '.'")
-                return 'Kept up to date' in text and bool(root.search(text.split('Kept up to date', 1)[1]))
+                if 'Kept up to date as files change: ' not in text:
+                    return False
+                kept_roots = text.split('Kept up to date as files change: ', 1)[1].split(' · ', 1)[0]  # live roots only
+                return bool(root.search(kept_roots))
             live = wait(kept, 120, 5)
         check(f'x86 big index: live updates are on again for {drive}\\ after the rebuild', bool(live))
         check(f'x86 big index: keeps running for {minutes:g} min', not gone, samples[-3:])
