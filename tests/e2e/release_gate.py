@@ -967,6 +967,10 @@ def app_log_lines():
     return open(logs[-1], encoding='utf-8', errors='ignore').read().splitlines() if logs else []
 
 
+# A finished build or background catch-up, as the app logs it (the same pattern before and after Build Index).
+REBUILT = r'Search index: [\d,]+ items in \d+ ms|Search index caught up'
+
+
 def x86big(version, minutes=10):
     """The 32-bit build with a copy of the user's whole-drive name index (the original is only read): it loads it,
     then a rebuild is started with Build Index while that index is still in memory (old and new side by side, the
@@ -1010,11 +1014,11 @@ def x86big(version, minutes=10):
             if 'Build Index' in present:
                 break
         check('x86 big index: the Search tab answers (Build Index is there)', 'Build Index' in present, present[:200])
-        built_before = sum(1 for l in app_log_lines() if re.search(r'Search index: [\d,]+ items in \d+ ms', l))
+        built_before = sum(1 for l in app_log_lines() if re.search(REBUILT, l))
         ps(f"& '{uia2}' -Action btnname -Value 'Build Index'")
 
         def rebuilt():
-            return sum(1 for l in app_log_lines() if re.search(r'Search index: [\d,]+ items in \d+ ms|Search index caught up', l)) > built_before
+            return sum(1 for l in app_log_lines() if re.search(REBUILT, l)) > built_before
         samples = []
         done = False
         end = time.time() + minutes * 60
