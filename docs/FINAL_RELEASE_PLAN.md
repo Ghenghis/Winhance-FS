@@ -280,6 +280,22 @@ download, not on a developer build, except where a row names the first candidate
 | S7 | | Not part of the 2.0.0 gate (2.2.0: real MCP clients); protocol smoke test `tests/e2e/mcp_smoke.py` passes on the candidate's MCP server (S6) | | |
 | S8 | v2.0.0 draft (`705b048c`) | 8/8: eight hours with the C: drive indexed and kept live; private memory first hour 756 MB, last hour 760 MB, peak 841 MB; handles 1488 then 1469; GDI 31 then 31; USER 48 then 45; no error in the log; still answering at the end | None | 2026-12-08 |
 
+**Sign-off table: 2.0.1 (fixes only)**
+
+v2.0.1 is the draft release built from `4eb51055` (the merge of PR #12): 64 files, each checked against its SHA-256.
+An earlier draft from `b8a52c02` (the merge of PR #11) differed only in the 32-bit exe flag added by PR #12 (x86
+`Winhance.exe` large address aware) plus tests and docs; the checks that ran on it are marked "first draft". Every
+x86 `Winhance.exe` of the final draft has the flag (checked in its header).
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `4eb51055` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-09 |
+| S6 | `4eb51055` | 43/43: install, repair, uninstall, upgrade over 1.9.0 and over 2.0.0 (settings kept), x64 and x86 copies start, find their engine and close cleanly; ARM64 checked by file; MCP smoke test | None | 2026-12-09 |
+| x86 whole-drive index | `4eb51055` | The x86 portable copy with a 7,284,071-item C: index: Build Index and a background catch-up each rebuilt C:\ (7,304,604 items) with the old index loaded; ran 10 min, answering, peak 1,143 MB; live updates on again for C:\. 10/11 checks; the 11th (loaded root read from the Search summary) found no summary text, and the app log shows the loaded index was C:\ (the check now also reads the log). The first draft, without the flag, was ended by Windows (0xC0000409) after 60 s | None (the x86 exit is fixed) | 2026-12-09 |
+| S4 | first draft `b8a52c02` | All six cases: missing engine, damaged settings, clock change 5/5, sleep and resume (simulated) 5/5, full disk 15/15 (after the gate's disk fill was fixed), no OCR language 5/5 | None | 2026-12-08 |
+| S1 (changed screens) | first draft `b8a52c02` | Self-check 11/11, Search tab 25/25, search inside files 8/8 | None | 2026-12-08 |
+| S8 | first draft `b8a52c02` | 8/8: eight hours with C: indexed live; private memory first hour 756 MB, last hour 760 MB, peak 843 MB; handles 1495 then 1468; GDI 31 then 31; USER 47 then 45; no error in the log | None | 2026-12-08 |
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |

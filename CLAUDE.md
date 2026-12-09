@@ -1,7 +1,9 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-12-08, v2.0.0 published)
+## PROJECT STATUS (2026-12-09, v2.0.1 published)
 
+- **2.0.1 is released** (tag `v2.0.1` at `4eb51055`, 2026-12-09): fixes only (full disk saving, failed-save temp files,
+  Search tab "Not saved", no-OCR-language message, x86 large address aware). Sign-off in `docs/FINAL_RELEASE_PLAN.md`.
 - **2.0.0 is released** (GitHub release `v2.0.0`, tag at `705b048c`, published 2026-12-08). Its release-candidate
   sign-off table is in `docs/FINAL_RELEASE_PLAN.md`. Next: 2.1 (colour schemes are on PR #8), then 2.2 and 2.3
   per that plan. Never move the `v2.0.0` tag; changed release files need a new version.
