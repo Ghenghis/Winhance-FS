@@ -265,16 +265,36 @@ Each feature is covered by at least three sweeps of different kinds, so a gap on
 
 **Sign-off table (filled at the release candidate)**
 
+The 2.0.0 candidate is the draft release v2.0.0 built from `705b048c` (the merge of PR #7): 64 files, each checked
+against its SHA-256 (`SHA256SUMS.txt` on the release). The sweeps below ran on those files, unpacked from the
+download, not on a developer build, except where a row names the first candidate or unit tests.
+
 | Sweep | Build | Result | Open defects (severity) | Date |
 |-------|-------|--------|-------------------------|------|
-| S1 | | | | |
-| S2 | | | | |
-| S3 | | | | |
-| S4 | | | | |
-| S5 | | | | |
-| S6 | | | | |
-| S7 | | | | |
-| S8 | | | | |
+| S1 | v2.0.0 draft (`705b048c`) | Full UI sweep: every check that failed on the first candidate was fixed (light-theme warning contrast, path bar overflow "..." menu) and its section passed again; 4 checks that raced the app's own timing (transfers panel, section slide, background notice x2) were corrected in the sweep and pass. Self-check 11/11, error handling 12/12 | None high | 2026-12-07 |
+| S2 | | Not part of the 2.0.0 gate (Beta/2.2.0: journeys) | | |
+| S3 | v2.0.0 draft (`705b048c`) | This candidate: delete to the Recycle Bin, replace, rename, batch rename, organize and duplicate removal, each asking first and each undone; folders pasted into themselves refused. First candidate's full sweep: Memory Cleaner end/stop with protected targets refused (only its text colours changed since). Unit tests: moving a relocated folder back, WIM utility guards | None | 2026-12-07 |
+| S4 | v2.0.0 draft (`705b048c`); 2.1.0 gate: local build of `claude/v2.1-s4-resilience` | v2.0.0, 3/3: missing search engine (app starts, Search says so), damaged settings files (opens and closes cleanly; files repaired); no Administrator does not apply (the app requires it). **2.1.0 gate, the four cases carried from 2.0.0, all pass** (`release_gate.py s4 <version> clock,sleep,disk,ocr`): clock change 5/5 (clock moved 2 h forward and 2 h back for about 2.5 min each while the live C: index, Activity and memory history ran, then put back within 2 s; new files showed in Activity and name search each time); sleep and resume 5/5, **simulated** (the app's process frozen for 90 s between the suspend and resume power broadcasts while files were created, renamed and deleted; all caught up from the change journal; a real suspend was not run because it would put the whole PC to sleep); full disk 15/15 (indexes on a 2 GB virtual disk filled to under 1 MB: live updates and both index builds say they could not be saved, saved indexes kept whole and still answering, no half-written file left, everything saved by itself once there is room); no OCR language 5/5 (engine test switch `WINHANCE_OCR_LANGUAGES=none`: Search inside files says pictures are skipped, the build says why the picture was not read, text files found). No error in the log in any case. Rerun on the 2.1.0 candidate's files at its gate | Found and fixed for 2.1.0: a fresh index whose save failed on a full disk was never saved later and the app said "a newer index was saved by another program" (medium); failed saves left half-written temporary files holding the last free room (low); the Search tab did not say a fresh index was not saved (low); no OCR language was reported as "could not be read" (low). None open | 2026-12-08 |
+| S5 | | Not part of the 2.0.0 gate (2.2.0: environment VMs) | | |
+| S6 | v2.0.0 draft (`705b048c`) | 36/36: download and SHA-256 of every file, fresh install, upgrade from 1.9, repair, uninstall, x64 and x86 copies start, run, find their search engine and close cleanly; ARM64 files checked for machine type (no ARM64 PC); MCP server smoke test | None | 2026-12-07 |
+| S7 | | Not part of the 2.0.0 gate (2.2.0: real MCP clients); protocol smoke test `tests/e2e/mcp_smoke.py` passes on the candidate's MCP server (S6) | | |
+| S8 | v2.0.0 draft (`705b048c`) | 8/8: eight hours with the C: drive indexed and kept live; private memory first hour 756 MB, last hour 760 MB, peak 841 MB; handles 1488 then 1469; GDI 31 then 31; USER 48 then 45; no error in the log; still answering at the end | None | 2026-12-08 |
+
+**Sign-off table: 2.0.1 (fixes only)**
+
+v2.0.1 is the draft release built from `4eb51055` (the merge of PR #12): 64 files, each checked against its SHA-256.
+An earlier draft from `b8a52c02` (the merge of PR #11) differed only in the 32-bit exe flag added by PR #12 (x86
+`Winhance.exe` large address aware) plus tests and docs; the checks that ran on it are marked "first draft". Every
+x86 `Winhance.exe` of the final draft has the flag (checked in its header).
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `4eb51055` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-09 |
+| S6 | `4eb51055` | 43/43: install, repair, uninstall, upgrade over 1.9.0 and over 2.0.0 (settings kept), x64 and x86 copies start, find their engine and close cleanly; ARM64 checked by file; MCP smoke test | None | 2026-12-09 |
+| x86 whole-drive index | `4eb51055` | The x86 portable copy with a 7,284,071-item C: index: Build Index and a background catch-up each rebuilt C:\ (7,304,604 items) with the old index loaded; ran 10 min, answering, peak 1,143 MB; live updates on again for C:\. 10/11 checks; the 11th (loaded root read from the Search summary) found no summary text, and the app log shows the loaded index was C:\ (the check now also reads the log). The first draft, without the flag, was ended by Windows (0xC0000409) after 60 s | None (the x86 exit is fixed) | 2026-12-09 |
+| S4 | first draft `b8a52c02` | All six cases: missing engine, damaged settings, clock change 5/5, sleep and resume (simulated) 5/5, full disk 15/15 (after the gate's disk fill was fixed), no OCR language 5/5 | None | 2026-12-08 |
+| S1 (changed screens) | first draft `b8a52c02` | Self-check 11/11, Search tab 25/25, search inside files 8/8 | None | 2026-12-08 |
+| S8 | first draft `b8a52c02` | 8/8: eight hours with C: indexed live; private memory first hour 756 MB, last hour 760 MB, peak 843 MB; handles 1495 then 1468; GDI 31 then 31; USER 47 then 45; no error in the log | None | 2026-12-08 |
 
 ## Coverage matrix (which sweeps cover what)
 

@@ -5,7 +5,9 @@ downloaded into WINHANCE_RC_DIR (default %TEMP%\\winhance-rc\\<version>) and che
 
   python tests/e2e/release_gate.py download v2.0.0   # the draft's files, then their SHA-256
   python tests/e2e/release_gate.py s6 v2.0.0         # install, repair, uninstall, upgrade from 1.9, portable, MCP
-  python tests/e2e/release_gate.py s4 v2.0.0         # missing engine, damaged settings files (more via e2e.py)
+  python tests/e2e/release_gate.py s4 v2.0.0 [cases] # missing engine, damaged settings, clock change, sleep and
+                                                     # resume, full disk, no OCR language (engine,settings,clock,
+                                                     # sleep,disk,ocr; default all; more via e2e.py)
   python tests/e2e/release_gate.py s8 v2.0.0 [hours] # soak: live index and memory history, sampled every minute
 
 The UI sweeps (S1/S3, and the S4 modes selfcheck and errors) run on the candidate with WINHANCE_E2E_EXE set to the
@@ -16,6 +18,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,6 +69,12 @@ def lines():
     return open(STARTUP, encoding='utf-8', errors='ignore').read().splitlines() if os.path.exists(STARTUP) else []
 
 
+def lines_since(before):
+    """Startup-log lines written since it had `before` lines; all of them if the app started the log afresh."""
+    now = lines()
+    return now[before:] if len(now) >= before else now
+
+
 def close_all():
     ps("Get-Process Winhance -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow(); if (-not $_.WaitForExit(30000)) { Stop-Process -Id $_.Id -Force } }", 90)
 
@@ -75,12 +84,14 @@ def start_and_close(exe, label, linger=8):
     close_all()
     before = len(lines())
     subprocess.Popen([exe], cwd=os.path.dirname(exe))
-    started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines()[before:]), 180, 1)
+    # An older version stops at its update offer once a newer release is published: that is a finished start too.
+    started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l or 'Update available:' in l
+                               for l in lines_since(before)), 180, 1)
     time.sleep(linger)
     running = 'Winhance' in ps('(Get-Process Winhance -ErrorAction SilentlyContinue).ProcessName')
     close_all()
     time.sleep(2)
-    new = lines()[before:]
+    new = lines_since(before)
     errors = [l for l in new if 'Error' in l or 'Exception' in l]
     check(f'{label}: starts, runs and closes without an error', started and running and not errors, (started, running, errors[:3]))
     return started and running and not errors
@@ -99,16 +110,20 @@ def engine_works(exe):
     close_all()
     before = len(lines())
     subprocess.Popen([exe], cwd=os.path.dirname(exe))
-    wait(lambda: any('OnStartup method completed' in l for l in lines()[before:]), 180, 1)
+    wait(lambda: any('OnStartup method completed' in l for l in lines_since(before)), 180, 1)
     time.sleep(6)
     uia = os.path.join(HERE, 'uia.ps1')
     uia2 = os.path.join(HERE, 'uia2.ps1')
     ps(f"& '{uia}' -Action click -Name 'File Manager'")
     time.sleep(4)
-    ps(f"& '{uia2}' -Action tab -Value 'Search'")
-    time.sleep(3)
+    present = ''
+    for _ in range(10):  # up to about a minute: open the Search tab, wait for its Build Index button
+        ps(f"& '{uia2}' -Action tab -Value 'Search'")
+        time.sleep(3)
+        present = ps(f"& '{uia2}' -Action names -Value 'Build Index'")
+        if 'Build Index' in present:
+            break
     missing = ps(f"& '{uia2}' -Action texts -Value 'nexus_core'")
-    present = ps(f"& '{uia2}' -Action names -Value 'Build Index'")
     close_all()
     return 'nexus_core' not in missing and 'Build Index' in present
 
@@ -170,6 +185,8 @@ def download(version):
 def s6(version):
     d = rc_dir(version)
     number = version.lstrip('v')
+    # Every app started here uses its own (empty) search index: never the user's, and no rebuild of a whole drive.
+    os.environ['WINHANCE_FS_INDEX'] = os.path.join(d, 's6-index.bin')
     work = os.path.join(d, 'unpacked')
     os.makedirs(work, exist_ok=True)
     close_all()  # an app left running would hold the folders unpacked last time
@@ -246,17 +263,20 @@ def s6(version):
     check('Uninstall: removes the app', uninstall('uninstall'))
     check('Uninstall: keeps your settings', all(os.path.exists(f) for f in settings_before), [f for f in settings_before if not os.path.exists(f)])
 
-    old = os.path.join(d, 'previous', 'Winhance-FS-Setup-v1.9.0.exe')
-    if not os.path.exists(old):
-        os.makedirs(os.path.dirname(old), exist_ok=True)
-        subprocess.run(['gh', 'release', 'download', 'v1.9.0', '--pattern', 'Winhance-FS-Setup-v1.9.0.exe', '--dir', os.path.dirname(old), '--clobber'], cwd=REPO)
-    check('1.9.0 Setup is available for the upgrade check', os.path.exists(old))
-    if os.path.exists(old):
-        check('Upgrade: 1.9.0 installs', install(old, 'install-1.9') and version_of(app).startswith('1.9'), version_of(app))
-        start_and_close(app, '1.9.0 app')
+    # Upgrade from 1.9 and from every published 2.x before this one (2.0.1 over 2.0.0, ...).
+    for prev in [p for p in ('1.9.0', '2.0.0') if p != number]:
+        old = os.path.join(d, 'previous', f'Winhance-FS-Setup-v{prev}.exe')
+        if not os.path.exists(old):
+            os.makedirs(os.path.dirname(old), exist_ok=True)
+            subprocess.run(['gh', 'release', 'download', f'v{prev}', '--pattern', f'Winhance-FS-Setup-v{prev}.exe', '--dir', os.path.dirname(old), '--clobber'], cwd=REPO)
+        check(f'{prev} Setup is available for the upgrade check', os.path.exists(old))
+        if not os.path.exists(old):
+            continue
+        check(f'Upgrade: {prev} installs', install(old, f'install-{prev}') and version_of(app).startswith(prev), version_of(app))
+        start_and_close(app, f'{prev} app')
         kept = sorted(os.path.basename(f) for f in glob.glob(os.path.join(APPDATA, '*.json')))
-        check(f'Upgrade: {version} installs over 1.9.0', install(setup, 'upgrade') and version_of(app).startswith(number), version_of(app))
-        start_and_close(app, 'upgraded app')
+        check(f'Upgrade: {version} installs over {prev}', install(setup, f'upgrade-{prev}') and version_of(app).startswith(number), version_of(app))
+        start_and_close(app, f'app upgraded from {prev}')
         now = sorted(os.path.basename(f) for f in glob.glob(os.path.join(APPDATA, '*.json')))
         readable = True
         for f in glob.glob(os.path.join(APPDATA, '*.json')):
@@ -264,44 +284,82 @@ def s6(version):
                 json.load(open(f, encoding='utf-8-sig'))
             except (ValueError, OSError):
                 readable = False
-        check('Upgrade: settings files kept and readable', set(kept) <= set(now) and readable, (kept, now))
-        check('Upgrade: uninstall afterwards', uninstall('uninstall-after-upgrade'))
+        check(f'Upgrade from {prev}: settings files kept and readable', set(kept) <= set(now) and readable, (kept, now))
+        check(f'Upgrade from {prev}: uninstall afterwards', uninstall(f'uninstall-after-upgrade-{prev}'))
     return save(version, 's6')
 
 
 # ------------------------------------------------------------------ S4
-def s4(version):
+# Cases: 'engine' and 'settings' (the v2.0.0 gate, on the candidate's framework-dependent copy) and 'clock', 'sleep',
+# 'disk' and 'ocr' (added for the 2.1.0 gate, on the candidate's portable copy, or on WINHANCE_GATE_EXE: a local
+# build). `s4 v2.1.0 clock,sleep` runs only those. The 2.1.0 cases change the system clock for a few minutes and
+# put it back, freeze the app's process for 90 s, and attach a small virtual disk (no drive letter) that is removed
+# after. Every index they build is their own (WINHANCE_FS_INDEX and WINHANCE_CONTENT_INDEX), never the user's.
+S4_CASES = ('engine', 'settings', 'clock', 'sleep', 'disk', 'ocr')
+UIA = os.path.join(HERE, 'uia.ps1')
+UIA2 = os.path.join(HERE, 'uia2.ps1')
+SANDBOX = r'C:\Temp\winhance-s4'  # outside the profile's Temp folder, which Activity counts as noise
+
+
+def s4(version, cases=None):
+    cases = list(cases or S4_CASES)
+    unknown = sorted(set(cases) - set(S4_CASES))
+    if unknown:
+        raise SystemExit(f"unknown S4 case(s) {unknown}; known: {', '.join(S4_CASES)}")
+    step = 's4' if set(cases) == set(S4_CASES) else 's4-' + '-'.join(cases)
+    if sys.platform == 'win32':  # the display stays on: with the screen in power saving nothing is drawn to check
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000002 | 0x00000001)
     d = rc_dir(version)
+    os.makedirs(d, exist_ok=True)
+    if 'engine' in cases or 'settings' in cases:
+        s4_engine_settings(d, cases)
+    live = [c for c in ('clock', 'sleep', 'disk') if c in cases]
+    if live or 'ocr' in cases:
+        exe = os.environ.get('WINHANCE_GATE_EXE') or (glob.glob(os.path.join(d, 'unpacked', 'x64-portable', '**', 'Winhance.exe'), recursive=True) or [None])[0]
+        if not exe or not os.path.exists(exe):
+            check('the x64 portable copy is unpacked (run s6 first) or WINHANCE_GATE_EXE names a build', False, exe)
+        else:
+            print(f'S4 build: {exe} ({version_of(exe)})', flush=True)
+            if live:
+                s4_live(d, exe, live)
+            if 'ocr' in cases:
+                s4_ocr(d, exe)
+    return save(version, step)
+
+
+def s4_engine_settings(d, cases):
     # The framework-dependent build has the search engine as a file of its own (the portable build packs it inside
     # Winhance.exe), so it is the one a missing or damaged engine file can happen to.
     folder = os.path.join(d, 'unpacked', 'x64-framework-dependent')
     exe = (glob.glob(os.path.join(folder, '**', 'Winhance.exe'), recursive=True) or [None])[0]
     if not exe:
         check('the x64 framework-dependent copy is unpacked (run s6 first)', False)
-        return save(version, 's4')
+        return
 
-    # Missing search engine: the app starts, the File Manager says what is missing, nothing crashes.
-    broken = os.path.join(d, 'unpacked', 'no-engine')
-    if os.path.isdir(broken):
-        shutil.rmtree(broken)
-    shutil.copytree(os.path.dirname(exe), broken)
-    os.remove(os.path.join(broken, 'nexus_core.dll'))
-    close_all()
-    before = len(lines())
-    subprocess.Popen([os.path.join(broken, 'Winhance.exe')], cwd=broken)
-    started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines()[before:]), 180, 1)
-    time.sleep(6)
-    uia = os.path.join(HERE, 'uia.ps1')
-    uia2 = os.path.join(HERE, 'uia2.ps1')
-    ps(f"& '{uia}' -Action click -Name 'File Manager'")
-    time.sleep(4)
-    ps(f"& '{uia2}' -Action tab -Value 'Search'")
-    time.sleep(3)
-    said = ps(f"& '{uia2}' -Action texts -Value 'nexus_core|search engine'")
-    check('missing search engine: the app starts and the Search tab says the engine is missing',
-          started and 'nexus_core.dll' in said, said[:300])
-    close_all()
+    if 'engine' in cases:
+        # Missing search engine: the app starts, the File Manager says what is missing, nothing crashes.
+        broken = os.path.join(d, 'unpacked', 'no-engine')
+        if os.path.isdir(broken):
+            shutil.rmtree(broken)
+        shutil.copytree(os.path.dirname(exe), broken)
+        os.remove(os.path.join(broken, 'nexus_core.dll'))
+        close_all()
+        before = len(lines())
+        subprocess.Popen([os.path.join(broken, 'Winhance.exe')], cwd=broken)
+        started = wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines_since(before)), 180, 1)
+        time.sleep(6)
+        ps(f"& '{UIA}' -Action click -Name 'File Manager'")
+        time.sleep(4)
+        ps(f"& '{UIA2}' -Action tab -Value 'Search'")
+        time.sleep(3)
+        said = ps(f"& '{UIA2}' -Action texts -Value 'nexus_core|search engine'")
+        check('missing search engine: the app starts and the Search tab says the engine is missing',
+              started and 'nexus_core.dll' in said, said[:300])
+        close_all()
 
+    if 'settings' not in cases:
+        return
     # Damaged settings files: each is read back from its backup or started fresh, and the app starts.
     names = ['favorites.json', 'history.json', 'browser-session.json']
     backup = os.path.join(d, 'settings-backup')
@@ -319,12 +377,12 @@ def s4(version):
         close_all()
         before = len(lines())
         subprocess.Popen([exe], cwd=os.path.dirname(exe))
-        wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines()[before:]), 180, 1)
+        wait(lambda: any('OnStartup method completed' in l or 'Error during startup' in l for l in lines_since(before)), 180, 1)
         time.sleep(6)
-        ps(f"& '{os.path.join(HERE, 'uia.ps1')}' -Action click -Name 'File Manager'")
+        ps(f"& '{UIA}' -Action click -Name 'File Manager'")
         time.sleep(8)
         close_all()
-        new = lines()[before:]
+        new = lines_since(before)
         errors = [l for l in new if 'Error' in l or 'Exception' in l]
         ok = not errors
         check('damaged settings files: the app opens the File Manager and closes without an error', ok, errors[:3])
@@ -345,7 +403,488 @@ def s4(version):
                 b = os.path.join(backup, n + suffix)
                 if os.path.exists(b):
                     shutil.copy2(b, os.path.join(APPDATA, n + suffix))
-    return save(version, 's4')
+
+
+# --- helpers for the 2.1.0 cases
+def ui(action, **kw):
+    """uia2.ps1 on the running app, e.g. ui('tab', Value='Search'); returns what it prints."""
+    args = ' '.join(f"-{k} '{str(v).replace(chr(39), chr(39) * 2)}'" for k, v in kw.items())
+    r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+                        f"[Console]::OutputEncoding=[Text.Encoding]::UTF8; & '{UIA2}' -Action {action} {args}"],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
+    return (r.stdout + r.stderr).strip()
+
+
+def log_mark():
+    return {f: os.path.getsize(f) for f in glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log'))}, len(lines())
+
+
+def log_problems(mark):
+    """What was logged since `mark` as an error: [ERROR] lines of the app log, unhandled exceptions anywhere."""
+    sizes, start = mark
+    bad = []
+    for f in glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log')):
+        with open(f, encoding='utf-8', errors='ignore') as fh:
+            fh.seek(sizes.get(f, 0))
+            bad += [l.strip() for l in fh if '[ERROR]' in l or 'Unhandled' in l]
+    return bad + [l for l in lines()[start:] if 'Unhandled' in l or 'Error during startup' in l]
+
+
+def responding():
+    return ps("$p = Get-Process Winhance -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | "
+              "Select-Object -First 1; if ($p -and $p.Responding) { 'yes' }").endswith('yes')
+
+
+def app_pid():
+    out = ps("(Get-Process Winhance -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).Id")
+    return int(out) if out.isdigit() else None
+
+
+def launch(exe, env):
+    """Starts exe with extra environment variables and opens File Manager > Search."""
+    close_all()
+    before = len(lines())
+    subprocess.Popen([exe], cwd=os.path.dirname(exe), env=dict(os.environ, **env))
+    started = wait(lambda: any('OnStartup method completed' in l for l in lines_since(before)), 180, 1)
+    time.sleep(6)
+    ps(f"& '{UIA}' -Action click -Name 'File Manager'")
+    time.sleep(4)
+    ui('tab', Value='Search')
+    time.sleep(3)
+    return started
+
+
+def names_mode():
+    ui('tab', Value='Search')
+    time.sleep(1)
+    ui('radio', Name='Search file names')
+    time.sleep(1)
+
+
+def inside_mode():
+    ui('tab', Value='Search')
+    time.sleep(1)
+    ui('radio', Name='Search inside files')
+    time.sleep(1.5)
+
+
+def live_text():
+    """The Search tab's live-updates line (its text is the help text of the line labelled "Live index updates")."""
+    return ui('helptexts', Value='.')
+
+
+def index_system_drive():
+    """Builds the name index of the system drive (kept up to date from its change journal); returns the message."""
+    names_mode()
+    drive = os.environ.get('SystemDrive', 'C:')
+    wait(lambda: any(l.startswith('Index drive ') for l in ui('checks').splitlines()), 30, 1)
+    for line in ui('checks').splitlines():
+        if line.startswith('Index drive ') and drive in line and line.endswith('= Off'):
+            ui('check', Name=line.split(' = ')[0], Value='on')
+    pattern = '^Indexed |^Indexing failed'
+    before = ui('texts', Value=pattern)
+    ui('btnname', Value='Build Index')
+    wait(lambda: ui('texts', Value=pattern) not in ('', before), 1800, 5)
+    return ui('texts', Value=pattern)
+
+
+def names_has(name):
+    return any(r.split(' | ')[0].strip() == name for r in ui('rows', Index=0).splitlines())
+
+
+def in_names(name, present=True, timeout=60):
+    """Whether a name search lists `name` (or, with present=False, no longer lists it) within `timeout` s."""
+    names_mode()
+    ui('setnamed', Name='Search files', Value=name)
+    ok = wait(lambda: names_has(name) == present, timeout, 2)
+    ui('setnamed', Name='Search files', Value='')
+    return ok
+
+
+def in_activity(name, timeout=60):
+    """Whether Activity (period: last 7 days) lists a change of `name` within `timeout` s."""
+    ui('tab', Value='Activity')
+    time.sleep(1.5)
+    combos = ui('combos').splitlines()
+    period = next((l[1:l.index(']')] for l in combos if 'Time period' in l), None)
+    if period is not None and not any('Time period' in l and 'Last 7 days' in l for l in combos):
+        ui('combo', Index=period, Value='Last 7 days')
+        time.sleep(1)
+    ui('setnamed', Name='Filter activity', Value=name)
+    ok = wait(lambda: any(name in n for n in ui('names', Value=SANDBOX[:3]).splitlines()), timeout, 2)
+    ui('setnamed', Name='Filter activity', Value='')
+    return ok
+
+
+def touch(folder, prefix):
+    name = f'{prefix}-{os.urandom(4).hex()}.txt'
+    with open(os.path.join(folder, name), 'w', encoding='utf-8') as fh:
+        fh.write(prefix)
+    return name
+
+
+# --- clock change, sleep and resume, full disk: one app session with a live index of the system drive
+def s4_live(d, exe, cases):
+    if os.path.isdir(SANDBOX):
+        shutil.rmtree(SANDBOX)
+    os.makedirs(SANDBOX)
+    store = os.path.join(d, 's4-live')
+    vhd = mount = None
+    if 'disk' in cases:
+        # The session keeps its index files on a small virtual disk, filled later in the full-disk case.
+        vhd, mount = os.path.join(d, 's4-full.vhdx'), os.path.join(d, 's4-full')
+        attached = attach_vhd(vhd, mount)
+        check('full disk: a 2 GB virtual disk is attached as the index folder', attached, mount)
+        if attached:
+            store = mount
+        else:
+            cases = [c for c in cases if c != 'disk']
+    os.makedirs(store, exist_ok=True)
+    for f in glob.glob(os.path.join(store, 'search-index*')) + glob.glob(os.path.join(store, 'content-index*')):
+        os.remove(f)
+    env = {'WINHANCE_FS_INDEX': os.path.join(store, 'search-index.bin'),
+           'WINHANCE_CONTENT_INDEX': os.path.join(store, 'content-index.bin'),
+           'WINHANCE_CONTENT_AUTOUPDATE': '0'}
+    mark = log_mark()
+    try:
+        started = launch(exe, env)
+        msg = index_system_drive() if started else ''
+        live = wait(lambda: 'Kept up to date' in live_text(), 60, 3)
+        check('live session: the app starts and the system drive is indexed and kept up to date',
+              started and msg.startswith('Indexed') and live, (started, msg[:200], live_text()[:200]))
+        if started and live:
+            for case, run in (('clock', s4_clock), ('sleep', s4_sleep), ('disk', lambda: s4_disk(store))):
+                if case in cases:
+                    try:
+                        run()
+                    except Exception as e:  # one broken case must not stop the others
+                        check(f'{case}: the case ran to the end', False, repr(e)[:300])
+    finally:
+        close_all()
+        if vhd:
+            detach_vhd(vhd, mount)
+    probs = log_problems(mark)
+    check('live session: no error in the log, closing included', not probs, probs[:3])
+
+
+def shift_clock(hours):
+    """Moves the system clock by `hours` (relative, so moving it back by the same amount is exact)."""
+    ps(f'Set-Date -Adjust (New-TimeSpan -Hours {hours}) | Out-Null')
+
+
+def s4_clock():
+    mark = log_mark()
+    wall0, mono0 = time.time(), time.monotonic()
+    shifted = 0
+    try:
+        for hours, label in ((2, 'forward'), (-2, 'back')):
+            shift_clock(hours)
+            shifted += hours
+            name = touch(SANDBOX, f's4-clock-{label}')
+            seen, found = in_activity(name), in_names(name)
+            time.sleep(70)  # a checkpoint save of the index and memory-history samples at the moved time
+            check(f'clock moved {label} 2 hours: the app keeps running, a new file shows in Activity and in name search',
+                  responding() and seen and found, (seen, found))
+            shift_clock(-hours)
+            shifted -= hours
+        name = touch(SANDBOX, 's4-clock-after')
+        seen, found = in_activity(name), in_names(name)
+        check('clock put back: the app keeps running and new files still show in Activity and in name search',
+              responding() and seen and found, (seen, found))
+    finally:
+        if shifted:
+            shift_clock(-shifted)
+        drift = time.time() - (wall0 + time.monotonic() - mono0)
+        if abs(drift) > 2:
+            true_ms = int((wall0 + time.monotonic() - mono0) * 1000)
+            ps(f'Set-Date -Date ([DateTimeOffset]::FromUnixTimeMilliseconds({true_ms}).LocalDateTime) | Out-Null')
+        ps('w32tm /resync /nowait 2>&1 | Out-Null')
+        drift = time.time() - (wall0 + time.monotonic() - mono0)
+        check('clock: the system clock is put back (within 2 s)', abs(drift) <= 2, f'{drift:+.1f} s')
+    probs = log_problems(mark)
+    check('clock: no error in the log', not probs, probs[:3])
+
+
+WM_POWERBROADCAST, PBT_APMSUSPEND, PBT_APMRESUMESUSPEND, PBT_APMRESUMEAUTOMATIC = 0x0218, 0x0004, 0x0007, 0x0012
+
+
+def power_event(pid, event):
+    """Sends WM_POWERBROADCAST(event) to every top-level window of the process, as Windows does around sleep."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    hwnds = []
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def each(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid:
+            hwnds.append(hwnd)
+        return True
+
+    user32.EnumWindows(proc(each), 0)
+    result = ctypes.c_size_t()
+    for hwnd in hwnds:
+        user32.SendMessageTimeoutW(wintypes.HWND(hwnd), WM_POWERBROADCAST, wintypes.WPARAM(event), wintypes.LPARAM(0),
+                                   0x0002, 3000, ctypes.byref(result))  # SMTO_ABORTIFHUNG
+    return len(hwnds)
+
+
+def freeze(pid, frozen):
+    """Suspends (or resumes) every thread of the process: no code of it runs meanwhile, as during sleep."""
+    import ctypes
+    kernel32, ntdll = ctypes.windll.kernel32, ctypes.windll.ntdll
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x0800, False, pid)  # PROCESS_SUSPEND_RESUME
+    if not handle:
+        return False
+    try:
+        call = ntdll.NtSuspendProcess if frozen else ntdll.NtResumeProcess
+        call.argtypes = [ctypes.c_void_p]
+        return call(ctypes.c_void_p(handle)) == 0
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+
+
+def s4_sleep():
+    """Sleep and resume, simulated: a real suspend would put this PC to sleep with everything else on it. The app's
+    process is frozen for 90 s (none of its code runs, as in sleep) while files change, with the suspend and resume
+    power broadcasts Windows sends around it; then it must answer and catch up from the change journal."""
+    mark = log_mark()
+    old, gone = touch(SANDBOX, 's4-sleep-old'), touch(SANDBOX, 's4-sleep-gone')
+    ready = in_names(old) and in_names(gone)
+    pid = app_pid()
+    windows = power_event(pid, PBT_APMSUSPEND) if pid else 0
+    frozen = bool(pid) and freeze(pid, True)
+    try:
+        new = touch(SANDBOX, 's4-sleep-new')
+        renamed = old.replace('-old-', '-renamed-')
+        os.rename(os.path.join(SANDBOX, old), os.path.join(SANDBOX, renamed))
+        os.remove(os.path.join(SANDBOX, gone))
+        time.sleep(90)
+    finally:
+        if frozen:
+            freeze(pid, False)
+    if pid:
+        power_event(pid, PBT_APMRESUMEAUTOMATIC)
+        power_event(pid, PBT_APMRESUMESUSPEND)
+    check('sleep (simulated): the app is frozen for 90 s with the suspend broadcast',
+          ready and frozen and windows > 0, (ready, frozen, windows))
+    check('resume: the app answers again within 30 s', wait(responding, 30, 1))
+    seen = in_activity(new, timeout=90)
+    found, moved, removed = in_names(new), in_names(renamed), in_names(gone, present=False)
+    check('resume: changes made while it slept show in Activity and in name search (new, renamed, deleted)',
+          seen and found and moved and removed, dict(activity=seen, new=found, renamed=moved, deleted=removed))
+    names_mode()
+    check('resume: still kept up to date', 'Kept up to date' in live_text(), live_text()[:200])
+    probs = log_problems(mark)
+    check('sleep and resume: no error in the log', not probs, probs[:3])
+
+
+def diskpart(script):
+    path = os.path.join(os.environ['TEMP'], 'winhance-s4-diskpart.txt')
+    with open(path, 'w', encoding='ascii') as fh:
+        fh.write(script)
+    r = subprocess.run(['diskpart', '/s', path], capture_output=True, text=True, timeout=300)
+    return r.returncode, r.stdout
+
+
+def attach_vhd(vhd, mount):
+    """A 2 GB expandable virtual disk, NTFS, mounted on an empty folder (no drive letter, so nothing pops up)."""
+    detach_vhd(vhd, mount)  # one left over from a run that was stopped
+    os.makedirs(mount, exist_ok=True)
+    code, out = diskpart(f'create vdisk file="{vhd}" maximum=2048 type=expandable\nselect vdisk file="{vhd}"\n'
+                         f'attach vdisk\ncreate partition primary\nformat fs=ntfs quick label=S4FULL\nassign mount="{mount}"\n')
+    total = shutil.disk_usage(mount).total if os.path.isdir(mount) else 0
+    return code == 0 and 0 < total < 3 << 30
+
+
+def detach_vhd(vhd, mount):
+    if mount and os.path.lexists(mount):
+        # The mount point first: once the disk is gone it would be left as a link to nothing.
+        subprocess.run(['mountvol', os.path.join(mount, ''), '/D'], capture_output=True, timeout=60)
+    if os.path.exists(vhd):
+        diskpart(f'select vdisk file="{vhd}"\ndetach vdisk\n')
+        try:
+            os.remove(vhd)
+        except OSError:
+            pass
+    if mount and os.path.lexists(mount):
+        try:
+            os.rmdir(mount)
+        except OSError:
+            pass
+
+
+def fill(folder):
+    """Takes all the free room of the volume `folder` is on (allocated, not written: quick)."""
+    for margin in (1 << 20, 8 << 20, 64 << 20):
+        free = shutil.disk_usage(folder).free
+        try:
+            with open(os.path.join(folder, 'filler-1.bin'), 'wb') as fh:
+                fh.truncate(max(0, free - margin))
+            break
+        except OSError:
+            continue  # the room changed meanwhile; measure again
+    try:
+        with open(os.path.join(folder, 'filler-2.bin'), 'wb') as fh:
+            while True:
+                fh.write(b'\0' * 65536)
+                fh.flush()
+    except OSError:
+        pass
+
+
+def name_index_intact(path):
+    """Header, footer and build id of a saved name index: (intact, build id)."""
+    try:
+        with open(path, 'rb') as fh:
+            head = fh.read(32)
+            fh.seek(-16, os.SEEK_END)
+            tail = fh.read(16)
+    except OSError:
+        return False, None
+    return head[:8] == b'WFSIDX03' and tail[:8] == b'WFSEND02', head[24:32].hex()
+
+
+def s4_disk(store):
+    mark = log_mark()
+    names_file, content_file = os.path.join(store, 'search-index.bin'), os.path.join(store, 'content-index.bin')
+    inside = os.path.join(SANDBOX, 'inside')
+    os.makedirs(inside, exist_ok=True)
+    w1, w2 = 'zq' + os.urandom(4).hex(), 'zq' + os.urandom(4).hex()
+    with open(os.path.join(inside, 'notes.txt'), 'w', encoding='utf-8') as fh:
+        fh.write(f'Minutes: the {w1} project starts on Monday.')
+    # Enough different words for an index of several MB: a tiny index fits in what NTFS keeps for a file's own
+    # record, so it could still be saved on a full disk.
+    for n in range(30):
+        with open(os.path.join(inside, f'bulk-{n:02d}.txt'), 'w', encoding='ascii') as fh:
+            fh.write(' '.join(os.urandom(5).hex() for _ in range(15000)))
+    msg_pattern = '^Indexed |could not be built'
+
+    def build_content():
+        inside_mode()
+        before = ui('texts', Value=msg_pattern)
+        ui('btnname', Value='Build content index')
+        wait(lambda: ui('texts', Value=msg_pattern) not in ('', before), 180, 2)
+        return ui('texts', Value=msg_pattern)
+
+    def content_finds(word, file):
+        inside_mode()
+        ui('setnamed', Name='Words to find inside files', Value=word)
+        ok = wait(lambda: any(n.lower().endswith(file) for n in ui('names', Value=inside[:2]).splitlines()), 20, 1)
+        ui('setnamed', Name='Words to find inside files', Value='')
+        return ok
+
+    inside_mode()
+    ui('setnamed', Name='Folder to add', Value=inside)
+    ui('btnname', Value='Add Folder...')
+    time.sleep(0.5)
+    msg = build_content()
+    check('full disk: a content index is saved on the small disk while there is room',
+          msg.startswith('Indexed') and os.path.exists(content_file), msg[:200])
+    content_before = sha256(content_file) if os.path.exists(content_file) else None
+
+    fill(store)
+    free = shutil.disk_usage(store).free
+    check('full disk: the disk is full (under 1 MB free)', free < 1 << 20, free)
+    intact, build_before = name_index_intact(names_file)
+
+    # 1. Live updates cannot save: they say so and keep going.
+    touch(SANDBOX, 's4-disk-change')
+    names_mode()
+    said = wait(lambda: 'could not be saved' in live_text(), 180, 5)
+    check('full disk: live updates say the index could not be saved and keep running', said and responding(), live_text()[:300])
+
+    # 2. A content index build cannot be saved: it says why; the saved one is kept and still answers.
+    with open(os.path.join(inside, 'later.txt'), 'w', encoding='utf-8') as fh:
+        fh.write(f'Later: {w2} arrives on Friday.')
+    msg = build_content()
+    check('full disk: building the content index says it could not be saved for lack of room',
+          'could not be built' in msg and ('space' in msg.lower() or 'disk' in msg.lower()), msg[:300])
+    check('full disk: the saved content index is unchanged and no half-written file is left',
+          content_before is not None and sha256(content_file) == content_before
+          and not os.path.exists(os.path.join(store, 'content-index.tmp')), os.listdir(store))
+    check('full disk: the content index still finds what it found before', content_finds(w1, 'notes.txt'))
+
+    # 3. A name index build finishes and is used, says it was not saved; the saved file is left as it was.
+    msg = index_system_drive()
+    check('full disk: building the name index finishes and says it was not saved', msg.startswith('Indexed') and 'Not saved' in msg, msg[:300])
+    probe = touch(SANDBOX, 's4-disk-probe')
+    check('full disk: the new name index is in use and kept up to date', in_names(probe), live_text()[:200])
+    left = [f for f in os.listdir(store) if f.endswith('.tmp')]
+    now_intact, build_now = name_index_intact(names_file)
+    check('full disk: the saved name index is left whole and no half-written file is left',
+          intact and now_intact and build_now == build_before and not left, (intact, now_intact, build_before, build_now, left))
+
+    # 4. Room again: the next checkpoint saves the new build by itself, and the content index builds.
+    for f in glob.glob(os.path.join(store, 'filler-*.bin')):
+        os.remove(f)
+    touch(SANDBOX, 's4-disk-room')
+    names_mode()
+    saved = wait(lambda: name_index_intact(names_file)[1] not in (None, build_before)
+                 and not any(t in live_text() for t in ('could not be saved', 'newer index')), 240, 5)
+    check('full disk: with room again the new name index is saved by itself (no "newer index" message)', saved,
+          (name_index_intact(names_file), live_text()[:300]))
+    msg = build_content()
+    check('full disk: with room again the content index builds and finds the new file',
+          msg.startswith('Indexed') and content_finds(w2, 'later.txt'), msg[:200])
+    probs = log_problems(mark)
+    check('full disk: no error in the log', not probs, probs[:3])
+
+
+# --- no OCR language
+def s4_ocr(d, exe):
+    """Windows without an OCR language for the user, through the engine's test switch WINHANCE_OCR_LANGUAGES=none
+    (2.1.0; uninstalling the user's OCR language would change the PC)."""
+    folder = os.path.join(SANDBOX, 'ocr')
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    os.makedirs(folder)
+    word = 'zq' + os.urandom(4).hex()
+    with open(os.path.join(folder, 'meeting-notes.txt'), 'w', encoding='utf-8') as fh:
+        fh.write(f'Minutes: the {word} project starts on Monday.')
+    png = os.path.join(folder, 'whiteboard.png')
+    ps("Add-Type -AssemblyName System.Drawing; $b=New-Object System.Drawing.Bitmap 1000,200; "
+       "$g=[System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::White); "
+       "$f=New-Object System.Drawing.Font('Segoe UI',40); "
+       "$g.DrawString('Quarterly Pelican Roadmap',$f,[System.Drawing.Brushes]::Black,20,50); "
+       f"$b.Save('{png}',[System.Drawing.Imaging.ImageFormat]::Png)")
+    store = os.path.join(d, 's4-ocr')
+    os.makedirs(store, exist_ok=True)
+    for f in glob.glob(os.path.join(store, '*')):
+        os.remove(f)
+    env = {'WINHANCE_OCR_LANGUAGES': 'none', 'WINHANCE_CONTENT_AUTOUPDATE': '0',
+           'WINHANCE_CONTENT_INDEX': os.path.join(store, 'content-index.bin'),
+           'WINHANCE_FS_INDEX': os.path.join(store, 'search-index.bin')}
+    mark = log_mark()
+    try:
+        started = launch(exe, env)
+        inside_mode()
+        wait(lambda: bool(ui('texts', Value='OCR language')), 30, 1)
+        info = ui('texts', Value='OCR language')
+        check('no OCR language: the app starts and Search inside files says pictures are skipped',
+              started and 'no OCR language' in info, info[:300] or 'no OCR line (a build without WINHANCE_OCR_LANGUAGES?)')
+        for line in ui('checks').splitlines():
+            if 'OCR' in line and line.endswith('= Off'):
+                ui('check', Name=line.split(' = ')[0], Value='on')
+        ui('setnamed', Name='Folder to add', Value=folder)
+        ui('btnname', Value='Add Folder...')
+        time.sleep(0.5)
+        ui('btnname', Value='Build content index')
+        wait(lambda: bool(ui('texts', Value='^Indexed |could not be built')), 180, 2)
+        msg = ui('texts', Value='^Indexed |could not be built')
+        check('no OCR language: the content index builds with OCR ticked and says the picture was not read for want of an OCR language',
+              msg.startswith('Indexed') and 'no OCR language' in msg and 'with OCR' not in msg and 'could not be read' not in msg, msg[:300])
+        ui('setnamed', Name='Words to find inside files', Value=word)
+        found = wait(lambda: any(n.lower().endswith('meeting-notes.txt') for n in ui('names', Value=folder[:2]).splitlines()), 20, 1)
+        check('no OCR language: words in the text file are found', found)
+        check('no OCR language: the app keeps running', responding())
+    finally:
+        close_all()
+    probs = log_problems(mark)
+    check('no OCR language: no error in the log', not probs, probs[:3])
 
 
 # ------------------------------------------------------------------ S8
@@ -421,8 +960,139 @@ def s8(version, hours):
     return save(version, 's8')
 
 
+# ------------------------------------------------------------------ x86 with a whole-drive index
+def app_log_lines():
+    """Lines of the newest app log (each start writes a new one)."""
+    logs = sorted(glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log')), key=os.path.getmtime)
+    return open(logs[-1], encoding='utf-8', errors='ignore').read().splitlines() if logs else []
+
+
+# A finished build or background catch-up, as the app logs it (the same pattern before and after Build Index).
+REBUILT = r'Search index: [\d,]+ items in \d+ ms|Search index caught up'
+
+
+def x86big(version, minutes=10):
+    """The 32-bit build with a copy of the user's whole-drive name index (the original is only read): it loads it,
+    then a rebuild is started with Build Index while that index is still in memory (old and new side by side, the
+    case that ended the 2 GB build). The rebuild must finish, and the app keep running, answering, and under 2.5 GB."""
+    d = rc_dir(version)
+    exe = os.path.join(d, 'unpacked', 'x86-portable', 'Winhance.exe')
+    user_index = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance-FS', 'search-index.bin')
+    if not (os.path.exists(exe) and os.path.exists(user_index)):
+        check('x86 big index: the x86 portable copy and a whole-drive index exist', False, (exe, user_index))
+        return save(version, 'x86big')
+    copy = os.path.join(d, 'x86big-index.bin')
+    shutil.copyfile(user_index, copy)
+    uia = os.path.join(HERE, 'uia.ps1')
+    uia2 = os.path.join(HERE, 'uia2.ps1')
+    probe = ("$p = Get-Process Winhance -ErrorAction SilentlyContinue | Select-Object -First 1; "
+             "if ($p) { '{0},{1}' -f $p.Responding, [math]::Round($p.PrivateMemorySize64/1MB) } else { 'gone' }")
+    close_all()
+    try:
+        before = len(lines())
+        subprocess.Popen([exe], cwd=os.path.dirname(exe), env=dict(os.environ, WINHANCE_FS_INDEX=copy))
+        check('x86 big index: starts', wait(lambda: any('OnStartup method completed' in l for l in lines_since(before)), 240, 1))
+
+        def loaded():
+            for l in app_log_lines():
+                m = re.search(r'Search index checked and loaded at start: ([\d,]+) items', l)
+                if m:
+                    return int(m.group(1).replace(',', ''))
+            return 0
+        wait(lambda: loaded() > 0, 120, 2)
+        entries = loaded()
+        check(f'x86 big index: a whole-drive index is loaded ({entries:,} items, at least 1,000,000)', entries >= 1_000_000, entries)
+
+        # Rebuild while the loaded index stays in memory.
+        ps(f"& '{uia}' -Action click -Name 'File Manager'")
+        time.sleep(4)
+        present = ''
+        for _ in range(10):
+            ps(f"& '{uia2}' -Action tab -Value 'Search'")
+            time.sleep(3)
+            present = ps(f"& '{uia2}' -Action names -Value 'Build Index'")
+            if 'Build Index' in present:
+                break
+        check('x86 big index: the Search tab answers (Build Index is there)', 'Build Index' in present, present[:200])
+        drive = os.environ.get('SystemDrive', 'C:')
+        root = re.compile(r'(^|[\s(,:])' + re.escape(drive + '\\') + r'(?=[\s),]|$)')
+        summary = next((t for t in ps(f"& '{uia2}' -Action texts -Value ' items '").splitlines() if ' items · ' in t), '')
+        # The summary line may be hidden in a short window; the app log names the loaded index's root too
+        # ("Live search index updates ... on C:\\" right after it is loaded).
+        by_summary = ' · ' in summary and bool(root.search(summary.split(' · ')[1]))
+
+        def live_lines():
+            return [l for l in app_log_lines() if 'Live search index updates' in l]
+
+        def root_live_now():
+            # The log names the root when live updates start or fall behind; the Search tab's live line shows the
+            # current state (live updates that start late are not logged).
+            if any(root.search(l.split(' on ', 1)[1]) for l in live_lines() if ' on ' in l):
+                return True
+            text = ps(f"& '{uia2}' -Action helptexts -Value '.'")
+            return 'Kept up to date as files change: ' in text and bool(
+                root.search(text.split('Kept up to date as files change: ', 1)[1].split(' · ', 1)[0]))
+        by_log = by_summary or wait(root_live_now, 60, 3)
+        check(f'x86 big index: the loaded index is the {drive}\\ drive', by_summary or by_log, (summary[:120], [l[:120] for l in live_lines()][:2]))
+        built_before = sum(1 for l in app_log_lines() if re.search(REBUILT, l))
+        ps(f"& '{uia2}' -Action btnname -Value 'Build Index'")
+
+        def rebuilt():
+            return sum(1 for l in app_log_lines() if re.search(REBUILT, l)) > built_before
+        samples = []
+        done = False
+        end = time.time() + minutes * 60
+        while time.time() < end:
+            samples.append(ps(probe, 60).strip())
+            done = done or rebuilt()
+            time.sleep(10)
+        gone = [x for x in samples if x == 'gone']
+        stuck = [x for x in samples if x.startswith('False')]
+        peak = max((int(x.split(',')[1]) for x in samples if ',' in x), default=0)
+        # Any rebuild finished after the button (the one it started, or a background catch-up of the same drive) held
+        # the old index and the new one side by side: the case being tested. It must cover the system drive.
+        finished = [l for l in app_log_lines() if re.search(REBUILT, l)][built_before:]
+        check('x86 big index: a rebuild finishes after Build Index while the old index is loaded', done and bool(finished),
+              [l[:160] for l in finished][-2:])
+        # The root itself (C:\), not a folder in it: "(C:\ mft)" in a build line, "building C:\ again" before a catch-up.
+        log = app_log_lines()
+        caught = False
+        if any('caught up' in l for l in finished):
+            # The catch-up that finished names its roots in the last "building ... again" line before it.
+            last = max(i for i, l in enumerate(log) if 'Search index caught up' in l)
+            started = [l for l in log[:last] if 'again in the background' in l and 'building' in l]
+            caught = bool(started) and bool(root.search(started[-1].split('building', 1)[1]))
+        check(f'x86 big index: the rebuilt index is the {drive}\\ drive', any(root.search(l) for l in finished) or caught,
+              [l[:200] for l in finished][-2:])
+        live = ''
+        if any(x != 'gone' for x in samples[-1:]):
+            ps(f"& '{uia2}' -Action tab -Value 'Search'")
+
+            def kept():
+                text = ps(f"& '{uia2}' -Action helptexts -Value '.'")
+                if 'Kept up to date as files change: ' not in text:
+                    return False
+                kept_roots = text.split('Kept up to date as files change: ', 1)[1].split(' · ', 1)[0]  # live roots only
+                return bool(root.search(kept_roots))
+            live = wait(kept, 120, 5)
+        check(f'x86 big index: live updates are on again for {drive}\\ after the rebuild', bool(live))
+        check(f'x86 big index: keeps running for {minutes:g} min', not gone, samples[-3:])
+        check('x86 big index: the window keeps answering (no sample "not responding")', not stuck, (len(stuck), len(samples)))
+        check(f'x86 big index: memory stays under 2.5 GB (peak {peak} MB)', 0 < peak < 2560, peak)
+        errors = [l for l in lines_since(before) if 'Error' in l or 'Exception' in l]
+        check('x86 big index: no error in the startup log', not errors, errors[:3])
+    finally:
+        close_all()
+        try:
+            os.remove(copy)
+        except OSError:
+            pass
+    return save(version, 'x86big')
+
 if __name__ == '__main__':
     step, version = sys.argv[1], sys.argv[2]
-    ok = {'download': lambda: download(version), 's6': lambda: s6(version), 's4': lambda: s4(version),
+    ok = {'download': lambda: download(version), 's6': lambda: s6(version),
+          'x86big': lambda: x86big(version, float(sys.argv[3]) if len(sys.argv) > 3 else 10),
+          's4': lambda: s4(version, sys.argv[3].split(',') if len(sys.argv) > 3 else None),
           's8': lambda: s8(version, float(sys.argv[3]) if len(sys.argv) > 3 else 8.0)}[step]()
     sys.exit(0 if ok else 1)

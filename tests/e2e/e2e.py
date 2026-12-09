@@ -398,6 +398,7 @@ if __name__ == '__main__':
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
+            'content': ('content_v20',),
             'atlas': ('atlas_v20',),
             'selfcheck': ('selfcheck_v20',),
             'background': ('background_v20',),

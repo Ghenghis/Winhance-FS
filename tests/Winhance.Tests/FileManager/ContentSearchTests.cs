@@ -495,6 +495,8 @@ public sealed class ContentSearchTests : IDisposable
 
         ContentSearchViewModel.Describe(new ContentBuildResult(false, true, 0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<string>(), "cancelled"))
             .Should().StartWith("Stopped");
+        ContentSearchViewModel.Describe(new ContentBuildResult(true, false, 3, 3, 0, 0, 2, 0, 0, 0.5, Array.Empty<string>(), null) { NoOcrLanguage = 1 })
+            .Should().Be("Indexed 3 files in 0.5 s; 3 read; 1 could not be read; 1 picture not read: Windows has no OCR language for your languages.");
         ContentSearchViewModel.Describe(new ContentBuildResult(false, false, 0, 0, 0, 0, 0, 0, 0, 0, Array.Empty<string>(), "Folder not found: X:\\"))
             .Should().Be("The index could not be built: Folder not found: X:\\");
     }

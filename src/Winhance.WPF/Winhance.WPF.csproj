@@ -12,10 +12,10 @@
     <!-- Force icon refresh -->
     <Win32Resource></Win32Resource>
     <!-- Version information -->
-    <Version>2.0.0</Version>
-    <FileVersion>2.0.0.0</FileVersion>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <InformationalVersion>2.0.0</InformationalVersion>
+    <Version>2.0.1</Version>
+    <FileVersion>2.0.1.0</FileVersion>
+    <AssemblyVersion>2.0.1.0</AssemblyVersion>
+    <InformationalVersion>2.0.1</InformationalVersion>
     <!-- Publisher metadata shown in the exe's Properties > Details and by Windows -->
     <Product>Winhance-FS</Product>
     <Company>Ghenghis</Company>
@@ -79,6 +79,50 @@
     <None Include="..\..\docs\assets\**\*" Exclude="..\..\docs\assets\**\*.py" Link="Guide\assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\docs\images\**\*.png" Link="Guide\images\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!--
+    2.0.1: the 32-bit app may use 4 GB of address space on 64-bit Windows instead of 2 GB ("large address aware").
+    With a whole-drive search index, rebuilding it in the background needs more than 2 GB; without this the x86 build
+    was ended by Windows (0xC0000409). Set on the published Winhance.exe (single-file or not) and on the build output.
+  -->
+  <UsingTask TaskName="SetLargeAddressAware" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Path ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        if (!System.IO.File.Exists(Path))
+        {
+            return true;
+        }
+        var head = new byte[4096];
+        using (var fs = new System.IO.FileStream(Path, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite))
+        {
+            fs.Read(head, 0, head.Length);
+            int pe = System.BitConverter.ToInt32(head, 0x3C);
+            if (pe <= 0 || pe + 24 > head.Length || head[pe] != (byte)'P' || head[pe + 1] != (byte)'E')
+            {
+                Log.LogError("Not a Windows program: " + Path);
+                return false;
+            }
+            ushort machine = System.BitConverter.ToUInt16(head, pe + 4);
+            ushort flags = System.BitConverter.ToUInt16(head, pe + 22);
+            if (machine == 0x14C && (flags & 0x20) == 0)
+            {
+                flags |= 0x20;
+                fs.Seek(pe + 22, System.IO.SeekOrigin.Begin);
+                fs.Write(System.BitConverter.GetBytes(flags), 0, 2);
+                Log.LogMessage(MessageImportance.High, "Large address aware (4 GB): " + Path);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="X86LargeAddressAwareBuild" AfterTargets="Build" Condition="'$(RuntimeIdentifier)' == 'win-x86'">
+    <SetLargeAddressAware Path="$(TargetDir)$(AssemblyName).exe" />
+  </Target>
+  <Target Name="X86LargeAddressAwarePublish" AfterTargets="Publish" Condition="'$(RuntimeIdentifier)' == 'win-x86'">
+    <SetLargeAddressAware Path="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))$(AssemblyName).exe" />
+  </Target>
 </Project>
 
 

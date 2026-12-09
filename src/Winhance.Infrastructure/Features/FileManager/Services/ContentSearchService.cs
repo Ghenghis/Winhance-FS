@@ -274,6 +274,7 @@ public sealed class ContentSearchService : IContentSearchService
                 Bool(r, "ok") ? null : Str(r, "error") ?? "The index could not be built")
             {
                 TooLarge = Long(r, "tooLarge"),
+                NoOcrLanguage = Long(r, "noOcrLanguage"),
             };
         }
         catch (JsonException)

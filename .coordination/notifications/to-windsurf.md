@@ -388,6 +388,8 @@ WPF edits, please pull before editing these files:
   writing accent colours into XAML.
 - `WinhanceSettingsView.xaml` / `WinhanceSettingsViewModel.cs`: Colour scheme card (swatches + preview);
   `SchemeOption.cs` (new).
+- 2026-12-08, `Winhance.WPF.csproj` (user-authorized, 2.0.1): an inline MSBuild task marks the x86 `Winhance.exe`
+  large address aware after Build and Publish (`X86LargeAddressAwareBuild`, `X86LargeAddressAwarePublish`).
 
 ### Previous Messages:
 [Keep older messages below for reference]

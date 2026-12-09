@@ -304,15 +304,21 @@ impl Log {
     /// Saves as JSON lines (written to a temporary file, then moved into place).
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let tmp = path.with_extension("tmp");
-        {
+        let written = (|| -> std::io::Result<()> {
             let mut out = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
             for e in &self.events {
                 serde_json::to_writer(&mut out, e)?;
                 out.write_all(b"\n")?;
             }
             out.flush()?;
+            drop(out);
+            std::fs::rename(&tmp, path)
+        })();
+        if written.is_err() {
+            // A half-written file would hold what room is left on a full disk until the next start (plan S4).
+            let _ = std::fs::remove_file(&tmp);
         }
-        std::fs::rename(&tmp, path)
+        written
     }
 
     /// Loads a saved log as it was saved (writes are not merged again); unreadable lines are skipped, a missing
@@ -346,6 +352,25 @@ mod tests {
             size: 1,
             hidden: false,
         }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_failed_save_leaves_no_half_written_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("index.activity.jsonl");
+        let mut log = Log::with_capacity(10);
+        log.push([ev(1, Kind::Created, r"C:\a.txt")], 1);
+        log.save(&file).unwrap();
+        // Held open without sharing: the new file cannot be moved into place, as when the disk is full.
+        let _held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&file)
+            .unwrap();
+        assert!(log.save(&file).is_err());
+        assert!(!file.with_extension("tmp").exists());
     }
 
     #[test]

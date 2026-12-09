@@ -79,6 +79,8 @@ def install(e2e):
         write(os.path.join(R, 'conflict.txt'), 'old')
         set_panes(L, R)
         ui('select', Index=0, Value='conflict.txt'); ui('keys', Value='{F5}')
+        # Checked while the job waits for an answer: a finished job leaves the panel after 6 s by design.
+        check('the transfers panel is shown', wait(lambda: 'Transfers' in ui('texts', Value='^Transfers$'), 5))
         check('a name conflict asks in the transfers panel', click('Replace'))
         shot('transfer-conflict-replaced')
         check('Replace puts the new file in place', wait(lambda: read(os.path.join(R, 'conflict.txt')) == 'new version'))
@@ -103,7 +105,6 @@ def install(e2e):
         check('rename applies', wait(lambda: 'renamed-v18.txt' in ls(L)))
         ui('select', Index=0, Value='sub'); ui('keys', Value='^z')
         check('Ctrl+Z undoes a rename', wait(lambda: 'conflict.txt' in ls(L) and 'renamed-v18.txt' not in ls(L)))
-        check('the transfers panel is shown', 'Transfers' in ui('texts', Value='^Transfers$'))
 
         # --- quick search from anywhere: the browser shows which hotkey was free on this PC
         hint = next((t for t in ui('texts', Value='^Quick search: ').splitlines() if t.strip()), '')
