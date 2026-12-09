@@ -239,7 +239,7 @@ public static class StartMenuCustomizations
                             RecommendedValue = 0,
                             EnabledValue = 1, // When toggle is ON, frequently used programs list is shown
                             DisabledValue = 0, // When toggle is OFF, frequently used programs list is hidden
-                            DefaultValue = 1,
+                            DefaultValue = 0,
                             ValueType = RegistryValueKind.DWord,
                         },
                     },

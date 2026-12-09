@@ -1090,7 +1090,7 @@
             "Id": "gaming-print-spooler-service",
             "Name": "Print Spooler Service",
             "InputType": 1,
-            "SelectedIndex": 1
+            "SelectedIndex": 2
           },
           {
             "Id": "gaming-telemetry-service",
@@ -1928,7 +1928,7 @@
             "Id": "security-uac-level",
             "Name": "User Account Control Level",
             "InputType": 1,
-            "SelectedIndex": 4
+            "SelectedIndex": 2
           },
           {
             "Id": "security-workplace-join-messages",
@@ -2023,7 +2023,7 @@
           {
             "Id": "privacy-lock-screen",
             "Name": "Lock Screen",
-            "IsSelected": false,
+            "IsSelected": true,
             "InputType": 0
           },
           {
@@ -2291,7 +2291,7 @@
           {
             "Id": "updates-notification-level",
             "Name": "Update Notifications",
-            "IsSelected": false,
+            "IsSelected": true,
             "InputType": 0
           },
           {

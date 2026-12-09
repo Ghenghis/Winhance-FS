@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.2] - 2026-12-09
+
+Fixes for the Windows tools Winhance-FS shares with Winhance, ported from upstream Winhance (memstechtips/Winhance),
+which has moved to WinUI 3 and a new settings engine; each fix was rewritten for this code and has tests. No new
+features. The release notes are in `docs/release-notes/v2.0.2.md`.
+
+### Windows defaults (upstream e854efc4, 3f4759ff, 574d227b)
+- **Restoring a setting no longer locks it.** 16 settings wrote a group policy value when set back to how Windows
+  ships (for example AllowTelemetry, AllowNewsAndInterests, DisableLocation, NoAutoRebootWithLoggedOnUsers,
+  AutoDownload), which made Windows show them as "managed by your organization". That side now deletes the policy.
+  Turning diagnostic data off writes AllowTelemetry 1 (the lowest level Home and Pro honour).
+- Hiding update notifications wrote the level into the on/off flag and did nothing; it now writes both, machine-wide.
+- Recommendations that match how Windows ships: Print Spooler Automatic (was Manual), UAC at its Windows default
+  (was "Never notify"), lock screen on and update notifications shown in the recommended config.
+- Turning fullscreen optimizations off now also sets the flag Windows needs to honour it.
+- A clean install now reads correctly for dynamic lighting, icon thumbnails, the bell icon, location prompts,
+  automatic maintenance, inking and typing, startup-app notifications, the hibernate option and the startup sound;
+  detection defaults corrected for seven Explorer and taskbar values.
+
+### Programs Winhance runs (upstream 6575ab8b, d53cc765)
+- Command-line and PowerShell runs have a time limit (10 minutes for commands, 2 hours for PowerShell), stop the whole
+  process tree when cancelled or timed out, keep the output of a stopped run and say why it stopped.
+- winget runs have a wall-clock limit (2 hours for installs, uninstalls and its self-update; 5 minutes for queries),
+  read winget's error output (a full error pipe could hang an install), stop the installer winget started when
+  cancelled, and log lines are tagged with the source (`[winget:msstore]`, `[winget:winget]`).
+
+### Installed apps (upstream dd3ee03d, f53b1a55)
+- Microsoft Store installs are matched by their Store product ID (the `winget list` parser dropped IDs without a dot).
+- Visual C++ redistributables (2005 to 2022, including "v14") and .NET runtimes 3.1 to 8 are recognised by their
+  uninstall names when winget does not report them.
+
+### Answer files (upstream e6ed3aa2, 91547935)
+- The touch keyboard and handwriting panel service stays Automatic in a generated answer file: Windows needs it to
+  type the account name during setup.
+- A `]]>` in the generated setup script no longer breaks the answer file (split across CDATA sections).
+
 ## [2.0.1] - 2026-12-08
 
 A fixes-only update to 2.0.0: no new features. The release notes are in

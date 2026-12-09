@@ -489,8 +489,8 @@ public static class UpdateOptimizations
                             ValueName = "NoAutoRebootWithLoggedOnUsers",
                             RecommendedValue = 1,
                             EnabledValue = 1,
-                            DisabledValue = 0,
-                            DefaultValue = 0,
+                            DisabledValue = null,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                         },
                         new RegistrySetting
@@ -499,8 +499,8 @@ public static class UpdateOptimizations
                             ValueName = "NoAutoRebootWithLoggedOnUsers",
                             RecommendedValue = 1,
                             EnabledValue = 1,
-                            DisabledValue = 0,
-                            DefaultValue = 0,
+                            DisabledValue = null,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                         },
                     },
@@ -513,26 +513,44 @@ public static class UpdateOptimizations
                     GroupName = "Update Behavior",
                     Icon = "BellPlus",
                     InputType = InputType.Toggle,
+
+                    // "Display options for update notifications" (WindowsUpdate.admx, machine policy) is two values:
+                    // SetUpdateNotificationLevel is the 0/1 "policy is on" flag and UpdateNotificationLevel carries the
+                    // level (1 = hide all but restart warnings, 2 = hide all). Writing the level into the flag, as this
+                    // setting used to, gives a policy that reads as configured and hides nothing. Showing notifications
+                    // is how Windows ships, so it deletes the policy. No recommendation: the Windows default is the
+                    // recommendation, and a pure-policy toggle cannot recommend the side that deletes.
                     RegistrySettings = new List<RegistrySetting>
                     {
                         new RegistrySetting
                         {
-                            KeyPath = @"HKEY_CURRENT_USER\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate",
+                            KeyPath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate",
                             ValueName = "SetUpdateNotificationLevel",
-                            RecommendedValue = 1,
-                            EnabledValue = 2,
+                            EnabledValue = null,
                             DisabledValue = 1,
-                            DefaultValue = 2,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
+                            AbsenceMeansEnabled = true,
                         },
                         new RegistrySetting
                         {
                             KeyPath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate",
-                            ValueName = "SetUpdateNotificationLevel",
-                            RecommendedValue = 1,
-                            EnabledValue = 2,
+                            ValueName = "UpdateNotificationLevel",
+                            EnabledValue = null,
                             DisabledValue = 1,
-                            DefaultValue = 2,
+                            DefaultValue = null,
+                            ValueType = RegistryValueKind.DWord,
+                            AbsenceMeansEnabled = true,
+                        },
+
+                        // Older builds wrote the flag under HKCU too; the policy is machine-only, so it is only deleted.
+                        new RegistrySetting
+                        {
+                            KeyPath = @"HKEY_CURRENT_USER\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate",
+                            ValueName = "SetUpdateNotificationLevel",
+                            EnabledValue = null,
+                            DisabledValue = null,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                         },
                     },
@@ -597,8 +615,8 @@ public static class UpdateOptimizations
                             ValueName = "ExcludeWUDriversInQualityUpdate",
                             RecommendedValue = 1,
                             EnabledValue = 1,
-                            DisabledValue = 0,
-                            DefaultValue = 0,
+                            DisabledValue = null,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                         },
                         new RegistrySetting
@@ -607,8 +625,8 @@ public static class UpdateOptimizations
                             ValueName = "ExcludeWUDriversInQualityUpdate",
                             RecommendedValue = 1,
                             EnabledValue = 1,
-                            DisabledValue = 0,
-                            DefaultValue = 0,
+                            DisabledValue = null,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                         },
                     },
@@ -629,9 +647,9 @@ public static class UpdateOptimizations
                             KeyPath = @"HKEY_CURRENT_USER\SOFTWARE\Policies\Microsoft\WindowsStore",
                             ValueName = "AutoDownload",
                             RecommendedValue = 2,
-                            EnabledValue = 4,
+                            EnabledValue = null,
                             DisabledValue = 2,
-                            DefaultValue = 2,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                             AbsenceMeansEnabled = true,
                         },
@@ -640,9 +658,9 @@ public static class UpdateOptimizations
                             KeyPath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\WindowsStore",
                             ValueName = "AutoDownload",
                             RecommendedValue = 2,
-                            EnabledValue = 4,
+                            EnabledValue = null,
                             DisabledValue = 2,
-                            DefaultValue = 2,
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
                             AbsenceMeansEnabled = true,
                         },
