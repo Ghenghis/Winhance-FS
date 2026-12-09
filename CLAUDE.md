@@ -1,7 +1,10 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-12-09, v2.0.1 published)
+## PROJECT STATUS (2026-12-09, v2.0.2 published)
 
+- **2.0.2 is released** (tag `v2.0.2` at `488c6281`, from `release/2.0.x`, 2026-12-09): Windows-tool fixes ported from
+  upstream Winhance (defaults delete policies, process and winget time limits, Store/runtime detection, answer files).
+  2.0.x fixes go on `release/2.0.x` (cut before the 2.1 themes) and merge back into `main`.
 - **2.0.1 is released** (tag `v2.0.1` at `4eb51055`, 2026-12-09): fixes only (full disk saving, failed-save temp files,
   Search tab "Not saved", no-OCR-language message, x86 large address aware). Sign-off in `docs/FINAL_RELEASE_PLAN.md`.
 - **2.0.0 is released** (GitHub release `v2.0.0`, tag at `705b048c`, published 2026-12-08). Its release-candidate
