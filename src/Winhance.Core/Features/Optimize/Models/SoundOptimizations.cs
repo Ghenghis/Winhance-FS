@@ -32,7 +32,7 @@ public static class SoundOptimizations
                             RecommendedValue = 1, // For backward compatibility
                             EnabledValue = 0, // When toggle is ON, startup sound is enabled
                             DisabledValue = 1, // When toggle is OFF, startup sound is disabled
-                            DefaultValue = 0, // Default value when registry key exists but no value is set
+                            DefaultValue = 1,
                             ValueType = RegistryValueKind.DWord,
                             AbsenceMeansEnabled = true,
                         },
@@ -43,9 +43,8 @@ public static class SoundOptimizations
                             RecommendedValue = 1, // For backward compatibility
                             EnabledValue = 0, // When toggle is ON, user startup sound is enabled
                             DisabledValue = 1, // When toggle is OFF, user startup sound is disabled
-                            DefaultValue = 0, // Default value when registry key exists but no value is set
+                            DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
-                            AbsenceMeansEnabled = true,
                         },
                     },
                 },
