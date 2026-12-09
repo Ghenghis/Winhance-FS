@@ -6,7 +6,7 @@
       2.0: one look for every progress bar in the app (plan C15). Rounded track, a colour gradient fill with a light
       sweeping across it while work runs, and a flowing gradient when the amount of work is unknown. The motion
       runs only while the bar is on screen, and not at all when Windows' "Animation effects" are off.
-      A bar that sets its own Style keeps it.
+      A bar that sets its own Style keeps it. 2.1: the gradient's colours (ProgressColor1-4) come from the colour scheme.
     -->
     <SolidColorBrush x:Key="MotionTrackBrush" Color="#33808080" />
 
@@ -38,10 +38,10 @@
                         <Border x:Name="PART_Indicator" CornerRadius="4" HorizontalAlignment="Left">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                    <GradientStop Color="#22D3EE" Offset="0" />
-                                    <GradientStop Color="#3B82F6" Offset="0.35" />
-                                    <GradientStop Color="#8B5CF6" Offset="0.7" />
-                                    <GradientStop Color="#EC4899" Offset="1" />
+                                    <GradientStop Color="{DynamicResource ProgressColor1}" Offset="0" />
+                                    <GradientStop Color="{DynamicResource ProgressColor2}" Offset="0.35" />
+                                    <GradientStop Color="{DynamicResource ProgressColor3}" Offset="0.7" />
+                                    <GradientStop Color="{DynamicResource ProgressColor4}" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.Background>
                             <Border x:Name="Sheen" CornerRadius="4">
@@ -63,10 +63,10 @@
                                     <LinearGradientBrush.RelativeTransform>
                                         <TranslateTransform x:Name="FlowShift" X="0" />
                                     </LinearGradientBrush.RelativeTransform>
-                                    <GradientStop Color="#22D3EE" Offset="0" />
-                                    <GradientStop Color="#8B5CF6" Offset="0.33" />
-                                    <GradientStop Color="#EC4899" Offset="0.66" />
-                                    <GradientStop Color="#22D3EE" Offset="1" />
+                                    <GradientStop Color="{DynamicResource ProgressColor1}" Offset="0" />
+                                    <GradientStop Color="{DynamicResource ProgressColor3}" Offset="0.33" />
+                                    <GradientStop Color="{DynamicResource ProgressColor4}" Offset="0.66" />
+                                    <GradientStop Color="{DynamicResource ProgressColor1}" Offset="1" />
                                 </LinearGradientBrush>
                             </Border.Background>
                         </Border>

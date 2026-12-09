@@ -5,8 +5,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.WPF.Features.Common.Interfaces;
-using Winhance.Core.Features.Common.Interfaces;
 using Winhance.WPF.Features.Common.Constants;
+using Winhance.WPF.Features.Common.Resources.Theme;
 
 namespace Winhance.WPF.Features.Common.ViewModels
 {
@@ -31,6 +31,12 @@ namespace Winhance.WPF.Features.Common.ViewModels
         private string _selectedTheme;
 
         private readonly Winhance.WPF.Features.Common.Resources.Theme.IThemeManager? _themeManager;
+
+        /// <summary>Gets the colour schemes the picker shows, coloured for the current base (2.1).</summary>
+        public ObservableCollection<SchemeOption> Schemes { get; } = new();
+
+        [ObservableProperty]
+        private SchemeOption? _selectedScheme;
 
         /// <summary>Gets one switch per kind of notice (plan C12).</summary>
         public System.Collections.Generic.IReadOnlyList<NoticeSettingRow> NoticeSettings { get; }
@@ -77,6 +83,19 @@ namespace Winhance.WPF.Features.Common.ViewModels
             // Initialize theme selection
             _selectedTheme = themeManager?.FollowsWindows == true ? "Windows" : _windowManagementService.IsDarkTheme ? "Dark" : "Light";
 
+            BuildSchemes();
+            if (themeManager is System.ComponentModel.INotifyPropertyChanged observable)
+            {
+                // The swatches show each scheme on the base in use: recolour them when light and dark swap.
+                observable.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(IThemeManager.IsDarkTheme))
+                    {
+                        BuildSchemes();
+                    }
+                };
+            }
+
             ImportConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ImportConfigurationAsync());
             ExportConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ExportConfigurationAsync());
             ToggleThemeCommand = new RelayCommand(_windowManagementService.ToggleTheme);
@@ -85,6 +104,40 @@ namespace Winhance.WPF.Features.Common.ViewModels
         private void OnLanguageChanged(object? sender, EventArgs e)
         {
             UpdateThemeOptions();
+            BuildSchemes();
+        }
+
+        private bool _buildingSchemes;
+
+        private void BuildSchemes()
+        {
+            _buildingSchemes = true;
+            try
+            {
+                var isDark = _themeManager?.IsDarkTheme ?? _windowManagementService.IsDarkTheme;
+                var current = _themeManager?.Scheme.Id ?? AccentSchemes.ClassicId;
+                var windowsAccent = isDark ? null : Winhance.WPF.Features.Common.Utilities.WindowsLook.AccentColor();
+                Schemes.Clear();
+                foreach (var scheme in AccentSchemes.All)
+                {
+                    Schemes.Add(new SchemeOption(scheme, _localizationService.GetString(scheme.NameKey), AccentSchemes.Resolve(scheme, isDark, windowsAccent)));
+                }
+
+                SelectedScheme = Schemes.FirstOrDefault(o => o.Id == current);
+            }
+            finally
+            {
+                _buildingSchemes = false;
+            }
+        }
+
+        partial void OnSelectedSchemeChanged(SchemeOption? value)
+        {
+            // Picking a swatch recolours the whole app at once: that is the live preview.
+            if (!_buildingSchemes && value != null)
+            {
+                _themeManager?.SetScheme(value.Id);
+            }
         }
 
         private void UpdateThemeOptions()

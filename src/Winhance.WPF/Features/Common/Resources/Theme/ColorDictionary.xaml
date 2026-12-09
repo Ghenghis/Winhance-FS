@@ -75,6 +75,12 @@
     <Color x:Key="LightScrollBarThumbHoverColor">#666666</Color>
     <Color x:Key="LightScrollBarThumbPressedColor">#222222</Color>
 
+    <!-- 2.1: progress bar gradient, left to right. ThemeManager replaces these with the colour scheme's. -->
+    <Color x:Key="ProgressColor1">#22D3EE</Color>
+    <Color x:Key="ProgressColor2">#3B82F6</Color>
+    <Color x:Key="ProgressColor3">#8B5CF6</Color>
+    <Color x:Key="ProgressColor4">#EC4899</Color>
+
     <!-- Dynamic Theme Brushes -->
     <!-- 2.0: defaults for keys the File Manager uses (ThemeManager replaces them for the chosen theme). -->
     <SolidColorBrush x:Key="AccentBrush" Color="{DynamicResource DarkAccentColor}"/>

@@ -285,8 +285,8 @@
                         <Border CornerRadius="4" Opacity="0.55">
                           <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                              <GradientStop Color="#22D3EE" Offset="0" />
-                              <GradientStop Color="#EC4899" Offset="1" />
+                              <GradientStop Color="{DynamicResource ProgressColor1}" Offset="0" />
+                              <GradientStop Color="{DynamicResource ProgressColor4}" Offset="1" />
                             </LinearGradientBrush>
                           </Border.Background>
                         </Border>
@@ -413,8 +413,8 @@
                         <Border CornerRadius="4" Opacity="0.55">
                           <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                              <GradientStop Color="#22D3EE" Offset="0" />
-                              <GradientStop Color="#EC4899" Offset="1" />
+                              <GradientStop Color="{DynamicResource ProgressColor1}" Offset="0" />
+                              <GradientStop Color="{DynamicResource ProgressColor4}" Offset="1" />
                             </LinearGradientBrush>
                           </Border.Background>
                         </Border>

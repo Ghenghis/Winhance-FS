@@ -379,6 +379,15 @@ WPF edits, please pull before editing these files:
 - `FastSearchViewModel.cs` (user-authorized): shows `RepairNote`, and an index loaded or rebuilt in the background
   appears by itself (`IndexChanged`).
 
+### 2026-12-07: 2.1 colour schemes (Claude Code, user-authorized WPF edits)
+- New: `AccentSchemes` / `AccentScheme` / `SchemePalette` (`Features/Common/Resources/Theme/AccentSchemes.cs`);
+  `IThemeManager.Scheme` and `SetScheme(id)`; setting `AccentScheme` (default `classic`); env `WINHANCE_SCHEME` for
+  checks. `ThemeManager` takes every accent-coloured brush from the scheme.
+- New resources `ProgressColor1`-`ProgressColor4` (Color): the progress bar gradient in `MotionStyles.xaml` and the
+  Memory Cleaner bars use them. Use these (and `AccentBrush`, `ButtonBorderBrush`, `ControlBorderBrush`) instead of
+  writing accent colours into XAML.
+- `WinhanceSettingsView.xaml` / `WinhanceSettingsViewModel.cs`: Colour scheme card (swatches + preview);
+  `SchemeOption.cs` (new).
 - 2026-12-08, `Winhance.WPF.csproj` (user-authorized, 2.0.1): an inline MSBuild task marks the x86 `Winhance.exe`
   large address aware after Build and Publish (`X86LargeAddressAwareBuild`, `X86LargeAddressAwarePublish`).
 

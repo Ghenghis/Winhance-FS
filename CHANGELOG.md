@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.0] - Unreleased
+
+### Colour schemes
+- **Pick a colour scheme** in Winhance Settings → General → **Colour scheme**: Classic, Pink, Teal, Violet, Amber,
+  Blue, Green or Neon. A scheme colours buttons and their hover fill, the selected page and tab highlight, check
+  boxes, switches and focus borders, tooltip borders, scroll bars, sliders and the progress bar gradient (the light
+  sweep stays). Neon gives buttons, controls and scroll bars different bright colours.
+- Every scheme works on both the dark and the light theme. Clicking a swatch changes the whole app at once, with a
+  small preview (main button, button, check box, highlighted text, progress bar) under the swatches. The choice is
+  remembered across restarts.
+- **Classic is the 2.0 look, unchanged**, and stays the default: Winhance yellow on dark, the Windows accent colour
+  on light, and the cyan-to-pink progress bar.
+- Every scheme keeps accent text at 4.5:1 or better and controls at 3:1 or better on its theme (unit tests check
+  each scheme on both themes). On light, Classic now also darkens a pale Windows accent until it reads at 4.5:1 on
+  the grey section background; the Windows default blue already did and looks the same.
+- The Memory Cleaner's process bars use the scheme's progress colours.
+- Screenshots of every scheme on both themes: `docs/images/schemes/`.
 ## [2.0.1] - 2026-12-08
 
 A fixes-only update to 2.0.0: no new features. The release notes are in
