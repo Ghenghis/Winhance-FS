@@ -162,8 +162,30 @@ def save(version, step):
 def download(version):
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
-    out = subprocess.run(['gh', 'release', 'download', version, '--dir', d, '--clobber'], capture_output=True, text=True, cwd=REPO)
-    check('the draft release downloads', out.returncode == 0, out.stderr.strip()[:300])
+    # File by file, each retried, so a dropped connection costs one file and not the whole release; a file that
+    # already matches its .sha256 is kept.
+    listing = subprocess.run(['gh', 'release', 'view', version, '--json', 'assets', '--jq', '.assets[].name'],
+                             capture_output=True, text=True, cwd=REPO)
+    names = [n for n in listing.stdout.split() if n]
+    failed = []
+    for name in sorted(names, key=lambda n: not n.endswith('.sha256')):  # the checksums first
+        target = os.path.join(d, name)
+        for attempt in range(5):
+            if not name.endswith('.sha256') and os.path.exists(target + '.sha256') and os.path.exists(target):
+                expected = open(target + '.sha256', encoding='utf-8-sig').read().split()[0].upper()
+                if sha256(target) == expected:
+                    break
+            out = subprocess.run(['gh', 'release', 'download', version, '--pattern', name, '--dir', d, '--clobber'],
+                                 capture_output=True, text=True, cwd=REPO)
+            if out.returncode == 0 and (name.endswith('.sha256') or not os.path.exists(target + '.sha256')):
+                break
+            time.sleep(10 * (attempt + 1))
+        else:
+            ok = os.path.exists(target) and (name.endswith('.sha256') or not os.path.exists(target + '.sha256') or
+                  sha256(target) == open(target + '.sha256', encoding='utf-8-sig').read().split()[0].upper())
+            if not ok:
+                failed.append(name)
+    check('the draft release downloads', bool(names) and not failed, (len(names), failed[:5], listing.stderr.strip()[:200]))
     sums = sorted(glob.glob(os.path.join(d, '*.sha256')))
     check('every file has a .sha256', len(sums) > 10, len(sums))
     bad = []
