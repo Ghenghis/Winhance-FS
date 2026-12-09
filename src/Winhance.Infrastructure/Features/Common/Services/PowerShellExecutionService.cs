@@ -14,20 +14,26 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
 {
     private const string PowerShellPath = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
 
-    public async Task<string> ExecuteScriptAsync(
-        string script,
-        IProgress<TaskProgressDetail>? progress = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrEmpty(script))
-        {
-            throw new ArgumentException("Script cannot be null or empty.", nameof(script));
-        }
+    // Hidden PowerShell runs include long jobs (bloat removal, WIM export, ISO build, direct-download installers),
+    // so the default limit is generous: it only stops a run that is genuinely stuck. Callers can pass a tighter one.
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(2);
 
+    // Runs powershell.exe hidden. Cancellation kills the whole process tree and throws OperationCanceledException;
+    // exceeding the time limit kills it and throws TimeoutException; a non-zero exit with stderr throws
+    // InvalidOperationException. Output collected before a kill is kept in the log and the exception.
+    private async Task<string> RunPowerShellAsync(
+        string arguments,
+        string failureHeader,
+        Action<string>? onOutputLine,
+        Action<string>? onErrorLine,
+        TimeSpan? timeout,
+        CancellationToken cancellationToken)
+    {
+        var limit = timeout ?? DefaultTimeout;
         var startInfo = new ProcessStartInfo
         {
             FileName = PowerShellPath,
-            Arguments = $"-ExecutionPolicy Bypass -Command \"{EscapeScript(script)}\"",
+            Arguments = arguments,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -35,64 +41,94 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
             WindowStyle = ProcessWindowStyle.Hidden,
         };
 
-        using var process = new Process { StartInfo = startInfo };
-
         var outputBuilder = new StringBuilder();
         var errorBuilder = new StringBuilder();
 
-        process.OutputDataReceived += (_, e) =>
+        var result = await ProcessRunner.RunAsync(
+            startInfo,
+            limit,
+            cancellationToken,
+            onOutputLine: line => Append(outputBuilder, line, onOutputLine),
+            onErrorLine: line => Append(errorBuilder, line, onErrorLine),
+            logService: logService);
+
+        string output;
+        string error;
+        lock (outputBuilder)
         {
-            if (!string.IsNullOrEmpty(e.Data))
-            {
-                outputBuilder.AppendLine(e.Data);
-            }
-        };
+            output = outputBuilder.ToString().TrimEnd();
+        }
 
-        process.ErrorDataReceived += (_, e) =>
+        lock (errorBuilder)
         {
-            if (!string.IsNullOrEmpty(e.Data))
-            {
-                errorBuilder.AppendLine(e.Data);
-            }
-        };
+            error = errorBuilder.ToString().TrimEnd();
+        }
 
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var cancellationRegistration = cancellationToken.Register(() =>
+        if (result.Termination == ProcessTermination.Cancelled)
         {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    logService.Log(LogLevel.Info, "Cancellation requested - killing PowerShell process and child processes");
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (Exception ex)
-            {
-                logService.Log(LogLevel.Warning, $"Error killing PowerShell process: {ex.Message}");
-            }
-        });
+            logService.Log(LogLevel.Info, $"PowerShell run cancelled after {result.Duration.TotalSeconds:0}s - process tree killed");
+            cancellationToken.ThrowIfCancellationRequested();
+        }
 
-        await process.WaitForExitAsync(cancellationToken);
-
-        var output = outputBuilder.ToString().TrimEnd();
-        var error = errorBuilder.ToString().TrimEnd();
-
-        if (process.ExitCode != 0 && !string.IsNullOrEmpty(error))
+        if (result.Termination == ProcessTermination.TimedOut)
         {
-            var errorDetails = $"PowerShell execution failed:\n" +
-                              $"Exit Code: {process.ExitCode}\n" +
-                              $"Error Output: {error}\n" +
-                              $"Standard Output: {output}";
+            var timeoutDetails = $"{failureHeader}\n" +
+                                 $"{ProcessRunner.DescribeTermination(result, "PowerShell", limit)}\n" +
+                                 $"Error Output: {error}\n" +
+                                 $"Standard Output: {output}";
+
+            logService.Log(LogLevel.Error, timeoutDetails);
+            throw new TimeoutException(timeoutDetails);
+        }
+
+        if (result.ExitCode != 0 && !string.IsNullOrEmpty(error))
+        {
+            var errorDetails = $"{failureHeader}\n" +
+                               $"Exit Code: {result.ExitCode}\n" +
+                               $"Error Output: {error}\n" +
+                               $"Standard Output: {output}";
 
             logService.Log(LogLevel.Error, errorDetails);
             throw new InvalidOperationException(errorDetails);
         }
 
         return output;
+    }
+
+    // Blank lines are dropped, as before, so callers that parse the output see the same text.
+    private static void Append(StringBuilder builder, string line, Action<string>? forward)
+    {
+        if (string.IsNullOrEmpty(line))
+        {
+            return;
+        }
+
+        lock (builder)
+        {
+            builder.AppendLine(line);
+        }
+
+        forward?.Invoke(line);
+    }
+
+    public async Task<string> ExecuteScriptAsync(
+        string script,
+        IProgress<TaskProgressDetail>? progress = null,
+        CancellationToken cancellationToken = default,
+        TimeSpan? timeout = null)
+    {
+        if (string.IsNullOrEmpty(script))
+        {
+            throw new ArgumentException("Script cannot be null or empty.", nameof(script));
+        }
+
+        return await RunPowerShellAsync(
+            $"-ExecutionPolicy Bypass -Command \"{EscapeScript(script)}\"",
+            "PowerShell execution failed:",
+            onOutputLine: null,
+            onErrorLine: null,
+            timeout,
+            cancellationToken);
     }
 
     public Task<bool> ExecuteScriptVisibleAsync(string script, string windowTitle = "Winhance PowerShell Task - Administrator")
@@ -134,7 +170,8 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
         string scriptPath,
         string arguments = "",
         IProgress<TaskProgressDetail>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TimeSpan? timeout = null)
     {
         if (string.IsNullOrEmpty(scriptPath))
         {
@@ -146,77 +183,13 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
             throw new FileNotFoundException($"PowerShell script file not found: {scriptPath}");
         }
 
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = PowerShellPath,
-            Arguments = $"-ExecutionPolicy Bypass -File \"{scriptPath}\" {arguments}",
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        };
-
-        using var process = new Process { StartInfo = startInfo };
-
-        var outputBuilder = new StringBuilder();
-        var errorBuilder = new StringBuilder();
-
-        process.OutputDataReceived += (_, e) =>
-        {
-            if (!string.IsNullOrEmpty(e.Data))
-            {
-                outputBuilder.AppendLine(e.Data);
-            }
-        };
-
-        process.ErrorDataReceived += (_, e) =>
-        {
-            if (!string.IsNullOrEmpty(e.Data))
-            {
-                errorBuilder.AppendLine(e.Data);
-            }
-        };
-
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var cancellationRegistration = cancellationToken.Register(() =>
-        {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    logService.Log(LogLevel.Info, "Cancellation requested - killing PowerShell process and child processes");
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (Exception ex)
-            {
-                logService.Log(LogLevel.Warning, $"Error killing PowerShell process: {ex.Message}");
-            }
-        });
-
-        await process.WaitForExitAsync(cancellationToken);
-
-        var output = outputBuilder.ToString().TrimEnd();
-        var error = errorBuilder.ToString().TrimEnd();
-
-        if (process.ExitCode != 0 && !string.IsNullOrEmpty(error))
-        {
-            var errorDetails = $"PowerShell script execution failed:\n" +
-                              $"Script Path: {scriptPath}\n" +
-                              $"Arguments: {arguments}\n" +
-                              $"Exit Code: {process.ExitCode}\n" +
-                              $"Error Output: {error}\n" +
-                              $"Standard Output: {output}";
-
-            logService.Log(LogLevel.Error, errorDetails);
-            throw new InvalidOperationException(errorDetails);
-        }
-
-        return output;
+        return await RunPowerShellAsync(
+            $"-ExecutionPolicy Bypass -File \"{scriptPath}\" {arguments}",
+            $"PowerShell script execution failed:\nScript Path: {scriptPath}\nArguments: {arguments}",
+            onOutputLine: null,
+            onErrorLine: null,
+            timeout,
+            cancellationToken);
     }
 
     private static string? FilterPowerShellOutput(string? rawOutput)
@@ -255,7 +228,8 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
         string scriptPath,
         string arguments = "",
         IProgress<TaskProgressDetail>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TimeSpan? timeout = null)
     {
         if (string.IsNullOrEmpty(scriptPath))
         {
@@ -267,105 +241,34 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
             throw new FileNotFoundException($"PowerShell script file not found: {scriptPath}");
         }
 
-        var startInfo = new ProcessStartInfo
+        return await RunPowerShellAsync(
+            $"-ExecutionPolicy Bypass -File \"{scriptPath}\" {arguments}",
+            $"PowerShell script execution failed:\nScript Path: {scriptPath}\nArguments: {arguments}",
+            onOutputLine: line => ReportFiltered(progress, line, LogLevel.Info),
+            onErrorLine: line => ReportFiltered(progress, line, LogLevel.Warning),
+            timeout,
+            cancellationToken);
+    }
+
+    private static void ReportFiltered(IProgress<TaskProgressDetail>? progress, string line, LogLevel level)
+    {
+        var filteredOutput = FilterPowerShellOutput(line);
+        if (!string.IsNullOrEmpty(filteredOutput))
         {
-            FileName = PowerShellPath,
-            Arguments = $"-ExecutionPolicy Bypass -File \"{scriptPath}\" {arguments}",
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-        };
-
-        using var process = new Process { StartInfo = startInfo };
-
-        var outputBuilder = new StringBuilder();
-        var errorBuilder = new StringBuilder();
-
-        process.OutputDataReceived += (_, e) =>
-        {
-            if (!string.IsNullOrEmpty(e.Data))
+            progress?.Report(new TaskProgressDetail
             {
-                outputBuilder.AppendLine(e.Data);
-
-                var filteredOutput = FilterPowerShellOutput(e.Data);
-                if (!string.IsNullOrEmpty(filteredOutput))
-                {
-                    progress?.Report(new TaskProgressDetail
-                    {
-                        TerminalOutput = filteredOutput,
-                        IsActive = true,
-                        LogLevel = LogLevel.Info,
-                    });
-                }
-            }
-        };
-
-        process.ErrorDataReceived += (_, e) =>
-        {
-            if (!string.IsNullOrEmpty(e.Data))
-            {
-                errorBuilder.AppendLine(e.Data);
-
-                var filteredOutput = FilterPowerShellOutput(e.Data);
-                if (!string.IsNullOrEmpty(filteredOutput))
-                {
-                    progress?.Report(new TaskProgressDetail
-                    {
-                        TerminalOutput = filteredOutput,
-                        IsActive = true,
-                        LogLevel = LogLevel.Warning,
-                    });
-                }
-            }
-        };
-
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var cancellationRegistration = cancellationToken.Register(() =>
-        {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    logService.Log(LogLevel.Info, "Cancellation requested - killing PowerShell process and child processes");
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (Exception ex)
-            {
-                logService.Log(LogLevel.Warning, $"Error killing PowerShell process: {ex.Message}");
-            }
-        });
-
-        await process.WaitForExitAsync(cancellationToken);
-
-        var output = outputBuilder.ToString().TrimEnd();
-        var error = errorBuilder.ToString().TrimEnd();
-
-        if (process.ExitCode != 0 && !string.IsNullOrEmpty(error))
-        {
-            var errorDetails = $"PowerShell script execution failed:\n" +
-                              $"Script Path: {scriptPath}\n" +
-                              $"Arguments: {arguments}\n" +
-                              $"Exit Code: {process.ExitCode}\n" +
-                              $"Error Output: {error}\n" +
-                              $"Standard Output: {output}";
-
-            logService.Log(LogLevel.Error, errorDetails);
-            throw new InvalidOperationException(errorDetails);
+                TerminalOutput = filteredOutput,
+                IsActive = true,
+                LogLevel = level,
+            });
         }
-
-        return output;
     }
 
     public async Task<string> ExecuteScriptFromContentAsync(
         string scriptContent,
         IProgress<TaskProgressDetail>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        TimeSpan? timeout = null)
     {
         if (string.IsNullOrEmpty(scriptContent))
         {
@@ -377,81 +280,18 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
 
         try
         {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = PowerShellPath,
-                Arguments = $"-ExecutionPolicy Bypass -File \"{tempScriptPath}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-            };
-
-            using var process = new Process { StartInfo = startInfo };
-
-            var outputBuilder = new StringBuilder();
-            var errorBuilder = new StringBuilder();
-
-            process.OutputDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
+            return await RunPowerShellAsync(
+                $"-ExecutionPolicy Bypass -File \"{tempScriptPath}\"",
+                "PowerShell execution failed:",
+                onOutputLine: line => progress?.Report(new TaskProgressDetail
                 {
-                    outputBuilder.AppendLine(e.Data);
-                    progress?.Report(new TaskProgressDetail
-                    {
-                        TerminalOutput = e.Data,
-                        IsActive = true,
-                        LogLevel = LogLevel.Info,
-                    });
-                }
-            };
-
-            process.ErrorDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data))
-                {
-                    errorBuilder.AppendLine(e.Data);
-                }
-            };
-
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-
-            using var cancellationRegistration = cancellationToken.Register(() =>
-            {
-                try
-                {
-                    if (!process.HasExited)
-                    {
-                        logService.Log(LogLevel.Info, "Cancellation requested - killing PowerShell process");
-                        process.Kill();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    logService.Log(LogLevel.Warning, $"Error killing PowerShell process: {ex.Message}");
-                }
-            });
-
-            await process.WaitForExitAsync(cancellationToken);
-
-            var output = outputBuilder.ToString().TrimEnd();
-            var error = errorBuilder.ToString().TrimEnd();
-
-            if (process.ExitCode != 0 && !string.IsNullOrEmpty(error))
-            {
-                var errorDetails = $"PowerShell execution failed:\n" +
-                                  $"Exit Code: {process.ExitCode}\n" +
-                                  $"Error Output: {error}\n" +
-                                  $"Standard Output: {output}";
-
-                logService.Log(LogLevel.Error, errorDetails);
-                throw new InvalidOperationException(errorDetails);
-            }
-
-            return output;
+                    TerminalOutput = line,
+                    IsActive = true,
+                    LogLevel = LogLevel.Info,
+                }),
+                onErrorLine: null,
+                timeout,
+                cancellationToken);
         }
         finally
         {

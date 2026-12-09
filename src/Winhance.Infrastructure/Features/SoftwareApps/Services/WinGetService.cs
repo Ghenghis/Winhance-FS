@@ -2,11 +2,13 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.Common.Models;
 using Winhance.Core.Features.SoftwareApps.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 using Winhance.Infrastructure.Features.SoftwareApps.Services.WinGet.Utilities;
 
 namespace Winhance.Infrastructure.Features.SoftwareApps.Services
@@ -17,6 +19,15 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         ILogService logService,
         ILocalizationService localization) : IWinGetService
     {
+        // Short queries (--version, source list, list --id): a healthy winget answers in seconds.
+        internal static readonly TimeSpan QueryTimeout = TimeSpan.FromMinutes(5);
+
+        // Installs, uninstalls and the winget self-update download and run installers; a large package on a slow link
+        // legitimately takes well over an hour. Two hours only stops a run that is stuck; the user can cancel sooner.
+        internal static readonly TimeSpan InstallTimeout = TimeSpan.FromHours(2);
+
+        private static readonly Regex SourceArgument = new(@"--source\s+""?(?<name>[\w.-]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         private readonly ILocalizationService _localization = localization;
         private string? _wingetExePath = null;
 
@@ -59,7 +70,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         {
             try
             {
-                var result = await ExecuteProcessAsync("winget", "--version", "Checking WinGet", cancellationToken);
+                var result = await ExecuteProcessAsync("winget", "--version", "Checking WinGet", cancellationToken, timeout: QueryTimeout);
                 if (result.ExitCode == 0)
                 {
                     logService?.LogInformation("WinGet is available in PATH");
@@ -76,7 +87,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             string directPath = await GetWinGetFromAppXAsync(cancellationToken);
             if (!string.IsNullOrEmpty(directPath))
             {
-                var testResult = await ExecuteProcessAsync(directPath, "--version", "Testing WinGet", cancellationToken);
+                var testResult = await ExecuteProcessAsync(directPath, "--version", "Testing WinGet", cancellationToken, timeout: QueryTimeout);
                 if (testResult.ExitCode == 0)
                 {
                     logService?.LogInformation($"Found working WinGet at: {directPath}");
@@ -119,12 +130,12 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 string wingetPath = _wingetExePath ?? "winget";
                 logService?.LogInformation("Triggering WinGet source initialization...");
 
-                var result = await ExecuteProcessAsync(wingetPath, "source list", "Initializing WinGet", cancellationToken);
+                var result = await ExecuteProcessAsync(wingetPath, "source list", "Initializing WinGet", cancellationToken, timeout: QueryTimeout);
 
                 if (result.ExitCode != 0)
                 {
                     logService?.LogWarning($"WinGet source list returned exit code {result.ExitCode}, attempting reset");
-                    await ExecuteProcessAsync(wingetPath, "source reset --force", "Resetting WinGet sources", cancellationToken);
+                    await ExecuteProcessAsync(wingetPath, "source reset --force", "Resetting WinGet sources", cancellationToken, timeout: QueryTimeout);
                 }
                 else
                 {
@@ -176,7 +187,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
 
                 string wingetPath = _wingetExePath ?? "winget";
                 var args = $"install --id {EscapeArgument(packageId)} --accept-package-agreements --accept-source-agreements --disable-interactivity --silent --force";
-                var result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Installing {displayName}");
+                var result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Installing {displayName}", InstallTimeout);
 
                 if (result.ExitCode == 0)
                 {
@@ -214,7 +225,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
 
                     taskProgressService?.UpdateProgress(60, _localization.GetString("Progress_WinGet_RetryingInstallation", displayName));
                     wingetPath = _wingetExePath;
-                    result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Installing {displayName}");
+                    result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Installing {displayName}", InstallTimeout);
 
                     if (result.ExitCode == 0)
                     {
@@ -223,7 +234,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                     }
                 }
 
-                var errorMessage = GetErrorContextMessage(packageId, result.ExitCode, result.Output);
+                var errorMessage = result.TerminationNote ?? GetErrorContextMessage(packageId, result.ExitCode, result.Output);
                 taskProgressService?.UpdateProgress(0, errorMessage);
                 return false;
             }
@@ -267,7 +278,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
 
                 string wingetPath = _wingetExePath ?? "winget";
                 var args = $"uninstall --id {EscapeArgument(packageId)} --silent --force";
-                var result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Uninstalling {displayName}");
+                var result = await ExecuteProcessAsync(wingetPath, args, displayName, cancellationToken, $"Uninstalling {displayName}", InstallTimeout);
 
                 if (result.ExitCode == 0)
                 {
@@ -275,7 +286,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                     return true;
                 }
 
-                var errorMessage = GetUninstallErrorMessage(packageId, result.ExitCode, result.Output);
+                var errorMessage = result.TerminationNote ?? GetUninstallErrorMessage(packageId, result.ExitCode, result.Output);
                 taskProgressService?.UpdateProgress(0, errorMessage);
                 return false;
             }
@@ -357,7 +368,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             try
             {
                 string wingetPath = _wingetExePath ?? "winget";
-                var result = await ExecuteProcessAsync(wingetPath, $"list --id {packageId} --exact", packageId, cancellationToken, $"Checking if {packageId} is installed");
+                var result = await ExecuteProcessAsync(wingetPath, $"list --id {packageId} --exact", packageId, cancellationToken, $"Checking if {packageId} is installed", QueryTimeout);
                 return result.ExitCode == 0;
             }
             catch (Exception ex)
@@ -367,8 +378,28 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             }
         }
 
-        private async Task<(int ExitCode, string Output)> ExecuteProcessAsync(string fileName, string arguments, string displayName, CancellationToken cancellationToken, string? operationContext = null)
+        // Log prefix naming the CLI and, when the arguments pick one, the package source (winget / msstore), so support
+        // transcripts show where each line came from.
+        internal static string GetLogTag(string arguments)
         {
+            var match = SourceArgument.Match(arguments ?? string.Empty);
+            return match.Success
+                ? $"[winget:{match.Groups["name"].Value.ToLowerInvariant()}]"
+                : "[winget]";
+        }
+
+        // Runs winget with a wall-clock limit. Exceeding it kills the process tree and returns exit code -1 with a
+        // TerminationNote saying so; cancellation kills the process tree and throws OperationCanceledException.
+        internal async Task<(int ExitCode, string Output, string? TerminationNote)> ExecuteProcessAsync(
+            string fileName,
+            string arguments,
+            string displayName,
+            CancellationToken cancellationToken,
+            string? operationContext = null,
+            TimeSpan? timeout = null)
+        {
+            var limit = timeout ?? QueryTimeout;
+            var logTag = GetLogTag(arguments);
             var startInfo = new ProcessStartInfo
             {
                 FileName = fileName,
@@ -379,8 +410,6 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 CreateNoWindow = true,
             };
 
-            using var process = new Process { StartInfo = startInfo };
-            var outputBuilder = new StringBuilder();
             var outputParser = new WinGetOutputParser(displayName);
 
             var progress = new Progress<WinGetProgress>(p =>
@@ -397,60 +426,69 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             var initialStatus = GetInitialStatusMessage(arguments, displayName, operationContext);
             ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress { Status = initialStatus, IsActive = true });
 
-            process.OutputDataReceived += (_, e) =>
+            logService?.LogInformation($"{logTag} Running: {fileName} {arguments} (time limit {limit.TotalMinutes:0} min)");
+
+            void HandleOutputLine(string line)
             {
-                if (e.Data != null)
+                var installProgress = outputParser.ParseOutputLine(line);
+                if (installProgress == null)
                 {
-                    outputBuilder.AppendLine(e.Data);
-                    var installProgress = outputParser.ParseOutputLine(e.Data);
-                    if (installProgress != null)
-                    {
-                        ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress
-                        {
-                            Status = installProgress.Status,
-                            Details = installProgress.LastLine,
-                            IsActive = installProgress.IsActive,
-                            IsCancelled = installProgress.IsCancelled,
-                        });
-
-                        if (installProgress.IsConnectivityIssue)
-                        {
-                            logService?.LogWarning($"Network connectivity issue detected during {displayName} operation: {installProgress.LastLine}");
-                        }
-                    }
+                    return;
                 }
-            };
 
-            process.Start();
-            process.BeginOutputReadLine();
+                ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress
+                {
+                    Status = installProgress.Status,
+                    Details = installProgress.LastLine,
+                    IsActive = installProgress.IsActive,
+                    IsCancelled = installProgress.IsCancelled,
+                });
 
-            await Task.Run(
-                () =>
+                if (installProgress.IsConnectivityIssue)
+                {
+                    logService?.LogWarning($"{logTag} Network connectivity issue detected during {displayName} operation: {installProgress.LastLine}");
+                }
+            }
+
+            void HandleErrorLine(string line)
             {
-                while (!process.WaitForExit(100))
+                if (!string.IsNullOrWhiteSpace(line))
                 {
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress { Status = "Cancelling...", IsCancelled = true });
-                        try
-                        {
-                            process.Kill();
-                        }
-                        catch (Exception)
-                        {
-                        }
-
-                        cancellationToken.ThrowIfCancellationRequested();
-                    }
+                    logService?.LogWarning($"{logTag} stderr: {line}");
                 }
-            }, cancellationToken);
+            }
 
-            if (process.ExitCode == 0)
+            var result = await ProcessRunner.RunAsync(
+                startInfo,
+                limit,
+                cancellationToken,
+                HandleOutputLine,
+                HandleErrorLine,
+                logService);
+
+            if (result.Termination == ProcessTermination.Cancelled)
+            {
+                ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress { Status = "Cancelling...", IsCancelled = true });
+                logService?.LogWarning($"{logTag} {ProcessRunner.DescribeTermination(result, "winget", limit)} ({displayName}, after {result.Duration.TotalSeconds:0}s)");
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            if (result.Termination == ProcessTermination.TimedOut)
+            {
+                var note = ProcessRunner.DescribeTermination(result, "winget", limit)!;
+                logService?.LogWarning($"{logTag} {note} ({displayName}: {fileName} {arguments})");
+                ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress { Status = note, Details = note, IsActive = false });
+                return (result.ExitCode, result.StandardOutput, note);
+            }
+
+            logService?.LogInformation($"{logTag} {displayName}: exit code {result.ExitCode} (0x{result.ExitCode:X8}) after {result.Duration.TotalSeconds:0}s");
+
+            if (result.ExitCode == 0)
             {
                 ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress { Status = "Completed", IsActive = false });
             }
 
-            return (process.ExitCode, outputBuilder.ToString());
+            return (result.ExitCode, result.StandardOutput, null);
         }
 
         private string GetInitialStatusMessage(string arguments, string displayName, string operationContext)
@@ -562,7 +600,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         {
             try
             {
-                var result = await ExecuteProcessAsync("winget", "--version", "Checking WinGet availability", cancellationToken);
+                var result = await ExecuteProcessAsync("winget", "--version", "Checking WinGet availability", cancellationToken, timeout: QueryTimeout);
                 return result.ExitCode == 0;
             }
             catch (Exception ex)
@@ -609,7 +647,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                                "--accept-source-agreements --accept-package-agreements " +
                                "--disable-interactivity --silent";
 
-                var result = await ExecuteProcessAsync(wingetPath, arguments, "WinGet Update", cancellationToken, "Updating WinGet");
+                var result = await ExecuteProcessAsync(wingetPath, arguments, "WinGet Update", cancellationToken, "Updating WinGet", InstallTimeout);
 
                 if (result.ExitCode == 0 ||
                     result.ExitCode == -2147467260 ||
