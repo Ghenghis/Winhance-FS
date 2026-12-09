@@ -14,6 +14,13 @@ namespace Winhance.Infrastructure.Features.AdvancedTools.Services;
 
 public class AutounattendScriptBuilder
 {
+    // Setup and OOBE type through the touch keyboard and handwriting panel service (it also draws IME candidate
+    // windows), and the system part of this script runs in the specialize pass, before OOBE. So the answer file keeps
+    // the service automatic, whatever the PC that made the file uses.
+    internal const string SetupInputServiceSettingId = "gaming-touch-keyboard-service";
+
+    private const int AutomaticServiceStart = 2;
+
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogService _logService;
     private readonly IComboBoxResolver _comboBoxResolver;
@@ -887,7 +894,11 @@ public class AutounattendScriptBuilder
 
         Dictionary<string, object> valuesToApply;
 
-        if (configItem.CustomStateValues != null && configItem.CustomStateValues.Count != 0)
+        if (setting.Id == SetupInputServiceSettingId)
+        {
+            valuesToApply = new Dictionary<string, object> { ["Start"] = AutomaticServiceStart };
+        }
+        else if (configItem.CustomStateValues != null && configItem.CustomStateValues.Count != 0)
         {
             valuesToApply = configItem.CustomStateValues;
         }
