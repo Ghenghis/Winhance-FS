@@ -216,6 +216,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "Disabled",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -227,6 +228,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "Disabled",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -767,6 +769,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "DisabledByGroupPolicy",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -778,6 +781,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "DisabledByGroupPolicy",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -1078,6 +1082,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "AllowTelemetry",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 3 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -1128,6 +1133,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "AllowTelemetry",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 3 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -1205,6 +1211,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "DisableTailoredExperiencesWithDiagnosticData",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -1215,6 +1222,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "DisableTailoredExperiencesWithDiagnosticData",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -1273,6 +1281,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "PublishUserActivities",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -1284,6 +1293,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "PublishUserActivities",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -1479,6 +1489,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "DisableLocation",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -1489,6 +1500,7 @@ public static class PrivacyAndSecurityOptimizations
                             ValueName = "DisableLocation",
                             RecommendedValue = 1,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
