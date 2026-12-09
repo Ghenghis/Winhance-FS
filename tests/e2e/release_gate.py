@@ -18,6 +18,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -960,10 +961,16 @@ def s8(version, hours):
 
 
 # ------------------------------------------------------------------ x86 with a whole-drive index
+def app_log_lines():
+    """Lines of the newest app log (each start writes a new one)."""
+    logs = sorted(glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log')), key=os.path.getmtime)
+    return open(logs[-1], encoding='utf-8', errors='ignore').read().splitlines() if logs else []
+
+
 def x86big(version, minutes=10):
-    """The 32-bit build with a copy of the user's whole-drive name index (the original is never opened for writing):
-    it loads it, stays responsive while live updates catch up or the index is rebuilt in the background, keeps its
-    memory under the 32-bit limit, and its Search tab answers."""
+    """The 32-bit build with a copy of the user's whole-drive name index (the original is only read): it loads it,
+    then a rebuild is started with Build Index while that index is still in memory (old and new side by side, the
+    case that ended the 2 GB build). The rebuild must finish, and the app keep running, answering, and under 2.5 GB."""
     d = rc_dir(version)
     exe = os.path.join(d, 'unpacked', 'x86-portable', 'Winhance.exe')
     user_index = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance-FS', 'search-index.bin')
@@ -972,45 +979,66 @@ def x86big(version, minutes=10):
         return save(version, 'x86big')
     copy = os.path.join(d, 'x86big-index.bin')
     shutil.copyfile(user_index, copy)
-    close_all()
-    before = len(lines())
-    subprocess.Popen([exe], cwd=os.path.dirname(exe), env=dict(os.environ, WINHANCE_FS_INDEX=copy))
-    started = wait(lambda: any('OnStartup method completed' in l for l in lines_since(before)), 240, 1)
-    check('x86 big index: starts', started)
-    probe = ("$p = Get-Process Winhance -ErrorAction SilentlyContinue | Select-Object -First 1; "
-             "if ($p) { '{0},{1}' -f $p.Responding, [math]::Round($p.PrivateMemorySize64/1MB) } else { 'gone' }")
-    samples = []
-    end = time.time() + minutes * 60
-    while time.time() < end:
-        samples.append(ps(probe, 60).strip())
-        time.sleep(10)
-    gone = [s for s in samples if s == 'gone']
-    stuck = [s for s in samples if s.startswith('False')]
-    peak = max((int(s.split(',')[1]) for s in samples if ',' in s), default=0)
-    check(f'x86 big index: keeps running for {minutes} min', not gone, samples[-3:])
-    check('x86 big index: the window keeps answering (no sample "not responding")', not stuck, (len(stuck), len(samples)))
-    check(f'x86 big index: memory stays under 2.5 GB (peak {peak} MB)', 0 < peak < 2560, peak)
     uia = os.path.join(HERE, 'uia.ps1')
     uia2 = os.path.join(HERE, 'uia2.ps1')
-    ps(f"& '{uia}' -Action click -Name 'File Manager'")
-    time.sleep(4)
-    present = ''
-    for _ in range(10):
-        ps(f"& '{uia2}' -Action tab -Value 'Search'")
-        time.sleep(3)
-        present = ps(f"& '{uia2}' -Action names -Value 'Build Index'")
-        if 'Build Index' in present:
-            break
-    check('x86 big index: the Search tab answers (Build Index is there)', 'Build Index' in present, present[:200])
+    probe = ("$p = Get-Process Winhance -ErrorAction SilentlyContinue | Select-Object -First 1; "
+             "if ($p) { '{0},{1}' -f $p.Responding, [math]::Round($p.PrivateMemorySize64/1MB) } else { 'gone' }")
     close_all()
-    errors = [l for l in lines_since(before) if 'Error' in l or 'Exception' in l]
-    check('x86 big index: no error in the startup log', not errors, errors[:3])
     try:
-        os.remove(copy)
-    except OSError:
-        pass
-    return save(version, 'x86big')
+        before = len(lines())
+        subprocess.Popen([exe], cwd=os.path.dirname(exe), env=dict(os.environ, WINHANCE_FS_INDEX=copy))
+        check('x86 big index: starts', wait(lambda: any('OnStartup method completed' in l for l in lines_since(before)), 240, 1))
 
+        def loaded():
+            for l in app_log_lines():
+                m = re.search(r'Search index checked and loaded at start: ([\d,]+) items', l)
+                if m:
+                    return int(m.group(1).replace(',', ''))
+            return 0
+        wait(lambda: loaded() > 0, 120, 2)
+        entries = loaded()
+        check(f'x86 big index: a whole-drive index is loaded ({entries:,} items, at least 1,000,000)', entries >= 1_000_000, entries)
+
+        # Rebuild while the loaded index stays in memory.
+        ps(f"& '{uia}' -Action click -Name 'File Manager'")
+        time.sleep(4)
+        present = ''
+        for _ in range(10):
+            ps(f"& '{uia2}' -Action tab -Value 'Search'")
+            time.sleep(3)
+            present = ps(f"& '{uia2}' -Action names -Value 'Build Index'")
+            if 'Build Index' in present:
+                break
+        check('x86 big index: the Search tab answers (Build Index is there)', 'Build Index' in present, present[:200])
+        built_before = sum(1 for l in app_log_lines() if re.search(r'Search index: [\d,]+ items in \d+ ms', l))
+        ps(f"& '{uia2}' -Action btnname -Value 'Build Index'")
+
+        def rebuilt():
+            return sum(1 for l in app_log_lines() if re.search(r'Search index: [\d,]+ items in \d+ ms|Search index caught up', l)) > built_before
+        samples = []
+        done = False
+        end = time.time() + minutes * 60
+        while time.time() < end:
+            samples.append(ps(probe, 60).strip())
+            done = done or rebuilt()
+            time.sleep(10)
+        gone = [x for x in samples if x == 'gone']
+        stuck = [x for x in samples if x.startswith('False')]
+        peak = max((int(x.split(',')[1]) for x in samples if ',' in x), default=0)
+        check('x86 big index: the rebuild started with Build Index finishes while the old index is loaded', done,
+              [l[:160] for l in app_log_lines() if 'Search index' in l][-3:])
+        check(f'x86 big index: keeps running for {minutes:g} min', not gone, samples[-3:])
+        check('x86 big index: the window keeps answering (no sample "not responding")', not stuck, (len(stuck), len(samples)))
+        check(f'x86 big index: memory stays under 2.5 GB (peak {peak} MB)', 0 < peak < 2560, peak)
+        errors = [l for l in lines_since(before) if 'Error' in l or 'Exception' in l]
+        check('x86 big index: no error in the startup log', not errors, errors[:3])
+    finally:
+        close_all()
+        try:
+            os.remove(copy)
+        except OSError:
+            pass
+    return save(version, 'x86big')
 
 if __name__ == '__main__':
     step, version = sys.argv[1], sys.argv[2]
