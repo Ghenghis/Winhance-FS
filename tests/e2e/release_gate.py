@@ -1035,13 +1035,21 @@ def x86big(version, minutes=10):
         finished = [l for l in app_log_lines() if re.search(REBUILT, l)][built_before:]
         check('x86 big index: a rebuild finishes after Build Index while the old index is loaded', done and bool(finished),
               [l[:160] for l in finished][-2:])
-        check(f'x86 big index: the rebuilt index covers {drive}', any(drive in l or 'caught up' in l for l in finished),
+        # The root itself (C:\), not a folder in it: "(C:\ mft)" in a build line, "building C:\ again" before a catch-up.
+        root = re.compile(r'(^|[\s(,:])' + re.escape(drive + '\\') + r'(?=[\s),]|$)')
+        log = app_log_lines()
+        caught = any('caught up' in l for l in finished) and any('building' in l and root.search(l.split('building', 1)[1]) for l in log)
+        check(f'x86 big index: the rebuilt index is the {drive}\\ drive', any(root.search(l) for l in finished) or caught,
               [l[:200] for l in finished][-2:])
         live = ''
         if any(x != 'gone' for x in samples[-1:]):
             ps(f"& '{uia2}' -Action tab -Value 'Search'")
-            live = wait(lambda: 'Kept up to date' in ps(f"& '{uia2}' -Action helptexts -Value '.'"), 120, 5)
-        check('x86 big index: live updates are on again after the rebuild', bool(live))
+
+            def kept():
+                text = ps(f"& '{uia2}' -Action helptexts -Value '.'")
+                return 'Kept up to date' in text and bool(root.search(text.split('Kept up to date', 1)[1]))
+            live = wait(kept, 120, 5)
+        check(f'x86 big index: live updates are on again for {drive}\\ after the rebuild', bool(live))
         check(f'x86 big index: keeps running for {minutes:g} min', not gone, samples[-3:])
         check('x86 big index: the window keeps answering (no sample "not responding")', not stuck, (len(stuck), len(samples)))
         check(f'x86 big index: memory stays under 2.5 GB (peak {peak} MB)', 0 < peak < 2560, peak)
