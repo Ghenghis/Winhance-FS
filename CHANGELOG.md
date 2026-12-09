@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 A fixes-only update to 2.0.0: no new features. The release notes are in
 `docs/release-notes/v2.0.1.md`.
 
+### 32-bit (x86) build with a whole-drive index
+- **The x86 build no longer closes by itself while it rebuilds a whole-drive search index.** A 32-bit program had
+  2 GB of address space; holding a drive's index of about 7 million entries while building it again in the
+  background needed more, and Windows ended the program (0xC0000409, nothing logged). `Winhance.exe` for x86 is now
+  "large address aware" (4 GB on 64-bit Windows), set by `Winhance.WPF.csproj` after build and publish. Checked
+  with a copy of a 7.3-million-entry C: index: rebuilt in the background, live updates on again, no exit in 10 min.
+- Release gate: `tests/e2e/release_gate.py x86big` runs this case; S6 uses its own empty index.
+
 ### Full disk, clock change, sleep and resume, no OCR language (plan S4)
 - **A full disk loses nothing and says so**: when the drive that holds the search index is full, a fresh name index
   is still used and the Search tab now says it was not saved ("Not saved: ... It works until Winhance closes"),
