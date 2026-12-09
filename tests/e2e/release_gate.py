@@ -1019,10 +1019,16 @@ def x86big(version, minutes=10):
         summary = next((t for t in ps(f"& '{uia2}' -Action texts -Value ' items '").splitlines() if ' items · ' in t), '')
         # The summary line may be hidden in a short window; the app log names the loaded index's root too
         # ("Live search index updates ... on C:\\" right after it is loaded).
-        live_lines = [l for l in app_log_lines() if 'Live search index updates' in l]
         by_summary = ' · ' in summary and bool(root.search(summary.split(' · ')[1]))
-        by_log = any(root.search(l.split(' on ', 1)[1]) for l in live_lines if ' on ' in l)
-        check(f'x86 big index: the loaded index is the {drive}\\ drive', by_summary or by_log, (summary[:120], [l[:120] for l in live_lines][:2]))
+
+        def live_lines():
+            return [l for l in app_log_lines() if 'Live search index updates' in l]
+
+        def root_in_log():
+            return any(root.search(l.split(' on ', 1)[1]) for l in live_lines() if ' on ' in l)
+        # Live updates start a few seconds after the index loads: wait for the line that names the root.
+        by_log = by_summary or wait(root_in_log, 60, 2)
+        check(f'x86 big index: the loaded index is the {drive}\\ drive', by_summary or by_log, (summary[:120], [l[:120] for l in live_lines()][:2]))
         built_before = sum(1 for l in app_log_lines() if re.search(REBUILT, l))
         ps(f"& '{uia2}' -Action btnname -Value 'Build Index'")
 
