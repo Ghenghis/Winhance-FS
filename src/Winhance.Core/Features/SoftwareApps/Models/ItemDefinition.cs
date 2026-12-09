@@ -12,6 +12,13 @@ public record ItemDefinition : BaseDefinition
 
     public string? WinGetPackageId { get; init; }
 
+    /// <summary>
+    /// Uninstall-entry display name(s) that prove the app is installed when WinGet does not report it. Alternatives
+    /// are separated by '|'; {version}, {arch} and {locale} stand for any text. When set, it replaces the loose
+    /// WinGet-ID fuzzy match in the WMI/registry fallback.
+    /// </summary>
+    public string? RegistryDisplayName { get; init; }
+
     public string? CapabilityName { get; init; }
 
     public string? OptionalFeatureName { get; init; }
