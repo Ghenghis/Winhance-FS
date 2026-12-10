@@ -65,6 +65,11 @@ if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
 if 'WINHANCE_FS_CATALOGS' not in os.environ:
     os.environ['WINHANCE_FS_CATALOGS'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e',
                                                       'catalogs-v21' if SWEEP == 'v21' else 'catalogs')
+# An earlier v21 run (before it had its own folder) left its test catalog in the shared one: drop just that catalog
+# (serial E2E0-0001, made by seed_drive_catalog), never any other.
+if SWEEP != 'v21':
+    for _old in glob.glob(os.path.join(os.environ['WINHANCE_FS_CATALOGS'], 'E2E0-0001.*')):
+        os.remove(_old)
 
 
 def seed_drive_catalog():
