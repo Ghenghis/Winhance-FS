@@ -44,6 +44,12 @@ public sealed record DeletedFile(
     /// </summary>
     public int? Seq { get; init; }
 
+    /// <summary>
+    /// When the file was deleted (local time): from the drive's change journal, or from the activity log of live
+    /// index updates; null when neither knows. Only the automatic check of recently deleted files asks for it.
+    /// </summary>
+    public DateTime? Deleted { get; init; }
+
     public bool CanRecover => Verdict is DeletedFileVerdict.Recoverable or DeletedFileVerdict.Partial;
 }
 
@@ -56,6 +62,22 @@ public sealed record DeletedFileScanOptions
 
     /// <summary>Also list files whose space was entirely reused.</summary>
     public bool IncludeOverwritten { get; init; }
+
+    /// <summary>
+    /// Only files deleted at or after this time, newest first, with <see cref="DeletedFile.Deleted"/> read from the
+    /// drive's change journal. A file the journal does not date is kept when it was modified after this time, or when
+    /// the journal does not reach back that far (its time is then unknown).
+    /// </summary>
+    public DateTime? DeletedSince { get; init; }
+
+    /// <summary>Leave out the churn of Windows and programs (system folders, app data, temporary files).</summary>
+    public bool MyFilesOnly { get; init; }
+
+    /// <summary>
+    /// A check the app makes by itself: it never waits for, and gives way to, the user's own scans and recoveries.
+    /// When one is running or starts meanwhile, the result is <see cref="DeletedFileScan.Busy"/>.
+    /// </summary>
+    public bool Background { get; init; }
 }
 
 public sealed record DeletedFileScan(
@@ -67,6 +89,13 @@ public sealed record DeletedFileScan(
     string? Error = null)
 {
     public bool Success => Error == null;
+
+    /// <summary>A background check gave way to the user's own scan or recovery; nothing was read.</summary>
+    public bool Busy { get; init; }
+
+    /// <summary>With <see cref="DeletedFileScanOptions.DeletedSince"/>: how far back the drive's change journal
+    /// reaches (local time), or null when it could not be read.</summary>
+    public DateTime? JournalFrom { get; init; }
 }
 
 public sealed record DeletedFileRecovery(

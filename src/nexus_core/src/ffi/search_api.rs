@@ -924,10 +924,17 @@ struct UndeleteScanRequest {
     limit: usize,
     #[serde(default)]
     include_overwritten: bool,
+    /// Only files deleted at or after this time (unix seconds), dated from the change journal.
+    #[serde(default)]
+    since: Option<i64>,
+    #[serde(default)]
+    my_files_only: bool,
 }
 
 /// Lists deleted files still described in a drive's MFT. Needs Administrator rights.
-/// Request: `{"root":"D:\\","query":"report","limit":500,"includeOverwritten":false}`.
+/// Request: `{"root":"D:\\","query":"report","limit":500,"includeOverwritten":false}`; add `"since":<unix seconds>`
+/// for files deleted since then, newest first, with their deletion times (`"deleted"`) from the change journal,
+/// and `"myFilesOnly":true` to leave out the churn of Windows and programs.
 ///
 /// # Safety
 /// `request` must be a valid NUL-terminated UTF-8 string.
@@ -947,6 +954,8 @@ pub unsafe extern "C" fn nexus_undelete_scan(request: *const c_char) -> *mut c_c
             query: req.query,
             limit: req.limit,
             include_overwritten: req.include_overwritten,
+            since: req.since,
+            my_files_only: req.my_files_only,
         };
         match undelete::scan(&req.root, &opts, &ctrl) {
             Ok(report) => {

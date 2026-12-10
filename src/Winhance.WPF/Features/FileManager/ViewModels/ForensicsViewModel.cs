@@ -42,11 +42,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             RecycleView = CollectionViewSource.GetDefaultView(RecycleItems);
         }
 
-        public ForensicsViewModel(IForensicsService? forensics, IDeletedFileService? deletedFiles = null)
+        public ForensicsViewModel(IForensicsService? forensics, IDeletedFileService? deletedFiles = null, IDeletedFileWatch? deletedWatch = null)
         {
             _forensics = forensics;
             _deletedFiles = deletedFiles;
-            foreach (var collection in new System.Collections.IEnumerable[] { Streams, Inspections, Protection, Versions, RecycleItems, DeletedItems })
+            foreach (var collection in new System.Collections.IEnumerable[] { Streams, Inspections, Protection, Versions, RecycleItems, DeletedItems, RecentDeletedItems })
             {
                 BindingOperations.EnableCollectionSynchronization(collection, _sync); // results may arrive off the UI thread
             }
@@ -54,6 +54,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             RecycleView = CollectionViewSource.GetDefaultView(RecycleItems);
             RecycleView.Filter = o => o is RecycleRow r && (RecycleFilter.Length == 0
                 || r.Item.OriginalPath.Contains(RecycleFilter, StringComparison.OrdinalIgnoreCase));
+            AttachDeletedWatch(deletedWatch);
         }
 
         public ObservableCollection<StreamRow> Streams { get; } = new();

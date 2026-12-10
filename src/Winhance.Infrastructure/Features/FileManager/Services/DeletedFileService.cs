@@ -18,9 +18,12 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
 {
     /// <summary>
     /// One scan or recovery at a time. The engine has one cancel switch for both (<c>nexus_undelete_cancel</c>), so a
-    /// cancel registered by one operation must never be able to reach another one.
+    /// cancel registered by one operation must never be able to reach another one. Background checks
+    /// (<see cref="DeletedFileScanOptions.Background"/>) give way to the user's own scans and recoveries.
     /// </summary>
-    private static readonly SemaphoreSlim OneOperation = new(1, 1);
+    internal static DeletedFileGate Gate { get; } = new();
+
+    internal const string BusyMessage = "Another deleted-file scan or recovery is running";
 
     public IReadOnlyList<string> ScannableDrives()
     {
@@ -62,9 +65,43 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             query = options.Query ?? string.Empty,
             limit = Math.Max(1, options.Limit),
             includeOverwritten = options.IncludeOverwritten,
+            since = options.DeletedSince is { } since ? new DateTimeOffset(since.ToUniversalTime()).ToUnixTimeSeconds() : (long?)null,
+            myFilesOnly = options.MyFilesOnly,
         });
 
-        await OneOperation.WaitAsync(ct).ConfigureAwait(false);
+        if (!options.Background)
+        {
+            using (await Gate.EnterAsync(ct).ConfigureAwait(false))
+            {
+                return await ScanHoldingGateAsync(root, request, recordsRead, ct).ConfigureAwait(false);
+            }
+        }
+
+        // A background check never waits: it runs only when nothing else does, and stops when the user starts a scan
+        // or recovery.
+        using var lease = Gate.TryEnterBackground();
+        if (lease == null)
+        {
+            return Busy(root);
+        }
+
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, lease.Yield);
+        try
+        {
+            return await ScanHoldingGateAsync(root, request, recordsRead, stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (lease.Yield.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            log?.Log(LogLevel.Info, $"The automatic check of {root} gave way to a deleted-file scan or recovery");
+            return Busy(root);
+        }
+    }
+
+    private static DeletedFileScan Busy(string root) =>
+        new(root, Array.Empty<DeletedFile>(), 0, false, 0, BusyMessage) { Busy = true };
+
+    private async Task<DeletedFileScan> ScanHoldingGateAsync(string root, string request, IProgress<long>? recordsRead, CancellationToken ct)
+    {
         try
         {
             // The engine's cancel control for this operation is installed before the callback is registered, so a
@@ -72,7 +109,7 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             Native.nexus_undelete_begin();
             using var cancel = ct.Register(Native.nexus_undelete_cancel);
             ct.ThrowIfCancellationRequested();
-            // DisposeAsync waits for running callbacks, so none reads the counter after OneOperation is released
+            // DisposeAsync waits for running callbacks, so none reads the counter after the gate is released
             await using var poll = recordsRead == null
                 ? null
                 : new Timer(_ => ReportProgress(recordsRead), null, 250, 250);
@@ -89,10 +126,6 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         {
             log?.Log(LogLevel.Error, "nexus_core.dll is too old for deleted-file scans", ex);
             return new DeletedFileScan(root, Array.Empty<DeletedFile>(), 0, false, 0, "The search engine (nexus_core.dll) is out of date");
-        }
-        finally
-        {
-            OneOperation.Release();
         }
     }
 
@@ -125,7 +158,8 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         }
 
         var request = JsonSerializer.Serialize(new { begun = true, root, record = file.Record, seq = file.Seq, name = file.Name, destination = destinationFolder });
-        await OneOperation.WaitAsync(ct).ConfigureAwait(false);
+        // A background check holding the gate stops at once and gives way.
+        using var held = await Gate.EnterAsync(ct).ConfigureAwait(false);
         try
         {
             // A cancel stops the copy between clusters; the engine then removes the partial file. Its control is
@@ -154,10 +188,6 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         catch (EntryPointNotFoundException)
         {
             return Failed(file, "The search engine (nexus_core.dll) is out of date");
-        }
-        finally
-        {
-            OneOperation.Release();
         }
     }
 
@@ -197,6 +227,7 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
         var files = r.GetProperty("files").EnumerateArray().Select(f =>
         {
             var modified = f.GetProperty("modified").GetInt64();
+            var deleted = f.TryGetProperty("deleted", out var d) && d.TryGetInt64(out var t) ? LocalTime(t) : null;
             return new DeletedFile(
                 f.GetProperty("record").GetInt64(),
                 f.GetProperty("name").GetString() ?? string.Empty,
@@ -204,13 +235,14 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
                 f.GetProperty("folderKnown").GetBoolean(),
                 f.GetProperty("folderDeleted").GetBoolean(),
                 f.GetProperty("size").GetInt64(),
-                modified is > -62135596800 and < 253402300800 ? DateTimeOffset.FromUnixTimeSeconds(modified).LocalDateTime : null,
+                LocalTime(modified),
                 ParseVerdict(f.GetProperty("verdict").GetString()),
                 f.TryGetProperty("reason", out var why) ? why.GetString() : null,
                 f.GetProperty("reusedClusters").GetInt64(),
                 f.GetProperty("totalClusters").GetInt64())
             {
                 Seq = f.TryGetProperty("seq", out var seq) && seq.TryGetInt32(out var n) ? n : null,
+                Deleted = deleted,
             };
         }).ToList();
         return new DeletedFileScan(
@@ -218,8 +250,15 @@ public sealed class DeletedFileService(ILogService? log = null) : IDeletedFileSe
             files,
             r.GetProperty("total").GetInt32(),
             r.GetProperty("truncated").GetBoolean(),
-            r.GetProperty("recordsScanned").GetInt64());
+            r.GetProperty("recordsScanned").GetInt64())
+        {
+            JournalFrom = r.TryGetProperty("journalFrom", out var from) && from.TryGetInt64(out var j) ? LocalTime(j) : null,
+        };
     }
+
+    /// <summary>Unix seconds as local time; null for a time no date can hold (an unreadable record).</summary>
+    private static DateTime? LocalTime(long unixSeconds) =>
+        unixSeconds is > -62135596800 and < 253402300800 ? DateTimeOffset.FromUnixTimeSeconds(unixSeconds).LocalDateTime : null;
 
     internal static DeletedFileRecovery ParseRecovery(DeletedFile file, string json)
     {

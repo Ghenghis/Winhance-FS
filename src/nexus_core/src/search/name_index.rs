@@ -3494,6 +3494,7 @@ mod tests {
     fn change(frn: u64, parent: u64, reason: u32, name: &str, dir: bool) -> UsnChange {
         UsnChange {
             frn,
+            seq: 0,
             parent,
             reason,
             attrs: if dir { ATTR_DIRECTORY } else { 0 },

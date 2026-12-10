@@ -34,6 +34,7 @@
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ExactPath.cs" Link="Linked\ExactPath.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\RecycleBinInfo.cs" Link="Linked\RecycleBinInfo.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DeletedFileService.cs" Link="Linked\DeletedFileService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DeletedFileGate.cs" Link="Linked\DeletedFileGate.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ContentSearchService.cs" Link="Linked\ContentSearchService.cs" />
     <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryCleanerService.cs" Link="Linked\IMemoryCleanerService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryNative.cs" Link="Linked\MemoryNative.cs" />

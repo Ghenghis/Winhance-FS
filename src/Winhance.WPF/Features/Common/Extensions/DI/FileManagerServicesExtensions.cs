@@ -51,6 +51,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
             services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddHostedService(sp => sp.GetRequiredService<SearchIndexGuard>());
+            // Z8: lists the files deleted in the last days by itself, every few hours while the PC is idle (no window, no question).
+            services.AddSingleton<DeletedFileWatchService>(sp => new DeletedFileWatchService(sp.GetRequiredService<IDeletedFileService>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.TryAddSingleton<IDeletedFileWatch>(sp => sp.GetRequiredService<DeletedFileWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DeletedFileWatchService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             
             // Navigation and UI Services
