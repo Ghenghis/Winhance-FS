@@ -70,12 +70,15 @@ Fixes for 2.0.2, found in a review of its changes. No new features. The release 
 ### Programs Winhance runs
 - A run Winhance stopped (time limit or cancel) never reports exit code 0. A program could exit 0 while a program it
   started kept its output open, and installs, uninstalls and WinGet checks then took the stopped run as a success.
-- Programs a run started are stopped with it even after the run's own program has exited (Windows job object). A run
-  that ends by itself leaves programs it started on purpose running.
+- Winhance tries to stop the programs a stopped run started, even after the run's own program has exited (Windows job
+  object); the log says when it cannot confirm that they stopped. A run that ends by itself leaves programs it started
+  on purpose running.
 - When Winhance cannot confirm that a stopped run is gone (the kill failed or it did not exit), the log says so,
   separately from why it was stopped.
-- WinGet: a version check that times out never starts the WinGet installer; a "source list" that times out no longer resets the sources; a source reset that times out reports set-up
-  as incomplete; a WinGet self-update that times out reports failure instead of success.
+- WinGet: a version check that times out no longer starts the WinGet installer (WIM Util checks a second time first;
+  2.0.3 still logged such a timeout as "WinGet is not installed", fixed in 2.0.4); a "source list" that times out no
+  longer resets the sources; a source reset that times out reports set-up as incomplete; a WinGet self-update that
+  times out reports failure instead of success.
 - WIM Util: mounting (5 minutes) and dismounting (2 minutes) an ISO have time limits, including the dismount after a
   cancel.
 - The command and PowerShell interfaces document that no time limit given means the default (10 minutes for commands,
