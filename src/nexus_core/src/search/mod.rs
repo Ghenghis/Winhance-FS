@@ -1,6 +1,7 @@
 //! Search: the instant file-name index (`name_index`) and a Tantivy full-text engine.
 
 pub mod activity;
+pub mod catalog;
 pub mod content;
 pub mod extract;
 #[cfg(test)]

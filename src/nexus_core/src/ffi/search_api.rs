@@ -28,29 +28,29 @@ static UNSAVED_BUILD: Lazy<parking_lot::Mutex<Option<(u64, u64)>>> =
 static CONTROL: Lazy<RwLock<Arc<BuildControl>>> =
     Lazy::new(|| RwLock::new(Arc::new(BuildControl::default())));
 
-fn reply(value: Value) -> *mut c_char {
+pub(crate) fn reply(value: Value) -> *mut c_char {
     let text = value.to_string().replace('\0', "");
     CString::new(text)
         .map(CString::into_raw)
         .unwrap_or(std::ptr::null_mut())
 }
 
-fn failure(message: impl Into<String>) -> Value {
+pub(crate) fn failure(message: impl Into<String>) -> Value {
     json!({ "ok": false, "error": message.into() })
 }
 
-fn guarded(f: impl FnOnce() -> Value + std::panic::UnwindSafe) -> *mut c_char {
+pub(crate) fn guarded(f: impl FnOnce() -> Value + std::panic::UnwindSafe) -> *mut c_char {
     match std::panic::catch_unwind(f) {
         Ok(v) => reply(v),
         Err(_) => reply(failure("Internal error in the search engine")),
     }
 }
 
-fn read_json<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, Value> {
+pub(crate) fn read_json<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, Value> {
     serde_json::from_str(text).map_err(|e| failure(format!("Bad request: {e}")))
 }
 
-unsafe fn input<'a>(ptr: *const c_char) -> Result<&'a str, Value> {
+pub(crate) unsafe fn input<'a>(ptr: *const c_char) -> Result<&'a str, Value> {
     if ptr.is_null() {
         return Err(failure("Missing request"));
     }
@@ -233,7 +233,8 @@ fn default_limit() -> usize {
 
 /// Searches the loaded index. Request: `{"query":"tax 2024 ext:pdf","limit":200,"sort":"relevance"}`
 /// (`sort` may also be `size` or `modified`).
-/// Reply: `{"ok":true,"total":N,"ms":..,"results":[{path,name,folder,isDir,size,modified,missing}]}`.
+/// Reply: `{"ok":true,"total":N,"ms":..,"results":[{path,name,folder,isDir,size,modified,missing,rank}]}`
+/// (`rank`: order key, lower first; the same scale as `nexus_catalog_search`).
 ///
 /// # Safety
 /// `request` must be a valid NUL-terminated UTF-8 string.
@@ -256,8 +257,14 @@ pub unsafe extern "C" fn nexus_index_search(request: *const c_char) -> *mut c_ch
         if let Some(error) = query.error {
             return failure(error);
         }
-        let outcome = index.search_sorted(&query, req.limit, sort);
+        let (outcome, ranks) = index.search_ranked(&query, req.limit, sort, false);
         let mut out = serde_json::to_value(outcome).unwrap_or_else(|_| json!({}));
+        // Each hit's order key, so drive catalog hits (plan Z7) can be merged in at the right place.
+        if let Some(results) = out["results"].as_array_mut() {
+            for (hit, rank) in results.iter_mut().zip(ranks) {
+                hit["rank"] = json!(rank);
+            }
+        }
         out["ok"] = json!(true);
         out
     })

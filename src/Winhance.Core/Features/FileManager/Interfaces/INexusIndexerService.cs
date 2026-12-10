@@ -303,6 +303,16 @@ public sealed class NexusFileEntry
     /// <summary>Gets a value indicating whether the item was deleted or moved after the index was built.</summary>
     public bool Missing { get; init; }
 
+    /// <summary>Gets the engine's order key (lower first; the same scale for the main index and drive catalogs), or
+    /// null from an older engine.</summary>
+    public ulong? Rank { get; init; }
+
+    /// <summary>Gets the drive catalog this hit came from (plan Z7), or null for the main index.</summary>
+    public DriveCatalogSource? Catalog { get; init; }
+
+    /// <summary>Gets a value indicating whether the item is on a catalogued drive that is not connected now.</summary>
+    public bool NotConnected => Catalog is { Connected: false };
+
     public string? Extension
     {
         get

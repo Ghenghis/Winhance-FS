@@ -115,6 +115,7 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
           <TextBlock Text="{loc:Localize FM_FastSearch_Index}" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
@@ -161,6 +162,43 @@
           <Button Content="{loc:Localize FM_FastSearch_BuildIndex}" Width="Auto" MinWidth="120" Height="34" Padding="12,0" Command="{Binding BuildIndexCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_ReadTheTickedDrivesFileTables}" />
           <Button Content="{loc:Localize FM_FastSearch_Cancel}" MinWidth="70" Height="34" Margin="6,0,0,0" Padding="10,0" Command="{Binding CancelBuildCommand}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" />
         </StackPanel>
+        <!-- 2.1 (plan Z7): USB disks, SD cards and external drives catalogued when plugged in; searchable when unplugged -->
+        <Expander Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,8,0,0" IsExpanded="False" common:Compact.HideBelowHeight="470"
+                  Visibility="{Binding HasCatalogs, Converter={StaticResource BooleanToVisibilityConverter}}"
+                  Header="{loc:LocFormat FM_FastSearch_CataloguedDrives0, Path=CatalogCount}" ToolTip="{loc:Localize FM_FastSearch_CataloguedDrivesTip}"
+                  Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_FastSearch_CataloguedDrives}">
+          <ItemsControl ItemsSource="{Binding CatalogedDrives}" Margin="0,6,0,0" Focusable="False" AutomationProperties.Name="{loc:Localize FM_FastSearch_CataloguedDrives}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid Margin="0,2">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="70" />
+                    <ColumnDefinition Width="90" />
+                    <ColumnDefinition Width="130" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                  </Grid.ColumnDefinitions>
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <iconPacks:PackIconMaterial Kind="Usb" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{loc:LocFormat FM_FastSearch_CatalogSerial0, Path=Serial}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding FileSystem}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                  <TextBlock Grid.Column="2" Text="{Binding SizeText}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                  <TextBlock Grid.Column="3" Text="{loc:LocFormat FM_FastSearch_CatalogFiles0, Path=FilesText}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                  <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{loc:LocFormat FM_FastSearch_CatalogConnectedAs0, Path=ConnectedAt}" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding IsConnected, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <TextBlock Text="{loc:LocFormat FM_FastSearch_CatalogLastSeen0, Path=LastSeenText}" Foreground="{DynamicResource SubTextColor}" Visibility="{Binding IsAway, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <TextBlock Text="{loc:Localize FM_FastSearch_CatalogBuilding}" Margin="8,0,0,0" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding IsBuilding, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                  </StackPanel>
+                  <Button Grid.Column="5" Content="{loc:Localize FM_FastSearch_Forget}" Height="24" Padding="10,0" Margin="8,0,0,0" Style="{DynamicResource SecondaryButtonStyle}"
+                          Command="{Binding DataContext.ForgetCatalogCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                          ToolTip="{loc:Localize FM_FastSearch_ForgetTip}" AutomationProperties.Name="{loc:LocFormat FM_FastSearch_ForgetDrive0, Path=Name}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Expander>
       </Grid>
     </Border>
 
@@ -209,7 +247,11 @@
               <GridViewColumn Header="{loc:Localize FM_FastSearch_Folder}" Width="560" controls:FileList.SortBy="Folder">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" Opacity="{Binding Opacity}" />
+                    <DockPanel Opacity="{Binding Opacity}">
+                      <!-- 2.1 (plan Z7): "on drive Backup-2 (not connected), last seen ..." -->
+                      <TextBlock DockPanel.Dock="Left" Text="{Binding DriveNote}" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding HasDriveNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                      <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" />
+                    </DockPanel>
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>

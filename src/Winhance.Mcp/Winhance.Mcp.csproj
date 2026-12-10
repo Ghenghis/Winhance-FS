@@ -36,6 +36,10 @@
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DeletedFileService.cs" Link="Linked\DeletedFileService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DeletedFileGate.cs" Link="Linked\DeletedFileGate.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ContentSearchService.cs" Link="Linked\ContentSearchService.cs" />
+    <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDriveCatalogService.cs" Link="Linked\IDriveCatalogService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DriveCatalog*.cs" Link="Linked\%(Filename)%(Extension)" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\SystemRemovableVolumeSource.cs" Link="Linked\SystemRemovableVolumeSource.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\BackgroundWork.cs" Link="Linked\BackgroundWork.cs" />
     <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryCleanerService.cs" Link="Linked\IMemoryCleanerService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryNative.cs" Link="Linked\MemoryNative.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryCleanerService.cs" Link="Linked\MemoryCleanerService.cs" />

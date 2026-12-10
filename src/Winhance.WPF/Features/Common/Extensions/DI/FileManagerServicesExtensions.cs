@@ -65,6 +65,12 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<DeletedFileWatchService>(sp => new DeletedFileWatchService(sp.GetRequiredService<IDeletedFileService>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
             services.TryAddSingleton<IDeletedFileWatch>(sp => sp.GetRequiredService<DeletedFileWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<DeletedFileWatchService>());
+
+            // 2.1 (plan Z7): USB disks, SD cards and external drives are catalogued when plugged in and stay searchable.
+            services.TryAddSingleton<IRemovableVolumeSource>(_ => new SystemRemovableVolumeSource());
+            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.TryAddSingleton<IDriveCatalogService>(sp => sp.GetRequiredService<DriveCatalogService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DriveCatalogService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             // 2.1 (Z9): sorts new downloads into kind folders, with undo; off until a one-day dry run is accepted.
             services.AddSingleton<DownloadsTidyService>(sp => new DownloadsTidyService(

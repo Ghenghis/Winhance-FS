@@ -150,7 +150,7 @@ public sealed class SearchIndexHolder(INexusIndexerService engine)
 }
 
 [McpServerToolType]
-public sealed class SearchTools(SearchIndexHolder index)
+public sealed class SearchTools(SearchIndexHolder index, IDriveCatalogService? catalogs = null)
 {
     private static object Entry(NexusFileEntry e) => new
     {
@@ -160,6 +160,10 @@ public sealed class SearchTools(SearchIndexHolder index)
         bytes = e.Size,
         modified = e.Modified?.ToString("yyyy-MM-dd HH:mm"),
         missing = e.Missing ? true : (bool?)null,
+        // 2.1 (plan Z7): found in the catalog of a USB disk, SD card or external drive
+        drive = e.Catalog is { } c ? (c.Label.Length > 0 ? c.Label : c.Serial) : null,
+        notConnected = e.NotConnected ? true : (bool?)null,
+        driveLastSeen = e.NotConnected ? e.Catalog!.LastSeenUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : null,
     };
 
     [McpServerTool(Name = "search_files", Title = "Search files by name", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -170,7 +174,9 @@ public sealed class SearchTools(SearchIndexHolder index)
                  "file: or folder: keeps only files or folders; size:>1gb, size:<10kb, size:10mb..2gb filter by size " +
                  "(folders by their total size); dm:today, dm:7d (last 7 days), dm:>30d (older than 30 days), dm:2024-03, " +
                  "dm:2024-01..2024-06 filter by modified date; regex:^IMG_\\d+\\.jpe?g$ matches the name with a regular " +
-                 "expression (!regex: excludes). Results include size and modified date.")]
+                 "expression (!regex: excludes). Results include size and modified date. Results also include files on " +
+                 "USB disks, SD cards and external drives the app catalogued when they were plugged in: those carry 'drive' " +
+                 "(its label), and 'notConnected' with 'driveLastSeen' when the drive is unplugged now.")]
     public async Task<string> SearchFiles(
         [Description("What to look for, using the rules above. May be empty when sort is 'size' or 'modified'.")] string query,
         [Description("'relevance' (best name match, default), 'size' (largest first) or 'modified' (newest first).")] string sort = "relevance",
@@ -197,6 +203,10 @@ public sealed class SearchTools(SearchIndexHolder index)
         try
         {
             result = await index.Engine.SearchAsync(query ?? string.Empty, Math.Clamp(limit, 1, 500), cancellationToken, order);
+            if (catalogs != null)
+            {
+                result = await catalogs.AddCatalogHitsAsync(result, query ?? string.Empty, Math.Clamp(limit, 1, 500), order, cancellationToken);
+            }
         }
         catch (InvalidOperationException ex)
         {
