@@ -21,6 +21,7 @@
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
@@ -81,8 +82,53 @@
       </Grid>
     </Border>
 
+    <!-- 2.1 (Z6): new downloads that are exact copies of files already on the PC; filled by duplicate watch, never deletes -->
+    <Border Grid.Row="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="12" Margin="0,0,0,8" Visibility="{Binding HasKnownDownloads, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{loc:Localize FM_DuplicateWatch_Title}">
+      <StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <iconPacks:PackIconMaterial Kind="DownloadMultiple" Width="18" Height="18" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
+          <TextBlock Text="{loc:Localize FM_DuplicateWatch_Title}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="{loc:Localize FM_DuplicateWatch_Explain}" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{DynamicResource SubTextColor}" />
+        <ListView ItemsSource="{Binding KnownDownloads}" MaxHeight="190" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" AutomationProperties.Name="{loc:Localize FM_DuplicateWatch_List}">
+          <ListView.View>
+            <GridView>
+              <GridViewColumn Header="{loc:Localize FM_DuplicateWatch_Download}" Width="240">
+                <GridViewColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+                  </DataTemplate>
+                </GridViewColumn.CellTemplate>
+              </GridViewColumn>
+              <GridViewColumn Header="{loc:Localize FM_DuplicateWatch_AlreadyAt}" Width="420">
+                <GridViewColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBlock Text="{Binding CopiesText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding AllCopies}" Foreground="{DynamicResource SubTextColor}" />
+                  </DataTemplate>
+                </GridViewColumn.CellTemplate>
+              </GridViewColumn>
+              <GridViewColumn Header="{loc:Localize FM_DuplicateFinder_Size2}" Width="90" DisplayMemberBinding="{Binding SizeText}" />
+              <GridViewColumn Header="{loc:Localize FM_DuplicateWatch_Found}" Width="130" DisplayMemberBinding="{Binding Found, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
+              <GridViewColumn Width="330">
+                <GridViewColumn.CellTemplate>
+                  <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                      <Button Content="{loc:Localize FM_DuplicateWatch_Open}" Height="24" Padding="8,0" Margin="0,0,4,0" Command="{Binding DataContext.OpenDownloadCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{loc:LocFormat FM_DuplicateWatch_Open0, Path=Name}" Style="{DynamicResource SecondaryButtonStyle}" />
+                      <Button Content="{loc:Localize FM_DuplicateWatch_ShowInFolder}" Height="24" Padding="8,0" Margin="0,0,4,0" Command="{Binding DataContext.ShowDownloadCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{loc:LocFormat FM_DuplicateWatch_ShowInFolder0, Path=Name}" Style="{DynamicResource SecondaryButtonStyle}" />
+                      <Button Content="{loc:Localize FM_DuplicateWatch_ShowCopy}" Height="24" Padding="8,0" Margin="0,0,4,0" Command="{Binding DataContext.ShowCopyCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{Binding CopyPath}" AutomationProperties.Name="{loc:LocFormat FM_DuplicateWatch_ShowCopy0, Path=Name}" Style="{DynamicResource SecondaryButtonStyle}" />
+                      <Button Content="{loc:Localize FM_DuplicateWatch_Dismiss}" Height="24" Padding="8,0" Command="{Binding DataContext.DismissDownloadCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{loc:Localize FM_DuplicateWatch_DismissTip}" AutomationProperties.Name="{loc:LocFormat FM_DuplicateWatch_Dismiss0, Path=Name}" Style="{DynamicResource SecondaryButtonStyle}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </GridViewColumn.CellTemplate>
+              </GridViewColumn>
+            </GridView>
+          </ListView.View>
+        </ListView>
+      </StackPanel>
+    </Border>
+
     <!-- Results -->
-    <Border Grid.Row="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="12">
+    <Border Grid.Row="2" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="12">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
@@ -142,7 +188,7 @@
     </Border>
 
     <!-- Status bar -->
-    <Border Grid.Row="2" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8" Padding="15,10" Margin="0,8,0,0">
+    <Border Grid.Row="3" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8" Padding="15,10" Margin="0,8,0,0">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />

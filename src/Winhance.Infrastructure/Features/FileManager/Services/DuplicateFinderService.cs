@@ -205,8 +205,8 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             // Normalize the path
             var fullPath = Path.GetFullPath(path);
 
-            // Check for path traversal
-            if (path.Contains("..", StringComparison.Ordinal))
+            // Check for path traversal (a ".." part; "report..pdf" is an ordinary name, often a download)
+            if (path.Split('\\', '/').Any(part => part == ".."))
             {
                 throw new ArgumentException("Path traversal patterns are not allowed", nameof(path));
             }
@@ -634,8 +634,9 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     return false;
                 }
 
-                var read1 = await stream1.ReadAsync(buffer1, ct);
-                var read2 = await stream2.ReadAsync(buffer2, ct);
+                // Fill the buffers: a read may return fewer bytes than asked without being at the end.
+                var read1 = await stream1.ReadAtLeastAsync(buffer1, bufferSize, throwOnEndOfStream: false, ct);
+                var read2 = await stream2.ReadAtLeastAsync(buffer2, bufferSize, throwOnEndOfStream: false, ct);
 
                 if (read1 != read2)
                 {

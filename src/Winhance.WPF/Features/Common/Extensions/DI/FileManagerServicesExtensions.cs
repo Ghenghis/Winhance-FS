@@ -51,6 +51,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
             services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddHostedService(sp => sp.GetRequiredService<SearchIndexGuard>());
+            // 2.1 (Z6): lists new downloads that are exact copies of files already on the PC (never removes anything).
+            services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(sp.GetRequiredService<IDuplicateFinderService>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<IDuplicateWatchService>(sp => sp.GetRequiredService<DuplicateWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DuplicateWatchService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             
             // Navigation and UI Services

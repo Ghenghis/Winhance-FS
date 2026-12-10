@@ -17,6 +17,9 @@ public enum NoticeKind
 
     /// <summary>Deleted files were recovered.</summary>
     FilesRecovered,
+
+    /// <summary>A new download is a byte-for-byte copy of a file already on the PC (plan Z6).</summary>
+    DuplicateDownload,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -50,6 +53,7 @@ public interface INoticeService
         NoticeKind.ContentIndexBuilt => "Inside-files index built",
         NoticeKind.CleanFinished => "Clean-up finished",
         NoticeKind.FilesRecovered => "Deleted files recovered",
+        NoticeKind.DuplicateDownload => "Download you already have",
         _ => kind.ToString(),
     };
 
@@ -59,6 +63,7 @@ public interface INoticeService
         NoticeKind.ContentIndexBuilt => "When a build of the search-inside-files index you started finishes",
         NoticeKind.CleanFinished => "When Clean Selected or cleanup suggestions finish",
         NoticeKind.FilesRecovered => "When Forensics finishes recovering deleted files",
+        NoticeKind.DuplicateDownload => "When a new file in Downloads is an exact copy of one already on the PC",
         _ => string.Empty,
     };
 }
