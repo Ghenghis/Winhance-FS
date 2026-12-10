@@ -381,12 +381,13 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         }
     };
 
-    /// <summary>A file appeared or changed in a watched folder: it waits to settle.</summary>
-    internal void Seen(string path)
+    /// <summary>A file appeared or changed in a watched folder: it waits to settle. False only when the queue was
+    /// full and the file was not queued (a retry then stays due); true otherwise.</summary>
+    internal bool Seen(string path)
     {
         if (Ignored(path))
         {
-            return;
+            return true;
         }
 
         string full;
@@ -395,12 +396,12 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
             full = Path.GetFullPath(path);
             if (Directory.Exists(full))
             {
-                return;
+                return true;
             }
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
         {
-            return;
+            return true;
         }
 
         var now = _clock();
@@ -416,7 +417,13 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
             {
                 _pending[full] = new Pending { FirstSeen = now, LastEvent = now, LastSize = size };
             }
+            else
+            {
+                return false;
+            }
         }
+
+        return true;
     }
 
     /// <summary>Looks at every waiting file once and checks the ones that have settled, one at a time.</summary>
@@ -433,15 +440,22 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         lock (_gate)
         {
             due = _retry.Where(r => r.Value.Due <= start).Select(r => r.Key).ToList();
-            foreach (var path in due)
-            {
-                _retry[path] = (_retry[path].Attempts, DateTime.MaxValue); // queued once; the check sets the next time
-            }
         }
 
         foreach (var path in due)
         {
-            Seen(path); // the index was not ready last time: checked again once it settles
+            // The index was not ready last time: checked again once it settles. A retry that could not be queued
+            // (the queue is full) stays due for the next poll; once queued, the check sets its next time.
+            if (Seen(path))
+            {
+                lock (_gate)
+                {
+                    if (_retry.TryGetValue(path, out var r))
+                    {
+                        _retry[path] = (r.Attempts, DateTime.MaxValue);
+                    }
+                }
+            }
         }
 
         List<KeyValuePair<string, Pending>> waiting;

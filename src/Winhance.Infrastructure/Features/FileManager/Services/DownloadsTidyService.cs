@@ -613,7 +613,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         {
             var info = new FileInfo(planned.SourcePath);
             return info.Exists && info.Length > 0 && info.Length == planned.Size
-                && (planned.LastWriteUtc == null || info.LastWriteTimeUtc == planned.LastWriteUtc)
+                && planned.LastWriteUtc == info.LastWriteTimeUtc // a report from before 2.1 has no write time: left to the normal look
                 && (info.Attributes & SkippedAttributes) == 0
                 && !IsOpenElsewhere(planned.SourcePath);
         }

@@ -442,6 +442,37 @@ public sealed class DuplicateWatchTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Retry_That_Finds_The_Queue_Full_Stays_Due_Until_It_Is_Queued()
+    {
+        var bytes = Pattern(16 * 1024, 43);
+        var copy = Write(Path.Combine(_elsewhere, "queued.zip"), bytes);
+        var download = Write(Path.Combine(_downloads, "queued.zip"), bytes);
+        var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+        var ready = false;
+        var service = new DuplicateWatchService(_finder, null, null, null, new[] { _downloads }, _listFile, Timings,
+            candidates: (_, _) => Task.FromResult(ready ? new[] { copy } : DuplicateWatchService.LookupUnavailable),
+            clock: () => now);
+
+        (await service.CheckFileAsync(download, CancellationToken.None)).Should().BeNull("the index is still being built");
+        ready = true;
+
+        // The queue is full when the retry comes due: files that do not exist, dropped once they have settled.
+        for (var i = 0; i < DuplicateWatchService.MaxPending; i++)
+        {
+            service.Seen(Path.Combine(_downloads, $"gone-{i}.bin"));
+        }
+
+        now += Timings.RetryLookup;
+        for (var poll = 0; poll < 6; poll++)
+        {
+            await service.PollOnceAsync(CancellationToken.None);
+            now += Timings.Quiet;
+        }
+
+        service.GetFound().Should().ContainSingle("the retry was queued once there was room").Which.Path.Should().Be(download);
+    }
+
+    [Fact]
     public async Task A_Second_Name_Of_The_Download_Itself_Is_Not_A_Copy()
     {
         var bytes = Pattern(16 * 1024, 51);

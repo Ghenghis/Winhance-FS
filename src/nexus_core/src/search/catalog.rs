@@ -213,7 +213,12 @@ static COMMIT: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
 /// Saves a catalog's index and description as one pair: when either cannot be written, the previous index is put
 /// back, so a search never pairs new paths with an old description.
-fn commit(index: &NameIndex, index_file: &Path, meta_file: &Path, meta: &CatalogMeta) -> Result<()> {
+fn commit(
+    index: &NameIndex,
+    index_file: &Path,
+    meta_file: &Path,
+    meta: &CatalogMeta,
+) -> Result<()> {
     let previous = previous_of(index_file);
     let _ = fs::remove_file(&previous);
     let had_previous = match fs::rename(index_file, &previous) {
@@ -815,14 +820,21 @@ mod tests {
     fn a_drive_root_holding_another_drive_is_not_saved_under_the_serial_asked_for() {
         let windows = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()) + "\\";
         let real = volume_info(&windows).expect("volume information").serial;
-        let other = if real == "0000-0001" { "0000-0002" } else { "0000-0001" };
+        let other = if real == "0000-0001" {
+            "0000-0002"
+        } else {
+            "0000-0001"
+        };
         let store = tempfile::tempdir().unwrap();
         // Cancelled up front: nothing is walked even if the check let it through.
         let ctrl = BuildControl::default();
         ctrl.cancel.store(true, Ordering::Relaxed);
-        let err = build(&request(Path::new(&windows), store.path(), other, "X"), &ctrl)
-            .unwrap_err()
-            .to_string();
+        let err = build(
+            &request(Path::new(&windows), store.path(), other, "X"),
+            &ctrl,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(err.contains("another drive"), "{err}");
         assert!(list(store.path()).is_empty());
     }

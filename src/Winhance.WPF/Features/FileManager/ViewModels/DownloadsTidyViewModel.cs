@@ -217,11 +217,17 @@ public sealed partial class DownloadsTidyViewModel : ObservableObject
         }
 
         IsBusy = true;
-        StatusMessage = done;
+        var before = StatusMessage;
         try
         {
             // Moving files and saving the log run off the UI thread, so the page keeps drawing meanwhile.
             await Task.Run(action);
+
+            // Said only once the action (and its save) finished, unless the action said something itself.
+            if (StatusMessage == before)
+            {
+                StatusMessage = done;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {

@@ -395,6 +395,30 @@ public sealed class DownloadsTidyTests : IDisposable
     }
 
     [Fact]
+    public async Task Accept_Leaves_A_File_From_A_Report_Without_A_Write_Time_To_The_Normal_Look()
+    {
+        var tidy = New();
+        await tidy.StartTrialAsync();
+        Write("report.pdf");
+        await Settle(tidy);
+        tidy.TrialReport.Should().ContainSingle();
+        _now = _now.AddHours(25);
+
+        // A report saved without write times (as an older build did), then the file changes in place, same size.
+        var text = File.ReadAllText(_stateFile);
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"""LastWriteUtc""\s*:\s*""[^""]*""", @"""LastWriteUtc"": null");
+        File.WriteAllText(_stateFile, text);
+        var path = Path.Combine(_downloads, "report.pdf");
+        var length = new FileInfo(path).Length;
+        File.WriteAllText(path, new string('z', (int)length));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+
+        var reloaded = New();
+        (await reloaded.AcceptAsync()).Should().BeTrue();
+        File.Exists(path).Should().BeTrue("without a recorded write time the change cannot be ruled out");
+    }
+
+    [Fact]
     public async Task Turning_Off_Says_When_Off_Could_Not_Be_Saved_And_Saves_It_Later()
     {
         var tidy = await TurnedOn();
