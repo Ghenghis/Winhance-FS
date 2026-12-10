@@ -1045,7 +1045,7 @@ catch {{
                 {
                     _logService.LogInformation($"Mounting ISO: {isoPath}");
                     mount = await RunIsoPowerShellAsync(
-                        $"(Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru | Get-Volume).DriveLetter",
+                        $"$image = Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru -ErrorAction Stop; '{AttachedMarker}'; ($image | Get-Volume).DriveLetter",
                         IsoMountTimeout,
                         cancellationToken);
                 }
@@ -1058,8 +1058,11 @@ catch {{
                     throw new TimeoutException(ProcessRunner.DescribeTermination(mount, "Mounting the ISO", IsoMountTimeout));
                 }
 
-                isoMounted = !alreadyAttached;
-                var driveLetter = mount.StandardOutput.Trim();
+                // Only a mount this command confirmed (the marker comes right after Mount-DiskImage succeeded) is ours to
+                // dismount: if it failed, for example because File Explorer mounted the ISO in the meantime, nothing is.
+                var mountLines = mount.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                isoMounted = !alreadyAttached && mountLines.Contains(AttachedMarker);
+                var driveLetter = mountLines.LastOrDefault(l => l != AttachedMarker) ?? string.Empty;
                 if (string.IsNullOrEmpty(driveLetter) || mount.ExitCode != 0)
                 {
                     // A mount this run started may have attached without giving a drive letter: the handler below
@@ -1091,7 +1094,6 @@ catch {{
                     _logService.LogInformation("Dismounting ISO");
 
                     var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, cancellationToken);
-                    cancellationToken.ThrowIfCancellationRequested();
                     if (dismount.StopRequested || dismount.ExitCode != 0)
                     {
                         var why = dismount.StopRequested
@@ -1106,6 +1108,9 @@ catch {{
                         // Only a confirmed dismount clears the flag; after a failed one a later error still retries it.
                         isoMounted = false;
                     }
+
+                    // After the outcome is recorded: a cancel now does not dismount again what was already dismounted.
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
 
                 var extractedDirs = Directory.GetDirectories(workingDirectory);
@@ -1146,20 +1151,7 @@ catch {{
 
                 if (isoMounted)
                 {
-                    try
-                    {
-                        _logService.LogInformation("Dismounting ISO due to cancellation");
-                        var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, CancellationToken.None);
-                        if (dismount.StopRequested)
-                        {
-                            throw new TimeoutException(ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout));
-                        }
-                        _logService.LogInformation("ISO dismounted successfully");
-                    }
-                    catch (Exception dismountEx)
-                    {
-                        _logService.LogWarning($"Failed to dismount ISO on cancellation: {dismountEx.Message}");
-                    }
+                    await DismountAfterStopAsync(isoPath, "cancellation");
                 }
 
                 throw;
@@ -1174,28 +1166,47 @@ catch {{
 
                 if (isoMounted)
                 {
-                    try
-                    {
-                        _logService.LogInformation("Dismounting ISO due to error");
-                        var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, CancellationToken.None);
-                        if (dismount.StopRequested)
-                        {
-                            throw new TimeoutException(ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout));
-                        }
-                    }
-                    catch (Exception dismountEx)
-                    {
-                        _logService.LogWarning($"Failed to dismount ISO on error: {dismountEx.Message}");
-                    }
+                    await DismountAfterStopAsync(isoPath, "error");
                 }
 
                 progress?.Report(new TaskProgressDetail
                 {
                     StatusText = _localization.GetString("Progress_IsoExtractionFailed"),
-                    TerminalOutput = ex.Message,
+                    TerminalOutput = IsoCleanupWarning == null ? ex.Message : $"{ex.Message}{Environment.NewLine}{IsoCleanupWarning}",
                 });
                 return false;
             }
+        }
+
+        // Printed by the mount command right after Mount-DiskImage succeeded.
+        internal const string AttachedMarker = "winhance-attached";
+
+        // Dismounts a mount this extraction started after a cancel or an error. A dismount that did not complete (stopped,
+        // error exit, or exception) is logged and kept in IsoCleanupWarning; the original cancel or error still stands.
+        private async Task DismountAfterStopAsync(string isoPath, string reason)
+        {
+            string why;
+            try
+            {
+                _logService.LogInformation($"Dismounting ISO due to {reason}");
+                var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, CancellationToken.None);
+                if (!dismount.StopRequested && dismount.ExitCode == 0)
+                {
+                    _logService.LogInformation("ISO dismounted successfully");
+                    return;
+                }
+
+                why = dismount.StopRequested
+                    ? ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout)!
+                    : $"Dismounting the ISO failed (exit code {dismount.ExitCode}).";
+            }
+            catch (Exception dismountEx)
+            {
+                why = $"Dismounting the ISO failed ({dismountEx.Message}).";
+            }
+
+            IsoCleanupWarning = $"Warning: {why} The ISO may still be mounted; eject it in File Explorer.";
+            _logService.LogWarning($"{IsoCleanupWarning} (clean-up after {reason})");
         }
 
         // Tests replace these: the ISO commands return given results without touching any disk image, and the drive

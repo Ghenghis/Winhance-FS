@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Memory Cleaner's process bars use the scheme's progress colours.
 - Screenshots of every scheme on both themes: `docs/images/schemes/`.
 
+### Fixed (review of 2.0.4)
+- WinGet: after Winhance stopped a winget run but could not confirm that it exited, no new winget run starts while a
+  winget process is still running; once none is left, work resumes.
+- WinGet: package sources that were never set up are set up before app detection uses WinGet (otherwise it uses WMI
+  and the registry); the pending set-up is recorded as soon as the WinGet installer succeeds.
+- WinGet: a `winget --version` that exits with an error counts as "state unknown", not as "not installed", so the
+  WinGet installer is not started.
+- Process runs: stopping a run that Windows did not put in a job object is reported as unconfirmed.
+- WIM Util: only a mount this extraction confirmed is dismounted (not one File Explorer made in the meantime); a
+  dismount that fails after a cancel or an error is reported, also in the dialog, with how to eject the ISO; a
+  dismount that succeeded is not repeated after a cancel.
+
 ## [2.0.4] - 2026-12-10
 
 Fixes for 2.0.3, found in a review of its changes, and one security update. No new features. The release notes are in
@@ -41,12 +53,13 @@ Fixes for 2.0.3, found in a review of its changes, and one security update. No n
   not installed"; WIM Util no longer says "installing WinGet" in that case.
 - WinGet: only "file not found" or "path not found" when starting WinGet counts as WinGet missing. Any other start
   error (for example access denied) leaves its state unknown, and the WinGet installer is not started.
-- WinGet: when WinGet was installed but setting up its package sources did not complete, the next check finishes the
-  set-up before reporting WinGet as ready.
+- WinGet: when WinGet was installed but setting up its package sources did not complete, the next WinGet install
+  check in the same session (used by installs and WIM Util) finishes the set-up first. App detection's readiness check
+  does not wait for it (fixed in 2.1).
 - WinGet: when a source reset after a repair timed out and its stop could not be confirmed, the install is no longer
   retried on top of it; the repair is reported as failed.
 - WIM Util: an ISO that was already mounted (for example opened in File Explorer) is used as it is and left mounted;
-  only a mount that the extraction itself started is dismounted, also after a cancel.
+  only a mount that the extraction itself started is dismounted; after a cancel, WIM Util tries to dismount it.
 - WIM Util: when the dismount after a finished extraction times out or fails, the copied files are kept and the
   extraction's final status line warns that the ISO may still be mounted.
 - Tests: the memory-sampling test judges stalls by wall-clock time again (the CPU-time budget is unchanged); the

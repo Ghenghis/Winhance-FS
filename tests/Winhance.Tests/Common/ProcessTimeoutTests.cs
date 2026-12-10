@@ -461,6 +461,68 @@ public class ProcessTimeoutTests
     }
 
     [Fact]
+    public async Task WinGet_VersionCheckWithAnErrorExit_IsUnknownNotMissing()
+    {
+        var runner = new FakeWinGetRunner(_ => FakeWinGetRunner.Exit(1));
+        var powerShell = new Mock<IPowerShellExecutionService>();
+        var service = CreateWinGetService(new RecordingLogService(), powerShell: powerShell.Object, runner: runner);
+
+        (await service.ProbeWinGetAsync()).Should().Be(WinGetService.WinGetProbe.Unknown, "winget started, so it exists");
+        (await service.InstallWinGetAsync()).Should().BeFalse();
+        powerShell.Invocations.Should().BeEmpty("the WinGet installer is not started for an error exit");
+    }
+
+    [Fact]
+    public async Task WinGet_ReadinessCheck_FinishesPendingSourceSetupFirst()
+    {
+        var sourceListExit = 1;
+        var runner = new FakeWinGetRunner(args => args switch
+        {
+            "source list" => FakeWinGetRunner.Exit(sourceListExit),
+            "source reset --force" => FakeWinGetRunner.Exit(1),
+            _ => FakeWinGetRunner.Exit(0),
+        });
+        var service = CreateWinGetService(new RecordingLogService(), runner: runner);
+        (await service.InitializeWinGetSourcesAsync()).Should().BeFalse();
+
+        (await service.EnsureWinGetReadyAsync()).Should().BeFalse("the sources are not set up, so discovery uses WMI and the registry");
+
+        sourceListExit = 0;
+        (await service.EnsureWinGetReadyAsync()).Should().BeTrue();
+        var listed = runner.Calls.Count(c => c == "source list");
+        (await service.EnsureWinGetReadyAsync()).Should().BeTrue();
+        runner.Calls.Count(c => c == "source list").Should().Be(listed, "a completed set-up is not repeated");
+    }
+
+    [Fact]
+    public async Task WinGet_AfterAStopThatWasNotConfirmed_NoWinGetRunStartsWhileWinGetIsStillRunning()
+    {
+        var resetHangs = true;
+        var runner = new FakeWinGetRunner(args => args switch
+        {
+            "source list" => FakeWinGetRunner.Exit(1),
+            "source reset --force" => resetHangs ? FakeWinGetRunner.TimedOut(confirmed: false) : FakeWinGetRunner.Exit(0),
+            _ => FakeWinGetRunner.Exit(0),
+        });
+        var stillRunning = true;
+        var log = new RecordingLogService();
+        var service = CreateWinGetService(log, runner: runner, anyWinGetRunning: () => stillRunning);
+
+        (await service.InitializeWinGetSourcesAsync()).Should().BeFalse();
+        var calls = runner.Calls.Count;
+
+        (await service.InstallWinGetAsync()).Should().BeFalse("the stopped reset may still be running");
+        (await service.EnsureWinGetReadyAsync()).Should().BeFalse();
+        runner.Calls.Count.Should().Be(calls, "no winget run started");
+        log.Entries.Should().Contain(e => e.Message.Contains("may still be running"));
+
+        stillRunning = false;
+        resetHangs = false;
+        (await service.InstallWinGetAsync()).Should().BeTrue("no winget process is left, so the set-up resumes");
+        runner.Calls.Count.Should().BeGreaterThan(calls);
+    }
+
+    [Fact]
     public async Task WinGet_RepairWhoseSourceResetMayStillRun_DoesNotRetryTheInstall()
     {
         // The install reports corrupted sources, WinGet is repaired (the installer script goes to a mock), and the
@@ -500,7 +562,8 @@ public class ProcessTimeoutTests
     }
 
     private static WinGetService CreateWinGetService(
-        ILogService log, StandInWinGet? winget = null, IPowerShellExecutionService? powerShell = null, FakeWinGetRunner? runner = null)
+        ILogService log, StandInWinGet? winget = null, IPowerShellExecutionService? powerShell = null, FakeWinGetRunner? runner = null,
+        Func<bool>? anyWinGetRunning = null)
     {
         // With a stand-in, every winget run goes to it with a three-second limit; with a fake runner nothing is started.
         return new WinGetService(
@@ -513,6 +576,7 @@ public class ProcessTimeoutTests
             QueryLimit = winget == null ? WinGetService.QueryTimeout : TimeSpan.FromSeconds(3),
             InstallLimit = winget == null ? WinGetService.InstallTimeout : TimeSpan.FromSeconds(3),
             RunProcess = runner != null ? runner.RunAsync : ProcessRunner.RunAsync,
+            AnyWinGetRunning = anyWinGetRunning ?? (() => false),
         };
     }
 

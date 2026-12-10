@@ -56,6 +56,23 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         // finishes it before reporting WinGet as ready (its --version check alone would succeed).
         private volatile bool _sourceSetupPending;
 
+        // Set when Winhance stopped a winget run (time limit or cancel) but could not confirm that it and what it started
+        // have exited. Until no winget process is left, no new winget run starts, so nothing runs on top of a command
+        // that may still be changing WinGet or its sources.
+        private volatile bool _unconfirmedStop;
+
+        // Whether any winget process is running; tests replace it.
+        internal Func<bool> AnyWinGetRunning { get; init; } = () =>
+        {
+            var running = Process.GetProcessesByName("winget");
+            foreach (var process in running)
+            {
+                process.Dispose();
+            }
+
+            return running.Length > 0;
+        };
+
         // The command and limits used for winget runs; tests point them at a stand-in with short limits.
         internal string WinGetCommand { get; init; } = "winget";
 
@@ -287,6 +304,9 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                         return false;
                     }
 
+                    // Until its sources are set up, a repaired WinGet is not ready, even if a later step is cancelled.
+                    _sourceSetupPending = true;
+
                     await Task.Delay(2000, cancellationToken);
 
                     _wingetExePath = await ResolveWinGetPathAsync(cancellationToken);
@@ -436,6 +456,9 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                     return false;
                 }
 
+                // Until its sources are set up, a new WinGet is not ready, even if the steps below are cancelled or fail.
+                _sourceSetupPending = true;
+
                 _wingetExePath = null;
 
                 await Task.Delay(2000, cancellationToken);
@@ -576,6 +599,20 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 }
             }
 
+            if (_unconfirmedStop)
+            {
+                if (AnyWinGetRunning())
+                {
+                    const string blocked = "An earlier winget run that Winhance stopped may still be running, so winget was not started again. Try again later or restart Windows.";
+                    logService?.LogWarning($"{logTag} {blocked} ({displayName}: {fileName} {arguments})");
+                    ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress { Status = blocked, Details = blocked, IsActive = false });
+                    return (ProcessRunner.StoppedExitCode, string.Empty, blocked, true);
+                }
+
+                logService?.LogInformation($"{logTag} No winget process is left from the earlier stopped run; continuing");
+                _unconfirmedStop = false;
+            }
+
             var result = await RunProcess(
                 startInfo,
                 limit,
@@ -583,6 +620,11 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 HandleOutputLine,
                 HandleErrorLine,
                 logService);
+
+            if (result.StopUnconfirmed)
+            {
+                _unconfirmedStop = true;
+            }
 
             if (result.Termination == ProcessTermination.Cancelled)
             {
@@ -719,9 +761,9 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             return await ProbeWinGetAsync(cancellationToken) == WinGetProbe.Installed;
         }
 
-        // "winget --version": Installed on exit code 0; Missing when winget is not found or exits with an error;
-        // Unknown when the probe timed out, winget exists but could not be started (for example access denied), or the
-        // probe failed unexpectedly, which callers must not treat as "not installed".
+        // "winget --version": Installed on exit code 0; Missing only when Windows cannot find winget; Unknown when the
+        // probe timed out, winget exited with an error, winget exists but could not be started (for example access
+        // denied), or the probe failed unexpectedly, which callers must not treat as "not installed".
         internal async Task<WinGetProbe> ProbeWinGetAsync(CancellationToken cancellationToken = default)
         {
             try
@@ -733,7 +775,14 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                     return WinGetProbe.Unknown;
                 }
 
-                return result.ExitCode == 0 ? WinGetProbe.Installed : WinGetProbe.Missing;
+                if (result.ExitCode != 0)
+                {
+                    // winget started, so it exists: an error exit does not show that it is missing.
+                    logService?.LogWarning($"winget --version exited with code {result.ExitCode}; treating its state as unknown, not as missing");
+                    return WinGetProbe.Unknown;
+                }
+
+                return WinGetProbe.Installed;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -772,6 +821,16 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 else if (probe == WinGetProbe.Unknown)
                 {
                     logService?.LogWarning("The WinGet check timed out or could not start WinGet, so whether WinGet is installed is unknown - will use WMI/Registry for app detection");
+                }
+                else if (_sourceSetupPending)
+                {
+                    // --version answers, but the sources were never set up: finish that before WinGet is used.
+                    logService?.LogInformation("WinGet is installed; finishing the source set-up that did not complete earlier");
+                    if (await SetUpSourcesAsync(cancellationToken) != SourceSetup.Ready)
+                    {
+                        logService?.LogWarning("WinGet's package sources are not set up - will use WMI/Registry for app detection");
+                        return false;
+                    }
                 }
 
                 return probe == WinGetProbe.Installed;

@@ -395,3 +395,4 @@ WPF edits, please pull before editing these files:
 [Keep older messages below for reference]
 
 - 2026-12-10 (Claude Code, user-authorized WPF edit): `WIMUtilViewModel` ISO extraction shows a warning dialog (not the success dialog) when `IWimUtilService.IsoCleanupWarning` is set (the ISO may still be mounted). PR #16.
+- 2026-12-10 (Claude Code, user-authorized WPF edit): `WIMUtilViewModel` also shows `IsoCleanupWarning` after a failed or cancelled ISO extraction. PR #16.
