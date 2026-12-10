@@ -1,5 +1,19 @@
 # Winhance-FS Release Notes
 
+## Version 2.1.0 - December 2026
+
+Five automatic features that run by themselves in the background, and colour schemes.
+
+- Space watch: when each drive will be full at its current rate, and a quiet note when a drive will fill within a
+  week or a folder grew fast, naming the files.
+- Duplicate watch: new downloads you already have elsewhere on the PC are listed (never removed).
+- Offline drive catalog: USB and external drives stay searchable after they are unplugged.
+- Deleted-file safety net: files deleted in the last 7 days, with when and their chance of recovery.
+- Downloads tidy (off until you accept a one-day dry run): new downloads sorted into folders by kind, with undo.
+- Colour schemes for the dark and the light theme.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#210).
+
 ## Version 2.0.4 - December 10, 2026
 
 Security update and fixes for 2.0.3, no new features.
