@@ -1017,7 +1017,7 @@ catch {{
                     IsoMountTimeout,
                     cancellationToken);
 
-                if (mount.WasKilled)
+                if (mount.StopRequested)
                 {
                     // It may have mounted before it was stopped; the handlers below dismount it.
                     isoMounted = true;
@@ -1054,7 +1054,7 @@ catch {{
 
                 var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (dismount.WasKilled)
+                if (dismount.StopRequested)
                 {
                     _logService.LogWarning($"{ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout)} The ISO may still be mounted.");
                 }
@@ -1096,7 +1096,7 @@ catch {{
                     {
                         _logService.LogInformation("Dismounting ISO due to cancellation");
                         var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, CancellationToken.None);
-                        if (dismount.WasKilled)
+                        if (dismount.StopRequested)
                         {
                             throw new TimeoutException(ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout));
                         }
@@ -1124,7 +1124,7 @@ catch {{
                     {
                         _logService.LogInformation("Dismounting ISO due to error");
                         var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, CancellationToken.None);
-                        if (dismount.WasKilled)
+                        if (dismount.StopRequested)
                         {
                             throw new TimeoutException(ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout));
                         }

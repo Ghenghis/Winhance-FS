@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.4] - Unreleased
+
+- **Security (MCP server):** System.Text.Json is pinned to 10.0.16 in `Winhance.Mcp` (GHSA-jhxf-6qff-p2jg /
+  CVE-2026-128145, High: crafted JSON could use excessive CPU). The server only reads JSON from the local assistant
+  that started it, so the exposure was low.
+- Process runs: a stop Winhance attempted but could not confirm is no longer reported as "stopped" (`WasKilled` is
+  true only for a confirmed stop; `StopRequested` covers both).
+
 ## [2.0.3] - 2026-12-10
 
 Fixes for 2.0.2, found in a review of its changes. No new features. The release notes are in
