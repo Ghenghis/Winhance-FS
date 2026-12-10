@@ -775,6 +775,8 @@ mod tests {
         perms.set_readonly(true);
         fs::set_permissions(&meta_file, perms.clone()).unwrap();
         let failed = build(&req, &BuildControl::default());
+        // On Windows this only clears the read-only attribute the test set (not a world-writable Unix mode).
+        #[allow(clippy::permissions_set_readonly_false)]
         perms.set_readonly(false);
         fs::set_permissions(&meta_file, perms).unwrap();
 
