@@ -18,7 +18,7 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
     // so the default limit is generous: it only stops a run that is genuinely stuck. Callers can pass a tighter one.
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(2);
 
-    // Runs powershell.exe hidden. Cancellation kills the whole process tree and throws OperationCanceledException;
+    // Runs powershell.exe hidden. Cancellation stops it and everything it started and throws OperationCanceledException;
     // exceeding the time limit kills it and throws TimeoutException; a non-zero exit with stderr throws
     // InvalidOperationException. Output collected before a kill is kept in the log and the exception.
     private async Task<string> RunPowerShellAsync(
@@ -66,7 +66,15 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
 
         if (result.Termination == ProcessTermination.Cancelled)
         {
-            logService.Log(LogLevel.Info, $"PowerShell run cancelled after {result.Duration.TotalSeconds:0}s - process tree killed");
+            if (result.StopUnconfirmed)
+            {
+                logService.Log(LogLevel.Warning, $"PowerShell run cancelled after {result.Duration.TotalSeconds:0}s - {ProcessRunner.UnconfirmedNote("PowerShell")}");
+            }
+            else
+            {
+                logService.Log(LogLevel.Info, $"PowerShell run cancelled after {result.Duration.TotalSeconds:0}s - PowerShell and the programs it started were stopped");
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
         }
 

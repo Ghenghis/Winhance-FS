@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Win32;
 using Moq;
@@ -196,6 +197,58 @@ public sealed class WindowsDefaultsTests : IDisposable
         ReadsEnabled(setting).Should().Be(shipsEnabled);
     }
 
+    public static IEnumerable<object[]> ValuesWrittenForOnBefore202() => new[]
+    {
+        // Until 2.0.2 the "on" side of these toggles wrote an explicit policy value; since then it deletes the policy.
+        // A machine still holding the old value must keep reading as on (it is on), not as off.
+        new object[] { "taskbar-widgets", "AllowNewsAndInterests", 1, 0 },
+        new object[] { "taskbar-news-and-interests", "EnableFeeds", 1, 0 },
+        new object[] { "gaming-background-apps", "LetAppsRunInBackground", 1, 0 },
+        new object[] { "gaming-storage-sense", "AllowStorageSenseGlobal", 1, 0 },
+        new object[] { "security-error-reporting", "Disabled", 0, 1 },
+        new object[] { "updates-store-auto-download", "AutoDownload", 4, 2 },
+        new object[] { "privacy-advertising-id", "DisabledByGroupPolicy", 0, 1 },
+        new object[] { "privacy-diagnostics", "AllowTelemetry", 3, 1 },
+        new object[] { "privacy-tailored-experiences", "DisableTailoredExperiencesWithDiagnosticData", 0, 1 },
+        new object[] { "privacy-activity-history", "PublishUserActivities", 1, 0 },
+        new object[] { "privacy-location-services", "DisableLocation", 0, 1 },
+    };
+
+    [Theory]
+    [MemberData(nameof(ValuesWrittenForOnBefore202))]
+    public async Task A_policy_value_written_for_on_before_2_0_2_still_reads_as_on(string settingId, string valueName, int oldOn, int off)
+    {
+        var setting = Setting(settingId);
+
+        SetPolicy(setting, valueName, oldOn);
+        ReadsEnabled(setting).Should().BeTrue($"{valueName}={oldOn} is what earlier versions wrote for on");
+        (await DiscoveryReadsEnabled(setting)).Should().BeTrue();
+
+        SetPolicy(setting, valueName, off);
+        ReadsEnabled(setting).Should().BeFalse($"{valueName}={off} is off");
+        (await DiscoveryReadsEnabled(setting)).Should().BeFalse();
+
+        Apply(setting, true);
+        setting.RegistrySettings.Where(rs => IsPolicyPath(rs.KeyPath))
+            .Should().OnlyContain(rs => !_registry.ValueExists(Rebase(rs.KeyPath), rs.ValueName!), "turning it on still deletes the policy");
+        (await DiscoveryReadsEnabled(setting)).Should().BeTrue("no policy at all is how Windows ships");
+    }
+
+    [Theory]
+    [InlineData("security-error-reporting", "Disabled", 1)]
+    [InlineData("taskbar-widgets", "AllowNewsAndInterests", 0)]
+    [InlineData("updates-store-auto-download", "AutoDownload", 2)]
+    public async Task A_machine_policy_that_disables_beats_an_absent_user_policy(string settingId, string valueName, int off)
+    {
+        var setting = Setting(settingId);
+        (await DiscoveryReadsEnabled(setting)).Should().BeTrue("with no policy in either hive the setting is on");
+
+        SetPolicy(setting, valueName, off, rs => rs.KeyPath.StartsWith("HKEY_LOCAL_MACHINE", StringComparison.OrdinalIgnoreCase));
+
+        ReadsEnabled(setting).Should().BeFalse("the user policy being absent does not undo the machine policy");
+        (await DiscoveryReadsEnabled(setting)).Should().BeFalse();
+    }
+
     [Fact]
     public void Turning_off_fullscreen_optimizations_sets_the_flag_Windows_honours()
     {
@@ -316,9 +369,38 @@ public sealed class WindowsDefaultsTests : IDisposable
         }
     }
 
-    // SystemSettingsDiscoveryService: a toggle reads as on when any of its registry settings reads as applied.
+    // How SystemSettingsDiscoveryService reads a toggle (IWindowsRegistryService.IsToggleEnabled).
     private bool ReadsEnabled(SettingDefinition setting) =>
-        setting.RegistrySettings.Any(rs => _registry.IsSettingApplied(rs with { KeyPath = Rebase(rs.KeyPath) }));
+        _registry.IsToggleEnabled(Rebased(setting).RegistrySettings);
+
+    private SettingDefinition Rebased(SettingDefinition setting) => setting with
+    {
+        RegistrySettings = setting.RegistrySettings.Select(rs => rs with { KeyPath = Rebase(rs.KeyPath) }).ToList(),
+    };
+
+    // The real discovery service over the throwaway key; only the registry is involved for these toggles.
+    private async Task<bool> DiscoveryReadsEnabled(SettingDefinition setting)
+    {
+        var discovery = new SystemSettingsDiscoveryService(
+            _registry,
+            Mock.Of<ICommandService>(),
+            Mock.Of<ILogService>(),
+            Mock.Of<IPowerCfgQueryService>(),
+            Mock.Of<IPowerSettingsValidationService>(),
+            Mock.Of<IDomainServiceRouter>());
+
+        var states = await discovery.GetSettingStatesAsync(new[] { Rebased(setting) });
+        states[setting.Id].Success.Should().BeTrue(states[setting.Id].ErrorMessage);
+        return states[setting.Id].IsEnabled;
+    }
+
+    private void SetPolicy(SettingDefinition setting, string valueName, int value, Func<RegistrySetting, bool>? where = null)
+    {
+        foreach (var rs in setting.RegistrySettings.Where(rs => IsPolicyPath(rs.KeyPath) && rs.ValueName == valueName && (where?.Invoke(rs) ?? true)))
+        {
+            _registry.SetValue(Rebase(rs.KeyPath), valueName, value, rs.ValueType).Should().BeTrue();
+        }
+    }
 
     private object? Value(SettingDefinition setting, string valueName)
     {

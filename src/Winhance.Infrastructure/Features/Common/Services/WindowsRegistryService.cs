@@ -311,13 +311,46 @@ namespace Winhance.Infrastructure.Features.Common.Services
             }
         }
 
-        public bool IsSettingApplied(RegistrySetting setting)
+        // How one registry setting reads: Applied and AppliedByAbsence both count as on; ExplicitlyDisabled is the
+        // setting's own DisabledValue being present, which IsToggleEnabled lets win over an absent copy elsewhere.
+        private enum SettingReading
+        {
+            NotApplied,
+            Applied,
+            AppliedByAbsence,
+            ExplicitlyDisabled,
+        }
+
+        public bool IsSettingApplied(RegistrySetting setting) =>
+            ReadSetting(setting) is SettingReading.Applied or SettingReading.AppliedByAbsence;
+
+        public bool IsToggleEnabled(IReadOnlyList<RegistrySetting> settings)
+        {
+            if (settings == null || settings.Count == 0)
+            {
+                return false;
+            }
+
+            var readings = settings.Select(s => (Setting: s, Reading: ReadSetting(s))).ToList();
+            if (readings.Any(r => r.Reading == SettingReading.Applied))
+            {
+                return true;
+            }
+
+            // An absent value means "on" only while no other copy of the same value (typically the same policy in the
+            // other hive) explicitly says "off".
+            return readings.Any(r => r.Reading == SettingReading.AppliedByAbsence &&
+                !readings.Any(o => o.Reading == SettingReading.ExplicitlyDisabled &&
+                    string.Equals(o.Setting.ValueName, r.Setting.ValueName, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        private SettingReading ReadSetting(RegistrySetting setting)
         {
             try
             {
                 if (setting == null)
                 {
-                    return false;
+                    return SettingReading.NotApplied;
                 }
 
                 // For settings that check the (Default) value with ValueName = null,
@@ -326,22 +359,19 @@ namespace Winhance.Infrastructure.Features.Common.Services
                 // If either has a value, we need to read and compare the default value.
                 if (setting.ValueName == null && setting.EnabledValue == null && setting.DisabledValue == null)
                 {
-                    return KeyExists(setting.KeyPath);
+                    return KeyExists(setting.KeyPath) ? SettingReading.Applied : SettingReading.NotApplied;
                 }
 
-                if (!KeyExists(setting.KeyPath))
+                if (!KeyExists(setting.KeyPath) || !ValueExists(setting.KeyPath, setting.ValueName))
                 {
-                    return setting.AbsenceMeansEnabled;
-                }
-
-                if (!ValueExists(setting.KeyPath, setting.ValueName))
-                {
-                    return setting.AbsenceMeansEnabled;
+                    return setting.AbsenceMeansEnabled ? SettingReading.AppliedByAbsence : SettingReading.NotApplied;
                 }
 
                 if (setting.BitMask.HasValue && setting.BinaryByteIndex.HasValue)
                 {
-                    return IsBitSet(setting.KeyPath, setting.ValueName, setting.BinaryByteIndex.Value, setting.BitMask.Value);
+                    return IsBitSet(setting.KeyPath, setting.ValueName, setting.BinaryByteIndex.Value, setting.BitMask.Value)
+                        ? SettingReading.Applied
+                        : SettingReading.NotApplied;
                 }
 
                 if (setting.ModifyByteOnly && setting.BinaryByteIndex.HasValue)
@@ -349,7 +379,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
                     var currentByte = GetBinaryByte(setting.KeyPath, setting.ValueName, setting.BinaryByteIndex.Value);
                     if (currentByte == null)
                     {
-                        return false;
+                        return SettingReading.NotApplied;
                     }
 
                     var enabledByte = setting.EnabledValue switch
@@ -359,7 +389,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
                         _ => (byte)0,
                     };
 
-                    return currentByte.Value == enabledByte;
+                    return currentByte.Value == enabledByte ? SettingReading.Applied : SettingReading.NotApplied;
                 }
 
                 var currentValue = GetValue(setting.KeyPath, setting.ValueName);
@@ -367,22 +397,28 @@ namespace Winhance.Infrastructure.Features.Common.Services
                 // Check if current value matches EnabledValue (only if EnabledValue is not null)
                 if (setting.EnabledValue != null && CompareValues(currentValue, setting.EnabledValue))
                 {
-                    return true;
+                    return SettingReading.Applied;
+                }
+
+                // Values earlier versions wrote for "on" where turning it on now deletes the value.
+                if (setting.AdditionalEnabledValues?.Any(v => CompareValues(currentValue, v)) == true)
+                {
+                    return SettingReading.Applied;
                 }
 
                 // Check if current value matches DisabledValue (only if DisabledValue is not null)
                 if (setting.DisabledValue != null && CompareValues(currentValue, setting.DisabledValue))
                 {
-                    return false;
+                    return SettingReading.ExplicitlyDisabled;
                 }
 
                 // Value doesn't match either EnabledValue or DisabledValue
-                return false;
+                return SettingReading.NotApplied;
             }
             catch (Exception ex)
             {
                 logService.Log(LogLevel.Debug, $"Failed to check if setting is applied '{setting?.KeyPath}': {ex.Message}");
-                return false;
+                return SettingReading.NotApplied;
             }
         }
 

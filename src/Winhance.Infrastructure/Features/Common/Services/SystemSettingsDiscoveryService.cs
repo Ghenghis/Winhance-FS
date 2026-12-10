@@ -302,15 +302,9 @@ namespace Winhance.Infrastructure.Features.Common.Services
 
             if (setting.RegistrySettings?.Count > 0)
             {
-                foreach (var registrySetting in setting.RegistrySettings)
-                {
-                    if (registryService.IsSettingApplied(registrySetting))
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
+                // On when any registry setting reads as applied; an explicit "off" beats the same value being absent
+                // in the other hive (see IWindowsRegistryService.IsToggleEnabled).
+                return registryService.IsToggleEnabled(setting.RegistrySettings);
             }
             else if (setting.PowerCfgSettings?.Count > 0)
             {

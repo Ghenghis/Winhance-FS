@@ -408,6 +408,7 @@ public static class NotificationOptimizations
                             ValueName = "DisableNotifications",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -419,6 +420,7 @@ public static class NotificationOptimizations
                             ValueName = "DisableNotifications",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -430,6 +432,7 @@ public static class NotificationOptimizations
                             ValueName = "DisableEnhancedNotifications",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -441,6 +444,7 @@ public static class NotificationOptimizations
                             ValueName = "DisableEnhancedNotifications",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 0 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,

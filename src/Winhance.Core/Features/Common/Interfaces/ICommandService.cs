@@ -5,9 +5,10 @@ namespace Winhance.Core.Features.Common.Interfaces
     public interface ICommandService
     {
         /// <summary>
-        /// Runs <paramref name="command"/> through cmd.exe. The run is stopped (whole process tree killed) and reported as a
-        /// failure when it exceeds <paramref name="timeout"/> (default: the implementation's limit, ten minutes).
-        /// Cancellation kills the process tree and throws <see cref="OperationCanceledException"/>.
+        /// Runs <paramref name="command"/> through cmd.exe. The run is stopped (together with the programs it started)
+        /// and reported as a failure when it exceeds <paramref name="timeout"/>: <c>null</c> selects the default limit of
+        /// ten minutes, and a zero or negative value disables the limit. Cancellation stops it the same way and throws
+        /// <see cref="OperationCanceledException"/>.
         /// </summary>
         Task<(bool Success, string Output, string Error)> ExecuteCommandAsync(
             string command,

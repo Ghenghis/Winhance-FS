@@ -310,6 +310,20 @@ were not rerun. Unit tests: 759/759 with an engine built from the same source.
 | S6 | `488c6281` | 43/43: install, repair, uninstall, upgrade over 1.9.0 and over 2.0.0 (settings kept), x64 and x86 copies start, find their engine and close cleanly; ARM64 checked by file; MCP smoke test | None | 2026-12-09 |
 | S1 (changed screens) | `488c6281` | Self-check 11/11; every stock page (Software & Apps, Optimize, Customize, Settings, WIM Util, Autounattend XML) opens in the dark and the light theme, No on the Autounattend question writes nothing, no error logged: 20/20. A first run had blank white main windows in both 2.0.1 and 2.0.2 (this PC's graphics state before a restart); after the restart 20/20 | None | 2026-12-09 |
 
+**Sign-off table: 2.0.3 (fixes for the review of the 2.0.2 ports)**
+
+v2.0.3 is the draft release built from `6b03cf91` on `release/2.0.x` (PR #17): 64 files, each checked against its
+SHA-256. It changes setting discovery, process and winget runs (job object, stopped runs never succeed, winget
+timeouts), WIM Util ISO mount and dismount, notes and tests; the search index, file manager, Drive Atlas, Memory Cleaner
+and the x86 flag are unchanged, so their sweeps were not rerun. Unit tests: 781/781 with an engine built from the same
+source.
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `6b03cf91` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-10 |
+| S6 | `6b03cf91` | 43/43: Setup install, repair, uninstall, upgrade over 1.9.0 and 2.0.0 (settings kept); x64 and x86 copies start, find their engine and close; ARM64 by file; MCP smoke test | None | 2026-12-10 |
+| S1 (changed screens) | `6b03cf91` | Self-check 11/11; every stock page opens in the dark and the light theme with no error logged; the dark-screenshot check could not be judged: the test PC drew every Winhance main window white at the time (2.0.2, which passed 20/20 after a restart, too); investigated separately | None found in the app | 2026-12-10 |
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |
