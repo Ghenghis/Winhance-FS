@@ -8,7 +8,9 @@
 //!
 //! Read-only on the source volume. Needs Administrator rights.
 
+use super::activity::is_noise;
 use super::mft_raw::{decode_runs_sparse, filetime_to_unix, u16_at, u32_at, u64_at, MASK};
+use super::usn::UsnChange;
 use crate::{NexusError, Result};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -589,6 +591,10 @@ pub struct DeletedFile {
     pub folder_deleted: bool,
     pub size: u64,
     pub modified: i64,
+    /// When the file was deleted (unix seconds), from the drive's change journal; only asked for with
+    /// [`ScanOptions::since`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<i64>,
     pub verdict: Verdict,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -602,6 +608,60 @@ pub struct ScanOptions {
     pub query: String,
     pub limit: usize,
     pub include_overwritten: bool,
+    /// Only files deleted at or after this time (unix seconds): their deletion times are read from the drive's
+    /// change journal. A file the journal does not date is kept when it was modified at or after this time (it
+    /// cannot have been deleted before), or when the journal does not reach back that far (time unknown).
+    pub since: Option<i64>,
+    /// Leave out the churn of Windows and programs (system folders, app data, temporary files), as the activity
+    /// log does.
+    pub my_files_only: bool,
+}
+
+/// When files were deleted, from the drive's change journal, by drive-table record.
+#[derive(Debug, Clone, Default)]
+pub struct Deletions {
+    by_record: HashMap<u64, Vec<(u16, i64, String)>>,
+    /// When the oldest record the journal still holds was written (unix seconds): deletions before it are not
+    /// known. None when the journal is empty or could not be read.
+    pub oldest: Option<i64>,
+}
+
+impl Deletions {
+    /// From the journal's deletion records (see `usn::Reader::deletions`).
+    pub fn from_changes(changes: &[UsnChange], oldest: Option<i64>) -> Deletions {
+        let mut d = Deletions {
+            oldest,
+            ..Default::default()
+        };
+        for c in changes {
+            d.by_record
+                .entry(c.frn)
+                .or_default()
+                .push((c.seq, c.time, c.name.to_lowercase()));
+        }
+        d
+    }
+
+    /// When the file now in free record `record` (header sequence number `header_seq`, name `name`) was deleted.
+    /// NTFS increments a record's sequence number when it frees it, so the journal names the file with one less;
+    /// the same number is accepted too. The name must match, so a later file in the same record is not dated
+    /// with an earlier one's deletion.
+    pub fn time_of(&self, record: u64, header_seq: u16, name: &str) -> Option<i64> {
+        let name = name.to_lowercase();
+        self.by_record
+            .get(&record)?
+            .iter()
+            .filter(|(seq, _, n)| {
+                (*seq == header_seq.wrapping_sub(1) || *seq == header_seq) && *n == name
+            })
+            .map(|(_, time, _)| *time)
+            .max()
+    }
+
+    /// The journal reaches back to `since`: a deletion at or after it is in the journal.
+    pub fn covers(&self, since: i64) -> bool {
+        self.oldest.is_some_and(|o| o <= since)
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -614,6 +674,13 @@ pub struct ScanReport {
     pub truncated: bool,
     pub records_scanned: u64,
     pub bytes_per_cluster: u64,
+    /// With [`ScanOptions::since`]: how far back the change journal reaches (unix seconds); None when it could
+    /// not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal_from: Option<i64>,
+    /// With [`ScanOptions::since`]: why the change journal could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub journal_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -649,6 +716,7 @@ pub fn build_report(
         bitmap,
         bytes_per_cluster,
         opts,
+        None,
         blank_probe,
         &|| false,
     )
@@ -664,6 +732,7 @@ pub fn build_report_until(
     bitmap: &Bitmap,
     bytes_per_cluster: u64,
     opts: &ScanOptions,
+    deletions: Option<&Deletions>,
     blank_probe: &mut dyn FnMut(&Content) -> Blank,
     stop: &dyn Fn() -> bool,
 ) -> ScanReport {
@@ -676,6 +745,21 @@ pub fn build_report_until(
             let (path, folder_known, folder_deleted) =
                 resolve_path(root, r.parent, r.parent_seq, &r.name, folders);
             if !query.is_empty() && !path.to_lowercase().contains(&query) {
+                return None;
+            }
+            let deleted = deletions.and_then(|d| d.time_of(record, r.seq, &r.name));
+            if let Some(since) = opts.since {
+                let keep = match deleted {
+                    Some(time) => time >= since,
+                    // Not in the journal: deleted before `since` when the journal reaches back that far, unless
+                    // it was modified later (a file cannot be deleted before its last change).
+                    None => r.modified >= since || !deletions.is_some_and(|d| d.covers(since)),
+                };
+                if !keep {
+                    return None;
+                }
+            }
+            if opts.my_files_only && is_noise(&path, r.attrs & 0x06 != 0) {
                 return None;
             }
             let (verdict, reused, total) =
@@ -699,6 +783,7 @@ pub fn build_report_until(
                 folder_known,
                 folder_deleted,
                 modified: r.modified,
+                deleted,
                 verdict,
                 reason,
                 reused_clusters: reused,
@@ -710,7 +795,13 @@ pub fn build_report_until(
     if stop() {
         files.clear(); // cancelled: no sorting, no probing
     }
-    files.sort_by(|(a, _), (b, _)| b.modified.cmp(&a.modified).then(a.path.cmp(&b.path)));
+    // Newest deletion first (dated files before undated ones), then newest change.
+    files.sort_by(|(a, _), (b, _)| {
+        b.deleted
+            .cmp(&a.deleted)
+            .then(b.modified.cmp(&a.modified))
+            .then(a.path.cmp(&b.path))
+    });
     let total = files.len();
     let limit = if opts.limit == 0 { 1000 } else { opts.limit };
     let truncated = total > limit;
@@ -747,6 +838,8 @@ pub fn build_report_until(
         truncated,
         records_scanned: 0,
         bytes_per_cluster,
+        journal_from: None,
+        journal_error: None,
     }
 }
 
@@ -898,13 +991,37 @@ mod volume {
             .into_iter()
             .take_while(|_| !ctrl.cancel.load(Ordering::Relaxed));
         let stop = || ctrl.cancel.load(Ordering::Relaxed);
+        // Deletion times come from the change journal; without it, undated files are kept as "time unknown".
+        let journal = opts.since.map(|_| {
+            super::super::usn::Reader::open(&root)
+                .and_then(|r| r.deletions(&stop))
+                .map(|j| Deletions::from_changes(&j.deleted, j.oldest))
+        });
+        let (deletions, journal_error) = match journal {
+            Some(Ok(d)) => (Some(d), None),
+            Some(Err(e)) => (Some(Deletions::default()), Some(e.to_string())),
+            None => (None, None),
+        };
+        if ctrl.cancel.load(Ordering::Relaxed) {
+            return Err(NexusError::Index("Cancelled".into()));
+        }
         let mut report = build_report_until(
-            &root, candidates, &folders, &bitmap, bpc, opts, &mut probe, &stop,
+            &root,
+            candidates,
+            &folders,
+            &bitmap,
+            bpc,
+            opts,
+            deletions.as_ref(),
+            &mut probe,
+            &stop,
         );
         if ctrl.cancel.load(Ordering::Relaxed) {
             return Err(NexusError::Index("Cancelled".into()));
         }
         report.records_scanned = scanned;
+        report.journal_from = deletions.and_then(|d| d.oldest);
+        report.journal_error = journal_error;
         Ok(report)
     }
 
@@ -1625,6 +1742,145 @@ mod tests {
         assert_eq!(r.files[0].record, 20);
     }
 
+    fn change(record: u64, seq: u16, time: i64, name: &str) -> UsnChange {
+        UsnChange {
+            frn: record,
+            seq,
+            parent: 5,
+            reason: super::super::usn::REASON_FILE_DELETE,
+            attrs: 0x20,
+            name: name.into(),
+            time,
+        }
+    }
+
+    #[test]
+    fn deletion_times_match_record_sequence_number_and_name() {
+        let d = Deletions::from_changes(
+            &[
+                change(40, 3, 1_000, "Report.docx"),
+                change(40, 3, 1_500, "report.docx"), // the same file again: the later time wins
+                change(41, 7, 2_000, "old.txt"),     // an earlier file in record 41
+                change(42, 2, 3_000, "a.txt"),
+            ],
+            Some(500),
+        );
+        // NTFS increments the sequence number when it frees the record: header 4 is the file the journal calls 3.
+        assert_eq!(d.time_of(40, 4, "report.DOCX"), Some(1_500), "any case");
+        assert_eq!(
+            d.time_of(40, 3, "report.docx"),
+            Some(1_500),
+            "the same number too"
+        );
+        assert_eq!(
+            d.time_of(41, 9, "old.txt"),
+            None,
+            "another file used the record since"
+        );
+        assert_eq!(d.time_of(42, 3, "b.txt"), None, "another name");
+        assert_eq!(d.time_of(99, 1, "a.txt"), None);
+        assert!(d.covers(500) && d.covers(900) && !d.covers(499));
+        assert!(
+            !Deletions::default().covers(0),
+            "no journal reaches back nowhere"
+        );
+    }
+
+    #[test]
+    fn recent_report_keeps_files_deleted_since_newest_first_and_hides_churn() {
+        let rec = |name: &str, parent: u64, modified: i64| DeletedRecord {
+            seq: 4,
+            is_dir: false,
+            name: name.into(),
+            parent,
+            parent_seq: 1,
+            attrs: 0,
+            modified,
+            content: Content::Runs {
+                runs: vec![(Some(1), 1)],
+                size: 10,
+                valid: 10,
+            },
+        };
+        let mut folders = HashMap::new();
+        folders.insert(60, folder(1, ROOT_RECORD, None, "Users", false));
+        folders.insert(61, folder(1, 60, Some(1), "AppData", false));
+        let all = vec![
+            (20, rec("yesterday.txt", 5, 10)),
+            (21, rec("last-week.txt", 5, 10)), // deleted before the window
+            (22, rec("an-hour-ago.txt", 5, 10)),
+            (23, rec("undated-old.txt", 5, 10)), // not in the journal, modified long ago
+            (24, rec("undated-new.txt", 5, 900)), // not in the journal, but modified inside the window
+            (25, rec("cache.bin", 61, 10)),       // dated, but app data
+        ];
+        let changes = [
+            change(20, 3, 800, "yesterday.txt"),
+            change(21, 3, 100, "last-week.txt"),
+            change(22, 3, 950, "an-hour-ago.txt"),
+            change(25, 3, 990, "cache.bin"),
+        ];
+        let bitmap = Bitmap(vec![0, 0]);
+        let opts = ScanOptions {
+            limit: 10,
+            since: Some(500),
+            my_files_only: true,
+            ..Default::default()
+        };
+        let names = |d: &Deletions, o: &ScanOptions| {
+            build_report_until(
+                "D:",
+                all.clone(),
+                &folders,
+                &bitmap,
+                4096,
+                o,
+                Some(d),
+                &mut |_| Blank::None,
+                &|| false,
+            )
+            .files
+            .into_iter()
+            .map(|f| (f.name, f.deleted))
+            .collect::<Vec<_>>()
+        };
+
+        // The journal reaches back past the window: an undated file was deleted before it, unless it was
+        // modified inside it.
+        let covered = Deletions::from_changes(&changes, Some(50));
+        assert_eq!(
+            names(&covered, &opts),
+            [
+                ("an-hour-ago.txt".to_string(), Some(950)),
+                ("yesterday.txt".to_string(), Some(800)),
+                ("undated-new.txt".to_string(), None),
+            ]
+        );
+
+        // The journal starts inside the window: undated files may be recent, so they stay (time unknown), after
+        // the dated ones.
+        let short = Deletions::from_changes(&changes, Some(700));
+        let got = names(&short, &opts);
+        assert_eq!(got.len(), 4);
+        assert_eq!(got[0].0, "an-hour-ago.txt");
+        assert_eq!(got[1].0, "yesterday.txt");
+        assert_eq!(
+            got[2],
+            ("undated-new.txt".to_string(), None),
+            "newest change first"
+        );
+        assert_eq!(got[3], ("undated-old.txt".to_string(), None));
+
+        // Without the churn filter the app-data file is listed too.
+        let everything = ScanOptions {
+            my_files_only: false,
+            ..opts.clone()
+        };
+        assert_eq!(
+            names(&covered, &everything)[0],
+            ("cache.bin".to_string(), Some(990))
+        );
+    }
+
     #[test]
     fn blank_clusters_and_samples() {
         assert!(blank(&[0u8; 4096]));
@@ -1795,6 +2051,7 @@ mod tests {
             query: name.clone(),
             limit: 10,
             include_overwritten: true,
+            ..Default::default()
         };
         let report = scan(&drive, &opts, &Default::default()).unwrap();
         let f = report
@@ -1823,6 +2080,63 @@ mod tests {
         let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
         let volume = super::super::mft_raw::open_volume(&format!(r"{system}\")).unwrap();
         assert!(volume::VolumeLock::try_lock(&volume, &format!(r"{system}\")).is_none());
+    }
+
+    /// Z8: files just deleted are listed with their deletion time from the change journal. Needs Administrator
+    /// rights: `cargo test --release -- --ignored deletion_times_come_from_the_journal`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn deletion_times_come_from_the_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = format!("wfs-recent-{}-", std::process::id());
+        let now = || {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64
+        };
+        let before = now();
+        // All made first, then all deleted: NTFS gives a new file the lowest free record, so deleting each one at
+        // once would let the next file take its record.
+        let mut records = Vec::new();
+        let mut paths = Vec::new();
+        for n in 0..16 {
+            let path = dir.path().join(format!("{prefix}{n}.txt"));
+            std::fs::write(&path, format!("recent {n}").repeat(200)).unwrap();
+            records.push(
+                super::super::usn::file_reference(path.to_str().unwrap())
+                    .unwrap()
+                    .unwrap()
+                    & MASK,
+            );
+            paths.push(path);
+        }
+        for path in &paths {
+            std::fs::remove_file(path).unwrap();
+        }
+        let after = now();
+        let root = dir.path().to_string_lossy()[..2].to_string();
+        let opts = ScanOptions {
+            query: prefix.clone(),
+            limit: 100,
+            include_overwritten: true,
+            since: Some(before - 3600),
+            my_files_only: false,
+        };
+        let report = scan(&root, &opts, &Default::default()).unwrap();
+        assert!(report.journal_error.is_none(), "{:?}", report.journal_error);
+        assert!(report.journal_from.is_some_and(|t| t <= before));
+        let ours: Vec<_> = report
+            .files
+            .iter()
+            .filter(|f| records.contains(&f.record))
+            .collect();
+        assert!(!ours.is_empty(), "some records are not reused yet");
+        for f in ours {
+            let t = f.deleted.unwrap_or_else(|| panic!("{} is dated", f.name));
+            assert!(t >= before - 2 && t <= after + 2, "{}: {t}", f.name);
+        }
     }
 
     /// Deletes real files on the system drive and reads them back from the drive table. Other programs reuse
@@ -1861,6 +2175,7 @@ mod tests {
             query: prefix.clone(),
             limit: 1000,
             include_overwritten: true,
+            ..Default::default()
         };
         let report = scan(&root, &opts, &Default::default()).unwrap();
         assert!(report.records_scanned > 1000);

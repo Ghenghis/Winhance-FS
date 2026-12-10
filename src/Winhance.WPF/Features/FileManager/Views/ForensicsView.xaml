@@ -352,6 +352,7 @@
         <Grid Visibility="{Binding IsDeletedSection, Converter={StaticResource BooleanToVisibilityConverter}}">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
@@ -369,7 +370,58 @@
             <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_RecoverTo}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding RecoverDeletedCommand}" ToolTip="{loc:Localize FM_Forensics_CopyTheTickedFilesIntoA}" />
             <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_OpenRecoveryFolder}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenRecoveryFolderCommand}" />
           </WrapPanel>
-          <ListView Grid.Row="1" ItemsSource="{Binding DeletedItems}" SelectedItem="{Binding SelectedDeletedItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_Forensics_DeletedFiles}">
+          <!-- Z8: files deleted in the last days, found by the automatic check (newest first) -->
+          <Border Grid.Row="1" Margin="0,0,0,10" Padding="10,8" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource MainContainerBorderBrush}" Visibility="{Binding HasDeletedWatch, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <StackPanel>
+              <WrapPanel>
+                <CheckBox Content="{loc:Localize FM_Forensics_RecentlyDeletedCheckedAutomatically}" IsChecked="{Binding ShowRecentlyDeleted}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_Forensics_RecentlyDeletedTip}" />
+                <TextBlock Text="{loc:LocFormat FM_Forensics_RecentlyDeletedLastChecked0, Path=RecentChecked}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" Visibility="{Binding IsRecentNeverChecked, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                <TextBlock Text="{loc:Localize FM_Forensics_RecentlyDeletedNotCheckedYet}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" Visibility="{Binding IsRecentNeverChecked, Converter={StaticResource BooleanToVisibilityConverter}}" />
+              </WrapPanel>
+              <StackPanel Visibility="{Binding ShowRecentlyDeleted, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ListView Margin="0,6,0,0" MaxHeight="240" ItemsSource="{Binding RecentDeletedItems}" SelectedItem="{Binding SelectedRecentDeletedItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_Forensics_RecentlyDeletedFiles}">
+                  <ListView.View>
+                    <GridView>
+                      <GridViewColumn Header="" Width="36">
+                        <GridViewColumn.CellTemplate>
+                          <DataTemplate>
+                            <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding File.CanRecover}" VerticalAlignment="Center" AutomationProperties.Name="{Binding File.Path}" />
+                          </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                      </GridViewColumn>
+                      <GridViewColumn Header="{loc:Localize FM_Forensics_Name}" Width="230">
+                        <GridViewColumn.CellTemplate>
+                          <DataTemplate>
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding File.Path}" />
+                          </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                      </GridViewColumn>
+                      <GridViewColumn Header="{loc:Localize FM_Forensics_WasIn}" Width="300">
+                        <GridViewColumn.CellTemplate>
+                          <DataTemplate>
+                            <TextBlock Text="{Binding WasIn}" TextTrimming="CharacterEllipsis" ToolTip="{Binding WasIn}" Foreground="{DynamicResource SubTextColor}" />
+                          </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                      </GridViewColumn>
+                      <GridViewColumn Header="{loc:Localize FM_Forensics_Deleted}" Width="140" DisplayMemberBinding="{Binding DeletedText}" />
+                      <GridViewColumn Header="{loc:Localize FM_Forensics_Size}" Width="90" DisplayMemberBinding="{Binding SizeText}" />
+                      <GridViewColumn Header="{loc:Localize FM_Forensics_CanItComeBack}" Width="150" DisplayMemberBinding="{Binding StatusText}" />
+                      <GridViewColumn Header="{loc:Localize FM_Forensics_Why}" Width="300">
+                        <GridViewColumn.CellTemplate>
+                          <DataTemplate>
+                            <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Foreground="{DynamicResource SubTextColor}" />
+                          </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                      </GridViewColumn>
+                    </GridView>
+                  </ListView.View>
+                </ListView>
+                <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Forensics_RecentlyDeletedNone}" Visibility="{Binding IsRecentEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding RecentProblems}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <ListView Grid.Row="2" ItemsSource="{Binding DeletedItems}" SelectedItem="{Binding SelectedDeletedItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_Forensics_DeletedFiles}">
             <ListView.View>
               <GridView>
                 <GridViewColumn Header="" Width="36">
@@ -406,8 +458,8 @@
               </GridView>
             </ListView.View>
           </ListView>
-          <controls:ListState Grid.Row="1" Count="{Binding DeletedItems.Count}" Icon="FileRestore" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_Forensics_ReadingTheDriveSFileTable}" EmptyText="{loc:Localize FM_Forensics_ChooseADriveAndClickFind}" NoneFoundText="{loc:Localize FM_Forensics_NoDeletedFilesFoundOnThis}" IsAdministrator="{x:Static viewModels:FileManagerViewModel.IsAdministrator}" AdminText="{loc:Localize FM_Forensics_ListingDeletedFilesNeedsAdministratorRights}" />
-          <StackPanel Grid.Row="2" Margin="0,8,0,0">
+          <controls:ListState Grid.Row="2" Count="{Binding DeletedItems.Count}" Icon="FileRestore" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_Forensics_ReadingTheDriveSFileTable}" EmptyText="{loc:Localize FM_Forensics_ChooseADriveAndClickFind}" NoneFoundText="{loc:Localize FM_Forensics_NoDeletedFilesFoundOnThis}" IsAdministrator="{x:Static viewModels:FileManagerViewModel.IsAdministrator}" AdminText="{loc:Localize FM_Forensics_ListingDeletedFilesNeedsAdministratorRights}" />
+          <StackPanel Grid.Row="3" Margin="0,8,0,0">
             <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding DeletedNote}" />
             <!-- Plan A9: what each verdict means -->
             <common:TermsHelp Margin="0,6,0,0" Title="{loc:Localize FM_Forensics_WhatDoTheseVerdictsMean}" Terms="{x:Static commonVm:HelpTerms.DeletedVerdicts}" />

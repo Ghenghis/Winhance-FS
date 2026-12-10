@@ -60,6 +60,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(sp.GetRequiredService<IDuplicateFinderService>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddSingleton<IDuplicateWatchService>(sp => sp.GetRequiredService<DuplicateWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<DuplicateWatchService>());
+
+            // Z8: lists the files deleted in the last days by itself, every few hours while the PC is idle (no window, no question).
+            services.AddSingleton<DeletedFileWatchService>(sp => new DeletedFileWatchService(sp.GetRequiredService<IDeletedFileService>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.TryAddSingleton<IDeletedFileWatch>(sp => sp.GetRequiredService<DeletedFileWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DeletedFileWatchService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             
             // Navigation and UI Services

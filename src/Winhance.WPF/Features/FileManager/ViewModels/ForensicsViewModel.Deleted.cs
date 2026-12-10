@@ -218,10 +218,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         private List<DeletedRow> ChosenDeletedItems()
         {
-            // files already saved are left out, so clicking Recover To... again cannot save a second copy
-            var ticked = DeletedItems.Where(r => r.IsSelected && r.RecoveredTo == null).ToList();
-            return ticked.Count > 0 || SelectedDeletedItem is not { RecoveredTo: null } focused ? ticked : new List<DeletedRow> { focused };
+            // files already saved are left out, so clicking Recover To... again cannot save a second copy; ticks count
+            // in both lists (the scan's and the recently deleted one)
+            var ticked = DeletedItems.Concat(RecentDeletedItems).Where(r => r.IsSelected && r.RecoveredTo == null).ToList();
+            if (ticked.Count > 0)
+            {
+                return ticked;
+            }
+
+            var focused = SelectedDeletedItem is { RecoveredTo: null } a ? a : SelectedRecentDeletedItem is { RecoveredTo: null } b ? b : null;
+            return focused == null ? ticked : new List<DeletedRow> { focused };
         }
+
+        /// <summary>Whether any row is ticked, in either list.</summary>
+        private bool AnyDeletedTicked() => DeletedItems.Concat(RecentDeletedItems).Any(r => r.IsSelected);
 
         /// <summary>A copy left behind by a recovery that a newer operation superseded; shown in the note until the next recovery.</summary>
         private string? _leftCopy;
@@ -243,10 +253,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var chosen = ChosenDeletedItems();
-            var drive = _deletedScanDrive; // the drive these rows came from, not whatever the picker shows now
-            if (chosen.Count == 0 || drive == null)
+            var scanDrive = _deletedScanDrive; // the drive the scan's rows came from, not whatever the picker shows now
+            string? DriveOf(DeletedRow row) => row.Drive ?? scanDrive; // a recently deleted row knows its own drive
+            if (chosen.Count == 0 || chosen.Any(r => DriveOf(r) == null))
             {
-                StatusMessage = SelectedDeletedItem?.RecoveredTo is { } saved && !DeletedItems.Any(r => r.IsSelected)
+                StatusMessage = (SelectedDeletedItem ?? SelectedRecentDeletedItem)?.RecoveredTo is { } saved && !AnyDeletedTicked()
                     ? $"Already recovered to {saved}"
                     : "Tick the files to recover first";
                 return;
@@ -265,9 +276,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
-            if (_deletedFiles.IsOnDrive(folder, drive))
+            var sameDrive = usable.Select(r => DriveOf(r)!).Distinct(StringComparer.OrdinalIgnoreCase).FirstOrDefault(d => _deletedFiles.IsOnDrive(folder, d));
+            if (sameDrive != null)
             {
-                StatusMessage = $"Choose a folder on another drive: saving to {drive} could overwrite the files being recovered.";
+                StatusMessage = $"Choose a folder on another drive: saving to {sameDrive} could overwrite the files being recovered.";
                 return;
             }
 
@@ -281,7 +293,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 foreach (var row in usable)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var result = await _deletedFiles.RecoverAsync(drive, row.File, folder, ct);
+                    var result = await _deletedFiles.RecoverAsync(DriveOf(row)!, row.File, folder, ct);
                     if (result.Success)
                     {
                         recovered.Add(result);
@@ -377,6 +389,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     public partial class DeletedRow : ObservableObject, IListedFile
     {
         public DeletedRow(DeletedFile file) => File = file;
+
+        /// <summary>Gets the drive the file was deleted from, for rows of the recently deleted list (each knows its own
+        /// drive); null for rows of a scan, which come from the scanned drive.</summary>
+        public string? Drive { get; init; }
+
+        /// <summary>When the file was deleted, or "Time unknown" when neither the drive's change journal nor the
+        /// activity log knows.</summary>
+        public string DeletedText => File.Deleted is { } t ? t.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "Time unknown";
 
         public string ListedPath => File.Path;
 
