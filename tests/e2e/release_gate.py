@@ -351,9 +351,6 @@ def s4(version, cases=None):
     if unknown:
         raise SystemExit(f"unknown S4 case(s) {unknown}; known: {', '.join(S4_CASES)}")
     step = 's4' if set(cases) == set(S4_CASES) else 's4-' + '-'.join(cases)
-    if sys.platform == 'win32':  # the display stays on: with the screen in power saving nothing is drawn to check
-        import ctypes
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000002 | 0x00000001)
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
     if 'engine' in cases or 'settings' in cases:
@@ -1135,6 +1132,11 @@ def x86big(version, minutes=10):
 
 if __name__ == '__main__':
     step, version = sys.argv[1], sys.argv[2]
+    # Every step keeps the display on (and turns it back on first): S6 alone takes about ten minutes, long enough for
+    # the display to go off, and with it off WPF draws nothing for the next sweep's screenshots (see display.py).
+    sys.path.insert(0, HERE)
+    import display
+    display.keep_display_on()
     ok = {'download': lambda: download(version), 's6': lambda: s6(version),
           'x86big': lambda: x86big(version, float(sys.argv[3]) if len(sys.argv) > 3 else 10),
           's4': lambda: s4(version, sys.argv[3].split(',') if len(sys.argv) > 3 else None),
