@@ -324,6 +324,19 @@ source.
 | S6 | `6b03cf91` | 43/43: Setup install, repair, uninstall, upgrade over 1.9.0 and 2.0.0 (settings kept); x64 and x86 copies start, find their engine and close; ARM64 by file; MCP smoke test | None | 2026-12-10 |
 | S1 (changed screens) | `6b03cf91` | Self-check 11/11; every stock page opens in the dark and the light theme with no error logged; the dark-screenshot check could not be judged: the test PC drew every Winhance main window white at the time (2.0.2, which passed 20/20 after a restart, too); investigated separately | None found in the app | 2026-12-10 |
 
+**Sign-off table: 2.0.4 (MCP server security update, second review of the 2.0.3 fixes)**
+
+v2.0.4 is the release built from `fc6eced2` on `release/2.0.x` (PR #18): 64 files, each checked against its SHA-256.
+It changes the MCP server's System.Text.Json (GHSA-jhxf-6qff-p2jg), process stops, WinGet checks and WIM Util ISO
+mounting; the search index, file manager, Drive Atlas, Memory Cleaner and the x86 flag are unchanged, so their sweeps
+were not rerun. Unit tests: 793/793 with an engine built from the same source.
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `fc6eced2` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-10 |
+| S6 | `fc6eced2` | 43/43: Setup install, repair, uninstall, upgrade over 1.9.0 and 2.0.0 (settings kept); x64 and x86 copies start, find their engine and close; ARM64 by file; MCP smoke test | None | 2026-12-10 |
+| S1 (changed screens) | `fc6eced2` | Self-check 11/11; stock pages 20/20 in the dark and the light theme. The first stock run had 19/20: the display had gone into power saving during S6 and the dark screenshot was white (2.0.3 too); rerun with the display woken (harness fix, PR #19) | None | 2026-12-10 |
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |

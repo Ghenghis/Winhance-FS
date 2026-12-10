@@ -26,5 +26,18 @@ $w = $r.R - $r.L; $hgt = $r.B - $r.T
 $bmp = New-Object System.Drawing.Bitmap $w, $hgt
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
+# One flat colour is not a Winhance page: seen when the display was off, where WPF has not drawn a window opened then
+# (see display.py). Turn the display back on, let WPF repaint and capture again.
+function Test-Flat($b) {  # 98 % of the samples share the centre's colour (the border and DWM's faint caption buttons don't)
+  $mid = $b.GetPixel([int]($b.Width / 2), [int]($b.Height / 2)).ToArgb(); $same = 0; $n = 0
+  for ($x = 4; $x -lt $b.Width; $x += 16) { for ($y = 4; $y -lt $b.Height; $y += 16) { $n++; if ($b.GetPixel($x, $y).ToArgb() -eq $mid) { $same++ } } }
+  return $same -ge 0.98 * $n
+}
+$note = ''
+if (Test-Flat $bmp) {
+  $woke = & (Join-Path $PSScriptRoot 'display.ps1') -Action wake
+  $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
+  $note = if (Test-Flat $bmp) { " BLANK: one flat colour ($($woke -join ', '))" } else { " (was blank: $($woke -join ', '))" }
+}
 $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
-"$($p.MainWindowTitle) ${w}x${hgt} -> $Out"
+"$($p.MainWindowTitle) ${w}x${hgt} -> $Out$note"
