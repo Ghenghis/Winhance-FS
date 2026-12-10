@@ -178,12 +178,15 @@ internal static class ProcessRunner
     /// <summary>
     /// Stops a run: ends its job (every process in it, even after the root exited) or, without a job, kills the
     /// process tree; then waits, bounded by <see cref="KillWaitLimit"/>, for the root to exit, its output to close
-    /// and the job to empty. Returns true only when all of that is confirmed.
+    /// and the job to empty. Returns true only when all of that is confirmed: an assigned job verified empty, or,
+    /// without a job, a kill of a tree whose root was still running. Without a job, a root that had already exited
+    /// leaves the programs it started out of reach, so that stop is not confirmed.
     /// </summary>
     internal static async Task<bool> StopAsync(Process process, ProcessJob? job, ILogService? logService)
     {
         var name = SafeName(process);
         var stopIssued = false;
+        var rootAlreadyExited = false;
         if (job != null)
         {
             stopIssued = job.Terminate(StoppedExitCode, out var error);
@@ -195,7 +198,9 @@ internal static class ProcessRunner
 
         if (!stopIssued)
         {
-            stopIssued = KillTree(process, logService);
+            var kill = KillTree(process, logService);
+            stopIssued = kill == TreeKill.Killed;
+            rootAlreadyExited = kill == TreeKill.RootAlreadyExited;
         }
 
         var waited = Stopwatch.StartNew();
@@ -214,14 +219,20 @@ internal static class ProcessRunner
             return false;
         }
 
-        if (!stopIssued)
-        {
-            return false;
-        }
-
         if (job == null)
         {
-            return true;
+            if (rootAlreadyExited)
+            {
+                logService?.LogWarning($"{name} had already exited and is not in a job object, so the programs it started could not be reached; the stop is not confirmed");
+            }
+
+            return stopIssued;
+        }
+
+        // With a job, an empty job confirms the stop even when the root had already exited and the job could not be ended.
+        if (!stopIssued && !rootAlreadyExited)
+        {
+            return false;
         }
 
         while (true)
@@ -280,23 +291,32 @@ internal static class ProcessRunner
         }
     }
 
-    // True when the kill was issued (or the root had already exited); false when it failed.
-    private static bool KillTree(Process process, ILogService? logService)
+    private enum TreeKill
+    {
+        Killed,
+        RootAlreadyExited,
+        Failed,
+    }
+
+    // Killed when the kill of a running tree was issued; RootAlreadyExited when there was no running root to start
+    // from (its descendants, if any, cannot be found that way); Failed when the kill failed.
+    private static TreeKill KillTree(Process process, ILogService? logService)
     {
         try
         {
-            if (!process.HasExited)
+            if (process.HasExited)
             {
-                process.Kill(entireProcessTree: true);
+                return TreeKill.RootAlreadyExited;
             }
 
-            return true;
+            process.Kill(entireProcessTree: true);
+            return TreeKill.Killed;
         }
         catch (Exception ex)
         {
             // Access denied, or not a started process: the result reports the stop as unconfirmed.
             logService?.LogWarning($"Could not kill process tree of {SafeName(process)}: {ex.Message}");
-            return false;
+            return TreeKill.Failed;
         }
     }
 

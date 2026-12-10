@@ -1,5 +1,17 @@
 # Winhance-FS Release Notes
 
+## Version 2.0.4 - December 10, 2026
+
+Security update and fixes for 2.0.3, no new features.
+
+- MCP server: System.Text.Json updated to 10.0.16 for a security advisory (GHSA-jhxf-6qff-p2jg).
+- A stop Winhance could not confirm is no longer reported as done.
+- A WinGet check that times out is reported as "did not answer", not as "not installed", and never starts the WinGet
+  installer; WinGet package sources are set up before WinGet is reported as ready.
+- WIM Util leaves an ISO you mounted yourself mounted, and warns when it could not remove its own mount.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#204---2026-12-10).
+
 ## Version 2.0.3 - December 10, 2026
 
 Fixes for 2.0.2, no new features.
