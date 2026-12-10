@@ -285,7 +285,8 @@ public static class TaskbarCustomizations
                             KeyPath = @"HKEY_CURRENT_USER\Software\Policies\Microsoft\Dsh",
                             ValueName = "AllowNewsAndInterests",
                             RecommendedValue = 0,
-                            EnabledValue = 1,
+                            EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -296,7 +297,8 @@ public static class TaskbarCustomizations
                             KeyPath = @"HKEY_LOCAL_MACHINE\Software\Policies\Microsoft\Dsh",
                             ValueName = "AllowNewsAndInterests",
                             RecommendedValue = 0,
-                            EnabledValue = 1,
+                            EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -321,7 +323,8 @@ public static class TaskbarCustomizations
                             KeyPath = @"HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\Windows Feeds",
                             ValueName = "EnableFeeds",
                             RecommendedValue = 0,
-                            EnabledValue = 1,
+                            EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -332,7 +335,8 @@ public static class TaskbarCustomizations
                             KeyPath = @"HKEY_LOCAL_MACHINE\Software\Policies\Microsoft\Windows\Windows Feeds",
                             ValueName = "EnableFeeds",
                             RecommendedValue = 0,
-                            EnabledValue = 1,
+                            EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,

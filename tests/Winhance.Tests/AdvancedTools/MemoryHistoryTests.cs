@@ -230,26 +230,30 @@ public sealed class MemoryHistoryTests : IDisposable
 
             leaker.HasExited.Should().BeFalse("the leaking test program runs");
             var watch = Stopwatch.StartNew();
-            var took = new List<TimeSpan>();
+            var took = new List<TimeSpan>(); // CPU time of each sample
+            var elapsed = new List<TimeSpan>(); // wall-clock time of each sample
             for (var i = 0; i < 45; i++)
             {
-                var started = watch.Elapsed;
+                var started = ThreadCpuTime();
+                var clock = Stopwatch.StartNew();
                 service.Tick().Should().NotBeNull();
                 if (i > 0) // the first sample includes loading the code
                 {
-                    took.Add(watch.Elapsed - started);
+                    took.Add(ThreadCpuTime() - started);
+                    elapsed.Add(clock.Elapsed);
                 }
                 await Task.Delay(1000);
             }
 
-            // The budget is CPU cost, so it is judged on the average; a single sample may be held up by a busy machine
-            // (shared CI runners), which costs time but no CPU.
+            // The budget is CPU cost, so it is measured as CPU time of the sampling thread (user + kernel, the kernel
+            // snapshot included) and judged on the average: on a busy machine (shared CI runners) a sample waits longer
+            // but costs no more CPU, and wall-clock time would count that wait.
             TimeSpan.FromTicks((long)took.Average(t => t.Ticks)).Should().BeLessThan(TimeSpan.FromMilliseconds(150), "a sample is cheap (one kernel snapshot, no process opened): under 0.5 % of one core at one sample every 30 seconds");
             // Wall-clock time: on a shared CI runner one sample can wait for the machine (seen: 1.2 s), so one slow
             // sample is allowed; a sample that really stalls is caught by the 3-second limit, repeated slowness by the
             // count.
-            took.Count(t => t > TimeSpan.FromMilliseconds(500)).Should().BeLessThanOrEqualTo(1, "samples do not stall");
-            took.Max().Should().BeLessThan(TimeSpan.FromSeconds(3), "no sample stalls");
+            elapsed.Count(t => t > TimeSpan.FromMilliseconds(500)).Should().BeLessThanOrEqualTo(1, "samples do not stall");
+            elapsed.Max().Should().BeLessThan(TimeSpan.FromSeconds(3), "no sample stalls");
 
             var range = await service.ReadAsync(DateTime.Now.AddMinutes(-5), DateTime.Now.AddMinutes(1));
             var scaled = LeakDetector.Rules.Default with
@@ -326,4 +330,18 @@ public sealed class MemoryHistoryTests : IDisposable
         // A PC without a GPU (build machines) reports nothing; whatever is reported is a real amount.
         map.Values.Where(v => v <= 0).Should().BeEmpty();
     }
+
+    /// <summary>CPU time (user + kernel) the calling thread has used so far.</summary>
+    private static TimeSpan ThreadCpuTime()
+    {
+        GetThreadTimes(GetCurrentThread(), out _, out _, out var kernel, out var user).Should().BeTrue();
+        return TimeSpan.FromTicks(kernel + user);
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool GetThreadTimes(IntPtr thread, out long creation, out long exit, out long kernel, out long user);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentThread();
 }

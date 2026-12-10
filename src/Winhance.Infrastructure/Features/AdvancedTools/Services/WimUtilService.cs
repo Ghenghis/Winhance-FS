@@ -14,6 +14,7 @@ using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.Common.Models;
 using Winhance.Core.Features.SoftwareApps.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Helpers;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.AdvancedTools.Services
 {
@@ -58,6 +59,11 @@ namespace Winhance.Infrastructure.Features.AdvancedTools.Services
             "https://go.microsoft.com/fwlink/?linkid=2289980",
             "https://download.microsoft.com/download/2/d/9/2d9c8902-3fcd-48a6-a22a-432b08bed61e/ADK/adksetup.exe",
         };
+
+        // ISO mount and dismount run through hidden PowerShell with a time limit, so a stuck storage stack cannot hang
+        // image building (or the cleanup after a cancel) forever.
+        internal static readonly TimeSpan IsoMountTimeout = TimeSpan.FromMinutes(5);
+        internal static readonly TimeSpan IsoDismountTimeout = TimeSpan.FromMinutes(2);
 
         private const string UnattendedWinstallXmlUrl = "https://raw.githubusercontent.com/memstechtips/UnattendedWinstall/main/autounattend.xml";
 
@@ -778,22 +784,19 @@ catch {{
                     TerminalOutput = "Verifying winget availability",
                 });
 
-                var wingetInstalled = await _winGetService.IsWinGetInstalledAsync(cancellationToken);
-
-                if (!wingetInstalled)
+                // One check: InstallWinGetAsync returns at once when WinGet answers, starts the WinGet installer only
+                // when WinGet is confirmed missing, and reports a check that timed out as "did not respond" (unknown),
+                // so nothing here says "installing WinGet" or "not installed" on a timeout.
+                var wingetReady = await _winGetService.InstallWinGetAsync(cancellationToken);
+                if (!wingetReady)
                 {
+                    _logService.LogError("WinGet is not available: the WinGet check did not complete (timed out or WinGet did not respond) or installing WinGet failed; see the WinGet lines above");
                     progress?.Report(new TaskProgressDetail
                     {
-                        StatusText = _localization.GetString("Progress_InstallingWinget"),
-                        TerminalOutput = "winget is required for this installation method",
+                        StatusText = _localization.GetString("Progress_CheckingWinget"),
+                        TerminalOutput = "WinGet is not available (it did not respond or could not be installed)",
                     });
-
-                    var wingetInstallSuccess = await _winGetService.InstallWinGetAsync(cancellationToken);
-                    if (!wingetInstallSuccess)
-                    {
-                        _logService.LogError("Failed to install winget");
-                        return false;
-                    }
+                    return false;
                 }
 
                 progress?.Report(new TaskProgressDetail
@@ -932,12 +935,18 @@ catch {{
             }
         }
 
+        public string? IsoCleanupWarning { get; private set; }
+
         public async Task<bool> ExtractIsoAsync(
             string isoPath,
             string workingDirectory,
             IProgress<TaskProgressDetail>? progress = null,
             CancellationToken cancellationToken = default)
         {
+            IsoCleanupWarning = null;
+
+            // True only for an attachment this run created (or may have created before a stop): that is the only one
+            // the clean-up dismounts. An ISO that was already mounted (for example in File Explorer) is left mounted.
             var isoMounted = false;
 
             try
@@ -1004,33 +1013,64 @@ catch {{
                     TerminalOutput = $"ISO: {isoPath}",
                 });
 
-                _logService.LogInformation($"Mounting ISO: {isoPath}");
-
-                var mountProcess = new System.Diagnostics.Process
+                // Already mounted (for example opened in File Explorer)? Then it is used as it is and left mounted.
+                var attached = await RunIsoPowerShellAsync(
+                    $"(Get-DiskImage -ImagePath {PsQuote(isoPath)}).Attached",
+                    IsoMountTimeout,
+                    cancellationToken);
+                if (attached.StopRequested)
                 {
-                    StartInfo = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        Arguments = $"-Command \"(Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru | Get-Volume).DriveLetter\"",
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    },
-                };
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new TimeoutException(ProcessRunner.DescribeTermination(attached, "Checking whether the ISO is mounted", IsoMountTimeout));
+                }
 
-                mountProcess.Start();
-                var driveLetter = (await mountProcess.StandardOutput.ReadToEndAsync()).Trim();
-                await mountProcess.WaitForExitAsync(cancellationToken);
-
-                if (string.IsNullOrEmpty(driveLetter) || mountProcess.ExitCode != 0)
+                var attachedAnswer = LastLine(attached.StandardOutput);
+                var alreadyAttached = attachedAnswer.Equals("True", StringComparison.OrdinalIgnoreCase);
+                if (attached.ExitCode != 0 || (!alreadyAttached && !attachedAnswer.Equals("False", StringComparison.OrdinalIgnoreCase)))
                 {
-                    _logService.LogError("Failed to mount ISO or get drive letter");
+                    _logService.LogError($"Could not check whether the ISO is already mounted (exit code {attached.ExitCode}): {attached.StandardError.Trim()}");
                     return false;
                 }
 
-                isoMounted = true;
-                var mountedPath = $"{driveLetter}:\\";
+                ProcessRunResult mount;
+                if (alreadyAttached)
+                {
+                    _logService.LogInformation($"ISO is already mounted; using it and leaving it mounted: {isoPath}");
+                    mount = await RunIsoPowerShellAsync(
+                        $"(Get-DiskImage -ImagePath {PsQuote(isoPath)} | Get-Volume).DriveLetter",
+                        IsoMountTimeout,
+                        cancellationToken);
+                }
+                else
+                {
+                    _logService.LogInformation($"Mounting ISO: {isoPath}");
+                    mount = await RunIsoPowerShellAsync(
+                        $"$image = Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru -ErrorAction Stop; '{AttachedMarker}'; ($image | Get-Volume).DriveLetter",
+                        IsoMountTimeout,
+                        cancellationToken);
+                }
+
+                if (mount.StopRequested)
+                {
+                    // A mount this run started may have attached before it was stopped; the handlers below dismount it.
+                    isoMounted = !alreadyAttached;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new TimeoutException(ProcessRunner.DescribeTermination(mount, "Mounting the ISO", IsoMountTimeout));
+                }
+
+                // Only a mount this command confirmed (the marker comes right after Mount-DiskImage succeeded) is ours to
+                // dismount: if it failed, for example because File Explorer mounted the ISO in the meantime, nothing is.
+                var mountLines = mount.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                isoMounted = !alreadyAttached && mountLines.Contains(AttachedMarker);
+                var driveLetter = mountLines.LastOrDefault(l => l != AttachedMarker) ?? string.Empty;
+                if (string.IsNullOrEmpty(driveLetter) || mount.ExitCode != 0)
+                {
+                    // A mount this run started may have attached without giving a drive letter: the handler below
+                    // dismounts it (and only it).
+                    throw new InvalidOperationException("Failed to mount the ISO or get its drive letter");
+                }
+
+                var mountedPath = DriveRoot(driveLetter);
                 _logService.LogInformation($"ISO mounted to: {mountedPath}");
 
                 progress?.Report(new TaskProgressDetail
@@ -1047,24 +1087,31 @@ catch {{
                     TerminalOutput = "Cleaning up...",
                 });
 
-                _logService.LogInformation("Dismounting ISO");
-
-                var dismountProcess = new System.Diagnostics.Process
+                // The copied files are kept either way; a dismount that did not complete is reported with the result.
+                string? cleanupWarning = null;
+                if (isoMounted)
                 {
-                    StartInfo = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    },
-                };
+                    _logService.LogInformation("Dismounting ISO");
 
-                dismountProcess.Start();
-                await dismountProcess.WaitForExitAsync(cancellationToken);
-                isoMounted = false;
+                    var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, cancellationToken);
+                    if (dismount.StopRequested || dismount.ExitCode != 0)
+                    {
+                        var why = dismount.StopRequested
+                            ? ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout)
+                            : $"Dismounting the ISO failed (exit code {dismount.ExitCode}).";
+                        cleanupWarning = $"Warning: {why} The ISO may still be mounted; eject it in File Explorer.";
+                        _logService.LogWarning(cleanupWarning);
+                        IsoCleanupWarning = cleanupWarning;
+                    }
+                    else
+                    {
+                        // Only a confirmed dismount clears the flag; after a failed one a later error still retries it.
+                        isoMounted = false;
+                    }
+
+                    // After the outcome is recorded: a cancel now does not dismount again what was already dismounted.
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
 
                 var extractedDirs = Directory.GetDirectories(workingDirectory);
                 var dirNames = extractedDirs.Select(d => Path.GetFileName(d)).ToList();
@@ -1085,10 +1132,17 @@ catch {{
                 progress?.Report(new TaskProgressDetail
                 {
                     StatusText = _localization.GetString("Progress_IsoExtractionCompleted"),
-                    TerminalOutput = $"Extracted to: {workingDirectory}",
+                    TerminalOutput = cleanupWarning == null
+                        ? $"Extracted to: {workingDirectory}"
+                        : $"Extracted to: {workingDirectory}{Environment.NewLine}{cleanupWarning}",
+                    LogLevel = cleanupWarning == null
+                        ? Winhance.Core.Features.Common.Enums.LogLevel.Info
+                        : Winhance.Core.Features.Common.Enums.LogLevel.Warning,
                 });
 
-                _logService.LogInformation($"ISO extracted successfully to: {workingDirectory}");
+                _logService.LogInformation(cleanupWarning == null
+                    ? $"ISO extracted successfully to: {workingDirectory}"
+                    : $"ISO extracted to: {workingDirectory}; clean-up incomplete: the ISO may still be mounted");
                 return true;
             }
             catch (OperationCanceledException)
@@ -1097,29 +1151,7 @@ catch {{
 
                 if (isoMounted)
                 {
-                    try
-                    {
-                        _logService.LogInformation("Dismounting ISO due to cancellation");
-                        var dismountProcess = new System.Diagnostics.Process
-                        {
-                            StartInfo = new System.Diagnostics.ProcessStartInfo
-                            {
-                                FileName = "powershell.exe",
-                                Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
-                                RedirectStandardOutput = true,
-                                RedirectStandardError = true,
-                                UseShellExecute = false,
-                                CreateNoWindow = true,
-                            },
-                        };
-                        dismountProcess.Start();
-                        await dismountProcess.WaitForExitAsync();
-                        _logService.LogInformation("ISO dismounted successfully");
-                    }
-                    catch (Exception dismountEx)
-                    {
-                        _logService.LogWarning($"Failed to dismount ISO on cancellation: {dismountEx.Message}");
-                    }
+                    await DismountAfterStopAsync(isoPath, "cancellation");
                 }
 
                 throw;
@@ -1134,37 +1166,73 @@ catch {{
 
                 if (isoMounted)
                 {
-                    try
-                    {
-                        _logService.LogInformation("Dismounting ISO due to error");
-                        var dismountProcess = new System.Diagnostics.Process
-                        {
-                            StartInfo = new System.Diagnostics.ProcessStartInfo
-                            {
-                                FileName = "powershell.exe",
-                                Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
-                                RedirectStandardOutput = true,
-                                RedirectStandardError = true,
-                                UseShellExecute = false,
-                                CreateNoWindow = true,
-                            },
-                        };
-                        dismountProcess.Start();
-                        await dismountProcess.WaitForExitAsync();
-                    }
-                    catch (Exception dismountEx)
-                    {
-                        _logService.LogWarning($"Failed to dismount ISO on error: {dismountEx.Message}");
-                    }
+                    await DismountAfterStopAsync(isoPath, "error");
                 }
 
                 progress?.Report(new TaskProgressDetail
                 {
                     StatusText = _localization.GetString("Progress_IsoExtractionFailed"),
-                    TerminalOutput = ex.Message,
+                    TerminalOutput = IsoCleanupWarning == null ? ex.Message : $"{ex.Message}{Environment.NewLine}{IsoCleanupWarning}",
                 });
                 return false;
             }
+        }
+
+        // Printed by the mount command right after Mount-DiskImage succeeded.
+        internal const string AttachedMarker = "winhance-attached";
+
+        // Dismounts a mount this extraction started after a cancel or an error. A dismount that did not complete (stopped,
+        // error exit, or exception) is logged and kept in IsoCleanupWarning; the original cancel or error still stands.
+        private async Task DismountAfterStopAsync(string isoPath, string reason)
+        {
+            string why;
+            try
+            {
+                _logService.LogInformation($"Dismounting ISO due to {reason}");
+                var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, CancellationToken.None);
+                if (!dismount.StopRequested && dismount.ExitCode == 0)
+                {
+                    _logService.LogInformation("ISO dismounted successfully");
+                    return;
+                }
+
+                why = dismount.StopRequested
+                    ? ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout)!
+                    : $"Dismounting the ISO failed (exit code {dismount.ExitCode}).";
+            }
+            catch (Exception dismountEx)
+            {
+                why = $"Dismounting the ISO failed ({dismountEx.Message}).";
+            }
+
+            IsoCleanupWarning = $"Warning: {why} The ISO may still be mounted; eject it in File Explorer.";
+            _logService.LogWarning($"{IsoCleanupWarning} (clean-up after {reason})");
+        }
+
+        // Tests replace these: the ISO commands return given results without touching any disk image, and the drive
+        // root of a "mounted" ISO points at a folder.
+        internal Func<string, TimeSpan, CancellationToken, Task<ProcessRunResult>>? IsoCommandRunner { get; init; }
+
+        internal Func<string, string> DriveRoot { get; init; } = driveLetter => $"{driveLetter}:\\";
+
+        private static string LastLine(string output) =>
+            output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? string.Empty;
+
+        private Task<ProcessRunResult> RunIsoPowerShellAsync(string command, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            if (IsoCommandRunner != null)
+            {
+                return IsoCommandRunner(command, timeout, cancellationToken);
+            }
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-Command \"{command}\"",
+                CreateNoWindow = true,
+            };
+
+            return ProcessRunner.RunAsync(startInfo, timeout, cancellationToken, logService: _logService);
         }
 
         private void CopyDirectory(string sourceDir, string destDir, IProgress<TaskProgressDetail>? progress = null, CancellationToken cancellationToken = default)

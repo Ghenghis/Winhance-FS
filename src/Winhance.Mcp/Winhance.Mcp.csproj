@@ -10,9 +10,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Winhance-FS-MCP</AssemblyName>
     <RootNamespace>Winhance.Mcp</RootNamespace>
-    <Version>2.0.1</Version>
-    <FileVersion>2.0.1.0</FileVersion>
-    <AssemblyVersion>2.0.1.0</AssemblyVersion>
+    <Version>2.0.4</Version>
+    <FileVersion>2.0.4.0</FileVersion>
+    <AssemblyVersion>2.0.4.0</AssemblyVersion>
     <Company>Ghenghis</Company>
     <Product>Winhance-FS MCP Server</Product>
     <Copyright>Copyright © 2026 Ghenghis</Copyright>
@@ -45,6 +45,8 @@
 
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" />
+    <!-- GHSA-jhxf-6qff-p2jg (CVE-2026-128145, High): ModelContextProtocol brings System.Text.Json 10.0.13; 10.0.16 is fixed. -->
+    <PackageReference Include="System.Text.Json" VersionOverride="10.0.16" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="System.Management" />
   </ItemGroup>

@@ -761,12 +761,23 @@ namespace Winhance.WPF.Features.AdvancedTools.ViewModels
                     IsExtractionComplete = true;
                     UpdateStepStates();
 
-                    _dialogService.ShowLocalizedDialog(
-                        "Dialog_ExtractionComplete",
-                        "WIMUtil_Msg_ExtractionComplete",
-                        DialogType.Success,
-                        "CheckCircle"
-                    );
+                    // The files were copied, but the ISO may still be mounted: say so instead of a plain success.
+                    var cleanupWarning = _wimUtilService.IsoCleanupWarning;
+                    if (cleanupWarning != null)
+                    {
+                        await _dialogService.ShowWarningAsync(
+                            $"{_localizationService.GetString("WIMUtil_Msg_ExtractionComplete")}{Environment.NewLine}{Environment.NewLine}{cleanupWarning}",
+                            _localizationService.GetString("Dialog_ExtractionComplete"));
+                    }
+                    else
+                    {
+                        _dialogService.ShowLocalizedDialog(
+                            "Dialog_ExtractionComplete",
+                            "WIMUtil_Msg_ExtractionComplete",
+                            DialogType.Success,
+                            "CheckCircle"
+                        );
+                    }
                 }
                 else
                 {
@@ -780,12 +791,23 @@ namespace Winhance.WPF.Features.AdvancedTools.ViewModels
                     IsExtracting = false;
                     UpdateStepStates();
 
-                    _dialogService.ShowLocalizedDialog(
-                        "Dialog_ExtractionFailed",
-                        "WIMUtil_Msg_ExtractionFailed",
-                        DialogType.Error,
-                        "CloseCircle"
-                    );
+                    // A failed extraction can also leave the ISO mounted: add how to eject it.
+                    var cleanupWarning = _wimUtilService.IsoCleanupWarning;
+                    if (cleanupWarning != null)
+                    {
+                        await _dialogService.ShowErrorAsync(
+                            $"{_localizationService.GetString("WIMUtil_Msg_ExtractionFailed")}{Environment.NewLine}{Environment.NewLine}{cleanupWarning}",
+                            _localizationService.GetString("Dialog_ExtractionFailed"));
+                    }
+                    else
+                    {
+                        _dialogService.ShowLocalizedDialog(
+                            "Dialog_ExtractionFailed",
+                            "WIMUtil_Msg_ExtractionFailed",
+                            DialogType.Error,
+                            "CloseCircle"
+                        );
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -799,6 +821,12 @@ namespace Winhance.WPF.Features.AdvancedTools.ViewModels
 
                 SelectIsoCard.Description = _localizationService.GetString("WIMUtil_Status_IsoExtractionCancelled");
                 SelectIsoCard.DescriptionForeground = new SolidColorBrush(Color.FromRgb(255, 152, 0));
+
+                // The clean-up after the cancel can leave the ISO mounted: say how to eject it.
+                if (_wimUtilService.IsoCleanupWarning is { } cancelWarning)
+                {
+                    await _dialogService.ShowWarningAsync(cancelWarning, _localizationService.GetString("Dialog_ExtractionFailed"));
+                }
 
             }
             catch (InsufficientDiskSpaceException spaceEx)

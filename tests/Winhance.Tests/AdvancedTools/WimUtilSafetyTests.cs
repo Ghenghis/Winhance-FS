@@ -1,14 +1,19 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using Winhance.Core.Features.AdvancedTools.Models;
+using Winhance.Core.Features.Common.Models;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.SoftwareApps.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
+using Winhance.Infrastructure.Features.Common.Services;
 using Xunit;
 
 namespace Winhance.Tests.AdvancedTools;
@@ -170,5 +175,217 @@ public sealed class WimUtilSafetyTests : IDisposable
     public void Paths_In_Scripts_Are_Quoted_So_A_Name_Cannot_End_The_Literal()
     {
         WimUtilService.PsQuote(@"C:\x';Remove-Item C:\ -Recurse;'.iso").Should().Be(@"'C:\x'';Remove-Item C:\ -Recurse;''.iso'");
+    }
+    // ISO extraction with the disk-image commands answered by the test (nothing is mounted or dismounted) and the
+    // "mounted" drive pointing at a folder holding sources and boot.
+    private sealed class IsoRun : IProgress<TaskProgressDetail>
+    {
+        public ConcurrentQueue<string> Commands { get; } = new();
+
+        public ConcurrentQueue<TaskProgressDetail> Reports { get; } = new();
+
+        public Mock<ILogService> Log { get; } = new();
+
+        public CancellationTokenSource Cancel { get; } = new();
+
+        public void Report(TaskProgressDetail value) => Reports.Enqueue(value);
+
+        public int Dismounts => Commands.Count(c => c.StartsWith("Dismount-DiskImage", StringComparison.Ordinal));
+    }
+
+    private static ProcessRunResult Answer(string output, int exitCode = 0) =>
+        new(exitCode, output, string.Empty, ProcessTermination.None, TimeSpan.FromMilliseconds(10));
+
+    private static ProcessRunResult Stopped(ProcessTermination why, bool confirmed = true) =>
+        new(ProcessRunner.StoppedExitCode, string.Empty, string.Empty, why, TimeSpan.FromSeconds(1), confirmed);
+
+    private (WimUtilService Service, string Iso, string Work) IsoSetup(IsoRun run, Func<string, ProcessRunResult> answer)
+    {
+        var iso = Path.Combine(_dir, "windows.iso");
+        using (var f = new FileStream(iso, FileMode.Create))
+        {
+            f.SetLength(2 << 20);
+        }
+
+        var drive = Path.Combine(_dir, "drive");
+        Write(@"drive\sources\install.wim", "wim");
+        Write(@"drive\boot\boot.sdi", "sdi");
+
+        var service = new WimUtilService(
+            Mock.Of<IPowerShellExecutionService>(),
+            run.Log.Object,
+            _http,
+            Mock.Of<IWinGetService>(),
+            Mock.Of<ILocalizationService>())
+        {
+            IsoCommandRunner = (command, _, _) =>
+            {
+                run.Commands.Enqueue(command);
+                return Task.FromResult(answer(command));
+            },
+            DriveRoot = _ => drive,
+        };
+        return (service, iso, Path.Combine(_dir, "work"));
+    }
+
+    [Fact]
+    public async Task An_Iso_That_Was_Already_Mounted_Is_Used_And_Left_Mounted()
+    {
+        var run = new IsoRun();
+        var (service, iso, work) = IsoSetup(run, c =>
+            c.Contains(").Attached", StringComparison.Ordinal) ? Answer("True")
+            : c.Contains("Get-Volume", StringComparison.Ordinal) ? Answer("Q")
+            : Answer(string.Empty));
+
+        (await service.ExtractIsoAsync(iso, work, run)).Should().BeTrue();
+        service.IsoCleanupWarning.Should().BeNull("nothing was left to clean up");
+
+        File.Exists(Path.Combine(work, "sources", "install.wim")).Should().BeTrue();
+        run.Commands.Should().NotContain(c => c.Contains(" Mount-DiskImage", StringComparison.Ordinal) || c.StartsWith("Mount-DiskImage", StringComparison.Ordinal));
+        run.Dismounts.Should().Be(0, "the user's own mount is not ours to dismount");
+    }
+
+    [Fact]
+    public async Task Cancelling_While_Using_An_Iso_Mounted_Before_Does_Not_Dismount_It()
+    {
+        var run = new IsoRun();
+        var (service, iso, work) = IsoSetup(run, c =>
+        {
+            if (c.Contains(").Attached", StringComparison.Ordinal))
+            {
+                return Answer("True");
+            }
+
+            if (c.Contains("Get-Volume", StringComparison.Ordinal))
+            {
+                run.Cancel.Cancel();
+                return Stopped(ProcessTermination.Cancelled);
+            }
+
+            return Answer(string.Empty);
+        });
+
+        await FluentActions.Awaiting(() => service.ExtractIsoAsync(iso, work, run, run.Cancel.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        run.Dismounts.Should().Be(0, "the ISO was mounted before this run");
+    }
+
+    [Fact]
+    public async Task A_Mount_That_Failed_Is_Not_Dismounted()
+    {
+        // The attachment check said "not mounted", but the mount failed (for example File Explorer mounted it in the
+        // meantime): without the marker nothing shows this run attached it, so nothing is dismounted.
+        var run = new IsoRun();
+        var (service, iso, work) = IsoSetup(run, c =>
+            c.Contains(").Attached", StringComparison.Ordinal) ? Answer("False")
+            : c.Contains("Get-Volume", StringComparison.Ordinal) ? Answer(string.Empty, exitCode: 1)
+            : Answer(string.Empty));
+
+        (await service.ExtractIsoAsync(iso, work, run)).Should().BeFalse();
+        run.Dismounts.Should().Be(0, "this run did not attach the ISO");
+        service.IsoCleanupWarning.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_Dismount_After_A_Cancel_That_Fails_Is_Reported()
+    {
+        var run = new IsoRun();
+        var (service, iso, work) = IsoSetup(run, c =>
+        {
+            if (c.Contains(").Attached", StringComparison.Ordinal))
+            {
+                return Answer("False");
+            }
+
+            if (c.StartsWith("Dismount-DiskImage", StringComparison.Ordinal))
+            {
+                return Answer(string.Empty, exitCode: 1);
+            }
+
+            if (c.Contains("Mount-DiskImage", StringComparison.Ordinal))
+            {
+                run.Cancel.Cancel();
+                return Stopped(ProcessTermination.Cancelled);
+            }
+
+            return Answer(string.Empty);
+        });
+
+        await FluentActions.Awaiting(() => service.ExtractIsoAsync(iso, work, run, run.Cancel.Token))
+            .Should().ThrowAsync<OperationCanceledException>("the cancel still stands");
+        run.Dismounts.Should().Be(1);
+        service.IsoCleanupWarning.Should().Contain("exit code 1").And.Contain("may still be mounted");
+        run.Log.Verify(l => l.LogInformation(It.Is<string>(m => m.Contains("dismounted successfully"))), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_Dismount_That_Succeeded_Is_Not_Repeated_After_A_Cancel()
+    {
+        var run = new IsoRun();
+        var (service, iso, work) = IsoSetup(run, c =>
+        {
+            if (c.Contains(").Attached", StringComparison.Ordinal))
+            {
+                return Answer("False");
+            }
+
+            if (c.StartsWith("Dismount-DiskImage", StringComparison.Ordinal))
+            {
+                run.Cancel.Cancel();
+                return Answer(string.Empty);
+            }
+
+            return c.Contains("Get-Volume", StringComparison.Ordinal) ? Answer($"{WimUtilService.AttachedMarker}\r\nQ") : Answer(string.Empty);
+        });
+
+        await FluentActions.Awaiting(() => service.ExtractIsoAsync(iso, work, run, run.Cancel.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        run.Dismounts.Should().Be(1, "the dismount had already succeeded");
+    }
+
+    [Fact]
+    public async Task Cancelling_A_Mount_This_Run_Started_Dismounts_It()
+    {
+        var run = new IsoRun();
+        var (service, iso, work) = IsoSetup(run, c =>
+        {
+            if (c.Contains(").Attached", StringComparison.Ordinal))
+            {
+                return Answer("False");
+            }
+
+            if (c.Contains("Mount-DiskImage", StringComparison.Ordinal) && !c.StartsWith("Dismount", StringComparison.Ordinal))
+            {
+                run.Cancel.Cancel();
+                return Stopped(ProcessTermination.Cancelled);
+            }
+
+            return Answer(string.Empty);
+        });
+
+        await FluentActions.Awaiting(() => service.ExtractIsoAsync(iso, work, run, run.Cancel.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        run.Dismounts.Should().Be(1, "it may have attached before the mount was stopped");
+    }
+
+    [Fact]
+    public async Task A_Dismount_That_Does_Not_Finish_Keeps_The_Files_And_Is_Reported()
+    {
+        var run = new IsoRun();
+        var (service, iso, work) = IsoSetup(run, c =>
+            c.Contains(").Attached", StringComparison.Ordinal) ? Answer("False")
+            : c.StartsWith("Dismount-DiskImage", StringComparison.Ordinal) ? Stopped(ProcessTermination.TimedOut, confirmed: false)
+            : c.Contains("Get-Volume", StringComparison.Ordinal) ? Answer($"{WimUtilService.AttachedMarker}\r\nQ")
+            : Answer(string.Empty));
+
+        (await service.ExtractIsoAsync(iso, work, run)).Should().BeTrue("the files were copied");
+        service.IsoCleanupWarning.Should().Contain("may still be mounted", "the caller can tell the user");
+
+        File.Exists(Path.Combine(work, "sources", "install.wim")).Should().BeTrue();
+        run.Dismounts.Should().Be(1);
+        var last = run.Reports.Last();
+        last.TerminalOutput.Should().Contain("may still be mounted");
+        last.LogLevel.Should().Be(Winhance.Core.Features.Common.Enums.LogLevel.Warning);
+        run.Log.Verify(l => l.LogWarning(It.Is<string>(m => m.Contains("may still be mounted"))), Times.Once);
     }
 }

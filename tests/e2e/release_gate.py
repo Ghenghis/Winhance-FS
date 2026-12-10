@@ -159,11 +159,55 @@ def save(version, step):
 
 
 # ------------------------------------------------------------------ download
+def fetch_assets(d, names, fetch, attempts=5, pause=lambda attempt: time.sleep(10 * (attempt + 1))):
+    """Downloads each asset into d with fetch(name) -> bool, file by file and retried, so a dropped connection costs
+    one file and not the whole release. The .sha256 files come first. A .sha256 counts only when it was downloaded in
+    this run: if every attempt fails it is a failure (an older copy left in d is removed, so nothing checks against
+    it), and a payload already in d is kept only when it matches a .sha256 downloaded in this run. Returns the names
+    that failed."""
+    refreshed = set()
+    failed = []
+
+    def matches(target):
+        expected = open(target + '.sha256', encoding='utf-8-sig').read().split()[0].upper()
+        return os.path.exists(target) and sha256(target) == expected
+
+    for name in sorted(names, key=lambda n: not n.endswith('.sha256')):  # the checksums first
+        target = os.path.join(d, name)
+        is_sum = name.endswith('.sha256')
+        fresh_sum = name + '.sha256' in refreshed
+        ok = not is_sum and fresh_sum and matches(target)  # already here and matching this run's checksum
+        attempt = 0
+        while not ok and attempt < attempts:
+            if fetch(name):
+                # A payload whose .sha256 was not refreshed is not checked here: that .sha256 is already a failure.
+                ok = is_sum or not fresh_sum or matches(target)
+            if not ok:
+                pause(attempt)
+            attempt += 1
+        if ok and is_sum:
+            refreshed.add(name)
+        if not ok:
+            failed.append(name)
+            if is_sum and os.path.exists(target):
+                os.remove(target)
+    return failed
+
+
 def download(version):
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
-    out = subprocess.run(['gh', 'release', 'download', version, '--dir', d, '--clobber'], capture_output=True, text=True, cwd=REPO)
-    check('the draft release downloads', out.returncode == 0, out.stderr.strip()[:300])
+    listing = subprocess.run(['gh', 'release', 'view', version, '--json', 'assets', '--jq', '.assets[].name'],
+                             capture_output=True, text=True, cwd=REPO)
+    names = [n for n in listing.stdout.split() if n]
+
+    def fetch(name):
+        out = subprocess.run(['gh', 'release', 'download', version, '--pattern', name, '--dir', d, '--clobber'],
+                             capture_output=True, text=True, cwd=REPO)
+        return out.returncode == 0
+
+    failed = fetch_assets(d, names, fetch)
+    check('the draft release downloads', bool(names) and not failed, (len(names), failed[:5], listing.stderr.strip()[:200]))
     sums = sorted(glob.glob(os.path.join(d, '*.sha256')))
     check('every file has a .sha256', len(sums) > 10, len(sums))
     bad = []
@@ -307,9 +351,6 @@ def s4(version, cases=None):
     if unknown:
         raise SystemExit(f"unknown S4 case(s) {unknown}; known: {', '.join(S4_CASES)}")
     step = 's4' if set(cases) == set(S4_CASES) else 's4-' + '-'.join(cases)
-    if sys.platform == 'win32':  # the display stays on: with the screen in power saving nothing is drawn to check
-        import ctypes
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000002 | 0x00000001)
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
     if 'engine' in cases or 'settings' in cases:
@@ -1091,6 +1132,11 @@ def x86big(version, minutes=10):
 
 if __name__ == '__main__':
     step, version = sys.argv[1], sys.argv[2]
+    # Every step keeps the display on (and turns it back on first): S6 alone takes about ten minutes, long enough for
+    # the display to go off, and with it off WPF draws nothing for the next sweep's screenshots (see display.py).
+    sys.path.insert(0, HERE)
+    import display
+    display.keep_display_on()
     ok = {'download': lambda: download(version), 's6': lambda: s6(version),
           'x86big': lambda: x86big(version, float(sys.argv[3]) if len(sys.argv) > 3 else 10),
           's4': lambda: s4(version, sys.argv[3].split(',') if len(sys.argv) > 3 else None),

@@ -1,5 +1,44 @@
 # Winhance-FS Release Notes
 
+## Version 2.0.4 - December 10, 2026
+
+Security update and fixes for 2.0.3, no new features.
+
+- MCP server: System.Text.Json updated to 10.0.16 for a security advisory (GHSA-jhxf-6qff-p2jg).
+- A stop Winhance could not confirm is no longer reported as done.
+- A WinGet check that times out is reported as "did not answer", not as "not installed", and never starts the WinGet
+  installer; WinGet package sources are set up before WinGet is reported as ready.
+- WIM Util leaves an ISO you mounted yourself mounted, and warns when it could not remove its own mount.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#204---2026-12-10).
+
+## Version 2.0.3 - December 10, 2026
+
+Fixes for 2.0.2, no new features.
+
+- Settings that earlier versions turned on (Widgets, News and Interests, background apps, Storage Sense, error
+  reporting, Store auto-updates and more) show as on again instead of off.
+- A setting turned off by a machine-wide policy shows as off, even when no per-user policy is set.
+- A program Winhance stopped (time limit or cancel) is never reported as a success, and the programs it started are
+  stopped with it even when they outlive it.
+- When WinGet does not answer in time, Winhance no longer reinstalls it, resets its sources or reports it as updated.
+- Mounting and dismounting an ISO in WIM Util have time limits.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#203---2026-12-10).
+
+## Version 2.0.2 - December 9, 2026
+
+Fixes for the Windows tools, ported from upstream Winhance. No new features.
+
+- Setting something back to how Windows ships no longer locks it as "managed by your organization".
+- Commands, hidden PowerShell scripts and winget have time limits, so they can no longer hang forever; cancelling one
+  stops it and the programs it started that are still running under it. Some programs Winhance starts on its own
+  (such as ISO mounting in WIM Util) have no time limit.
+- Microsoft Store apps, Visual C++ redistributables and .NET runtimes are detected as installed.
+- Answer files keep typing working during Windows setup.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#202---2026-12-09).
+
 ## Version 2.0.1 - December 8, 2026
 
 Fixes for 2.0.0, no new features.

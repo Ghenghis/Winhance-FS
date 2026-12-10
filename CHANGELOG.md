@@ -24,6 +24,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the grey section background; the Windows default blue already did and looks the same.
 - The Memory Cleaner's process bars use the scheme's progress colours.
 - Screenshots of every scheme on both themes: `docs/images/schemes/`.
+
+### Fixed (review of 2.0.4)
+- WinGet: after Winhance stopped a winget run but could not confirm that it exited, no new winget run starts while a
+  winget process is still running; once none is left, work resumes.
+- WinGet: package sources that were never set up are set up before app detection uses WinGet (otherwise it uses WMI
+  and the registry); the pending set-up is recorded as soon as the WinGet installer succeeds.
+- WinGet: a `winget --version` that exits with an error counts as "state unknown", not as "not installed", so the
+  WinGet installer is not started.
+- Process runs: stopping a run that Windows did not put in a job object is reported as unconfirmed.
+- WIM Util: only a mount this extraction confirmed is dismounted (not one File Explorer made in the meantime); a
+  dismount that fails after a cancel or an error is reported, also in the dialog, with how to eject the ISO; a
+  dismount that succeeded is not repeated after a cancel.
+
+## [2.0.4] - 2026-12-10
+
+Fixes for 2.0.3, found in a review of its changes, and one security update. No new features. The release notes are in
+`docs/release-notes/v2.0.4.md`.
+
+- **Security (MCP server):** System.Text.Json is pinned to 10.0.16 in `Winhance.Mcp` (GHSA-jhxf-6qff-p2jg /
+  CVE-2026-128145, High: crafted JSON could use excessive CPU). The server only reads JSON from the local assistant
+  that started it, so the exposure was low.
+- Process runs: a stop Winhance attempted but could not confirm is no longer reported as "stopped" (`WasKilled` is
+  true only for a confirmed stop; `StopRequested` covers both).
+- Process runs: when Windows refused the job object and the run's own program had already exited, the stop was
+  reported as confirmed although nothing was stopped. It is now reported as unconfirmed.
+- WinGet: a version check that times out is logged as "the check did not complete, state unknown", not as "WinGet is
+  not installed"; WIM Util no longer says "installing WinGet" in that case.
+- WinGet: only "file not found" or "path not found" when starting WinGet counts as WinGet missing. Any other start
+  error (for example access denied) leaves its state unknown, and the WinGet installer is not started.
+- WinGet: when WinGet was installed but setting up its package sources did not complete, the next WinGet install
+  check in the same session (used by installs and WIM Util) finishes the set-up first. App detection's readiness check
+  does not wait for it (fixed in 2.1).
+- WinGet: when a source reset after a repair timed out and its stop could not be confirmed, the install is no longer
+  retried on top of it; the repair is reported as failed.
+- WIM Util: an ISO that was already mounted (for example opened in File Explorer) is used as it is and left mounted;
+  only a mount that the extraction itself started is dismounted; after a cancel, WIM Util tries to dismount it.
+- WIM Util: when the dismount after a finished extraction times out or fails, the copied files are kept and the
+  extraction's final status line warns that the ISO may still be mounted.
+- Tests: the memory-sampling test judges stalls by wall-clock time again (the CPU-time budget is unchanged); the
+  process tests hold a handle to each child they check, so a reused process ID cannot make them stop another program.
+
+## [2.0.3] - 2026-12-10
+
+Fixes for 2.0.2, found in a review of its changes. No new features. The release notes are in
+`docs/release-notes/v2.0.3.md`.
+
+### Settings
+- **Settings turned on by an earlier version show as on again.** Since 2.0.2, turning on Widgets, News and Interests,
+  background apps, Storage Sense, Windows Error Reporting, Store auto-updates, the advertising ID, diagnostic data,
+  tailored experiences, activity history, location, Windows Security notifications or update notifications deletes
+  the group policy. The value earlier versions wrote for "on" (for example AllowNewsAndInterests=1, AutoDownload=4,
+  AllowTelemetry=3) was then read as "off". It now reads as on; turning the setting on still deletes the policy.
+- **An explicit "off" in one hive is no longer outweighed by an absent value in the other.** With Windows Error
+  Reporting disabled by machine policy and no user policy, the setting showed as on. A value set to "off" now wins
+  over the same value being absent; with nothing set the setting still reads as on.
+
+### Programs Winhance runs
+- A run Winhance stopped (time limit or cancel) never reports exit code 0. A program could exit 0 while a program it
+  started kept its output open, and installs, uninstalls and WinGet checks then took the stopped run as a success.
+- Winhance tries to stop the programs a stopped run started, even after the run's own program has exited (Windows job
+  object); the log says when it cannot confirm that they stopped. A run that ends by itself leaves programs it started
+  on purpose running.
+- When Winhance cannot confirm that a stopped run is gone (the kill failed or it did not exit), the log says so,
+  separately from why it was stopped.
+- WinGet: a version check that times out no longer starts the WinGet installer (WIM Util checks a second time first;
+  2.0.3 still logged such a timeout as "WinGet is not installed", fixed in 2.0.4); a "source list" that times out no
+  longer resets the sources; a source reset that times out reports set-up as incomplete; a WinGet self-update that
+  times out reports failure instead of success.
+- WIM Util: mounting (5 minutes) and dismounting (2 minutes) an ISO have time limits, including the dismount after a
+  cancel.
+- The command and PowerShell interfaces document that no time limit given means the default (10 minutes for commands,
+  2 hours for PowerShell) and zero or less means no limit.
+
+### Release
+- The 2.0.2 release notes say exactly which runs have time limits and how the release was checked.
+- The release gate fails when a checksum file cannot be downloaded, even if an older copy is on disk, and reuses a
+  downloaded file only after its checksum was downloaded again in the same run.
+- Process tests wait for the child program they started, check that this same child stops, and never touch other
+  programs.
+
+## [2.0.2] - 2026-12-09
+
+Fixes for the Windows tools Winhance-FS shares with Winhance, ported from upstream Winhance (memstechtips/Winhance),
+which has moved to WinUI 3 and a new settings engine; each fix was rewritten for this code and has tests. No new
+features. The release notes are in `docs/release-notes/v2.0.2.md`.
+
+### Windows defaults (upstream e854efc4, 3f4759ff, 574d227b)
+- **Restoring a setting no longer locks it.** 16 settings wrote a group policy value when set back to how Windows
+  ships (for example AllowTelemetry, AllowNewsAndInterests, DisableLocation, NoAutoRebootWithLoggedOnUsers,
+  AutoDownload), which made Windows show them as "managed by your organization". That side now deletes the policy.
+  Turning diagnostic data off writes AllowTelemetry 1 (the lowest level Home and Pro honour).
+- Hiding update notifications wrote the level into the on/off flag and did nothing; it now writes both, machine-wide.
+- Recommendations that match how Windows ships: Print Spooler Automatic (was Manual), UAC at its Windows default
+  (was "Never notify"), lock screen on and update notifications shown in the recommended config.
+- Turning fullscreen optimizations off now also sets the flag Windows needs to honour it.
+- A clean install now reads correctly for dynamic lighting, icon thumbnails, the bell icon, location prompts,
+  automatic maintenance, inking and typing, startup-app notifications, the hibernate option and the startup sound;
+  detection defaults corrected for seven Explorer and taskbar values.
+
+### Programs Winhance runs (upstream 6575ab8b, d53cc765)
+- Command-line and PowerShell runs have a time limit (10 minutes for commands, 2 hours for PowerShell), stop the whole
+  process tree when cancelled or timed out, keep the output of a stopped run and say why it stopped.
+- winget runs have a wall-clock limit (2 hours for installs, uninstalls and its self-update; 5 minutes for queries),
+  read winget's error output (a full error pipe could hang an install), stop the installer winget started when
+  cancelled, and log lines are tagged with the source (`[winget:msstore]`, `[winget:winget]`).
+
+### Installed apps (upstream dd3ee03d, f53b1a55)
+- Microsoft Store installs are matched by their Store product ID (the `winget list` parser dropped IDs without a dot).
+- Visual C++ redistributables (2005 to 2022, including "v14") and .NET runtimes 3.1 to 8 are recognised by their
+  uninstall names when winget does not report them.
+
+### Answer files (upstream e6ed3aa2, 91547935)
+- The touch keyboard and handwriting panel service stays Automatic in a generated answer file: Windows needs it to
+  type the account name during setup.
+- A `]]>` in the generated setup script no longer breaks the answer file (split across CDATA sections).
+
 ## [2.0.1] - 2026-12-08
 
 A fixes-only update to 2.0.0: no new features. The release notes are in
