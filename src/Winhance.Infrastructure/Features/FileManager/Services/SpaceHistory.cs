@@ -28,8 +28,12 @@ public sealed class SpaceHistory
     /// <summary>Most samples kept per drive (30 days at one every 30 minutes, twice over for safety).</summary>
     public const int MaxSamplesPerDrive = 30 * 48 * 2;
 
-    public static string DefaultPath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "space-history.json");
+    /// <summary>Gets <c>%LOCALAPPDATA%\Winhance\space-history.json</c>, or the file in <c>WINHANCE_SPACE_HISTORY</c> (UI sweeps
+    /// keep their own).</summary>
+    public static string DefaultPath =>
+        Environment.GetEnvironmentVariable("WINHANCE_SPACE_HISTORY") is { Length: > 0 } custom
+            ? custom
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "space-history.json");
 
     /// <summary>Samples per drive root, oldest first.</summary>
     public Dictionary<string, List<SpaceSample>> Drives { get; } = new(StringComparer.OrdinalIgnoreCase);

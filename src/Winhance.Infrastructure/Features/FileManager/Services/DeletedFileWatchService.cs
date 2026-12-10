@@ -62,6 +62,7 @@ public sealed class DeletedFileWatchService : IHostedService, IDeletedFileWatch,
     private RecentlyDeletedList _list;
     private bool _autoCheck;
     private DateTime? _lastYield;
+    private int _shownCount;
     private Task? _loop;
     private int _disposed;
 
@@ -86,6 +87,7 @@ public sealed class DeletedFileWatchService : IHostedService, IDeletedFileWatch,
         _idle = idle ?? IdleTime;
         StateFile = stateFile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "recently-deleted.json");
         (_autoCheck, _list) = Load(StateFile, log);
+        _shownCount = InWindow(_list, _clock()).Files.Count;
     }
 
     /// <summary>Gets <c>WINHANCE_DELETED_WATCH=0</c>: tests and UI sweeps turn the background check off.</summary>
@@ -227,14 +229,31 @@ public sealed class DeletedFileWatchService : IHostedService, IDeletedFileWatch,
 
     /// <summary>
     /// The list without files deleted more than <see cref="IDeletedFileWatch.Days"/> days before <paramref name="now"/>.
-    /// Files whose time is unknown are kept while the check that found them is that recent.
+    /// Files whose time is unknown are kept while the last read of their drive that found them is that recent.
     /// </summary>
     internal static RecentlyDeletedList InWindow(RecentlyDeletedList list, DateTime now)
     {
         var since = now.AddDays(-IDeletedFileWatch.Days);
-        var checkedRecently = list.Checked is { } c && c >= since;
-        var files = list.Files.Where(f => f.File.Deleted is { } t ? t >= since : checkedRecently).ToList();
+        var files = list.Files.Where(f => f.File.Deleted is { } t ? t >= since : (f.Seen ?? list.Checked) is { } seen && seen >= since).ToList();
         return files.Count == list.Files.Count ? list : list with { Files = files };
+    }
+
+    /// <summary>Tells listeners when files aged out of the last days since the list was last shown (nothing is read:
+    /// runs on battery and while paused too).</summary>
+    internal void AnnounceExpired()
+    {
+        var count = Current.Files.Count;
+        int before;
+        lock (_gate)
+        {
+            before = _shownCount;
+            _shownCount = count;
+        }
+
+        if (count != before)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>
@@ -283,16 +302,18 @@ public sealed class DeletedFileWatchService : IHostedService, IDeletedFileWatch,
             found.AddRange(scan.Files.Select(f => new RecentlyDeletedFile(drive, f)));
         }
 
-        // Drives not read this time (unplugged, or an error) keep what the last check found on them.
-        found.AddRange(previous.Files.Where(f => !read.Contains(f.Drive)));
+        // Drives not read this time (unplugged, or an error) keep what the last check found on them, with when that was.
+        found.AddRange(previous.Files.Where(f => !read.Contains(f.Drive)).Select(f => f.Seen == null && previous.Checked != null ? f with { Seen = previous.Checked } : f));
         var activity = found.Any(f => f.File.Deleted == null) ? await DeletionsAsync(since, ct).ConfigureAwait(false) : Array.Empty<NexusActivity>();
         var list = new RecentlyDeletedList(started, Combine(found, activity, since)) { Problems = problems };
         lock (_gate)
         {
             _list = list;
+            _shownCount = InWindow(list, _clock()).Files.Count;
         }
 
-        await SaveAsync(ct).ConfigureAwait(false);
+        // The list is in use from here: saved and announced even when Pause comes now.
+        await SaveAsync(CancellationToken.None).ConfigureAwait(false);
         _log?.Log(LogLevel.Info, $"Recently deleted files checked: {list.Files.Count} file(s) deleted in the last {IDeletedFileWatch.Days} days on {read.Count} drive(s)"
             + (problems.Count > 0 ? $"; not read: {string.Join("; ", problems)}" : string.Empty));
         Changed?.Invoke(this, EventArgs.Empty);
@@ -335,6 +356,7 @@ public sealed class DeletedFileWatchService : IHostedService, IDeletedFileWatch,
             await Task.Delay(_timings.StartDelay, ct).ConfigureAwait(false);
             while (!ct.IsCancellationRequested)
             {
+                AnnounceExpired();
                 DateTime? lastYield;
                 lock (_gate)
                 {

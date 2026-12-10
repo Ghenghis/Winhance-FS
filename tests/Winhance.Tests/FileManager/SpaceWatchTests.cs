@@ -296,7 +296,70 @@ public sealed class SpaceWatchTests : IDisposable
         FolderGrowthFinder.FastFolders(files).Should().BeEmpty("net growth is 2 GB");
     }
 
+    [Fact]
+    public void A_File_That_Shrank_Counts_Against_Its_Folder()
+    {
+        var files = FolderGrowthFinder.GrownFiles(
+            new[]
+            {
+                Ev(1, NexusActivityKind.Created, @"D:\Work
+ew.bin", 6 * GB),
+                Ev(2, NexusActivityKind.Modified, @"D:\Work\db.dat", 1 * GB),
+                Ev(30, NexusActivityKind.Modified, @"D:\Work\db.dat", 8 * GB), // its size before the day
+            },
+            DayAgo);
+
+        files.Should().Contain(new GrownFile(@"D:\Work\db.dat", -7 * GB, 1 * GB, false));
+        FolderGrowthFinder.FastFolders(files).Should().BeEmpty("the folder shrank by 1 GB overall");
+    }
+
+    [Fact]
+    public void A_File_Created_And_Renamed_In_The_Same_Second_Grows_Under_Its_New_Name()
+    {
+        var at = Now.AddHours(-1);
+        var files = FolderGrowthFinder.GrownFiles(
+            new[]
+            {
+                // Newest first, as the activity log gives them; both in the same second.
+                new NexusActivity(at, NexusActivityKind.Renamed, @"D:\Videos\movie.iso", @"D:\Videos\movie.bin", false, 6 * GB),
+                new NexusActivity(at, NexusActivityKind.Created, @"D:\Videos\movie.bin", null, false, 6 * GB),
+            },
+            DayAgo);
+
+        files.Should().Equal(new GrownFile(@"D:\Videos\movie.iso", 6 * GB, 6 * GB, true));
+    }
+
+    [Fact]
+    public void Nested_Named_Folders_Are_Subtracted_Once()
+    {
+        var files = new List<GrownFile>
+        {
+            new(@"C:\A\a.bin", 6 * GB, 6 * GB, true),
+            new(@"C:\A\B\b.bin", 6 * GB, 6 * GB, true),
+            new(@"C:\A\B\C\c.bin", 6 * GB, 6 * GB, true),
+        };
+
+        FolderGrowthFinder.FastFolders(files).Select(f => (f.Folder, f.Grown / GB)).Should().Equal(
+            (@"C:\A", 18L), (@"C:\A\B", 12L), (@"C:\A\B\C", 6L));
+    }
+
     // ---- History file ----
+
+    [Fact]
+    public void UI_Sweeps_Can_Keep_Their_Own_History_File()
+    {
+        var own = Path.Combine(Path.GetTempPath(), "winhance-e2e-" + Guid.NewGuid().ToString("N"), "space-history.json");
+        SpaceHistory.DefaultPath.Should().EndWith(Path.Combine("Winhance", "space-history.json"));
+        Environment.SetEnvironmentVariable("WINHANCE_SPACE_HISTORY", own);
+        try
+        {
+            SpaceHistory.DefaultPath.Should().Be(own);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("WINHANCE_SPACE_HISTORY", null);
+        }
+    }
 
     [Fact]
     public void The_History_Survives_A_Save_And_A_Load()
@@ -528,7 +591,7 @@ public sealed class SpaceWatchTests : IDisposable
         vm.OpenGrewFolderCommand.Execute(folder);
 
         selected.Should().Equal(@"C:\Users\Me\Downloads\game.iso");
-        searched.Should().Equal("game.iso");
+        searched.Should().Equal(new[] { "\"game.iso\"" }, "the name itself, quoted so it is not read as query syntax");
         opened.Should().Equal(@"C:\Users\Me\Downloads");
 
         // A later check replaces what is shown.

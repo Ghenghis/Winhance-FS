@@ -60,6 +60,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         partial void OnShowRecentlyDeletedChanged(bool value)
         {
+            if (!value)
+            {
+                // A hidden list keeps no ticks: Recover To... must not copy files nobody can see.
+                lock (_sync)
+                {
+                    foreach (var row in RecentDeletedItems)
+                    {
+                        row.IsSelected = false;
+                    }
+                }
+
+                SelectedRecentDeletedItem = null;
+            }
+
             if (_deletedWatch != null && _deletedWatch.AutoCheck != value)
             {
                 _deletedWatch.AutoCheck = value;
@@ -84,9 +98,26 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 RecentDeletedItems.Clear();
                 foreach (var f in list.Files)
                 {
-                    RecentDeletedItems.Add(kept.TryGetValue(Key(f.Drive, f.File), out var row) && row.File == f.File
-                        ? row
-                        : new DeletedRow(f.File) { Drive = f.Drive });
+                    if (!kept.TryGetValue(Key(f.Drive, f.File), out var row))
+                    {
+                        RecentDeletedItems.Add(new DeletedRow(f.File) { Drive = f.Drive });
+                    }
+                    else if (row.File == f.File)
+                    {
+                        RecentDeletedItems.Add(row);
+                    }
+                    else
+                    {
+                        // The same file with new scan details (e.g. a cluster reused since): its tick and recovered
+                        // state stay, so a recovered file cannot be recovered again.
+                        RecentDeletedItems.Add(new DeletedRow(f.File)
+                        {
+                            Drive = f.Drive,
+                            IsSelected = row.IsSelected,
+                            RecoveredTo = row.RecoveredTo,
+                            RecoveredVerdict = row.RecoveredVerdict,
+                        });
+                    }
                 }
             }
 

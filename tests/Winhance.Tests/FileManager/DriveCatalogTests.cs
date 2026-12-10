@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Moq;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.WPF.Features.FileManager.ViewModels;
@@ -367,6 +369,199 @@ public sealed class DriveCatalogTests : IDisposable
         await vm.ForgetCatalogCommand.ExecuteAsync(vm.CatalogedDrives[0]);
         vm.HasCatalogs.Should().BeFalse();
         vm.Results.Select(r => r.Name).Should().Equal("beach notes.txt");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void The_System_Volume_Source_Notices_A_Fixed_Drive_Swapped_At_The_Same_Letter()
+    {
+        // Fixed drives are named by their volume (from the mount list, the disk is not read), so a different
+        // external disk at the same letter changes the fingerprint. The system drive is a fixed drive.
+        new SystemRemovableVolumeSource().Fingerprint().Should().Contain("Volume{");
+        var system = Path.GetPathRoot(Environment.SystemDirectory)!;
+        SystemRemovableVolumeSource.VolumeName(system).Should().StartWith(@"\\?\Volume{");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task The_Last_Change_Announced_After_A_Build_Shows_The_Drive_No_Longer_Being_Catalogued()
+    {
+        using var service = NewService();
+        var building = new List<bool>();
+        service.CatalogsChanged += (_, _) => building.Add(service.Catalogs.Any(c => c.IsBuilding));
+        _volumes.Present.Add(Stick);
+
+        await service.CheckNowAsync();
+        await service.WhenIdleAsync();
+
+        service.Builds.Should().Be(1);
+        building.Should().NotBeEmpty();
+        building[^1].Should().BeFalse("listeners must not be left showing a finished build as running");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task A_Failed_First_Build_Is_Tried_Again_While_The_Drive_Stays_Plugged_In()
+    {
+        var blocked = Path.Combine(_root, "blocked");
+        File.WriteAllText(blocked, "a file where the catalog folder should be");
+        using var service = new DriveCatalogService(new DriveCatalogStore(null, Path.Combine(blocked, "catalogs")), _volumes, timings: DriveCatalogTimings.Default, clock: () => _now);
+        _volumes.Present.Add(Stick);
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+        service.Builds.Should().Be(0);
+
+        File.Delete(blocked); // the folder can be written again
+        _now = _now.AddMinutes(1);
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+        service.Builds.Should().Be(0, "not tried again at once");
+
+        _now = _now + DriveCatalogTimings.Default.RebuildAfter;
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+        service.Builds.Should().Be(1);
+        service.Catalogs.Should().ContainSingle().Which.Serial.Should().Be("TEST-0001");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task A_Drive_Swapped_In_At_The_Same_Letter_Does_Not_Open_The_Other_Drives_Files()
+    {
+        using var service = NewService();
+        _volumes.Present.Add(Stick);
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+
+        // Another card in the same reader before the next look at the drives.
+        _volumes.Present.Clear();
+        _volumes.Present.Add(Stick with { Serial = "TEST-0002", Label = "Other card" });
+
+        var found = await service.AddCatalogHitsAsync(Nothing, "beach", 50, NexusSort.Relevance);
+        found.Results.Should().HaveCount(2).And.OnlyContain(e => e.NotConnected);
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task A_Drive_Added_To_The_Main_Index_Is_Left_Out_At_Once()
+    {
+        var main = new NexusIndexerService(null, Path.Combine(_root, "index", "search-index.bin"));
+        var other = Path.Combine(_root, "pc");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "notes.txt"), "n");
+        await main.BuildIndexAsync(new[] { other });
+        using var service = NewService(main);
+        _volumes.Present.Add(Stick);
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+        service.Builds.Should().Be(1);
+
+        await main.BuildIndexAsync(new[] { other, Drive });
+
+        (await service.AddCatalogHitsAsync(Nothing, "beach", 50, NexusSort.Relevance)).Results.Should().BeEmpty(
+            "the main index has these files now; the catalog would list them twice");
+        _now = service.Catalogs.Single().BuiltUtc + DriveCatalogTimings.Default.RefreshWhileConnected;
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+        service.Builds.Should().Be(1, "a drive in the main index is not catalogued again");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task Search_Without_The_Background_Check_Finds_A_Catalog_Made_After_Its_First_Search()
+    {
+        using var mcp = NewService();
+        (await mcp.AddCatalogHitsAsync(Nothing, "taxes", 10, NexusSort.Relevance)).Results.Should().BeEmpty();
+
+        using (var app = NewService())
+        {
+            _volumes.Present.Add(Stick);
+            await app.CheckNowAsync();
+            await SettleAsync(app);
+        }
+
+        (await mcp.AddCatalogHitsAsync(Nothing, "taxes", 10, NexusSort.Relevance)).Results.Should().ContainSingle();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task Shutdown_Does_Not_Wait_For_A_Stalled_Last_Seen_Write()
+    {
+        using var service = NewService();
+        _volumes.Present.Add(Stick);
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+        using var stalled = new ManualResetEventSlim(false);
+        service.TouchStore = (_, _, _) => stalled.Wait(TimeSpan.FromSeconds(30));
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        var stop = service.StopAsync(timeout.Token);
+        var first = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromSeconds(10)));
+        stalled.Set();
+
+        first.Should().BeSameAs(stop, "the host's stop timeout ends the wait for the last-seen write");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task SearchTab_Asks_Both_Sources_In_The_Same_Order()
+    {
+        FastSearchViewModel? vm = null;
+        var engine = new Mock<INexusIndexerService>();
+        engine.Setup(e => e.IsAvailable).Returns(true);
+        engine.Setup(e => e.HasIndex).Returns(true);
+        engine.Setup(e => e.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<NexusSort>()))
+            .Returns(() =>
+            {
+                vm!.SelectedSort = FastSearchViewModel.SortChoices[1]; // the user picks "Largest first" meanwhile
+                return Task.FromResult(Nothing);
+            });
+        var asked = new List<NexusSort>();
+        var catalogs = new Mock<IDriveCatalogService>();
+        catalogs.Setup(c => c.IsAvailable).Returns(true);
+        catalogs.Setup(c => c.AddCatalogHitsAsync(It.IsAny<NexusSearchResult>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<NexusSort>(), It.IsAny<CancellationToken>()))
+            .Returns((NexusSearchResult main, string _, int _, NexusSort sort, CancellationToken _) =>
+            {
+                asked.Add(sort);
+                return Task.FromResult(main);
+            });
+        vm = new FastSearchViewModel(engine.Object, catalogs.Object) { HasCatalogs = true };
+
+        vm.Query = "beach";
+        await vm.SearchNowCommand.ExecuteAsync(null);
+
+        asked.Should().NotBeEmpty();
+        asked[0].Should().Be(NexusSort.Relevance, "the catalogs are asked in the order the main index was asked in");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task SearchTab_Results_Follow_A_Drive_That_Is_Plugged_In_Again()
+    {
+        var main = new NexusIndexerService(null, Path.Combine(_root, "index", "search-index.bin"));
+        using var service = NewService(main);
+        _volumes.Present.Add(Stick);
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+        _volumes.Present.Clear();
+        await service.CheckNowAsync();
+
+        var vm = new FastSearchViewModel(main, service);
+        await vm.EnsureLoadedAsync();
+        vm.Query = "beach";
+        await vm.SearchNowCommand.ExecuteAsync(null);
+        await Task.Delay(500); // the search typing started is over too
+        vm.Results.Single(r => r.Name == "beach.jpg").OpenablePath.Should().BeNull();
+
+        _volumes.Present.Add(Stick);
+        await service.CheckNowAsync();
+
+        for (var i = 0; i < 100 && vm.Results.SingleOrDefault(r => r.Name == "beach.jpg")?.OpenablePath == null; i++)
+        {
+            await Task.Delay(50);
+        }
+
+        vm.Results.Single(r => r.Name == "beach.jpg").OpenablePath.Should().NotBeNull("its drive is connected again");
     }
 
     private sealed class FakeVolumes : IRemovableVolumeSource

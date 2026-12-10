@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Moq;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.FileManager.Services;
@@ -363,6 +366,152 @@ public sealed class DownloadsTidyTests : IDisposable
 
         vm.IsSwitchedOn = false;
         await WaitFor(() => tidy.State == DownloadsTidyState.Off);
+    }
+
+    [Fact]
+    public async Task Accept_Leaves_A_Reported_File_That_Changed_Or_Is_Downloading_Again_To_The_Normal_Look()
+    {
+        var tidy = New();
+        await tidy.StartTrialAsync();
+        Write("report.pdf");
+        Write("photo.jpg");
+        Write("setup.exe");
+        await Settle(tidy);
+        tidy.TrialReport.Should().HaveCount(3);
+        _now = _now.AddHours(25);
+
+        File.WriteAllText(Path.Combine(_downloads, "report.pdf.part"), "x"); // downloading again
+        File.WriteAllText(Path.Combine(_downloads, "photo.jpg"), "a different, longer photo");
+        (await tidy.AcceptAsync()).Should().BeTrue();
+
+        File.Exists(Path.Combine(_downloads, "report.pdf")).Should().BeTrue("a partial download is next to it");
+        File.Exists(Path.Combine(_downloads, "photo.jpg")).Should().BeTrue("it changed after it was noted");
+        File.Exists(Path.Combine(_downloads, "Installers", "setup.exe")).Should().BeTrue("an unchanged, finished file still moves");
+
+        File.Delete(Path.Combine(_downloads, "report.pdf.part"));
+        await Settle(tidy);
+        File.Exists(Path.Combine(_downloads, "Documents", "report.pdf")).Should().BeTrue("the normal look sorts it once finished");
+        File.Exists(Path.Combine(_downloads, "Pictures", "photo.jpg")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Turning_Off_Says_When_Off_Could_Not_Be_Saved_And_Saves_It_Later()
+    {
+        var tidy = await TurnedOn();
+        BlockSaves();
+        try
+        {
+            var off = () => tidy.TurnOffAsync();
+            await off.Should().ThrowAsync<IOException>();
+            tidy.State.Should().Be(DownloadsTidyState.Off, "it stops now even when that cannot be saved");
+            New().State.Should().Be(DownloadsTidyState.On, "on disk it is still on");
+        }
+        finally
+        {
+            AllowSaves();
+        }
+
+        await tidy.ScanOnceAsync();
+        New().State.Should().Be(DownloadsTidyState.Off, "saved on the next look");
+    }
+
+    [Fact]
+    public async Task An_Undo_Whose_Exclusion_Cannot_Be_Saved_Leaves_The_File_Where_It_Is()
+    {
+        var tidy = await TurnedOn();
+        Write("report.pdf");
+        await Settle(tidy);
+        var move = tidy.Moves.Single();
+
+        BlockSaves();
+        DownloadsTidyUndoResult blocked;
+        try
+        {
+            blocked = await tidy.UndoAsync(move.Id);
+        }
+        finally
+        {
+            AllowSaves();
+        }
+
+        blocked.Ok.Should().BeFalse();
+        File.Exists(move.DestinationPath).Should().BeTrue("without its saved exclusion a restart would sort it again");
+        tidy.Moves.Single().UndoneUtc.Should().BeNull();
+
+        (await tidy.UndoAsync(move.Id)).Ok.Should().BeTrue();
+        var restarted = New();
+        await Settle(restarted);
+        File.Exists(Path.Combine(_downloads, "report.pdf")).Should().BeTrue("the exclusion was saved with the undo");
+    }
+
+    [Fact]
+    public async Task A_Move_That_Fails_With_A_Full_Log_Keeps_The_Oldest_Undo_Record()
+    {
+        var moves = Enumerable.Range(0, DownloadsTidyService.MaxLogEntries).Select(i => new DownloadsTidyMove(
+            "m" + i, Path.Combine(_downloads, $"old{i}.pdf"), Path.Combine(_downloads, "Documents", $"old{i}.pdf"), "Documents", 1, _now.AddDays(-1))).ToList();
+        Directory.CreateDirectory(Path.GetDirectoryName(_stateFile)!);
+        File.WriteAllText(_stateFile, JsonSerializer.Serialize(new { State = "On", Folder = _downloads, Moves = moves }));
+        var tidy = New();
+        tidy.State.Should().Be(DownloadsTidyState.On);
+        Write("report.pdf");
+        await tidy.ScanOnceAsync();
+        _now = _now.AddSeconds(11);
+
+        BlockSaves();
+        try
+        {
+            await tidy.ScanOnceAsync(); // the move cannot be logged, so it is not made
+        }
+        finally
+        {
+            AllowSaves();
+        }
+
+        File.Exists(Path.Combine(_downloads, "report.pdf")).Should().BeTrue();
+        tidy.Moves.Should().HaveCount(DownloadsTidyService.MaxLogEntries);
+        tidy.Moves[^1].Id.Should().Be("m0", "the oldest record is only dropped for a move that happens");
+    }
+
+    [Fact]
+    public async Task The_Page_Moves_Files_Off_The_UI_Thread()
+    {
+        SynchronizationContext? seen = null;
+        var service = new Mock<IDownloadsTidyService>();
+        service.Setup(s => s.State).Returns(DownloadsTidyState.TrialReady);
+        service.Setup(s => s.TrialReport).Returns(Array.Empty<DownloadsTidyPlanned>());
+        service.Setup(s => s.Moves).Returns(Array.Empty<DownloadsTidyMove>());
+        service.Setup(s => s.AcceptAsync(It.IsAny<CancellationToken>())).Returns(() =>
+        {
+            seen = SynchronizationContext.Current;
+            return Task.FromResult(true);
+        });
+        var vm = new DownloadsTidyViewModel(service.Object, a => a());
+        var ui = new SynchronizationContext();
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(ui);
+        try
+        {
+            await vm.AcceptCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        service.Verify(s => s.AcceptAsync(It.IsAny<CancellationToken>()), Times.Once);
+        seen.Should().NotBeSameAs(ui, "the files are moved on a worker thread, not the page's");
+    }
+
+    /// <summary>The state file is read-only: saving fails (reading still works).</summary>
+    private void BlockSaves() => File.SetAttributes(_stateFile, File.GetAttributes(_stateFile) | FileAttributes.ReadOnly);
+
+    private void AllowSaves()
+    {
+        // Copies made meanwhile (.bak, the copy kept before this version first writes it) took the attribute along.
+        foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(_stateFile)!))
+        {
+            File.SetAttributes(file, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
+        }
     }
 
     private DownloadsTidyService New() =>

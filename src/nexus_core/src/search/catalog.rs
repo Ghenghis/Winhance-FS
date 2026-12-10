@@ -140,7 +140,19 @@ pub fn build(req: &BuildRequest, ctrl: &BuildControl) -> Result<CatalogMeta> {
     }
     let before = volume_info(&root);
     let serial = match req.serial.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(s) => s.trim().to_string(),
+        Some(s) => {
+            // The drive at the root now must be the one asked for: a drive swapped in at the same letter since
+            // the caller last looked would otherwise be saved under the other drive's serial.
+            if let Some(now) = before.as_ref().filter(|_| is_volume_root(&root)) {
+                if file_stem(&now.serial)? != file_stem(s)? {
+                    return Err(NexusError::Index(format!(
+                        "{root} now holds another drive ({})",
+                        now.serial
+                    )));
+                }
+            }
+            s.trim().to_string()
+        }
         None => before
             .as_ref()
             .map(|v| v.serial.clone())
@@ -189,10 +201,48 @@ pub fn build(req: &BuildRequest, ctrl: &BuildControl) -> Result<CatalogMeta> {
         last_seen: unix_now(),
         method: info.map(|r| r.method.clone()).unwrap_or_default(),
     };
-    index.save(&index_file)?;
-    write_meta(&meta_file, &meta)?;
+    let _commit = COMMIT.lock();
+    commit(&index, &index_file, &meta_file, &meta)?;
     forget_cached(&index_file);
     Ok(meta)
+}
+
+/// Saving a catalog and recording "last seen" take turns, so a touch can neither write into a build's files while
+/// they are saved nor put an older description back over the one the build just wrote.
+static COMMIT: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+
+/// Saves a catalog's index and description as one pair: when either cannot be written, the previous index is put
+/// back, so a search never pairs new paths with an old description.
+fn commit(index: &NameIndex, index_file: &Path, meta_file: &Path, meta: &CatalogMeta) -> Result<()> {
+    let previous = previous_of(index_file);
+    let _ = fs::remove_file(&previous);
+    let had_previous = match fs::rename(index_file, &previous) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    match index
+        .save(index_file)
+        .and_then(|()| write_meta(meta_file, meta))
+    {
+        Ok(()) => {
+            let _ = fs::remove_file(&previous);
+            Ok(())
+        }
+        Err(e) => {
+            if had_previous {
+                let _ = fs::rename(&previous, index_file);
+            } else {
+                let _ = fs::remove_file(index_file);
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Where the previous index waits while a new one is saved.
+fn previous_of(index_file: &Path) -> PathBuf {
+    index_file.with_extension(format!("{INDEX_EXT}.prev"))
 }
 
 /// Every catalog in `folder`, most recently seen first. Descriptions without their index file are skipped.
@@ -217,6 +267,7 @@ pub fn list(folder: &Path) -> Vec<CatalogMeta> {
 /// Records that the drive was seen connected at `when` (and under `label`, when given).
 pub fn touch(folder: &Path, serial: &str, when: i64, label: Option<&str>) -> Result<CatalogMeta> {
     let (_, meta_file) = files_of(folder, serial)?;
+    let _commit = COMMIT.lock();
     let mut meta = read_meta(&meta_file)?;
     meta.last_seen = meta.last_seen.max(when);
     if let Some(label) = label {
@@ -230,6 +281,7 @@ pub fn touch(folder: &Path, serial: &str, when: i64, label: Option<&str>) -> Res
 /// was there.
 pub fn forget(folder: &Path, serial: &str) -> Result<bool> {
     let (index_file, meta_file) = files_of(folder, serial)?;
+    let _commit = COMMIT.lock();
     forget_cached(&index_file);
     let mut removed = false;
     for f in [&meta_file, &index_file] {
@@ -241,6 +293,7 @@ pub fn forget(folder: &Path, serial: &str) -> Result<bool> {
     }
     // The empty lock file the index save leaves next to it.
     let _ = fs::remove_file(index_file.with_extension("lock"));
+    let _ = fs::remove_file(previous_of(&index_file));
     Ok(removed)
 }
 
@@ -336,12 +389,13 @@ fn read_meta(file: &Path) -> Result<CatalogMeta> {
     serde_json::from_str(&text).map_err(|e| NexusError::Index(format!("{}: {e}", file.display())))
 }
 
-/// Written to a temporary file first, then moved into place.
+/// Written to a temporary file first, then moved into place. The temporary name (`X.json.<pid>.tmp`) differs from
+/// the one the index save uses (`X.<pid>.tmp`).
 fn write_meta(file: &Path, meta: &CatalogMeta) -> Result<()> {
     if let Some(dir) = file.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+    let tmp = file.with_extension(format!("{META_EXT}.{}.tmp", std::process::id()));
     let text = serde_json::to_string_pretty(meta).map_err(|e| NexusError::Index(e.to_string()))?;
     let written = (|| -> Result<()> {
         let mut f = fs::File::create(&tmp)?;
@@ -373,13 +427,34 @@ pub struct VolumeInfo {
     pub file_system: String,
 }
 
+/// The root of the volume holding `path` (e.g. `E:\`), with its trailing backslash and terminating NUL.
 #[cfg(windows)]
-pub fn volume_info(path: &str) -> Option<VolumeInfo> {
+fn volume_path(path: &str) -> Option<[u16; 1024]> {
     use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+    use windows::Win32::Storage::FileSystem::GetVolumePathNameW;
     let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     let mut volume = [0u16; 1024];
     unsafe { GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut volume) }.ok()?;
+    Some(volume)
+}
+
+/// Whether `path` is the root of a volume (`E:\`), not a folder on one.
+#[cfg(windows)]
+fn is_volume_root(path: &str) -> bool {
+    let norm = |p: &str| p.trim().trim_end_matches('\\').to_ascii_uppercase();
+    volume_path(path).is_some_and(|v| norm(&wide_str(&v)) == norm(path))
+}
+
+#[cfg(not(windows))]
+fn is_volume_root(_path: &str) -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn volume_info(path: &str) -> Option<VolumeInfo> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::GetVolumeInformationW;
+    let volume = volume_path(path)?;
     let mut label = [0u16; 261];
     let mut fs_name = [0u16; 64];
     let mut serial = 0u32;
@@ -677,6 +752,79 @@ mod tests {
         );
         assert!(build(&gone, &BuildControl::default()).is_err());
         assert_eq!(list(store.path())[0].files, 3);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_description_that_cannot_be_written_keeps_the_previous_pair() {
+        let drive = tree();
+        let store = tempfile::tempdir().unwrap();
+        let req = request(drive.path(), store.path(), "FEED-0001", "Disk");
+        build(&req, &BuildControl::default()).unwrap();
+        let meta_file = store.path().join("FEED-0001.json");
+        let before = fs::read(store.path().join("FEED-0001.wfscat")).unwrap();
+
+        // The description cannot be replaced (read-only): the new index must not stay without it.
+        fs::write(drive.path().join("newfile.txt"), b"n").unwrap();
+        let mut perms = fs::metadata(&meta_file).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&meta_file, perms.clone()).unwrap();
+        let failed = build(&req, &BuildControl::default());
+        perms.set_readonly(false);
+        fs::set_permissions(&meta_file, perms).unwrap();
+
+        assert!(failed.is_err());
+        assert_eq!(
+            fs::read(store.path().join("FEED-0001.wfscat")).unwrap(),
+            before,
+            "the previous index is back"
+        );
+        assert_eq!(list(store.path())[0].files, 3);
+        let found = search(
+            store.path(),
+            &Query::parse("newfile"),
+            10,
+            SortBy::Relevance,
+            &[],
+        );
+        assert_eq!(found.total, 0);
+        assert!(!store.path().join("FEED-0001.wfscat.prev").exists());
+    }
+
+    #[test]
+    fn a_touch_does_not_write_to_the_index_saves_temporary_file() {
+        let drive = tree();
+        let store = tempfile::tempdir().unwrap();
+        build(
+            &request(drive.path(), store.path(), "BEEF-0001", "Disk"),
+            &BuildControl::default(),
+        )
+        .unwrap();
+        // The index save of the same catalog holds `BEEF-0001.<pid>.tmp` while it writes.
+        let busy = store
+            .path()
+            .join(format!("BEEF-0001.{}.tmp", std::process::id()));
+        fs::create_dir(&busy).unwrap();
+        let touched = touch(store.path(), "BEEF-0001", unix_now() + 60, None).unwrap();
+        assert_eq!(list(store.path())[0].last_seen, touched.last_seen);
+        assert!(busy.is_dir(), "the index save's file is left alone");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_root_holding_another_drive_is_not_saved_under_the_serial_asked_for() {
+        let windows = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()) + "\\";
+        let real = volume_info(&windows).expect("volume information").serial;
+        let other = if real == "0000-0001" { "0000-0002" } else { "0000-0001" };
+        let store = tempfile::tempdir().unwrap();
+        // Cancelled up front: nothing is walked even if the check let it through.
+        let ctrl = BuildControl::default();
+        ctrl.cancel.store(true, Ordering::Relaxed);
+        let err = build(&request(Path::new(&windows), store.path(), other, "X"), &ctrl)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("another drive"), "{err}");
+        assert!(list(store.path()).is_empty());
     }
 
     #[test]

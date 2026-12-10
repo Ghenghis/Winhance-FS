@@ -28,7 +28,10 @@ public sealed class DuplicateWatchList
     private readonly string _file;
     private readonly ILogService? _log;
     private readonly object _gate = new();
+    // Held from the snapshot to the file replace, so an older snapshot never replaces a newer one.
+    private readonly object _saveGate = new();
     private readonly List<Entry> _entries;
+    private volatile bool _unsaved;
 
     public DuplicateWatchList(string? file = null, ILogService? log = null)
     {
@@ -46,6 +49,12 @@ public sealed class DuplicateWatchList
     /// <summary>Gets where the list is saved.</summary>
     public string FilePath => _file;
 
+    /// <summary>Gets a value indicating whether the last save failed (the change is saved again later).</summary>
+    public bool Unsaved => _unsaved;
+
+    /// <summary>Runs between taking the snapshot and writing it (tests).</summary>
+    internal Action? BeforeWrite { get; set; }
+
     /// <summary>Whether this exact file (same path, size and write time) was already recorded, dismissed or not.</summary>
     public bool Knows(string path, long size, DateTime modifiedUtc)
     {
@@ -58,8 +67,10 @@ public sealed class DuplicateWatchList
     /// <summary>
     /// Records a found copy; false when this exact file is already recorded (so it is never reported twice). An older
     /// entry for the same path (a different file downloaded under the same name) is replaced.
+    /// <paramref name="copyStamps"/> are the copies' last-write times when they were compared: a copy changed since is
+    /// no longer listed (see <see cref="Prune"/>).
     /// </summary>
-    public bool Add(DuplicateDownload found)
+    public bool Add(DuplicateDownload found, IReadOnlyDictionary<string, DateTime>? copyStamps = null)
     {
         ArgumentNullException.ThrowIfNull(found);
         lock (_gate)
@@ -76,6 +87,7 @@ public sealed class DuplicateWatchList
                 Size = found.Size,
                 ModifiedUtc = found.ModifiedUtc,
                 Copies = found.Copies.ToList(),
+                CopyStamps = copyStamps?.ToDictionary(k => k.Key, v => v.Value, StringComparer.OrdinalIgnoreCase),
                 FoundUtc = found.FoundUtc,
             });
             if (_entries.Count > MaxEntries)
@@ -118,9 +130,11 @@ public sealed class DuplicateWatchList
 
     /// <summary>
     /// Drops entries older than 30 days and entries whose download is gone; drops copies that are gone, and the entry
-    /// when none is left (the download is no longer a copy). True when anything changed.
+    /// when none is left (the download is no longer a copy). With <paramref name="versionOf"/> (size and last-write
+    /// time of a file now, null when gone), a download or copy changed in place since it was compared counts as gone
+    /// too. True when anything changed.
     /// </summary>
-    public bool Prune(DateTime nowUtc, Func<string, bool> exists)
+    public bool Prune(DateTime nowUtc, Func<string, bool> exists, Func<string, (long Size, DateTime ModifiedUtc)?>? versionOf = null)
     {
         ArgumentNullException.ThrowIfNull(exists);
         lock (_gate)
@@ -128,30 +142,44 @@ public sealed class DuplicateWatchList
             var changed = false;
             foreach (var e in _entries)
             {
-                changed |= e.Copies.RemoveAll(c => !exists(c)) > 0;
+                changed |= e.Copies.RemoveAll(c => !exists(c) || (versionOf != null && !CopyUnchanged(e, c, versionOf(c)))) > 0;
             }
 
-            changed |= _entries.RemoveAll(e => nowUtc - e.FoundUtc > KeepFor || e.Copies.Count == 0 || !exists(e.Path)) > 0;
+            changed |= _entries.RemoveAll(e => nowUtc - e.FoundUtc > KeepFor || e.Copies.Count == 0 || !exists(e.Path)
+                || (versionOf != null && versionOf(e.Path) is { } now && now != (e.Size, e.ModifiedUtc))) > 0;
             return changed;
         }
     }
 
-    /// <summary>Saves the list safely (atomic replace, last good copy kept); a failure is logged, not thrown.</summary>
-    public void Save()
-    {
-        string text;
-        lock (_gate)
-        {
-            text = JsonSerializer.Serialize(new Stored { Entries = _entries.ToList() }, Json);
-        }
+    /// <summary>A copy still has the download's size and, when known, the write time it had when compared.</summary>
+    private static bool CopyUnchanged(Entry e, string copy, (long Size, DateTime ModifiedUtc)? now) =>
+        now is not { } v || (v.Size == e.Size && (e.CopyStamps?.TryGetValue(copy, out var stamp) != true || stamp == v.ModifiedUtc));
 
-        try
+    /// <summary>Saves the list safely (atomic replace, last good copy kept); a failure is logged, not thrown, and
+    /// <see cref="Unsaved"/> stays set until a later save succeeds.</summary>
+    public bool Save()
+    {
+        lock (_saveGate)
         {
-            SettingsFile.Save(_file, text);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log?.Log(LogLevel.Warning, $"Could not save the list of downloads you already have: {ex.Message}");
+            string text;
+            lock (_gate)
+            {
+                text = JsonSerializer.Serialize(new Stored { Entries = _entries.ToList() }, Json);
+            }
+
+            BeforeWrite?.Invoke();
+            try
+            {
+                SettingsFile.Save(_file, text);
+                _unsaved = false;
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _unsaved = true;
+                _log?.Log(LogLevel.Warning, $"Could not save the list of downloads you already have: {ex.Message}");
+                return false;
+            }
         }
     }
 
@@ -163,9 +191,11 @@ public sealed class DuplicateWatchList
         try
         {
             var stored = SettingsFile.Load(file, text => JsonSerializer.Deserialize<Stored>(text), log);
-            return stored?.Entries?.Where(e => !string.IsNullOrEmpty(e.Path)).Select(e =>
+            // A damaged entry (null, no path) is skipped; the others are kept.
+            return stored?.Entries?.Where(e => e != null && !string.IsNullOrEmpty(e.Path)).Select(e =>
             {
                 e.Copies ??= new List<string>();
+                e.Copies.RemoveAll(string.IsNullOrEmpty);
                 return e;
             }).ToList() ?? new List<Entry>();
         }
@@ -192,6 +222,9 @@ public sealed class DuplicateWatchList
         public DateTime ModifiedUtc { get; set; }
 
         public List<string> Copies { get; set; } = new();
+
+        /// <summary>Last-write time of each copy when it was compared (absent in lists saved before 2.1.0 was released).</summary>
+        public Dictionary<string, DateTime>? CopyStamps { get; set; }
 
         public DateTime FoundUtc { get; set; }
 

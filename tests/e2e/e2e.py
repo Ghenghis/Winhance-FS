@@ -24,23 +24,36 @@ os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), '
 os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
 os.environ['WINHANCE_DUPLICATE_WATCH'] = '0'  # no Downloads watching (or notices) during a sweep
 os.environ['WINHANCE_DELETED_WATCH'] = '0'  # no automatic deleted-file check during a sweep (Z8)
-if SWEEP != 'v21':  # v21 checks Space watch's own block, which shows only while the service runs
+# What Space watch (Z5) and Duplicate watch (Z6) keep is the sweep's own in every mode, never the user's: Space watch
+# saves its drive readings and notice times, and opening the Duplicate Finder prunes (and saves) the list.
+_E2E_DIR = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e')
+os.environ['WINHANCE_SPACE_HISTORY'] = os.path.join(_E2E_DIR, 'space-history.json')
+_dup = os.path.join(_E2E_DIR, 'duplicate-watch')
+os.makedirs(_dup, exist_ok=True)
+_dup_list = os.path.join(_dup, 'list.json')
+os.environ['WINHANCE_DUPLICATE_WATCH_FILE'] = _dup_list
+# Two v21 checks need more: Space watch running, and one found copy listed. Only the v21 mode sets that up; every
+# other sweep (the full one too) keeps Space watch off and the list empty, and e2e_v21 leaves those two checks out.
+V21_PREPARED = SWEEP == 'v21'
+if not V21_PREPARED:
     os.environ['WINHANCE_SPACE_WATCH'] = '0'  # no drive-filling or folder-growth notices during a sweep (Z5)
+    if os.path.exists(_dup_list):
+        os.remove(_dup_list)  # left by a v21 run: an empty list shows no section
 else:
-    # Duplicate watch's section shows only when it has found something: give it one found copy in a temp list (the
-    # user's own list is never touched). Both files exist, so the entry is not pruned.
+    # Duplicate watch's section shows only when it has found something: one found copy, both files there and as
+    # recorded (same size and write time), so the entry is not pruned as gone or changed.
     import json
-    _dup = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'duplicate-watch')
-    os.makedirs(_dup, exist_ok=True)
+    _content = b'%PDF-1.4 e2e duplicate watch ' * 400
+    _stamp = int(time.time())
     for _n in ('report-download.pdf', 'report-original.pdf'):
         with open(os.path.join(_dup, _n), 'wb') as _fh:
-            _fh.write(b'%PDF-1.4 e2e duplicate watch ' * 400)
-    _now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-    with open(os.path.join(_dup, 'list.json'), 'w', encoding='utf-8') as _fh:
-        json.dump({'Version': 1, 'Entries': [{'Path': os.path.join(_dup, 'report-download.pdf'), 'Size': 12000,
+            _fh.write(_content)
+        os.utime(os.path.join(_dup, _n), (_stamp, _stamp))
+    _now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(_stamp))
+    with open(_dup_list, 'w', encoding='utf-8') as _fh:
+        json.dump({'Version': 1, 'Entries': [{'Path': os.path.join(_dup, 'report-download.pdf'), 'Size': len(_content),
                    'ModifiedUtc': _now, 'Copies': [os.path.join(_dup, 'report-original.pdf')], 'FoundUtc': _now,
                    'Dismissed': False}]}, _fh)
-    os.environ['WINHANCE_DUPLICATE_WATCH_FILE'] = os.path.join(_dup, 'list.json')
 os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.

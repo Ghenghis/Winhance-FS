@@ -27,7 +27,11 @@ public enum DownloadsTidyState
 /// <param name="Folder">The kind folder ("Documents").</param>
 /// <param name="Size">Bytes.</param>
 /// <param name="SeenUtc">When it was noted.</param>
-public sealed record DownloadsTidyPlanned(string SourcePath, string DestinationPath, string Folder, long Size, DateTime SeenUtc);
+public sealed record DownloadsTidyPlanned(string SourcePath, string DestinationPath, string Folder, long Size, DateTime SeenUtc)
+{
+    /// <summary>The file's last-write time when it was noted (null in reports saved before 2.1.0 was released).</summary>
+    public DateTime? LastWriteUtc { get; init; }
+}
 
 /// <summary>A file Downloads tidy moved; <see cref="UndoneUtc"/> is set once it was moved back.</summary>
 /// <param name="Id">Identifies the move for undo.</param>
@@ -80,7 +84,8 @@ public interface IDownloadsTidyService
     /// Downloads are sorted now, and new downloads from then on.</summary>
     Task<bool> AcceptAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Turns it off (cancels a dry run). The move log and its undo stay.</summary>
+    /// <summary>Turns it off (cancels a dry run). The move log and its undo stay. Throws <see cref="System.IO.IOException"/>
+    /// when "off" could not be saved: it is off for now and the save is tried again.</summary>
     Task TurnOffAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Moves one file back to where it was (never over a file of that name).</summary>

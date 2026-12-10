@@ -335,4 +335,194 @@ public sealed class DeletedFileWatchTests : IDisposable
         service.Verify(s => s.RecoverAsync("E:\\", file, "D:\\Rescue", It.IsAny<CancellationToken>()), Times.Once);
         vm.RecentDeletedItems[0].RecoveredTo.Should().Be("D:\\Rescue\\photo.jpg");
     }
+
+    private static Mock<IDeletedFileService> Recovering(List<DeletedFile> recovered)
+    {
+        var service = new Mock<IDeletedFileService>();
+        service.Setup(s => s.RecoverAsync(It.IsAny<string>(), It.IsAny<DeletedFile>(), "D:\\Rescue", It.IsAny<CancellationToken>()))
+            .Callback<string, DeletedFile, string, CancellationToken>((_, f, _, _) => recovered.Add(f))
+            .ReturnsAsync((string _, DeletedFile f, string _, CancellationToken _) =>
+                new DeletedFileRecovery(true, "D:\\Rescue\\" + f.Name, 100, DeletedFileVerdict.Recoverable, 0, 0, null));
+        return service;
+    }
+
+    private static void ScanRows(ForensicsViewModel vm, string drive, params DeletedFile[] files)
+    {
+        typeof(ForensicsViewModel).GetField("_deletedScanDrive", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(vm, drive);
+        foreach (var f in files)
+        {
+            vm.DeletedItems.Add(new DeletedRow(f));
+        }
+    }
+
+    [Fact]
+    public async Task A_File_Ticked_In_Both_Lists_Is_Recovered_Once_And_Both_Rows_Say_So()
+    {
+        var file = File(@"E:\Stick\photo.jpg", deleted: Now.AddHours(-1));
+        var watch = new FakeWatch(new RecentlyDeletedList(Now, new[] { new RecentlyDeletedFile("E:\\", file) }));
+        var recovered = new List<DeletedFile>();
+        var vm = new ForensicsViewModel(null, Recovering(recovered).Object, watch) { ChooseRecoveryFolder = () => "D:\\Rescue" };
+        ScanRows(vm, "E:\\", file);
+        vm.DeletedItems[0].IsSelected = true;
+        vm.RecentDeletedItems[0].IsSelected = true;
+
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+
+        recovered.Should().ContainSingle("one deleted file is one copy");
+        vm.DeletedItems[0].RecoveredTo.Should().NotBeNull();
+        vm.RecentDeletedItems[0].RecoveredTo.Should().NotBeNull("the other row cannot save a second copy");
+    }
+
+    [Fact]
+    public async Task Recover_To_Without_Ticks_Takes_The_Row_Selected_Last()
+    {
+        var a = File(@"E:\a.txt", deleted: Now.AddHours(-2), record: 1);
+        var b = File(@"E:\b.txt", deleted: Now.AddHours(-1), record: 2);
+        var watch = new FakeWatch(new RecentlyDeletedList(Now, new[] { new RecentlyDeletedFile("E:\\", b) }));
+        var recovered = new List<DeletedFile>();
+        var vm = new ForensicsViewModel(null, Recovering(recovered).Object, watch) { ChooseRecoveryFolder = () => "D:\\Rescue" };
+        ScanRows(vm, "E:\\", a);
+
+        vm.SelectedDeletedItem = vm.DeletedItems[0];
+        vm.SelectedRecentDeletedItem = vm.RecentDeletedItems[0];
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+
+        recovered.Should().Equal(b);
+    }
+
+    [Fact]
+    public async Task Hiding_The_Recent_List_Drops_Its_Ticks()
+    {
+        var a = File(@"E:\a.txt", deleted: Now.AddHours(-2), record: 1);
+        var b = File(@"E:\b.txt", deleted: Now.AddHours(-1), record: 2);
+        var watch = new FakeWatch(new RecentlyDeletedList(Now, new[] { new RecentlyDeletedFile("E:\\", b) }));
+        var recovered = new List<DeletedFile>();
+        var vm = new ForensicsViewModel(null, Recovering(recovered).Object, watch) { ChooseRecoveryFolder = () => "D:\\Rescue" };
+        ScanRows(vm, "E:\\", a);
+
+        vm.RecentDeletedItems[0].IsSelected = true;
+        vm.ShowRecentlyDeleted = false;
+        vm.DeletedItems[0].IsSelected = true;
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+
+        recovered.Should().Equal(a);
+    }
+
+    [Fact]
+    public void A_Recent_Row_Whose_Scan_Details_Change_Keeps_Its_Tick_And_Recovered_State()
+    {
+        var file = File(@"D:\report.docx", deleted: Now.AddHours(-1));
+        var watch = new FakeWatch(new RecentlyDeletedList(Now, new[] { new RecentlyDeletedFile("D:\\", file) }));
+        var vm = new ForensicsViewModel(null, new Mock<IDeletedFileService>().Object, watch);
+        vm.RecentDeletedItems[0].RecoveredTo = "E:\\Rescue\\report.docx";
+        vm.RecentDeletedItems[0].IsSelected = true;
+
+        watch.Current = watch.Current with { Files = new[] { new RecentlyDeletedFile("D:\\", file with { Verdict = DeletedFileVerdict.Partial }) } };
+        watch.Raise();
+
+        var row = vm.RecentDeletedItems.Should().ContainSingle().Subject;
+        row.File.Verdict.Should().Be(DeletedFileVerdict.Partial);
+        row.RecoveredTo.Should().Be("E:\\Rescue\\report.docx");
+        row.IsSelected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Choosing_The_Files_To_Recover_Waits_For_A_Background_Update_Of_The_Recent_List()
+    {
+        var watch = new FakeWatch(new RecentlyDeletedList(Now, new[] { Found(@"D:\a.txt", deleted: Now.AddHours(-1)) }));
+        var vm = new ForensicsViewModel(null, new Mock<IDeletedFileService>().Object, watch);
+        var sync = typeof(ForensicsViewModel).GetField("_sync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(vm)!;
+        var choose = typeof(ForensicsViewModel).GetMethod("ChosenDeletedItems", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var updater = new Thread(() =>
+        {
+            lock (sync) // what a background refresh of the list holds while it clears and refills it
+            {
+                held.Set();
+                release.Wait(TimeSpan.FromSeconds(10));
+            }
+        });
+        updater.Start();
+        held.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+
+        var chosen = Task.Run(() => choose.Invoke(vm, null));
+        (await Task.WhenAny(chosen, Task.Delay(300))).Should().NotBeSameAs(chosen, "the lists are read only when the update is done");
+        release.Set();
+        await chosen.WaitAsync(TimeSpan.FromSeconds(10));
+        updater.Join();
+    }
+
+    [Fact]
+    public void Files_That_Age_Out_Are_Announced_Without_A_Check()
+    {
+        var now = Now;
+        var service = Service();
+        var watch = new DeletedFileWatchService(service.Object, null, null, StateFile, clock: () => now, onBattery: () => true, idle: () => TimeSpan.Zero);
+        var raised = 0;
+        watch.Changed += (_, _) => raised++;
+        var list = new RecentlyDeletedList(Now, new[] { Found(@"D:\a.txt", deleted: Now.AddDays(-6.9)), Found(@"D:\b.txt", deleted: Now.AddDays(-1), record: 41) });
+        typeof(DeletedFileWatchService).GetField("_list", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(watch, list);
+        watch.AnnounceExpired(); // the list as shown now
+        raised = 0;
+
+        now = Now.AddHours(6); // a.txt is now more than 7 days gone; no check runs (on battery)
+        watch.AnnounceExpired();
+        watch.AnnounceExpired();
+
+        raised.Should().Be(1);
+        watch.Current.Files.Should().ContainSingle().Which.File.Path.Should().Be(@"D:\b.txt");
+        service.Verify(s => s.ScanAsync(It.IsAny<string>(), It.IsAny<DeletedFileScanOptions>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_List_Committed_As_Pause_Comes_Is_Still_Saved_And_Announced()
+    {
+        using var pause = new CancellationTokenSource();
+        var service = new Mock<IDeletedFileService>();
+        service.Setup(s => s.ScannableDrives()).Returns(new[] { "D:\\" });
+        service.Setup(s => s.ScanAsync("D:\\", It.IsAny<DeletedFileScanOptions>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                pause.Cancel(); // Pause right after the last drive was read
+                return Scan("D:\\", File(@"D:\x.txt", deleted: Now.AddHours(-1)));
+            });
+        var watch = Watch(service.Object);
+        var announced = false;
+        watch.Changed += (_, _) => announced = true;
+
+        try
+        {
+            await watch.RefreshAsync(pause.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        watch.Current.Files.Should().ContainSingle();
+        announced.Should().BeTrue("the page must show the list the service now has");
+        Watch(service.Object).Current.Files.Should().ContainSingle("it was saved too");
+    }
+
+    [Fact]
+    public async Task An_Undated_File_On_A_Drive_Not_Read_Ages_Out_From_When_Its_Drive_Was_Last_Read()
+    {
+        var first = Service(("C:\\", Scan("C:\\")), ("E:\\", Scan("E:\\", File(@"E:\undated.txt"))));
+        var now = Now;
+        var watch = new DeletedFileWatchService(first.Object, null, null, StateFile, clock: () => now, onBattery: () => false, idle: () => TimeSpan.FromHours(1));
+        await watch.RefreshAsync(CancellationToken.None);
+        watch.Current.Files.Should().ContainSingle();
+
+        // E: is unplugged; C: is read again five days later.
+        var later = new Mock<IDeletedFileService>();
+        later.Setup(s => s.ScannableDrives()).Returns(new[] { "C:\\" });
+        later.Setup(s => s.ScanAsync("C:\\", It.IsAny<DeletedFileScanOptions>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync(Scan("C:\\"));
+        typeof(DeletedFileWatchService).GetField("_deleted", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(watch, later.Object);
+        now = Now.AddDays(5);
+        await watch.RefreshAsync(CancellationToken.None);
+        watch.Current.Files.Should().ContainSingle("E: was read five days ago");
+
+        now = Now.AddDays(8);
+        watch.Current.Files.Should().BeEmpty("E: was last read more than 7 days ago");
+    }
 }

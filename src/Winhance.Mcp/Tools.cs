@@ -183,7 +183,9 @@ public sealed class SearchTools(SearchIndexHolder index, IDriveCatalogService? c
         [Description("Maximum results to return, 1-500 (default 50).")] int limit = 50,
         CancellationToken cancellationToken = default)
     {
-        if (!await index.EnsureAsync(cancellationToken))
+        // Drive catalogs answer even before the main index exists (the main part of the result is then empty).
+        if (!await index.EnsureAsync(cancellationToken)
+            && !(catalogs is { IsAvailable: true } && (await catalogs.RefreshListAsync(cancellationToken)).Count > 0))
         {
             return index.NoIndex();
         }

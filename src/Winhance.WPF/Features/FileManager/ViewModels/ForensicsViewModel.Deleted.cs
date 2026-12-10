@@ -219,19 +219,54 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private List<DeletedRow> ChosenDeletedItems()
         {
             // files already saved are left out, so clicking Recover To... again cannot save a second copy; ticks count
-            // in both lists (the scan's and the recently deleted one)
-            var ticked = DeletedItems.Concat(RecentDeletedItems).Where(r => r.IsSelected && r.RecoveredTo == null).ToList();
+            // in both lists (the scan's and the recently deleted one, when it is shown); a file ticked in both counts once
+            var ticked = DeletedRows().Where(r => r.IsSelected && r.RecoveredTo == null)
+                .GroupBy(RowKey, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
             if (ticked.Count > 0)
             {
                 return ticked;
             }
 
-            var focused = SelectedDeletedItem is { RecoveredTo: null } a ? a : SelectedRecentDeletedItem is { RecoveredTo: null } b ? b : null;
-            return focused == null ? ticked : new List<DeletedRow> { focused };
+            // Without ticks: the row selected last, in whichever list that was.
+            DeletedRow? scanRow = SelectedDeletedItem, recentRow = ShowRecentlyDeleted ? SelectedRecentDeletedItem : null;
+            var focused = _recentFocused ? recentRow ?? scanRow : scanRow ?? recentRow;
+            return focused is { RecoveredTo: null } ? new List<DeletedRow> { focused } : ticked;
         }
 
         /// <summary>Whether any row is ticked, in either list.</summary>
-        private bool AnyDeletedTicked() => DeletedItems.Concat(RecentDeletedItems).Any(r => r.IsSelected);
+        private bool AnyDeletedTicked() => DeletedRows().Any(r => r.IsSelected);
+
+        /// <summary>The rows of both lists (the recently deleted one only when it is shown), read under the lock the
+        /// background updates of the recent list take.</summary>
+        private List<DeletedRow> DeletedRows()
+        {
+            lock (_sync)
+            {
+                return ShowRecentlyDeleted ? DeletedItems.Concat(RecentDeletedItems).ToList() : DeletedItems.ToList();
+            }
+        }
+
+        /// <summary>Which deleted file a row is: its drive, record and sequence (the same file can be in both lists).</summary>
+        private string RowKey(DeletedRow row) => Key(row.Drive ?? _deletedScanDrive ?? string.Empty, row.File);
+
+        /// <summary>Whether the row selected last is in the recently deleted list.</summary>
+        private bool _recentFocused;
+
+        partial void OnSelectedDeletedItemChanged(DeletedRow? value)
+        {
+            if (value != null)
+            {
+                _recentFocused = false;
+            }
+        }
+
+        partial void OnSelectedRecentDeletedItemChanged(DeletedRow? value)
+        {
+            if (value != null)
+            {
+                _recentFocused = true;
+            }
+        }
 
         /// <summary>A copy left behind by a recovery that a newer operation superseded; shown in the note until the next recovery.</summary>
         private string? _leftCopy;
@@ -297,9 +332,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     if (result.Success)
                     {
                         recovered.Add(result);
-                        row.RecoveredVerdict = result.Verdict;
-                        row.RecoveredTo = result.Path;
-                        row.IsSelected = false; // retrying the same selection must not save it twice
+                        // The same file in the other list shows it too, so it cannot be recovered a second time there.
+                        var key = RowKey(row);
+                        foreach (var twin in DeletedRows().Where(r => r == row || string.Equals(RowKey(r), key, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            twin.RecoveredVerdict = result.Verdict;
+                            twin.RecoveredTo = result.Path;
+                            twin.IsSelected = false; // retrying the same selection must not save it twice
+                        }
+
                         LastRecoveryFolder = folder;
                     }
                     else

@@ -21,6 +21,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services;
 /// <param name="PruneEvery">How often entries whose download is gone are dropped.</param>
 public sealed record DuplicateWatchTimings(TimeSpan StartDelay, TimeSpan Quiet, TimeSpan Poll, TimeSpan GiveUp, TimeSpan PruneEvery)
 {
+    /// <summary>Gets how long a download waits before it is checked again when the file-name index was not ready.</summary>
+    public TimeSpan RetryLookup { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Gets how often a list change that could not be saved is saved again.</summary>
+    public TimeSpan RetrySave { get; init; } = TimeSpan.FromMinutes(1);
+
     /// <summary>30 s after start; a file is checked 3 s after its last change; looked at every second.</summary>
     public static DuplicateWatchTimings Default { get; } = new(
         TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(1), TimeSpan.FromHours(6), TimeSpan.FromHours(1));
@@ -64,6 +70,13 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
     /// <summary>At most this many files wait to settle at once (a flood of new files beyond it is ignored).</summary>
     public const int MaxPending = 1000;
 
+    /// <summary>A download is checked again at most this many times while the file-name index is not ready.</summary>
+    public const int MaxLookupRetries = 12;
+
+    /// <summary>What a same-size lookup returns when it could not ask the file-name index (none yet, engine missing):
+    /// unlike an empty answer, the download is checked again later.</summary>
+    internal static readonly IReadOnlyList<string> LookupUnavailable = new string[0];
+
     /// <summary>
     /// What a notice says it took: work nobody watched, so the notice bar shows it even when Winhance is in front
     /// (it drops notices of short work watched on screen).
@@ -93,8 +106,12 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
     private readonly object _gate = new();
     private readonly Dictionary<string, Pending> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (long Size, DateTime Modified)> _checked = new(StringComparer.OrdinalIgnoreCase);
+    // Downloads to check again because the index was not ready: attempts so far and when.
+    private readonly Dictionary<string, (int Attempts, DateTime Due)> _retry = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<FileSystemWatcher> _watchers = new();
     private readonly CancellationTokenSource _stop = new();
+    private readonly bool _enabled;
+    private DateTime _lastSaveTry;
     private Task? _loop;
     private int _disposed;
     private bool _watching;
@@ -104,6 +121,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
     /// <param name="folders">The folders to watch; the Downloads folder when null (tests pass temp folders).</param>
     /// <param name="listFile">Where the list is kept; <see cref="DuplicateWatchList.DefaultFile"/> when null.</param>
     /// <param name="candidates">Replaces the index lookup (tests): same-size files for a size.</param>
+    /// <param name="enabled">Whether <see cref="StartAsync"/> starts watching; <see cref="Enabled"/> when null.</param>
     public DuplicateWatchService(
         IDuplicateFinderService finder,
         INexusIndexerService? index = null,
@@ -114,7 +132,8 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         DuplicateWatchTimings? timings = null,
         IBackgroundWork? work = null,
         Func<long, CancellationToken, Task<IReadOnlyList<string>>>? candidates = null,
-        Func<DateTime>? clock = null)
+        Func<DateTime>? clock = null,
+        bool? enabled = null)
     {
         _finder = finder ?? throw new ArgumentNullException(nameof(finder));
         _candidates = candidates ?? FromIndex(index);
@@ -125,6 +144,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         _clock = clock ?? (() => DateTime.UtcNow);
         Folders = folders ?? DefaultFolders();
         _list = new DuplicateWatchList(listFile, log);
+        _enabled = enabled ?? Enabled;
     }
 
     /// <inheritdoc/>
@@ -151,15 +171,48 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
     /// <summary>Gets a value indicating whether the folders are being watched (tests).</summary>
     internal bool IsWatching => Volatile.Read(ref _watching);
 
+    /// <summary>Gets the list (tests).</summary>
+    internal DuplicateWatchList List => _list;
+
     /// <inheritdoc/>
     public IReadOnlyList<DuplicateDownload> GetFound()
     {
-        if (_list.Prune(_clock(), File.Exists))
+        PruneList(raiseNow: false);
+        return _list.Visible();
+    }
+
+    /// <summary>Drops rows whose download or copies are gone or changed; saves and tells listeners when any went. The
+    /// reader of <see cref="GetFound"/> already has the new list: the others are told on another thread, so a listener
+    /// that reads the list again is not called back inside it.</summary>
+    private void PruneList(bool raiseNow)
+    {
+        if (!_list.Prune(_clock(), File.Exists, VersionOf))
         {
-            _list.Save();
+            return;
         }
 
-        return _list.Visible();
+        _list.Save();
+        if (raiseNow)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            ThreadPool.QueueUserWorkItem(_ => Changed?.Invoke(this, EventArgs.Empty));
+        }
+    }
+
+    private static (long Size, DateTime ModifiedUtc)? VersionOf(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc/>
@@ -176,7 +229,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (Enabled && _loop == null)
+        if (_enabled && _loop == null)
         {
             _loop = Task.Run(() => RunAsync(_stop.Token));
         }
@@ -242,9 +295,11 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
 
     /// <summary>
     /// Files among <paramref name="candidates"/> with exactly the bytes of <paramref name="file"/>: the file itself,
-    /// partial downloads, files in the Recycle Bin and files of another size are skipped; each remaining one must match
-    /// the quick hash and then a full byte-for-byte compare. At most <paramref name="maxCandidates"/> files are read
-    /// and the search stops after <paramref name="maxCopies"/> copies. Unreadable files are skipped.
+    /// partial downloads, files in the Recycle Bin, online-only (cloud) files, which reading would download, and files
+    /// of another size are skipped; each remaining one must match the quick hash and then a full byte-for-byte compare,
+    /// and be another file than the download (not a second name of it, a hard link). At most
+    /// <paramref name="maxCandidates"/> files are read and the search stops after <paramref name="maxCopies"/> copies.
+    /// Unreadable files are skipped.
     /// </summary>
     internal static async Task<IReadOnlyList<string>> FindCopiesAsync(
         string file, long size, IEnumerable<string> candidates, IDuplicateFinderService finder, int maxCandidates, int maxCopies, CancellationToken ct)
@@ -252,6 +307,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         var self = Path.GetFullPath(file);
         var copies = new List<string>();
         string? hash = null;
+        string? selfId = null;
         var tried = 0;
         foreach (var candidate in candidates)
         {
@@ -271,7 +327,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
                 }
 
                 var info = new FileInfo(full);
-                if (!info.Exists || info.Length != size)
+                if (!info.Exists || info.Length != size || ExactPath.IsOnlineOnly(info.Attributes))
                 {
                     continue;
                 }
@@ -285,6 +341,12 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
 
                 if (await finder.AreFilesIdenticalAsync(self, full, ct).ConfigureAwait(false))
                 {
+                    selfId ??= FileIdentity.TryGet(self) ?? string.Empty;
+                    if (selfId.Length > 0 && string.Equals(FileIdentity.TryGet(full), selfId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue; // the download itself under another name
+                    }
+
                     copies.Add(full);
                 }
             }
@@ -298,14 +360,15 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         return copies;
     }
 
-    /// <summary>Same-size files from the file-name index: nothing when there is no index or the engine is missing.</summary>
+    /// <summary>Same-size files from the file-name index; <see cref="LookupUnavailable"/> when there is no index yet or
+    /// the engine is missing.</summary>
     internal static Func<long, CancellationToken, Task<IReadOnlyList<string>>> FromIndex(INexusIndexerService? index) => async (size, ct) =>
     {
         try
         {
             if (index is not { IsAvailable: true, HasIndex: true })
             {
-                return Array.Empty<string>();
+                return LookupUnavailable;
             }
 
             var exact = size.ToString(CultureInfo.InvariantCulture);
@@ -314,7 +377,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         }
         catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
         {
-            return Array.Empty<string>();
+            return LookupUnavailable;
         }
     };
 
@@ -359,6 +422,28 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
     /// <summary>Looks at every waiting file once and checks the ones that have settled, one at a time.</summary>
     internal async Task PollOnceAsync(CancellationToken ct)
     {
+        var start = _clock();
+        if (_list.Unsaved && start - _lastSaveTry >= _timings.RetrySave)
+        {
+            _lastSaveTry = start;
+            _list.Save(); // a change (e.g. a dismissed row) that could not be saved before
+        }
+
+        List<string> due;
+        lock (_gate)
+        {
+            due = _retry.Where(r => r.Value.Due <= start).Select(r => r.Key).ToList();
+            foreach (var path in due)
+            {
+                _retry[path] = (_retry[path].Attempts, DateTime.MaxValue); // queued once; the check sets the next time
+            }
+        }
+
+        foreach (var path in due)
+        {
+            Seen(path); // the index was not ready last time: checked again once it settles
+        }
+
         List<KeyValuePair<string, Pending>> waiting;
         lock (_gate)
         {
@@ -431,7 +516,8 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         try
         {
             info = new FileInfo(Path.GetFullPath(path));
-            if (!info.Exists || (info.Attributes & (FileAttributes.System | FileAttributes.Temporary | FileAttributes.Directory)) != 0)
+            if (!info.Exists || (info.Attributes & (FileAttributes.System | FileAttributes.Temporary | FileAttributes.Directory)) != 0
+                || ExactPath.IsOnlineOnly(info.Attributes))
             {
                 return null;
             }
@@ -469,9 +555,20 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         using (var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, job?.Paused ?? CancellationToken.None))
         {
             var candidates = await _candidates(size, stop.Token).ConfigureAwait(false);
+            if (ReferenceEquals(candidates, LookupUnavailable))
+            {
+                RetryLater(full);
+                return null;
+            }
+
             copies = candidates.Count == 0
                 ? Array.Empty<string>()
                 : await FindCopiesAsync(full, size, candidates, _finder, MaxCandidates, MaxCopies, stop.Token).ConfigureAwait(false);
+        }
+
+        lock (_gate)
+        {
+            _retry.Remove(full);
         }
 
         if (copies.Count == 0)
@@ -479,8 +576,25 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
             return null;
         }
 
+        // The download compared must still be the one recorded: replaced meanwhile, it is checked again as it is now.
+        if (VersionOf(full) != (size, modified))
+        {
+            Forget(full);
+            Seen(full);
+            return null;
+        }
+
+        var stamps = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        foreach (var copy in copies)
+        {
+            if (VersionOf(copy) is { } v)
+            {
+                stamps[copy] = v.ModifiedUtc;
+            }
+        }
+
         var found = new DuplicateDownload(full, size, modified, copies, _clock());
-        if (!_list.Add(found))
+        if (!_list.Add(found, stamps))
         {
             return null;
         }
@@ -511,17 +625,32 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         }
     }
 
+    /// <summary>The index could not be asked: the download is not counted as checked and is tried again later, a few
+    /// times at most.</summary>
+    private void RetryLater(string path)
+    {
+        lock (_gate)
+        {
+            _checked.Remove(path);
+            var attempts = (_retry.TryGetValue(path, out var r) ? r.Attempts : 0) + 1;
+            if (attempts > MaxLookupRetries)
+            {
+                _retry.Remove(path);
+            }
+            else
+            {
+                _retry[path] = (attempts, _clock() + _timings.RetryLookup);
+            }
+        }
+    }
+
     private async Task RunAsync(CancellationToken ct)
     {
         try
         {
             await BackgroundWork.WhenAppShownAsync(_work, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
             await Task.Delay(_timings.StartDelay, ct).ConfigureAwait(false);
-            if (_list.Prune(_clock(), File.Exists))
-            {
-                _list.Save();
-            }
-
+            PruneList(raiseNow: true);
             StartWatching();
             var lastPrune = _clock();
             while (!ct.IsCancellationRequested)
@@ -536,11 +665,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
                 if (_clock() - lastPrune >= _timings.PruneEvery)
                 {
                     lastPrune = _clock();
-                    if (_list.Prune(lastPrune, File.Exists))
-                    {
-                        _list.Save();
-                        Changed?.Invoke(this, EventArgs.Empty);
-                    }
+                    PruneList(raiseNow: true);
                 }
             }
         }
@@ -622,6 +747,18 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         if (File.Exists(path + ".part") || File.Exists(path + ".crdownload"))
         {
             return true;
+        }
+
+        try
+        {
+            if (ExactPath.IsOnlineOnly(File.GetAttributes(path)))
+            {
+                return false; // never opened (that could download it); the check skips it
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
 
         try

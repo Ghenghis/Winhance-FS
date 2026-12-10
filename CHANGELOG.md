@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.0] - Unreleased
 
 Things Windows cannot do, that happen by themselves: five automatic features that run hidden in the background (no
-window, no question; at most one quiet notice, each with its own switch in Settings), and colour schemes. The release
-notes are in `docs/release-notes/v2.1.0.md`.
+window, no question; only quiet notices, each kind with its own switch in Settings: Space watch at most one a day per
+drive and per folder, Duplicate watch one per download it lists, Downloads tidy one when its dry run ends), and colour
+schemes. The release notes are in `docs/release-notes/v2.1.0.md`.
 
 ### Automatic features
 - **Space watch (Z5):** the free space of every fixed drive is read every 30 minutes while Winhance runs and kept for

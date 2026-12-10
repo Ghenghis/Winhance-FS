@@ -1,7 +1,8 @@
 """2.1 automatic features (Z5-Z9): each one's place in the app is there and readable.
 
-The background parts are covered by unit tests and are switched off during a sweep (see e2e.py); this mode only
-checks what a user sees. It changes nothing: no switch is flipped, so the user's own settings files stay as they are.
+The background parts are covered by unit tests and are switched off during a sweep (see e2e.py), except in the v21
+mode, which runs Space watch and lists one found copy so their places can be checked; this mode only checks what a
+user sees. It changes nothing: no switch is flipped, so the user's own settings files stay as they are.
 """
 import time
 
@@ -37,7 +38,7 @@ def install(e2e):
         ui('radio', Name='Deleted files'); time.sleep(1)
         shown = wait(lambda: texts(r'Recently deleted \(checked automatically\)') != '', timeout=20, step=1)
         check('Deleted files shows "Recently deleted (checked automatically)" (Z8)', shown)
-        said = texts(r'Last checked|Not checked yet|No files were deleted')
+        said = texts(r'Last checked|Not checked yet|No recently deleted files were found')
         check('the list says when it was last checked (or that it has not been yet)', said != '', said.replace('\n', ' | ')[:200])
         shot('v21-recently-deleted')
 
@@ -56,4 +57,10 @@ def install(e2e):
         check('Search shows the "Catalogued drives" section (Z7)', shown, texts(r'Catalogued drives')[:80])
         shot('v21-catalogued-drives')
 
-    return [duplicate_watch_v21, deleted_watch_v21, downloads_tidy_v21, drive_catalog_v21, space_watch_v21]
+    checks = [duplicate_watch_v21, deleted_watch_v21, downloads_tidy_v21, drive_catalog_v21, space_watch_v21]
+    if not getattr(e2e, 'V21_PREPARED', False):
+        # Other sweeps (the full one too) keep Space watch off and the duplicate list empty (see e2e.py): what those
+        # two checks wait for cannot appear there. The v21 mode runs them.
+        print('v21: Space watch and Duplicate watch are checked in the v21 mode only', flush=True)
+        checks = [c for c in checks if c not in (duplicate_watch_v21, space_watch_v21)]
+    return checks

@@ -213,7 +213,8 @@ public sealed class DuplicateWatchTests : IDisposable
         notices.Setup(n => n.Post(It.IsAny<Notice>())).Callback<Notice>(n => noticed.TrySetResult(n));
         using var service = new DuplicateWatchService(
             _finder, null, notices.Object, null, new[] { _downloads }, _listFile,
-            Timings with { Quiet = TimeSpan.FromMilliseconds(300) }, candidates: (_, _) => Task.FromResult<IReadOnlyList<string>>(new[] { copy }));
+            Timings with { Quiet = TimeSpan.FromMilliseconds(300) }, candidates: (_, _) => Task.FromResult<IReadOnlyList<string>>(new[] { copy }),
+            enabled: true); // whatever WINHANCE_DUPLICATE_WATCH the test run has
         await service.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => service.IsWatching); // watching starts on the loop
         service.IsWatching.Should().BeTrue();
@@ -337,6 +338,229 @@ public sealed class DuplicateWatchTests : IDisposable
     {
         INoticeService.TitleOf(NoticeKind.DuplicateDownload).Should().NotBe(nameof(NoticeKind.DuplicateDownload));
         INoticeService.DescriptionOf(NoticeKind.DuplicateDownload).Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_Download_Or_Copy_Changed_In_Place_Is_No_Longer_Listed()
+    {
+        var bytes = Pattern(16 * 1024, 21);
+        var copy = Write(Path.Combine(_elsewhere, "a.iso"), bytes);
+        var download = Write(Path.Combine(_downloads, "a.iso"), bytes);
+        var other = Write(Path.Combine(_elsewhere, "b.iso"), bytes);
+        var copy2 = Write(Path.Combine(_elsewhere, "b2.iso"), bytes);
+        var download2 = Write(Path.Combine(_downloads, "b.iso"), bytes);
+        var service = new DuplicateWatchService(_finder, listFile: _listFile, folders: new[] { _downloads }, timings: Timings,
+            candidates: (_, _) => Task.FromResult<IReadOnlyList<string>>(new[] { copy, other, copy2 }));
+        (await service.CheckFileAsync(download, CancellationToken.None)).Should().NotBeNull();
+        (await service.CheckFileAsync(download2, CancellationToken.None)).Should().NotBeNull();
+        service.GetFound().Should().HaveCount(2);
+
+        // The existing copy is overwritten with other bytes of the same size; the other download is replaced.
+        var changed = Pattern(16 * 1024, 22);
+        File.WriteAllBytes(copy, changed);
+        File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddMinutes(1));
+        File.WriteAllBytes(download2, changed);
+        File.SetLastWriteTimeUtc(download2, DateTime.UtcNow.AddMinutes(1));
+
+        var found = service.GetFound();
+        found.Should().ContainSingle().Which.Path.Should().Be(download);
+        found[0].Copies.Should().NotContain(copy, "it no longer has the download's bytes").And.Contain(other);
+    }
+
+    [Fact]
+    public async Task An_Older_Save_Never_Replaces_A_Newer_One()
+    {
+        var list = new DuplicateWatchList(_listFile);
+        list.Add(new DuplicateDownload(@"D:\dl\a.bin", 5000, DateTime.UtcNow, new[] { @"D:\docs\a" }, DateTime.UtcNow));
+        using var snapshotTaken = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        list.BeforeWrite = () =>
+        {
+            list.BeforeWrite = null;
+            snapshotTaken.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+
+        var background = Task.Run(() => list.Save()); // its snapshot still shows the row
+        snapshotTaken.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+        var dismissal = Task.Run(() =>
+        {
+            list.Dismiss(@"D:\dl\a.bin");
+            list.Save();
+        });
+        await Task.WhenAny(dismissal, Task.Delay(300));
+        release.Set();
+        await Task.WhenAll(background, dismissal).WaitAsync(TimeSpan.FromSeconds(10));
+
+        new DuplicateWatchList(_listFile).Visible().Should().BeEmpty("the dismissal was saved last");
+    }
+
+    [Fact]
+    public async Task Online_Only_Files_Are_Never_Read()
+    {
+        var bytes = Pattern(16 * 1024, 31);
+        var cloud = Write(Path.Combine(_elsewhere, "cloud.mp4"), bytes);
+        File.SetAttributes(cloud, File.GetAttributes(cloud) | FileAttributes.Offline);
+        var download = Write(Path.Combine(_downloads, "cloud.mp4"), bytes);
+        var finder = new Mock<IDuplicateFinderService>();
+        var service = new DuplicateWatchService(finder.Object, listFile: _listFile, folders: new[] { _downloads }, timings: Timings,
+            candidates: (_, _) => Task.FromResult<IReadOnlyList<string>>(new[] { cloud }));
+
+        (await service.CheckFileAsync(download, CancellationToken.None)).Should().BeNull();
+        finder.Verify(f => f.GetFileHashAsync(cloud, It.IsAny<HashType>(), It.IsAny<CancellationToken>()), Times.Never, "reading it would download it");
+
+        var placeholder = Write(Path.Combine(_downloads, "placeholder.mp4"), bytes);
+        File.SetAttributes(placeholder, File.GetAttributes(placeholder) | FileAttributes.Offline);
+        (await service.CheckFileAsync(placeholder, CancellationToken.None)).Should().BeNull();
+        finder.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task A_Download_Checked_Before_The_Index_Is_Ready_Is_Checked_Again_Later()
+    {
+        var bytes = Pattern(16 * 1024, 41);
+        var copy = Write(Path.Combine(_elsewhere, "early.zip"), bytes);
+        var download = Write(Path.Combine(_downloads, "early.zip"), bytes);
+        var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+        var ready = false;
+        var notices = new List<Notice>();
+        var mock = new Mock<INoticeService>();
+        mock.Setup(n => n.Post(It.IsAny<Notice>())).Callback<Notice>(notices.Add);
+        var service = new DuplicateWatchService(_finder, null, mock.Object, null, new[] { _downloads }, _listFile, Timings,
+            candidates: (_, _) => Task.FromResult(ready ? new[] { copy } : DuplicateWatchService.LookupUnavailable),
+            clock: () => now);
+
+        (await service.CheckFileAsync(download, CancellationToken.None)).Should().BeNull("the index is still being built");
+        ready = true;
+        now += Timings.RetryLookup;
+        await service.PollOnceAsync(CancellationToken.None); // queued again
+        now += Timings.Quiet;
+        await service.PollOnceAsync(CancellationToken.None);
+
+        notices.Should().ContainSingle();
+        service.GetFound().Should().ContainSingle().Which.Path.Should().Be(download);
+    }
+
+    [Fact]
+    public async Task A_Second_Name_Of_The_Download_Itself_Is_Not_A_Copy()
+    {
+        var bytes = Pattern(16 * 1024, 51);
+        var download = Write(Path.Combine(_downloads, "linked.bin"), bytes);
+        var link = Path.Combine(_elsewhere, "linked.bin");
+        using (var mklink = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /H \"{link}\" \"{download}\"") { CreateNoWindow = true, UseShellExecute = false })!)
+        {
+            mklink.WaitForExit();
+        }
+
+        File.Exists(link).Should().BeTrue();
+        var separate = Write(Path.Combine(_elsewhere, "separate.bin"), bytes);
+        var service = new DuplicateWatchService(_finder, listFile: _listFile, folders: new[] { _downloads }, timings: Timings,
+            candidates: (_, _) => Task.FromResult<IReadOnlyList<string>>(new[] { link, separate }));
+
+        var found = await service.CheckFileAsync(download, CancellationToken.None);
+
+        found!.Copies.Should().Equal(separate);
+    }
+
+    [Fact]
+    public async Task A_Download_Replaced_During_Its_Check_Is_Checked_Again_As_It_Is_Now()
+    {
+        var bytes = Pattern(16 * 1024, 61);
+        var copy = Write(Path.Combine(_elsewhere, "swap.bin"), bytes);
+        var download = Write(Path.Combine(_downloads, "swap.bin"), bytes);
+        var service = new DuplicateWatchService(_finder, listFile: _listFile, folders: new[] { _downloads }, timings: Timings,
+            candidates: (_, _) =>
+            {
+                File.SetLastWriteTimeUtc(download, DateTime.UtcNow.AddMinutes(5)); // replaced while the index is asked
+                return Task.FromResult<IReadOnlyList<string>>(new[] { copy });
+            });
+
+        (await service.CheckFileAsync(download, CancellationToken.None)).Should().BeNull();
+        service.GetFound().Should().BeEmpty();
+        service.PendingCount.Should().Be(1, "checked again as it is now");
+    }
+
+    [Fact]
+    public void A_Damaged_Entry_In_The_Saved_List_Is_Skipped()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_listFile)!);
+        File.WriteAllText(_listFile, """{"Version":1,"Entries":[null,{"Path":"D:\\dl\\a.bin","Size":5000,"ModifiedUtc":"2026-12-10T12:00:00Z","Copies":["D:\\docs\\a",null],"FoundUtc":"2026-12-10T12:00:00Z"}]}""");
+
+        var list = new DuplicateWatchList(_listFile);
+
+        list.Visible().Should().ContainSingle().Which.Copies.Should().Equal(@"D:\docs\a");
+    }
+
+    [Fact]
+    public async Task A_Dismissal_That_Could_Not_Be_Saved_Is_Saved_Later()
+    {
+        var bytes = Pattern(16 * 1024, 71);
+        var copy = Write(Path.Combine(_elsewhere, "d.bin"), bytes);
+        var download = Write(Path.Combine(_downloads, "d.bin"), bytes);
+        var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
+        var service = Service(new List<Notice>(), new List<long>(), copy, () => now);
+        (await service.CheckFileAsync(download, CancellationToken.None)).Should().NotBeNull();
+
+        File.SetAttributes(_listFile, FileAttributes.ReadOnly);
+        try
+        {
+            service.Dismiss(download);
+            service.List.Unsaved.Should().BeTrue();
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(Path.GetDirectoryName(_listFile)!))
+            {
+                File.SetAttributes(f, FileAttributes.Normal);
+            }
+        }
+
+        now += Timings.RetrySave;
+        await service.PollOnceAsync(CancellationToken.None);
+
+        service.List.Unsaved.Should().BeFalse();
+        new DuplicateWatchList(_listFile).Visible().Should().BeEmpty("the dismissal reached the file");
+    }
+
+    [Fact]
+    public async Task Rows_Dropped_When_The_List_Is_Read_Are_Announced_To_Every_Listener()
+    {
+        var bytes = Pattern(16 * 1024, 81);
+        var copy = Write(Path.Combine(_elsewhere, "gone.bin"), bytes);
+        var download = Write(Path.Combine(_downloads, "gone.bin"), bytes);
+        var service = Service(new List<Notice>(), new List<long>(), copy);
+        (await service.CheckFileAsync(download, CancellationToken.None)).Should().NotBeNull();
+        var announced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.Changed += (_, _) => announced.TrySetResult();
+
+        File.Delete(copy);
+        service.GetFound().Should().BeEmpty();
+
+        await announced.Task.WaitAsync(TimeSpan.FromSeconds(5)); // another panel showing the row hears of it
+    }
+
+    [Fact]
+    public void An_Older_Read_Of_The_List_Does_Not_Bring_Back_A_Dismissed_Row()
+    {
+        var watch = new Mock<IDuplicateWatchService>();
+        var item = new DuplicateDownload(@"C:\Users\x\Downloads\setup.exe", 5 * 1024 * 1024, DateTime.UtcNow, new[] { @"D:\setup.exe" }, DateTime.UtcNow);
+        watch.Setup(w => w.GetFound()).Returns(new[] { item });
+        RunOnSta(() =>
+        {
+            var vm = new DuplicateFinderViewModel(null, watch.Object);
+            SpinWait.SpinUntil(() => vm.KnownDownloads.Count == 1, TimeSpan.FromSeconds(5));
+            var queued = new List<Action>();
+            vm.DispatchToUi = queued.Add;
+
+            vm.RefreshKnownDownloads(); // read before the dismissal, still waiting for the UI thread
+            watch.Setup(w => w.GetFound()).Returns(Array.Empty<DuplicateDownload>());
+            vm.RefreshKnownDownloads(); // read after it
+
+            queued.Should().HaveCount(2);
+            queued[1]();
+            queued[0]();
+            vm.KnownDownloads.Should().BeEmpty();
+        });
     }
 
     private DuplicateWatchService Service(List<Notice> notices, List<long> asked, string copy, Func<DateTime>? clock = null)

@@ -174,7 +174,7 @@ public sealed partial class DownloadsTidyViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var result = await _service.UndoAsync(row.Move.Id);
+            var result = await Task.Run(() => _service.UndoAsync(row.Move.Id));
             StatusMessage = result.Ok ? $"{row.Name} is back in Downloads." : result.Problems[0];
         }
         finally
@@ -197,7 +197,7 @@ public sealed partial class DownloadsTidyViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var result = await _service.UndoAllAsync();
+            var result = await Task.Run(() => _service.UndoAllAsync());
             StatusMessage = result.Ok
                 ? $"{result.Restored} file(s) moved back to Downloads."
                 : $"{result.Restored} file(s) moved back; {result.Problems.Count} stayed: {result.Problems[0]}";
@@ -220,7 +220,8 @@ public sealed partial class DownloadsTidyViewModel : ObservableObject
         StatusMessage = done;
         try
         {
-            await action();
+            // Moving files and saving the log run off the UI thread, so the page keeps drawing meanwhile.
+            await Task.Run(action);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
         {

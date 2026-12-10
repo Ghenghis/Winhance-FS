@@ -212,8 +212,34 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         {
             if (file != null && file.Name.Length > 0)
             {
-                ShowInSearch?.Invoke(file.Name);
+                ShowInSearch?.Invoke(LiteralNameQuery(file.Name));
             }
+        }
+
+        /// <summary>
+        /// A Search query for exactly this name, not read as query syntax: quoted, so its words are one term ("tax
+        /// !draft.pdf" does not exclude "draft.pdf"); a name starting with "!" (which would exclude) as an anchored
+        /// regular expression instead. File names cannot hold the other syntax characters (\ / * ? : ").
+        /// </summary>
+        internal static string LiteralNameQuery(string name)
+        {
+            if (!name.StartsWith('!'))
+            {
+                return $"\"{name}\"";
+            }
+
+            var escaped = new System.Text.StringBuilder();
+            foreach (var c in name)
+            {
+                if (@"\.+*?()|[]{}^$#&-~".Contains(c, StringComparison.Ordinal))
+                {
+                    escaped.Append('\\');
+                }
+
+                escaped.Append(c);
+            }
+
+            return $"\"regex:^{escaped}$\"";
         }
 
         /// <summary>Opens a folder that grew fast in the File Browser.</summary>

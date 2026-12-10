@@ -45,9 +45,12 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
     private readonly Dictionary<string, Connected> _connected = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _inMainIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RemovableVolume> _queue = new();
+    // Drives whose last build failed (serial → when), tried again while they stay plugged in.
+    private readonly Dictionary<string, DateTime> _failedAt = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<DriveCatalog> _catalogs = Array.Empty<DriveCatalog>();
     private bool _listRead;
     private string? _fingerprint;
+    private string? _mainRootsKey;
     private bool _checked;
     private string? _building;
     private CancellationTokenSource? _buildCancel;
@@ -70,7 +73,11 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
         _timings = timings ?? DriveCatalogTimings.Default;
         _work = work;
         _clock = clock ?? (() => DateTime.UtcNow);
+        TouchStore = _store.Touch;
     }
+
+    /// <summary>Saves "last seen" (the store's; tests replace it).</summary>
+    internal Func<string, DateTime, string?, bool> TouchStore { get; set; }
 
     public static bool Enabled => Environment.GetEnvironmentVariable("WINHANCE_FS_DRIVE_CATALOG") is not "0";
 
@@ -134,9 +141,17 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
                 connected = _connected.Values.ToList();
             }
 
-            foreach (var c in connected.Where(c => HasCatalog(c.Volume.Serial)))
+            var now = _clock();
+            var touches = connected.Where(c => HasCatalog(c.Volume.Serial)).Select(c => c.Volume.Serial).ToList();
+            try
             {
-                _store.Touch(c.Volume.Serial, _clock());
+                // Shutdown does not wait for this write (a catalog folder that stalls must not hold up the exit).
+                await Task.Run(() => touches.ForEach(serial => TouchStore(serial, now, null)), CancellationToken.None)
+                    .WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+            {
+                // the last-seen time of the drives still plugged in may be lost
             }
         }
     }
@@ -200,10 +215,13 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
 
         var now = _clock();
         var fingerprint = _volumes.Fingerprint();
+        // A drive added to (or dropped from) the main index counts as a change too.
+        var mainRootsKey = string.Join("|", MainRoots().Order(StringComparer.OrdinalIgnoreCase));
         bool changed;
         lock (_gate)
         {
-            changed = !_checked || !string.Equals(fingerprint, _fingerprint, StringComparison.Ordinal);
+            changed = !_checked || !string.Equals(fingerprint, _fingerprint, StringComparison.Ordinal)
+                || !string.Equals(mainRootsKey, _mainRootsKey, StringComparison.OrdinalIgnoreCase);
         }
 
         if (!changed)
@@ -227,6 +245,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
                 {
                     left.Add(_connected[serial]);
                     _connected.Remove(serial);
+                    _failedAt.Remove(serial);
                     _queue.RemoveAll(q => string.Equals(q.Serial, serial, StringComparison.OrdinalIgnoreCase));
                 }
             }
@@ -246,6 +265,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
             }
 
             _fingerprint = fingerprint;
+            _mainRootsKey = mainRootsKey;
             _checked = true;
         }
 
@@ -258,7 +278,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
 
             if (HasCatalog(gone.Volume.Serial))
             {
-                _store.Touch(gone.Volume.Serial, gone.LastPresentUtc);
+                TouchStore(gone.Volume.Serial, gone.LastPresentUtc, null);
             }
 
             _log?.Log(LogLevel.Info, $"Drive {Describe(gone.Volume)} was removed; its catalog stays searchable");
@@ -269,7 +289,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
             var catalog = CatalogOf(v.Serial);
             if (catalog != null)
             {
-                _store.Touch(v.Serial, now, v.Label);
+                TouchStore(v.Serial, now, v.Label);
             }
 
             if (NeedsBuild(catalog, now, _timings.RebuildAfter))
@@ -335,7 +355,9 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
             return main;
         }
 
-        if (!_listRead)
+        // Without the background check (the MCP server) nothing else reads the list again: an empty one is read on
+        // each search, so a drive the app catalogues later is found.
+        if (!_listRead || (_loop == null && Catalogs.Count == 0))
         {
             await RefreshListAsync(cancellationToken).ConfigureAwait(false);
         }
@@ -366,6 +388,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
         lock (_gate)
         {
             _queue.RemoveAll(q => string.Equals(q.Serial, serial, StringComparison.OrdinalIgnoreCase));
+            _failedAt.Remove(serial);
         }
 
         await WhenBuildEndsAsync(serial, cancellationToken).ConfigureAwait(false);
@@ -409,12 +432,16 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
                 {
                     rebuild.Add(c.Volume);
                 }
+                else if (catalog == null && _failedAt.TryGetValue(c.Volume.Serial, out var failed) && now - failed >= _timings.RebuildAfter)
+                {
+                    rebuild.Add(c.Volume); // the last build failed (e.g. the catalog folder could not be written): try again
+                }
             }
         }
 
         foreach (var c in touch.Where(c => HasCatalog(c.Volume.Serial)))
         {
-            _store.Touch(c.Volume.Serial, now);
+            TouchStore(c.Volume.Serial, now, null);
         }
 
         foreach (var v in rebuild)
@@ -480,6 +507,8 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
                     {
                         _building = null;
                     }
+
+                    CatalogsChanged?.Invoke(this, EventArgs.Empty); // the drive no longer shows as being catalogued
                 }
 
                 if (again)
@@ -530,6 +559,18 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
             try
             {
                 var result = await LowPriority(() => _store.Build(volume, cancel.Token)).ConfigureAwait(false);
+                lock (_gate)
+                {
+                    if (result.Ok || result.Cancelled)
+                    {
+                        _failedAt.Remove(volume.Serial);
+                    }
+                    else
+                    {
+                        _failedAt[volume.Serial] = _clock();
+                    }
+                }
+
                 if (result.Ok)
                 {
                     Builds++;
@@ -585,19 +626,37 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
     }
 
     /// <summary>Which catalogued drives are connected now (serial → root) and which are in the main index. Uses the last
-    /// look when the background check runs, otherwise looks now (the MCP server, or the check turned off).</summary>
+    /// look when the background check runs and the drive list is unchanged, otherwise looks now (the MCP server, the
+    /// check turned off, or a drive came, went or was swapped since the last look).</summary>
     private (IReadOnlyDictionary<string, string> Connected, IReadOnlyCollection<string> Skip) ConnectedNow()
     {
+        var mainRoots = MainRoots();
+        var fingerprint = _volumes.Fingerprint();
         lock (_gate)
         {
-            if (_checked)
+            // The last look holds while no volume came, went or was swapped since (a drive swapped in at the same
+            // letter must not open another drive's files); a drive added to the main index is left out at once.
+            if (_checked && string.Equals(fingerprint, _fingerprint, StringComparison.Ordinal))
             {
-                return (_connected.ToDictionary(k => k.Key, v => v.Value.Volume.Root, StringComparer.OrdinalIgnoreCase), _inMainIndex.ToList());
+                var cached = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var cachedSkip = _inMainIndex.ToList();
+                foreach (var (serial, c) in _connected)
+                {
+                    if (mainRoots.Contains(Norm(c.Volume.Root)))
+                    {
+                        cachedSkip.Add(serial);
+                    }
+                    else
+                    {
+                        cached[serial] = c.Volume.Root;
+                    }
+                }
+
+                return (cached, cachedSkip);
             }
         }
 
         var all = _volumes.GetVolumes();
-        var mainRoots = MainRoots();
         var connected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var skip = new List<string>();
         foreach (var v in all)

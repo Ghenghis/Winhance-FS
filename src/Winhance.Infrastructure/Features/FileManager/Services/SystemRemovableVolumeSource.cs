@@ -23,7 +23,9 @@ public sealed class SystemRemovableVolumeSource : IRemovableVolumeSource
     private readonly ConcurrentDictionary<string, bool> _external = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Which letters exist, plus the serial of what is in each removable-type drive (a card swapped in the
-    /// same reader keeps its letter). Fixed drives are not read, so a sleeping disk stays asleep.</summary>
+    /// same reader keeps its letter) and the volume name of each fixed drive (an external disk swapped for another
+    /// at the same letter). Fixed drives are not read: their volume name comes from Windows' mount list, so a
+    /// sleeping disk stays asleep.</summary>
     public string Fingerprint()
     {
         var mask = GetLogicalDrives();
@@ -37,13 +39,25 @@ public sealed class SystemRemovableVolumeSource : IRemovableVolumeSource
             }
 
             var root = $"{(char)('A' + i)}:\\";
-            if (GetDriveType(root) == DriveRemovable)
+            var type = GetDriveType(root);
+            if (type == DriveRemovable)
             {
                 text.Append('|').Append(root[0]).Append(Volume(root)?.Serial ?? "-");
+            }
+            else if (type == DriveFixed)
+            {
+                text.Append('|').Append(root[0]).Append(VolumeName(root) ?? "-");
             }
         }
 
         return text.ToString();
+    }
+
+    /// <summary>The volume's name (<c>\\?\Volume{GUID}\</c>) from the mount manager; the disk itself is not read.</summary>
+    internal static string? VolumeName(string root)
+    {
+        var name = new StringBuilder(64);
+        return GetVolumeNameForVolumeMountPoint(root, name, name.Capacity) ? name.ToString() : null;
     }
 
     public IReadOnlyList<RemovableVolume> GetVolumes()
@@ -142,6 +156,9 @@ public sealed class SystemRemovableVolumeSource : IRemovableVolumeSource
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetVolumeInformationW", SetLastError = true)]
     private static extern bool GetVolumeInformation(string root, StringBuilder label, int labelSize, out uint serial, out uint maxComponent, out uint flags, StringBuilder fileSystem, int fileSystemSize);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetVolumeNameForVolumeMountPointW", SetLastError = true)]
+    private static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, StringBuilder volumeName, int size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetDiskFreeSpaceExW", SetLastError = true)]
     private static extern bool GetDiskFreeSpaceEx(string root, out ulong freeToCaller, out ulong total, out ulong free);

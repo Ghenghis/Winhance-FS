@@ -17,6 +17,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     public partial class DuplicateFinderViewModel
     {
         private readonly IDuplicateWatchService? _watch;
+        private int _knownGeneration;
 
         public DuplicateFinderViewModel(IDuplicateFinderService? finder, IDuplicateWatchService? watch)
             : this(finder)
@@ -57,6 +58,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Reads the list again (any thread) and shows it.</summary>
         internal void RefreshKnownDownloads()
         {
+            // A newer read (e.g. after a dismissal) wins over an older one that reaches the UI thread later.
+            var generation = System.Threading.Interlocked.Increment(ref _knownGeneration);
             IReadOnlyList<DuplicateDownload> found;
             try
             {
@@ -69,6 +72,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             DispatchToUi(() =>
             {
+                if (generation != System.Threading.Volatile.Read(ref _knownGeneration))
+                {
+                    return;
+                }
+
                 KnownDownloads.Clear();
                 foreach (var item in found)
                 {

@@ -280,7 +280,9 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(text) && SelectedSort.Sort == NexusSort.Relevance)
+        // One order for both sources: the sort may change while the main search runs.
+        var sort = SelectedSort.Sort;
+        if (string.IsNullOrWhiteSpace(text) && sort == NexusSort.Relevance)
         {
             lock (_resultsLock)
             {
@@ -293,11 +295,11 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
 
         try
         {
-            var result = await _engine.SearchAsync(text, ResultLimit, ct, SelectedSort.Sort);
+            var result = await _engine.SearchAsync(text, ResultLimit, ct, sort);
             if (_catalogs != null && HasCatalogs)
             {
                 // 2.1 (plan Z7): files on catalogued USB disks, SD cards and external drives, connected or not.
-                result = await _catalogs.AddCatalogHitsAsync(result, text, ResultLimit, SelectedSort.Sort, ct);
+                result = await _catalogs.AddCatalogHitsAsync(result, text, ResultLimit, sort, ct);
             }
 
             ct.ThrowIfCancellationRequested();
@@ -614,7 +616,24 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
 
         CatalogCount = list.Count;
         HasCatalogs = list.Count > 0;
+
+        // A drive that came or went: the results it has must say so (open, or "not connected") without a new search.
+        var connected = string.Join("|", list.Where(c => c.IsConnected).Select(c => c.Serial + "@" + c.ConnectedAt).Order(StringComparer.OrdinalIgnoreCase));
+        var changed = _connectedCatalogs != null && !string.Equals(connected, _connectedCatalogs, StringComparison.OrdinalIgnoreCase);
+        _connectedCatalogs = connected;
+        bool hasCatalogRows;
+        lock (_resultsLock)
+        {
+            hasCatalogRows = Results.Any(r => r.Entry.Catalog != null);
+        }
+
+        if (changed && hasCatalogRows)
+        {
+            _ = DebouncedSearchAsync(Query);
+        }
     }
+
+    private string? _connectedCatalogs;
 
     /// <summary>Removes a drive's catalog (Winhance's own file; nothing on the drive changes).</summary>
     [RelayCommand]

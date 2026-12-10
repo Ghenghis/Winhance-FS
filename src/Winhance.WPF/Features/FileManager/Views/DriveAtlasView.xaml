@@ -6,6 +6,7 @@
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
+  xmlns:fmconverters="clr-namespace:Winhance.WPF.Features.FileManager.Converters"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
   d:DataContext="{d:DesignInstance Type=viewModels:DriveAtlasViewModel}" mc:Ignorable="d">
 
@@ -15,6 +16,8 @@
         <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
         <ResourceDictionary Source="/Features/Common/Resources/Styles/TableViewStyles.xaml"/>
       </ResourceDictionary.MergedDictionaries>
+
+      <fmconverters:ShareOfHeightConverter x:Key="ShareOfHeight" />
 
       <!-- A bar segment or legend swatch: a plain coloured button. -->
       <ControlTemplate x:Key="SegmentTemplate" TargetType="Button">
@@ -46,11 +49,13 @@
     </ResourceDictionary>
   </UserControl.Resources>
 
-  <Grid>
+  <!-- The two panels above the type list take a share of the page's height (at most 220 and 330), so the list keeps
+       room in a small window when both are full. -->
+  <Grid x:Name="AtlasRoot">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" MaxHeight="220" />
-      <RowDefinition Height="Auto" MaxHeight="330" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
@@ -64,7 +69,7 @@
     </DockPanel>
 
     <!-- 2.1 (plan Z5, H11): Space watch, a forecast per fixed drive and the folders that grew fast today -->
-    <ScrollViewer Grid.Row="1" Margin="0,0,0,10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding HasSpaceWatch, Converter={StaticResource BooleanToVisibilityConverter}}">
+    <ScrollViewer Grid.Row="1" Margin="0,0,0,10" MaxHeight="{Binding ActualHeight, ElementName=AtlasRoot, Converter={StaticResource ShareOfHeight}, ConverterParameter=0.25;220}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding HasSpaceWatch, Converter={StaticResource BooleanToVisibilityConverter}}">
       <StackPanel>
         <DockPanel Margin="0,0,0,4">
           <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="ChartLine" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" Margin="0,0,6,0" />
@@ -139,7 +144,7 @@
     </ScrollViewer>
 
     <!-- One coloured bar and legend per drive -->
-    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer Grid.Row="2" MaxHeight="{Binding ActualHeight, ElementName=AtlasRoot, Converter={StaticResource ShareOfHeight}, ConverterParameter=0.3;330}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <ItemsControl x:Name="DriveList" ItemsSource="{Binding Drives}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_IndexedDrives}" Focusable="False">
         <ItemsControl.ItemTemplate>
           <DataTemplate>

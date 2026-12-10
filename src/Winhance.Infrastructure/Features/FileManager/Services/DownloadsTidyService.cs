@@ -79,6 +79,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
     private Data? _data;
     private Task? _loop;
     private int _disposed;
+    private volatile bool _unsaved;
 
     /// <param name="folder">The Downloads folder; defaults to the user's (tests pass a temporary folder).</param>
     /// <param name="stateFile">Where state and log are kept; defaults to the per-user Winhance folder.</param>
@@ -195,14 +196,18 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
             Save();
             _log?.Log(LogLevel.Info, $"Downloads tidy: dry run accepted; sorting {planned.Count} noted file(s) and new downloads from now on");
 
-            // The files in the accepted report that are still where they were are sorted now.
+            // The files in the accepted report that are still where and as they were are sorted now; one that changed
+            // or is being downloaded again waits for the normal look.
             var leftAlone = LeftAlone(data);
+            var names = Directory.Exists(Folder)
+                ? Directory.EnumerateFileSystemEntries(Folder, "*", SearchOption.TopDirectoryOnly).Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var p in planned)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (File.Exists(p.SourcePath) && !leftAlone.Contains(Path.GetFileName(p.SourcePath)) && IsSettledAndFree(p.SourcePath))
+                if (StillAsNoted(p, leftAlone, names))
                 {
-                    TryMove(data, p.SourcePath, p.Folder, new FileInfo(p.SourcePath).Length);
+                    TryMove(data, p.SourcePath, p.Folder, p.Size);
                 }
             }
         }
@@ -219,6 +224,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
     public async Task TurnOffAsync(CancellationToken cancellationToken = default)
     {
         await _op.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var saved = false;
         try
         {
             var data = Loaded();
@@ -233,7 +239,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
                 _candidates.Clear();
             }
 
-            Save();
+            saved = Save();
             _log?.Log(LogLevel.Info, "Downloads tidy: turned off (the move log and its undo are kept)");
         }
         finally
@@ -242,6 +248,11 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         }
 
         RaiseChanged();
+        if (!saved)
+        {
+            // Off for this session; the save is tried again on the next look, and until then a restart would not know.
+            throw new IOException("It is off for now, but that could not be saved yet. Winhance keeps trying.");
+        }
     }
 
     /// <inheritdoc />
@@ -310,6 +321,11 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         var changed = false;
         try
         {
+            if (_unsaved)
+            {
+                Save(); // a change that could not be saved earlier (turned off, a move undone)
+            }
+
             changed = AdvanceTrial();
             var data = Loaded();
             var state = data.State;
@@ -378,7 +394,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
                     var destination = FreeName(Path.Combine(Folder, folder), name, reserved);
                     lock (_gate)
                     {
-                        data.Planned.Add(new DownloadsTidyPlanned(path, destination, folder, info.Length, now));
+                        data.Planned.Add(new DownloadsTidyPlanned(path, destination, folder, info.Length, now) { LastWriteUtc = info.LastWriteTimeUtc });
                     }
 
                     changed = true;
@@ -583,11 +599,23 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         }
     }
 
-    private bool IsSettledAndFree(string path)
+    /// <summary>A file from the accepted report that may be sorted now: still there with the size and date it was
+    /// noted with, finished (no partial download beside it, not open elsewhere) and not to be left alone.</summary>
+    private static bool StillAsNoted(DownloadsTidyPlanned planned, HashSet<string> leftAlone, HashSet<string> names)
     {
+        var name = Path.GetFileName(planned.SourcePath);
+        if (leftAlone.Contains(name) || IsPartialName(name) || HasPartialSibling(name, names))
+        {
+            return false;
+        }
+
         try
         {
-            return new FileInfo(path).Length > 0 && !IsOpenElsewhere(path);
+            var info = new FileInfo(planned.SourcePath);
+            return info.Exists && info.Length > 0 && info.Length == planned.Size
+                && (planned.LastWriteUtc == null || info.LastWriteTimeUtc == planned.LastWriteUtc)
+                && (info.Attributes & SkippedAttributes) == 0
+                && !IsOpenElsewhere(planned.SourcePath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -633,6 +661,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         {
             string destination;
             DownloadsTidyMove move;
+            List<DownloadsTidyMove> evicted;
             try
             {
                 Directory.CreateDirectory(target);
@@ -641,15 +670,14 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
                 lock (_gate)
                 {
                     data.Moves.Add(move);
-                    if (data.Moves.Count > MaxLogEntries)
-                    {
-                        data.Moves.RemoveRange(0, data.Moves.Count - MaxLogEntries);
-                    }
+                    var over = Math.Max(0, data.Moves.Count - MaxLogEntries);
+                    evicted = data.Moves.GetRange(0, over);
+                    data.Moves.RemoveRange(0, over);
                 }
 
                 if (!Save())
                 {
-                    Forget(data, move);
+                    Forget(data, move, evicted);
                     return false; // no move without its undo record
                 }
             }
@@ -667,7 +695,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Forget(data, move);
+                Forget(data, move, evicted); // a failed attempt does not cost an older move its undo record
                 Save();
                 if (File.Exists(destination) && File.Exists(source))
                 {
@@ -682,11 +710,12 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         return false;
     }
 
-    private void Forget(Data data, DownloadsTidyMove move)
+    private void Forget(Data data, DownloadsTidyMove move, List<DownloadsTidyMove> evicted)
     {
         lock (_gate)
         {
             data.Moves.Remove(move);
+            data.Moves.InsertRange(0, evicted);
         }
     }
 
@@ -704,6 +733,29 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
             return $"{name} was not moved back: something of that name is in {Path.GetFileName(Folder)} again.";
         }
 
+        // Saved before the file is moved back: a file put back by hand is not sorted again, even after a restart.
+        bool added;
+        lock (_gate)
+        {
+            var at = data.Moves.FindIndex(m => m.Id == move.Id);
+            if (at >= 0)
+            {
+                data.Moves[at] = move with { UndoneUtc = _clock() };
+            }
+
+            added = !data.LeaveAlone.Contains(name, StringComparer.OrdinalIgnoreCase);
+            if (added)
+            {
+                data.LeaveAlone.Add(name);
+            }
+        }
+
+        if (!Save())
+        {
+            Revert();
+            return $"{name} was not moved back: Winhance could not save its move log.";
+        }
+
         try
         {
             var dir = Path.GetDirectoryName(move.SourcePath);
@@ -716,27 +768,30 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            Revert();
+            Save();
             return $"{name} was not moved back: {ex.Message}";
         }
 
-        lock (_gate)
-        {
-            var at = data.Moves.FindIndex(m => m.Id == move.Id);
-            if (at >= 0)
-            {
-                data.Moves[at] = move with { UndoneUtc = _clock() };
-            }
-
-            // Put back by hand: it is not sorted again.
-            if (!data.LeaveAlone.Contains(name, StringComparer.OrdinalIgnoreCase))
-            {
-                data.LeaveAlone.Add(name);
-            }
-        }
-
-        Save();
         _log?.Log(LogLevel.Info, $"Downloads tidy: moved {name} back to {Path.GetFileName(Folder)}");
         return null;
+
+        void Revert()
+        {
+            lock (_gate)
+            {
+                var at = data.Moves.FindIndex(m => m.Id == move.Id);
+                if (at >= 0)
+                {
+                    data.Moves[at] = move;
+                }
+
+                if (added)
+                {
+                    data.LeaveAlone.RemoveAll(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+        }
     }
 
     private IReadOnlyDictionary<string, string> KindTable()
@@ -828,10 +883,12 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         try
         {
             SettingsFile.Save(_stateFile, text);
+            _unsaved = false;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _unsaved = true; // tried again on the next look
             _log?.Log(LogLevel.Warning, $"Downloads tidy: state not saved: {ex.Message}");
             return false;
         }

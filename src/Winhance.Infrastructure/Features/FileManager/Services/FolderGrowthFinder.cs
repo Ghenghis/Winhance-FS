@@ -22,14 +22,17 @@ public static class FolderGrowthFinder
     /// <summary>Files named per folder.</summary>
     public const int TopFiles = 5;
 
-    /// <summary>Growth per file since <paramref name="since"/>, largest first: files that grew, then files deleted in
-    /// the period with their size as negative growth; files that did not grow are left out.</summary>
-    /// <param name="events">Activity events, any order; events before <paramref name="since"/> give earlier sizes.</param>
+    /// <summary>Growth per file since <paramref name="since"/>, largest first: files that grew, then files that shrank
+    /// or were deleted in the period with what they lost as negative growth; files whose size did not change are left
+    /// out.</summary>
+    /// <param name="events">Activity events newest first, as the activity log gives them (its times are whole seconds:
+    /// events of the same second are taken in the reverse of the order given, so the oldest comes first); events
+    /// before <paramref name="since"/> give earlier sizes.</param>
     public static IReadOnlyList<GrownFile> GrownFiles(IEnumerable<NexusActivity> events, DateTime since)
     {
         var before = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         var files = new Dictionary<string, Track>(StringComparer.OrdinalIgnoreCase);
-        foreach (var e in events.Where(e => !e.IsFolder && !string.IsNullOrEmpty(e.Path)).OrderBy(e => e.Time))
+        foreach (var e in events.Where(e => !e.IsFolder && !string.IsNullOrEmpty(e.Path)).Reverse().OrderBy(e => e.Time))
         {
             if (e.Time < since)
             {
@@ -87,7 +90,7 @@ public static class FolderGrowthFinder
         }
 
         return files
-            .Where(f => !f.Value.Deleted && f.Value.Size > f.Value.Start)
+            .Where(f => !f.Value.Deleted && f.Value.Size != f.Value.Start)
             .Select(f => new GrownFile(f.Key, f.Value.Size - f.Value.Start, f.Value.Size, f.Value.IsNew))
             .Concat(files.Where(f => f.Value.Deleted && f.Value.Start > 0).Select(f => new GrownFile(f.Key, -f.Value.Start, 0, false)))
             .OrderByDescending(f => f.Grown)
@@ -116,7 +119,10 @@ public static class FolderGrowthFinder
         var named = new List<(string Folder, long Grown)>();
         foreach (var (folder, grown) in growth.Where(g => g.Value >= threshold).OrderByDescending(g => Depth(g.Key)).ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var inside = named.Where(n => IsInside(n.Folder, folder)).Sum(n => n.Grown);
+            // Only the outermost named folders inside it: a named folder inside another named one is already in that
+            // one's total.
+            var within = named.Where(n => IsInside(n.Folder, folder)).ToList();
+            var inside = within.Where(n => !within.Any(o => IsInside(n.Folder, o.Folder))).Sum(n => n.Grown);
             if (grown - inside >= threshold)
             {
                 named.Add((folder, grown));

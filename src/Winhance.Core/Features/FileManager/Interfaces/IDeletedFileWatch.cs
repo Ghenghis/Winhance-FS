@@ -4,7 +4,12 @@ using System.Collections.Generic;
 namespace Winhance.Core.Features.FileManager.Interfaces;
 
 /// <summary>A file deleted in the last days, found by the automatic check, on the drive it was deleted from.</summary>
-public sealed record RecentlyDeletedFile(string Drive, DeletedFile File);
+public sealed record RecentlyDeletedFile(string Drive, DeletedFile File)
+{
+    /// <summary>When its drive was last read with the file on it, for a file kept from an earlier check while its drive
+    /// could not be read; null when it was found by the check the list is from.</summary>
+    public DateTime? Seen { get; init; }
+}
 
 /// <summary>The last result of the automatic check of recently deleted files.</summary>
 /// <param name="Checked">When the drives were last read (local time); null before the first check.</param>
