@@ -216,7 +216,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
         var now = _clock();
         var fingerprint = _volumes.Fingerprint();
         // A drive added to (or dropped from) the main index counts as a change too.
-        var mainRootsKey = string.Join("|", MainRoots().Order(StringComparer.OrdinalIgnoreCase));
+        var mainRootsKey = KeyOf(MainRoots());
         bool changed;
         lock (_gate)
         {
@@ -235,6 +235,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
         var present = all.Where(v => !mainRoots.Contains(Norm(v.Root))).GroupBy(v => v.Serial, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
         var arrived = new List<RemovableVolume>();
         var left = new List<Connected>();
+        var moved = false;
         lock (_gate)
         {
             _inMainIndex.Clear();
@@ -254,6 +255,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
             {
                 if (_connected.TryGetValue(v.Serial, out var known))
                 {
+                    moved |= !string.Equals(Norm(known.Volume.Root), Norm(v.Root), StringComparison.OrdinalIgnoreCase);
                     known.Volume = v; // the same drive under another letter, or a new label
                     known.LastPresentUtc = now;
                 }
@@ -298,7 +300,8 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
             }
         }
 
-        if (left.Count > 0 || arrived.Count > 0)
+        // A drive now under another letter counts too: its hits open at the new place.
+        if (left.Count > 0 || arrived.Count > 0 || moved)
         {
             await RefreshListAsync(ct).ConfigureAwait(false);
         }
@@ -636,7 +639,9 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
         {
             // The last look holds while no volume came, went or was swapped since (a drive swapped in at the same
             // letter must not open another drive's files); a drive added to the main index is left out at once.
-            if (_checked && string.Equals(fingerprint, _fingerprint, StringComparison.Ordinal))
+            // The main index's roots must be the ones the cached exclusions were taken with, too.
+            if (_checked && string.Equals(fingerprint, _fingerprint, StringComparison.Ordinal)
+                && string.Equals(KeyOf(mainRoots), _mainRootsKey, StringComparison.OrdinalIgnoreCase))
             {
                 var cached = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 var cachedSkip = _inMainIndex.ToList();
@@ -676,6 +681,8 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
 
     private HashSet<string> MainRoots() =>
         new((_mainIndex?.Current?.Roots ?? Array.Empty<NexusRootInfo>()).Select(r => Norm(r.Path)), StringComparer.OrdinalIgnoreCase);
+
+    private static string KeyOf(IEnumerable<string> roots) => string.Join("|", roots.Order(StringComparer.OrdinalIgnoreCase));
 
     private static string Norm(string root) => root.Trim().TrimEnd('\\') + "\\";
 

@@ -58,9 +58,23 @@ def fixture():
         fh.write(b'[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/tax.pdf\r\n')
 
 
+def engine_dll():
+    """The nexus_core.dll the catalog fixture uses: WINHANCE_NEXUS_CORE_DLL (the release workflow passes the one its
+    Rust build made, since a single-file published exe has the engine inside it), else the one next to the exe, else
+    the repository's own Rust build. The MCP server under test is always the exe given."""
+    candidates = [os.environ.get('WINHANCE_NEXUS_CORE_DLL') or '',
+                  os.path.join(os.path.dirname(EXE), 'nexus_core.dll'),
+                  os.path.join(REPO, 'src', 'target', 'x86_64-pc-windows-msvc', 'release', 'nexus_core.dll'),
+                  os.path.join(REPO, 'src', 'target', 'release', 'nexus_core.dll')]
+    for dll in candidates:
+        if dll and os.path.isfile(dll):
+            return dll
+    raise FileNotFoundError('nexus_core.dll for the catalog fixture not found; set WINHANCE_NEXUS_CORE_DLL')
+
+
 def catalog_call(name, request):
     """Calls the engine's drive-catalog API directly (the MCP server only reads catalogs; the app builds them)."""
-    dll = ctypes.CDLL(os.path.join(os.path.dirname(EXE), 'nexus_core.dll'))
+    dll = ctypes.CDLL(engine_dll())
     fn = getattr(dll, name)
     fn.restype = ctypes.c_void_p
     fn.argtypes = [ctypes.c_char_p]

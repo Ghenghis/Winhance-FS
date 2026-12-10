@@ -63,4 +63,9 @@ def install(e2e):
         # two checks wait for cannot appear there. The v21 mode runs them.
         print('v21: Space watch and Duplicate watch are checked in the v21 mode only', flush=True)
         checks = [c for c in checks if c not in (duplicate_watch_v21, space_watch_v21)]
+    if drive_catalog_v21 in checks and not getattr(e2e, 'V21_CATALOG', False):
+        # The section shows only with a catalog; the v21 mode makes one (see e2e.py), other sweeps have none unless a
+        # USB drive happens to be plugged in.
+        print('v21: no drive catalog was made for this sweep; the Catalogued drives check is left out', flush=True)
+        checks.remove(drive_catalog_v21)
     return checks

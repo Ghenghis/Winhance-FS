@@ -52,6 +52,10 @@ pub struct CatalogMeta {
     /// "mft" (drive table) or "scan" (folder walk).
     #[serde(default)]
     pub method: String,
+    /// The build this description goes with (the index file holds the same id); 0 in catalogs from before it was
+    /// recorded.
+    #[serde(default)]
+    pub build_id: u64,
 }
 
 /// A request to catalogue one drive (or, in tests, one folder).
@@ -200,6 +204,7 @@ pub fn build(req: &BuildRequest, ctrl: &BuildControl) -> Result<CatalogMeta> {
         build_ms: start.elapsed().as_millis() as u64,
         last_seen: unix_now(),
         method: info.map(|r| r.method.clone()).unwrap_or_default(),
+        build_id: index.build_id,
     };
     let _commit = COMMIT.lock();
     commit(&index, &index_file, &meta_file, &meta)?;
@@ -220,6 +225,11 @@ fn commit(
     meta: &CatalogMeta,
 ) -> Result<()> {
     let previous = previous_of(index_file);
+    // A previous index left by a save whose index could not be put back is the catalog's last good copy: put it back
+    // first rather than delete it.
+    if previous.is_file() && !index_file.exists() {
+        fs::rename(&previous, index_file)?;
+    }
     let _ = fs::remove_file(&previous);
     let had_previous = match fs::rename(index_file, &previous) {
         Ok(()) => true,
@@ -235,12 +245,22 @@ fn commit(
             Ok(())
         }
         Err(e) => {
-            if had_previous {
-                let _ = fs::rename(&previous, index_file);
+            let restored = if had_previous {
+                fs::rename(&previous, index_file)
             } else {
-                let _ = fs::remove_file(index_file);
+                match fs::remove_file(index_file) {
+                    Err(r) if r.kind() != std::io::ErrorKind::NotFound => Err(r),
+                    _ => Ok(()),
+                }
+            };
+            match restored {
+                Ok(()) => Err(e),
+                // Said, not swallowed: the previous index stays as `.prev` and the next save puts it back first.
+                Err(r) => Err(NexusError::Index(format!(
+                    "{e}; the previous catalog could not be put back ({r}); it is kept as {}",
+                    previous.display()
+                ))),
             }
-            Err(e)
         }
     }
 }
@@ -321,15 +341,33 @@ pub fn search(
     let mut total = 0u64;
     let mut results: Vec<CatalogHit> = Vec::new();
     let mut unreadable = Vec::new();
-    for meta in &metas {
-        let Ok((index_file, _)) = files_of(folder, &meta.serial) else {
+    for listed in &metas {
+        let Ok((index_file, meta_file)) = files_of(folder, &listed.serial) else {
             continue;
         };
         let index = match cached(&index_file) {
             Ok(i) => i,
             Err(_) => {
-                unreadable.push(meta.serial.clone());
+                unreadable.push(listed.serial.clone());
                 continue;
+            }
+        };
+        // The description and the index must be of the same build: a rebuild (in this process or another) that
+        // finished between reading them would pair new paths with the old root. Read the description again then;
+        // still not a pair, the catalog is left out of this search.
+        let fresh;
+        let meta = if listed.build_id == 0 || listed.build_id == index.build_id {
+            listed
+        } else {
+            match read_meta(&meta_file) {
+                Ok(m) if m.build_id == index.build_id => {
+                    fresh = m;
+                    &fresh
+                }
+                _ => {
+                    unreadable.push(listed.serial.clone());
+                    continue;
+                }
             }
         };
         let (outcome, keys) = index.search_ranked(query, limit, sort, true);
@@ -796,6 +834,70 @@ mod tests {
         );
         assert_eq!(found.total, 0);
         assert!(!store.path().join("FEED-0001.wfscat.prev").exists());
+    }
+
+    #[test]
+    fn a_description_of_another_build_is_never_paired_with_the_index() {
+        let first = tree();
+        let store = tempfile::tempdir().unwrap();
+        build(
+            &request(first.path(), store.path(), "PAIR-0001", "Disk"),
+            &BuildControl::default(),
+        )
+        .unwrap();
+        let meta_file = store.path().join("PAIR-0001.json");
+        let old_meta = fs::read(&meta_file).unwrap();
+
+        // The same drive catalogued again from another place; a reader still holds the old description.
+        let second = tempfile::tempdir().unwrap();
+        fs::write(second.path().join("beach.jpg"), b"b").unwrap();
+        build(
+            &request(second.path(), store.path(), "PAIR-0001", "Disk"),
+            &BuildControl::default(),
+        )
+        .unwrap();
+        fs::write(&meta_file, old_meta).unwrap();
+
+        let found = search(
+            store.path(),
+            &Query::parse("beach"),
+            10,
+            SortBy::Relevance,
+            &[],
+        );
+        assert!(found.results.is_empty(), "new paths with the old root");
+        assert_eq!(found.unreadable, vec!["PAIR-0001".to_string()]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_previous_index_left_by_a_failed_restore_is_put_back_not_deleted() {
+        let drive = tree();
+        let store = tempfile::tempdir().unwrap();
+        let req = request(drive.path(), store.path(), "BACC-0001", "Disk");
+        build(&req, &BuildControl::default()).unwrap();
+        let index_file = store.path().join("BACC-0001.wfscat");
+        let good = fs::read(&index_file).unwrap();
+        // What a save whose index could not be put back leaves: only the previous index, under its waiting name.
+        fs::rename(&index_file, store.path().join("BACC-0001.wfscat.prev")).unwrap();
+
+        // The next save fails too (the description cannot be replaced).
+        fs::write(drive.path().join("newfile.txt"), b"n").unwrap();
+        let meta_file = store.path().join("BACC-0001.json");
+        let mut perms = fs::metadata(&meta_file).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&meta_file, perms.clone()).unwrap();
+        let failed = build(&req, &BuildControl::default());
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(&meta_file, perms).unwrap();
+
+        assert!(failed.is_err());
+        assert_eq!(
+            fs::read(&index_file).unwrap(),
+            good,
+            "the last good index is back"
+        );
     }
 
     #[test]

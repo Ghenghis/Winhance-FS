@@ -469,6 +469,48 @@ public sealed class DownloadsTidyTests : IDisposable
     }
 
     [Fact]
+    public async Task An_Undo_Cut_Short_Before_The_File_Moved_Back_Stays_Open_After_A_Restart()
+    {
+        var tidy = await TurnedOn();
+        Write("report.pdf");
+        await Settle(tidy);
+        var move = tidy.Moves.Single();
+        tidy.BeforeRestore = () => throw new InvalidOperationException("the app stopped here");
+
+        var undo = () => tidy.UndoAsync(move.Id);
+        await undo.Should().ThrowAsync<InvalidOperationException>();
+
+        File.Exists(move.DestinationPath).Should().BeTrue("the file was not moved back");
+        var restarted = New();
+        restarted.Moves.Single().UndoneUtc.Should().BeNull("the undo did not happen, so it can still be done");
+        (await restarted.UndoAsync(move.Id)).Restored.Should().Be(1);
+        File.Exists(move.SourcePath).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_Undo_That_Moved_The_File_Back_But_Was_Not_Saved_Is_Noted_At_The_Next_Start()
+    {
+        var tidy = await TurnedOn();
+        Write("report.pdf");
+        await Settle(tidy);
+        var move = tidy.Moves.Single();
+        tidy.BeforeRestore = BlockSaves; // the exclusion is saved; saving "undone" after the move fails
+        try
+        {
+            (await tidy.UndoAsync(move.Id)).Ok.Should().BeTrue();
+        }
+        finally
+        {
+            AllowSaves();
+        }
+
+        var restarted = New();
+        restarted.Moves.Single().UndoneUtc.Should().NotBeNull("the file is back where it was");
+        await Settle(restarted);
+        File.Exists(move.SourcePath).Should().BeTrue("it is left alone");
+    }
+
+    [Fact]
     public async Task A_Move_That_Fails_With_A_Full_Log_Keeps_The_Oldest_Undo_Record()
     {
         var moves = Enumerable.Range(0, DownloadsTidyService.MaxLogEntries).Select(i => new DownloadsTidyMove(

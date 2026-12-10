@@ -494,6 +494,33 @@ public sealed class DuplicateWatchTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Copy_Changed_After_Its_Compare_Is_Not_Recorded_With_Its_New_Version()
+    {
+        var bytes = Pattern(16 * 1024, 91);
+        var download = Write(Path.Combine(_downloads, "v.bin"), bytes);
+        var a = Write(Path.Combine(_elsewhere, "a.bin"), bytes);
+        var b = Write(Path.Combine(_elsewhere, "b.bin"), bytes);
+        var finder = new Mock<IDuplicateFinderService>();
+        finder.Setup(f => f.GetFileHashAsync(It.IsAny<string>(), It.IsAny<HashType>(), It.IsAny<CancellationToken>())).ReturnsAsync("same");
+        finder.Setup(f => f.AreFilesIdenticalAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string other, CancellationToken _) =>
+            {
+                if (string.Equals(other, b, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.SetLastWriteTimeUtc(a, DateTime.UtcNow.AddMinutes(5)); // a is overwritten while b is compared
+                }
+
+                return true;
+            });
+        var service = new DuplicateWatchService(finder.Object, listFile: _listFile, folders: new[] { _downloads }, timings: Timings,
+            candidates: (_, _) => Task.FromResult<IReadOnlyList<string>>(new[] { a, b }));
+
+        var found = await service.CheckFileAsync(download, CancellationToken.None);
+
+        found!.Copies.Should().Equal(new[] { b }, "a changed after it was compared");
+    }
+
+    [Fact]
     public async Task A_Download_Replaced_During_Its_Check_Is_Checked_Again_As_It_Is_Now()
     {
         var bytes = Pattern(16 * 1024, 61);

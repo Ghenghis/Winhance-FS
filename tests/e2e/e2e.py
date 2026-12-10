@@ -63,6 +63,35 @@ if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
 # Drive catalogs (2.1, plan Z7) a sweep makes of plugged-in USB drives go to its own folder, never the user's.
 if 'WINHANCE_FS_CATALOGS' not in os.environ:
     os.environ['WINHANCE_FS_CATALOGS'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'catalogs')
+
+
+def seed_drive_catalog():
+    """The v21 mode checks the Search tab's "Catalogued drives" section, which shows only with a catalog: one is made
+    of a small temporary folder through the engine (no USB drive needed). Returns False when the engine is not found."""
+    import ctypes, json
+    folder = os.environ['WINHANCE_FS_CATALOGS']
+    stick = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'catalog-stick')
+    os.makedirs(stick, exist_ok=True)
+    with open(os.path.join(stick, 'holiday-e2e.jpg'), 'wb') as fh:
+        fh.write(b'x' * 100)
+    for dll in (os.path.join(os.path.dirname(EXE), 'nexus_core.dll'), os.path.join(REPO, 'src', 'target', 'release', 'nexus_core.dll')):
+        if os.path.exists(dll):
+            break
+    else:
+        return False
+    lib = ctypes.CDLL(dll)
+    lib.nexus_catalog_build.restype = ctypes.c_void_p
+    lib.nexus_catalog_build.argtypes = [ctypes.c_char_p]
+    lib.nexus_free_string.argtypes = [ctypes.c_void_p]
+    lib.nexus_catalog_begin()
+    reply = lib.nexus_catalog_build(json.dumps({'root': stick, 'folder': folder, 'serial': 'E2E0-0001', 'label': 'E2E stick'}).encode())
+    try:
+        return bool(json.loads(ctypes.string_at(reply).decode()).get('ok'))
+    finally:
+        lib.nexus_free_string(reply)
+
+
+V21_CATALOG = V21_PREPARED and seed_drive_catalog()
 results = []
 
 # Keep the display on while a check runs, and turn it back on if it is off: with the display off WPF does not draw a

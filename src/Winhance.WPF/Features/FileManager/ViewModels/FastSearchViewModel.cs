@@ -272,6 +272,13 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
     {
         if (_engine == null || (!_engine.HasIndex && !HasCatalogs))
         {
+            // Nothing left to search (e.g. the last catalog was forgotten): rows from before must not stay openable.
+            lock (_resultsLock)
+            {
+                Results.Clear();
+            }
+
+            SelectedResult = null;
             if (!string.IsNullOrWhiteSpace(text))
             {
                 ResultSummary = _engine?.IsAvailable == true ? "Build an index first" : string.Empty;
@@ -279,6 +286,9 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
 
             return;
         }
+
+        // A drive that comes or goes while this search runs makes its result out of date (a new search follows).
+        var connectivity = Volatile.Read(ref _connectivityGeneration);
 
         // One order for both sources: the sort may change while the main search runs.
         var sort = SelectedSort.Sort;
@@ -293,6 +303,7 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             return;
         }
 
+        Interlocked.Increment(ref _searchesRunning);
         try
         {
             var result = await _engine.SearchAsync(text, ResultLimit, ct, sort);
@@ -303,6 +314,11 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             }
 
             ct.ThrowIfCancellationRequested();
+            if (connectivity != Volatile.Read(ref _connectivityGeneration))
+            {
+                return;
+            }
+
             lock (_resultsLock)
             {
                 Results.ReplaceAll(result.Results.Select(entry => new FastSearchRow(entry)));
@@ -341,7 +357,14 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             SelectedResult = null;
             ResultSummary = $"Search failed: {ex.Message}";
         }
+        finally
+        {
+            Interlocked.Decrement(ref _searchesRunning);
+        }
     }
+
+    private int _connectivityGeneration;
+    private int _searchesRunning;
 
     [RelayCommand]
     private void AddFolder()
@@ -627,8 +650,9 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             hasCatalogRows = Results.Any(r => r.Entry.Catalog != null);
         }
 
-        if (changed && hasCatalogRows)
+        if (changed && (hasCatalogRows || Volatile.Read(ref _searchesRunning) > 0))
         {
+            Interlocked.Increment(ref _connectivityGeneration); // a search still running would show the old state
             _ = DebouncedSearchAsync(Query);
         }
     }

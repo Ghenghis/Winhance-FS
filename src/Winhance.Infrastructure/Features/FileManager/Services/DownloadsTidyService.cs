@@ -733,16 +733,12 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
             return $"{name} was not moved back: something of that name is in {Path.GetFileName(Folder)} again.";
         }
 
-        // Saved before the file is moved back: a file put back by hand is not sorted again, even after a restart.
+        // The exclusion is saved before the file is moved back (a file put back by hand is not sorted again, even after
+        // a restart); the move is marked undone only once the file is back, so a restore cut short stays open for undo
+        // (and one that finished without being saved is noted at the next start, see Loaded).
         bool added;
         lock (_gate)
         {
-            var at = data.Moves.FindIndex(m => m.Id == move.Id);
-            if (at >= 0)
-            {
-                data.Moves[at] = move with { UndoneUtc = _clock() };
-            }
-
             added = !data.LeaveAlone.Contains(name, StringComparer.OrdinalIgnoreCase);
             if (added)
             {
@@ -764,6 +760,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
                 Directory.CreateDirectory(dir);
             }
 
+            BeforeRestore?.Invoke();
             File.Move(move.DestinationPath, move.SourcePath, overwrite: false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -773,6 +770,16 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
             return $"{name} was not moved back: {ex.Message}";
         }
 
+        lock (_gate)
+        {
+            var at = data.Moves.FindIndex(m => m.Id == move.Id);
+            if (at >= 0)
+            {
+                data.Moves[at] = move with { UndoneUtc = _clock() };
+            }
+        }
+
+        Save(); // when it fails, the next look saves it; a restart notes it from the files (see Loaded)
         _log?.Log(LogLevel.Info, $"Downloads tidy: moved {name} back to {Path.GetFileName(Folder)}");
         return null;
 
@@ -780,12 +787,6 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         {
             lock (_gate)
             {
-                var at = data.Moves.FindIndex(m => m.Id == move.Id);
-                if (at >= 0)
-                {
-                    data.Moves[at] = move;
-                }
-
                 if (added)
                 {
                     data.LeaveAlone.RemoveAll(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
@@ -865,11 +866,25 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
             loaded.TrialEndsUtc = null;
         }
 
+        // A restore that moved the file back but stopped before saving that: the file is back and was excluded first.
+        for (var i = 0; i < loaded.Moves.Count; i++)
+        {
+            var m = loaded.Moves[i];
+            if (m.UndoneUtc == null && loaded.LeaveAlone.Contains(Path.GetFileName(m.SourcePath), StringComparer.OrdinalIgnoreCase)
+                && File.Exists(m.SourcePath) && !File.Exists(m.DestinationPath))
+            {
+                loaded.Moves[i] = m with { UndoneUtc = _clock() };
+            }
+        }
+
         lock (_gate)
         {
             return _data ??= loaded;
         }
     }
+
+    /// <summary>Runs after the undo exclusion is saved, before the file is moved back (tests).</summary>
+    internal Action? BeforeRestore { get; set; }
 
     /// <summary>Saves state and log; false (logged) when it could not be saved.</summary>
     private bool Save()

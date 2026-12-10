@@ -374,6 +374,47 @@ public sealed class DeletedFileWatchTests : IDisposable
     }
 
     [Fact]
+    public async Task A_File_Recovered_From_The_Scan_Is_Marked_In_The_Hidden_Recent_List_Too()
+    {
+        var file = File(@"E:\Stick\photo.jpg", deleted: Now.AddHours(-1));
+        var watch = new FakeWatch(new RecentlyDeletedList(Now, new[] { new RecentlyDeletedFile("E:\\", file) }));
+        var recovered = new List<DeletedFile>();
+        var vm = new ForensicsViewModel(null, Recovering(recovered).Object, watch) { ChooseRecoveryFolder = () => @"D:\Rescue" };
+        ScanRows(vm, "E:\\", file);
+        vm.ShowRecentlyDeleted = false;
+        vm.DeletedItems[0].IsSelected = true;
+
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+        vm.ShowRecentlyDeleted = true;
+
+        recovered.Should().ContainSingle();
+        vm.RecentDeletedItems[0].RecoveredTo.Should().NotBeNull("shown again, it must not offer the file a second time");
+    }
+
+    [Fact]
+    public async Task The_Other_Row_Of_A_Recovered_File_Is_Found_By_The_Drive_It_Was_Recovered_From()
+    {
+        var file = File(@"E:\Stick\photo.jpg", deleted: Now.AddHours(-1));
+        var watch = new FakeWatch(new RecentlyDeletedList(Now, new[] { new RecentlyDeletedFile("E:\\", file) }));
+        ForensicsViewModel? vm = null;
+        var service = new Mock<IDeletedFileService>();
+        service.Setup(s => s.RecoverAsync("E:\\", file, @"D:\Rescue", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() =>
+            {
+                // The drive picker moves on while the copy runs: the scan's drive is forgotten.
+                typeof(ForensicsViewModel).GetField("_deletedScanDrive", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(vm, null);
+                return new DeletedFileRecovery(true, @"D:\Rescue\photo.jpg", 100, DeletedFileVerdict.Recoverable, 0, 0, null);
+            });
+        vm = new ForensicsViewModel(null, service.Object, watch) { ChooseRecoveryFolder = () => @"D:\Rescue" };
+        ScanRows(vm, "E:\\", file);
+        vm.DeletedItems[0].IsSelected = true;
+
+        await vm.RecoverDeletedCommand.ExecuteAsync(null);
+
+        vm.RecentDeletedItems[0].RecoveredTo.Should().Be(@"D:\Rescue\photo.jpg");
+    }
+
+    [Fact]
     public async Task Recover_To_Without_Ticks_Takes_The_Row_Selected_Last()
     {
         var a = File(@"E:\a.txt", deleted: Now.AddHours(-2), record: 1);

@@ -328,17 +328,28 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 foreach (var row in usable)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var result = await _deletedFiles.RecoverAsync(DriveOf(row)!, row.File, folder, ct);
+                    var drive = DriveOf(row)!;
+                    var key = Key(drive, row.File); // taken now: the scan's drive may change while the copy runs
+                    var result = await _deletedFiles.RecoverAsync(drive, row.File, folder, ct);
                     if (result.Success)
                     {
                         recovered.Add(result);
-                        // The same file in the other list shows it too, so it cannot be recovered a second time there.
-                        var key = RowKey(row);
-                        foreach (var twin in DeletedRows().Where(r => r == row || string.Equals(RowKey(r), key, StringComparison.OrdinalIgnoreCase)))
+                        // The same file in the other list shows it too (shown or hidden), so it cannot be recovered a
+                        // second time there. Under the lock the list's background refresh takes, so a row it replaces
+                        // meanwhile is either marked here or takes the marks over.
+                        lock (_sync)
                         {
-                            twin.RecoveredVerdict = result.Verdict;
-                            twin.RecoveredTo = result.Path;
-                            twin.IsSelected = false; // retrying the same selection must not save it twice
+                            foreach (var twin in DeletedItems.Select(r => (Row: r, Drive: scanDrive))
+                                .Concat(RecentDeletedItems.Select(r => (Row: r, Drive: r.Drive)))
+                                .Where(t => t.Row == row || string.Equals(Key(t.Row.Drive ?? t.Drive ?? string.Empty, t.Row.File), key, StringComparison.OrdinalIgnoreCase))
+                                .Select(t => t.Row)
+                                .Append(row)
+                                .Distinct())
+                            {
+                                twin.RecoveredVerdict = result.Verdict;
+                                twin.RecoveredTo = result.Path;
+                                twin.IsSelected = false; // retrying the same selection must not save it twice
+                            }
                         }
 
                         LastRecoveryFolder = folder;

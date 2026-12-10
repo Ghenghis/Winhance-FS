@@ -468,6 +468,52 @@ public sealed class DriveCatalogTests : IDisposable
 
     [Fact]
     [Trait("Category", "Backend")]
+    public async Task A_Drive_Back_Under_Another_Letter_Is_Announced()
+    {
+        using var service = NewService();
+        _volumes.Present.Add(Stick);
+        await service.CheckNowAsync();
+        await SettleAsync(service);
+        var announced = 0;
+        service.CatalogsChanged += (_, _) => announced++;
+
+        var elsewhere = Path.Combine(_root, "F-drive");
+        _volumes.Present.Clear();
+        _volumes.Present.Add(Stick with { Root = elsewhere });
+        await service.CheckNowAsync();
+
+        announced.Should().BeGreaterThan(0, "search rows must follow the drive to its new place");
+        service.Catalogs.Single().ConnectedAt.Should().Be(elsewhere);
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task A_Drive_Dropped_From_The_Main_Index_Is_Searched_Again_At_Once()
+    {
+        using (var app = NewService())
+        {
+            _volumes.Present.Add(Stick);
+            await app.CheckNowAsync();
+            await SettleAsync(app);
+        }
+
+        var main = new NexusIndexerService(null, Path.Combine(_root, "index", "search-index.bin"));
+        var other = Path.Combine(_root, "pc");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "notes.txt"), "n");
+        await main.BuildIndexAsync(new[] { other, Drive });
+        using var service = NewService(main);
+        await service.CheckNowAsync(); // the stick is in the main index: its catalog is left out
+        (await service.AddCatalogHitsAsync(Nothing, "beach", 50, NexusSort.Relevance)).Results.Should().BeEmpty();
+
+        await main.BuildIndexAsync(new[] { other });
+
+        (await service.AddCatalogHitsAsync(Nothing, "beach", 50, NexusSort.Relevance)).Results.Should().HaveCount(2,
+            "the main index no longer has these files");
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public async Task Search_Without_The_Background_Check_Finds_A_Catalog_Made_After_Its_First_Search()
     {
         using var mcp = NewService();
@@ -532,6 +578,84 @@ public sealed class DriveCatalogTests : IDisposable
 
         asked.Should().NotBeEmpty();
         asked[0].Should().Be(NexusSort.Relevance, "the catalogs are asked in the order the main index was asked in");
+    }
+
+    private static NexusSearchResult OneCatalogHit(bool connected) => new(1, 1, new[]
+    {
+        new NexusFileEntry
+        {
+            Path = @"E:\beach.jpg", Name = "beach.jpg", Folder = @"E:\", Size = 10,
+            Catalog = new DriveCatalogSource("TEST-0001", "Backup-2", DateTime.UtcNow, connected),
+        },
+    });
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task SearchTab_Clears_Its_Rows_When_No_Search_Source_Is_Left()
+    {
+        var engine = new Mock<INexusIndexerService>();
+        engine.Setup(e => e.IsAvailable).Returns(true);
+        engine.Setup(e => e.HasIndex).Returns(false);
+        engine.Setup(e => e.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<NexusSort>())).ReturnsAsync(Nothing);
+        var catalogs = new Mock<IDriveCatalogService>();
+        catalogs.Setup(c => c.IsAvailable).Returns(true);
+        catalogs.Setup(c => c.AddCatalogHitsAsync(It.IsAny<NexusSearchResult>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<NexusSort>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OneCatalogHit(connected: false));
+        var vm = new FastSearchViewModel(engine.Object, catalogs.Object) { HasCatalogs = true };
+        vm.Query = "beach";
+        await vm.SearchNowCommand.ExecuteAsync(null);
+        vm.Results.Should().ContainSingle();
+
+        vm.HasCatalogs = false; // the last catalog was forgotten; there is no main index
+        await vm.SearchNowCommand.ExecuteAsync(null);
+
+        vm.Results.Should().BeEmpty();
+        vm.SelectedResult.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public async Task SearchTab_A_Search_Running_When_A_Drive_Comes_Back_Does_Not_Show_It_As_Away()
+    {
+        var engine = new Mock<INexusIndexerService>();
+        engine.Setup(e => e.IsAvailable).Returns(true);
+        engine.Setup(e => e.HasIndex).Returns(true);
+        engine.Setup(e => e.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<NexusSort>())).ReturnsAsync(Nothing);
+        var connected = false;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var drive = new DriveCatalog("TEST-0001", "Backup-2", @"E:\", "exFAT", 0, 0, 3, 2, DateTime.UtcNow, DateTime.UtcNow, "scan");
+        var catalogs = new Mock<IDriveCatalogService>();
+        catalogs.Setup(c => c.IsAvailable).Returns(true);
+        catalogs.Setup(c => c.Catalogs).Returns(() => new[] { connected ? drive with { ConnectedAt = @"E:\" } : drive });
+        catalogs.Setup(c => c.AddCatalogHitsAsync(It.IsAny<NexusSearchResult>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<NexusSort>(), It.IsAny<CancellationToken>()))
+            .Returns(async (NexusSearchResult main, string query, int _, NexusSort _, CancellationToken _) =>
+            {
+                if (query != "beach")
+                {
+                    return main; // the search typing started: nothing on the drives
+                }
+
+                var now = connected; // the drive as it was when this search looked
+                await release.Task;
+                return OneCatalogHit(now);
+            });
+        var vm = new FastSearchViewModel(engine.Object, catalogs.Object);
+        catalogs.Raise(c => c.CatalogsChanged += null, EventArgs.Empty); // the list as it is now: the drive is away
+        vm.HasCatalogs.Should().BeTrue();
+
+        vm.Query = "beach";
+        await Task.Delay(400); // the search typing started is still running, no rows shown yet ...
+        vm.Results.Should().BeEmpty();
+        connected = true;
+        catalogs.Raise(c => c.CatalogsChanged += null, EventArgs.Empty); // ... when the drive comes back
+        release.SetResult();
+
+        for (var i = 0; i < 100 && vm.Results.SingleOrDefault()?.OpenablePath == null; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        vm.Results.Should().ContainSingle().Which.OpenablePath.Should().NotBeNull("the drive is connected");
     }
 
     [Fact]

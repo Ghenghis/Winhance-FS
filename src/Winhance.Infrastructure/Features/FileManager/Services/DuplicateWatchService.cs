@@ -301,8 +301,11 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
     /// <paramref name="maxCandidates"/> files are read and the search stops after <paramref name="maxCopies"/> copies.
     /// Unreadable files are skipped.
     /// </summary>
+    /// <param name="compared">Filled with each copy's last-write time as it was compared (a copy written to during
+    /// the compare is not counted).</param>
     internal static async Task<IReadOnlyList<string>> FindCopiesAsync(
-        string file, long size, IEnumerable<string> candidates, IDuplicateFinderService finder, int maxCandidates, int maxCopies, CancellationToken ct)
+        string file, long size, IEnumerable<string> candidates, IDuplicateFinderService finder, int maxCandidates, int maxCopies, CancellationToken ct,
+        IDictionary<string, DateTime>? compared = null)
     {
         var self = Path.GetFullPath(file);
         var copies = new List<string>();
@@ -333,6 +336,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
                 }
 
                 tried++;
+                var version = info.LastWriteTimeUtc;
                 hash ??= await finder.GetFileHashAsync(self, HashType.Quick, ct).ConfigureAwait(false);
                 if (!string.Equals(await finder.GetFileHashAsync(full, HashType.Quick, ct).ConfigureAwait(false), hash, StringComparison.Ordinal))
                 {
@@ -347,7 +351,17 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
                         continue; // the download itself under another name
                     }
 
+                    info.Refresh();
+                    if (!info.Exists || info.Length != size || info.LastWriteTimeUtc != version)
+                    {
+                        continue; // written to while it was compared: not a copy we can vouch for
+                    }
+
                     copies.Add(full);
+                    if (compared != null)
+                    {
+                        compared[full] = version;
+                    }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -565,6 +579,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         }
 
         IReadOnlyList<string> copies;
+        var compared = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         using (var job = _work?.Begin("Checking a new download for copies"))
         using (var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, job?.Paused ?? CancellationToken.None))
         {
@@ -577,7 +592,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
 
             copies = candidates.Count == 0
                 ? Array.Empty<string>()
-                : await FindCopiesAsync(full, size, candidates, _finder, MaxCandidates, MaxCopies, stop.Token).ConfigureAwait(false);
+                : await FindCopiesAsync(full, size, candidates, _finder, MaxCandidates, MaxCopies, stop.Token, compared).ConfigureAwait(false);
         }
 
         lock (_gate)
@@ -598,15 +613,15 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
             return null;
         }
 
-        var stamps = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-        foreach (var copy in copies)
+        // Each copy is recorded with the version that was compared; one changed since (e.g. while a later candidate
+        // was read) is left out, so the row never vouches for bytes nobody compared.
+        copies = copies.Where(c => VersionOf(c) == (size, compared[c])).ToList();
+        if (copies.Count == 0)
         {
-            if (VersionOf(copy) is { } v)
-            {
-                stamps[copy] = v.ModifiedUtc;
-            }
+            return null;
         }
 
+        var stamps = copies.ToDictionary(c => c, c => compared[c], StringComparer.OrdinalIgnoreCase);
         var found = new DuplicateDownload(full, size, modified, copies, _clock());
         if (!_list.Add(found, stamps))
         {

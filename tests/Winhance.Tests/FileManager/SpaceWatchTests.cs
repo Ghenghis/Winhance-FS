@@ -302,8 +302,7 @@ public sealed class SpaceWatchTests : IDisposable
         var files = FolderGrowthFinder.GrownFiles(
             new[]
             {
-                Ev(1, NexusActivityKind.Created, @"D:\Work
-ew.bin", 6 * GB),
+                Ev(1, NexusActivityKind.Created, @"D:\Work\new.bin", 6 * GB),
                 Ev(2, NexusActivityKind.Modified, @"D:\Work\db.dat", 1 * GB),
                 Ev(30, NexusActivityKind.Modified, @"D:\Work\db.dat", 8 * GB), // its size before the day
             },
