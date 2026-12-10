@@ -784,22 +784,19 @@ catch {{
                     TerminalOutput = "Verifying winget availability",
                 });
 
-                var wingetInstalled = await _winGetService.IsWinGetInstalledAsync(cancellationToken);
-
-                if (!wingetInstalled)
+                // One check: InstallWinGetAsync returns at once when WinGet answers, starts the WinGet installer only
+                // when WinGet is confirmed missing, and reports a check that timed out as "did not respond" (unknown),
+                // so nothing here says "installing WinGet" or "not installed" on a timeout.
+                var wingetReady = await _winGetService.InstallWinGetAsync(cancellationToken);
+                if (!wingetReady)
                 {
+                    _logService.LogError("WinGet is not available: the WinGet check did not complete (timed out or WinGet did not respond) or installing WinGet failed; see the WinGet lines above");
                     progress?.Report(new TaskProgressDetail
                     {
-                        StatusText = _localization.GetString("Progress_InstallingWinget"),
-                        TerminalOutput = "winget is required for this installation method",
+                        StatusText = _localization.GetString("Progress_CheckingWinget"),
+                        TerminalOutput = "WinGet is not available (it did not respond or could not be installed)",
                     });
-
-                    var wingetInstallSuccess = await _winGetService.InstallWinGetAsync(cancellationToken);
-                    if (!wingetInstallSuccess)
-                    {
-                        _logService.LogError("Failed to install winget");
-                        return false;
-                    }
+                    return false;
                 }
 
                 progress?.Report(new TaskProgressDetail
@@ -944,6 +941,8 @@ catch {{
             IProgress<TaskProgressDetail>? progress = null,
             CancellationToken cancellationToken = default)
         {
+            // True only for an attachment this run created (or may have created before a stop): that is the only one
+            // the clean-up dismounts. An ISO that was already mounted (for example in File Explorer) is left mounted.
             var isoMounted = false;
 
             try
@@ -1010,30 +1009,61 @@ catch {{
                     TerminalOutput = $"ISO: {isoPath}",
                 });
 
-                _logService.LogInformation($"Mounting ISO: {isoPath}");
-
-                var mount = await RunIsoPowerShellAsync(
-                    $"(Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru | Get-Volume).DriveLetter",
+                // Already mounted (for example opened in File Explorer)? Then it is used as it is and left mounted.
+                var attached = await RunIsoPowerShellAsync(
+                    $"(Get-DiskImage -ImagePath {PsQuote(isoPath)}).Attached",
                     IsoMountTimeout,
                     cancellationToken);
+                if (attached.StopRequested)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new TimeoutException(ProcessRunner.DescribeTermination(attached, "Checking whether the ISO is mounted", IsoMountTimeout));
+                }
+
+                var attachedAnswer = LastLine(attached.StandardOutput);
+                var alreadyAttached = attachedAnswer.Equals("True", StringComparison.OrdinalIgnoreCase);
+                if (attached.ExitCode != 0 || (!alreadyAttached && !attachedAnswer.Equals("False", StringComparison.OrdinalIgnoreCase)))
+                {
+                    _logService.LogError($"Could not check whether the ISO is already mounted (exit code {attached.ExitCode}): {attached.StandardError.Trim()}");
+                    return false;
+                }
+
+                ProcessRunResult mount;
+                if (alreadyAttached)
+                {
+                    _logService.LogInformation($"ISO is already mounted; using it and leaving it mounted: {isoPath}");
+                    mount = await RunIsoPowerShellAsync(
+                        $"(Get-DiskImage -ImagePath {PsQuote(isoPath)} | Get-Volume).DriveLetter",
+                        IsoMountTimeout,
+                        cancellationToken);
+                }
+                else
+                {
+                    _logService.LogInformation($"Mounting ISO: {isoPath}");
+                    mount = await RunIsoPowerShellAsync(
+                        $"(Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru | Get-Volume).DriveLetter",
+                        IsoMountTimeout,
+                        cancellationToken);
+                }
 
                 if (mount.StopRequested)
                 {
-                    // It may have mounted before it was stopped; the handlers below dismount it.
-                    isoMounted = true;
+                    // A mount this run started may have attached before it was stopped; the handlers below dismount it.
+                    isoMounted = !alreadyAttached;
                     cancellationToken.ThrowIfCancellationRequested();
                     throw new TimeoutException(ProcessRunner.DescribeTermination(mount, "Mounting the ISO", IsoMountTimeout));
                 }
 
+                isoMounted = !alreadyAttached;
                 var driveLetter = mount.StandardOutput.Trim();
                 if (string.IsNullOrEmpty(driveLetter) || mount.ExitCode != 0)
                 {
-                    _logService.LogError("Failed to mount ISO or get drive letter");
-                    return false;
+                    // A mount this run started may have attached without giving a drive letter: the handler below
+                    // dismounts it (and only it).
+                    throw new InvalidOperationException("Failed to mount the ISO or get its drive letter");
                 }
 
-                isoMounted = true;
-                var mountedPath = $"{driveLetter}:\\";
+                var mountedPath = DriveRoot(driveLetter);
                 _logService.LogInformation($"ISO mounted to: {mountedPath}");
 
                 progress?.Report(new TaskProgressDetail
@@ -1050,16 +1080,25 @@ catch {{
                     TerminalOutput = "Cleaning up...",
                 });
 
-                _logService.LogInformation("Dismounting ISO");
-
-                var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (dismount.StopRequested)
+                // The copied files are kept either way; a dismount that did not complete is reported with the result.
+                string? cleanupWarning = null;
+                if (isoMounted)
                 {
-                    _logService.LogWarning($"{ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout)} The ISO may still be mounted.");
-                }
+                    _logService.LogInformation("Dismounting ISO");
 
-                isoMounted = false;
+                    var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (dismount.StopRequested || dismount.ExitCode != 0)
+                    {
+                        var why = dismount.StopRequested
+                            ? ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout)
+                            : $"Dismounting the ISO failed (exit code {dismount.ExitCode}).";
+                        cleanupWarning = $"Warning: {why} The ISO may still be mounted; eject it in File Explorer.";
+                        _logService.LogWarning(cleanupWarning);
+                    }
+
+                    isoMounted = false;
+                }
 
                 var extractedDirs = Directory.GetDirectories(workingDirectory);
                 var dirNames = extractedDirs.Select(d => Path.GetFileName(d)).ToList();
@@ -1080,10 +1119,17 @@ catch {{
                 progress?.Report(new TaskProgressDetail
                 {
                     StatusText = _localization.GetString("Progress_IsoExtractionCompleted"),
-                    TerminalOutput = $"Extracted to: {workingDirectory}",
+                    TerminalOutput = cleanupWarning == null
+                        ? $"Extracted to: {workingDirectory}"
+                        : $"Extracted to: {workingDirectory}{Environment.NewLine}{cleanupWarning}",
+                    LogLevel = cleanupWarning == null
+                        ? Winhance.Core.Features.Common.Enums.LogLevel.Info
+                        : Winhance.Core.Features.Common.Enums.LogLevel.Warning,
                 });
 
-                _logService.LogInformation($"ISO extracted successfully to: {workingDirectory}");
+                _logService.LogInformation(cleanupWarning == null
+                    ? $"ISO extracted successfully to: {workingDirectory}"
+                    : $"ISO extracted to: {workingDirectory}; clean-up incomplete: the ISO may still be mounted");
                 return true;
             }
             catch (OperationCanceledException)
@@ -1144,8 +1190,22 @@ catch {{
             }
         }
 
+        // Tests replace these: the ISO commands return given results without touching any disk image, and the drive
+        // root of a "mounted" ISO points at a folder.
+        internal Func<string, TimeSpan, CancellationToken, Task<ProcessRunResult>>? IsoCommandRunner { get; init; }
+
+        internal Func<string, string> DriveRoot { get; init; } = driveLetter => $"{driveLetter}:\\";
+
+        private static string LastLine(string output) =>
+            output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? string.Empty;
+
         private Task<ProcessRunResult> RunIsoPowerShellAsync(string command, TimeSpan timeout, CancellationToken cancellationToken)
         {
+            if (IsoCommandRunner != null)
+            {
+                return IsoCommandRunner(command, timeout, cancellationToken);
+            }
+
             var startInfo = new ProcessStartInfo
             {
                 FileName = "powershell.exe",

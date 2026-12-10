@@ -134,6 +134,19 @@ public class ProcessTimeoutTests
     }
 
     [Fact]
+    public async Task ProcessRunner_StopWithoutAJobAfterTheRootExited_IsNotConfirmed()
+    {
+        // Without a job object, a root that has already exited leaves nothing to kill the programs it started from:
+        // Winhance cannot tell that they are gone, so the stop is not confirmed.
+        var log = new RecordingLogService();
+        using var exited = Process.Start(CmdStartInfo("exit 0"))!;
+        exited.WaitForExit();
+
+        (await ProcessRunner.StopAsync(exited, job: null, log)).Should().BeFalse();
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("not confirmed"));
+    }
+
+    [Fact]
     public async Task ProcessRunner_ProcessThatExits_ReturnsExitCodeAndBothStreams()
     {
         var result = await ProcessRunner.RunAsync(
@@ -374,6 +387,87 @@ public class ProcessTimeoutTests
         powerShell.Invocations.Should().BeEmpty("a stopped update is not 'repaired' by reinstalling");
     }
 
+    [Fact]
+    public async Task WinGet_VersionCheckThatTimesOut_IsLoggedAsUnknownNotAsNotInstalled()
+    {
+        var runner = new FakeWinGetRunner(_ => FakeWinGetRunner.TimedOut(confirmed: true));
+        var log = new RecordingLogService();
+        var service = CreateWinGetService(log, runner: runner);
+
+        (await service.EnsureWinGetReadyAsync()).Should().BeFalse();
+
+        log.Entries.Should().NotContain(e => e.Message.Contains("not installed"), "a timed-out check does not show that WinGet is missing");
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("unknown"));
+    }
+
+    [Theory]
+    [InlineData(2, "Missing")] // file not found
+    [InlineData(3, "Missing")] // path not found
+    [InlineData(5, "Unknown")] // access denied
+    [InlineData(1260, "Unknown")] // blocked by policy
+    public async Task WinGet_StartError_OnlyNotFoundCountsAsMissing(int windowsError, string expectedProbe)
+    {
+        var expected = Enum.Parse<WinGetService.WinGetProbe>(expectedProbe);
+        var runner = new FakeWinGetRunner(_ => throw new System.ComponentModel.Win32Exception(windowsError));
+        var powerShell = new Mock<IPowerShellExecutionService>();
+        var service = CreateWinGetService(new RecordingLogService(), powerShell: powerShell.Object, runner: runner);
+
+        (await service.ProbeWinGetAsync()).Should().Be(expected);
+
+        if (expected == WinGetService.WinGetProbe.Unknown)
+        {
+            (await service.InstallWinGetAsync()).Should().BeFalse();
+            powerShell.Invocations.Should().BeEmpty("WinGet that exists but could not be started is not reinstalled");
+        }
+    }
+
+    [Fact]
+    public async Task WinGet_SourceSetupThatDidNotComplete_IsFinishedBeforeWinGetIsReportedReady()
+    {
+        var sourceListExit = 1;
+        var runner = new FakeWinGetRunner(args => args switch
+        {
+            "source list" => FakeWinGetRunner.Exit(sourceListExit),
+            "source reset --force" => FakeWinGetRunner.TimedOut(confirmed: true),
+            _ => FakeWinGetRunner.Exit(0),
+        });
+        var service = CreateWinGetService(new RecordingLogService(), runner: runner);
+
+        // As after an install whose source set-up failed.
+        (await service.InitializeWinGetSourcesAsync()).Should().BeFalse();
+
+        // --version answers, but the set-up is still pending: it is run again, and still fails.
+        (await service.InstallWinGetAsync()).Should().BeFalse("the sources are still not set up");
+        runner.Calls.Count(c => c == "source list").Should().Be(2);
+
+        sourceListExit = 0;
+        (await service.InstallWinGetAsync()).Should().BeTrue();
+        runner.Calls.Count(c => c == "source list").Should().Be(3);
+
+        (await service.InstallWinGetAsync()).Should().BeTrue();
+        runner.Calls.Count(c => c == "source list").Should().Be(3, "a completed set-up is not repeated");
+    }
+
+    [Fact]
+    public async Task WinGet_RepairWhoseSourceResetMayStillRun_DoesNotRetryTheInstall()
+    {
+        // The install reports corrupted sources, WinGet is repaired (the installer script goes to a mock), and the
+        // source reset after it times out without a confirmed stop: no winget install may start on top of it.
+        var runner = new FakeWinGetRunner(args =>
+            args.StartsWith("install --id Some.App", StringComparison.Ordinal) ? FakeWinGetRunner.Exit(-1978335230)
+            : args == "source list" ? FakeWinGetRunner.Exit(1)
+            : args == "source reset --force" ? FakeWinGetRunner.TimedOut(confirmed: false)
+            : FakeWinGetRunner.Exit(0));
+        var log = new RecordingLogService();
+        var service = CreateWinGetService(log, runner: runner);
+
+        (await service.InstallPackageAsync("Some.App")).Should().BeFalse("the repair did not complete");
+
+        runner.Calls.Count(c => c.StartsWith("install --id Some.App", StringComparison.Ordinal)).Should().Be(1);
+        runner.Calls.Should().Contain("source reset --force");
+        log.Entries.Should().Contain(e => e.Message.Contains("not retried"));
+    }
+
     [Theory]
     [InlineData("install --id Some.App --source winget --silent", "[winget:winget]")]
     [InlineData("install --id 9NBLGGH4NNS1 --source msstore", "[winget:msstore]")]
@@ -394,9 +488,9 @@ public class ProcessTimeoutTests
     }
 
     private static WinGetService CreateWinGetService(
-        ILogService log, StandInWinGet? winget = null, IPowerShellExecutionService? powerShell = null)
+        ILogService log, StandInWinGet? winget = null, IPowerShellExecutionService? powerShell = null, FakeWinGetRunner? runner = null)
     {
-        // With a stand-in, every winget run goes to it with a three-second limit.
+        // With a stand-in, every winget run goes to it with a three-second limit; with a fake runner nothing is started.
         return new WinGetService(
             Mock.Of<ITaskProgressService>(),
             powerShell ?? Mock.Of<IPowerShellExecutionService>(),
@@ -406,7 +500,30 @@ public class ProcessTimeoutTests
             WinGetCommand = winget?.Path ?? "winget",
             QueryLimit = winget == null ? WinGetService.QueryTimeout : TimeSpan.FromSeconds(3),
             InstallLimit = winget == null ? WinGetService.InstallTimeout : TimeSpan.FromSeconds(3),
+            RunProcess = runner != null ? runner.RunAsync : ProcessRunner.RunAsync,
         };
+    }
+
+    // Answers each winget run from its arguments without starting a process, and records the arguments.
+    private sealed class FakeWinGetRunner(Func<string, ProcessRunResult> answer)
+    {
+        private readonly ConcurrentQueue<string> _calls = new();
+
+        public IReadOnlyList<string> Calls => _calls.ToList();
+
+        public static ProcessRunResult Exit(int code) =>
+            new(code, string.Empty, string.Empty, ProcessTermination.None, TimeSpan.FromMilliseconds(10));
+
+        public static ProcessRunResult TimedOut(bool confirmed) =>
+            new(ProcessRunner.StoppedExitCode, string.Empty, string.Empty, ProcessTermination.TimedOut, TimeSpan.FromSeconds(3), confirmed);
+
+        public Task<ProcessRunResult> RunAsync(
+            ProcessStartInfo startInfo, TimeSpan limit, CancellationToken cancellationToken,
+            Action<string>? onOutputLine, Action<string>? onErrorLine, ILogService? logService)
+        {
+            _calls.Enqueue(startInfo.Arguments);
+            return Task.FromResult(answer(startInfo.Arguments));
+        }
     }
 
     private static ProcessStartInfo CmdStartInfo(string command) => new()
@@ -503,7 +620,7 @@ public class ProcessTimeoutTests
                             continue;
                         }
 
-                        var ping = TryOpen(id);
+                        var ping = TryOpen(id, roots);
                         if (ping != null)
                         {
                             _owned.Add(ping);
@@ -560,23 +677,29 @@ public class ProcessTimeoutTests
             return false;
         }
 
-        private static Process? TryOpen(int id)
+        // Opens the process and keeps its handle in the Process object (SafeHandle caches it), so the exit check and the
+        // kill later go through this handle, never a new open by PID. While the handle is held the PID cannot be reused,
+        // so it is checked again only after opening: still ping, still running, still descended from the run's root.
+        private static Process? TryOpen(int id, HashSet<int> roots)
         {
+            Process? process = null;
             try
             {
-                var process = Process.GetProcessById(id);
-                if (process.ProcessName.Equals("PING", StringComparison.OrdinalIgnoreCase) && !process.HasExited)
+                process = Process.GetProcessById(id);
+                _ = process.SafeHandle;
+                if (process.ProcessName.Equals("PING", StringComparison.OrdinalIgnoreCase) &&
+                    !process.HasExited &&
+                    DescendsFrom(id, roots, ProcessSnapshot.Take()))
                 {
                     return process;
                 }
-
-                process.Dispose();
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                // Exited between the snapshot and the open.
+                // Exited (or the PID went to another process) between the snapshot and the open.
             }
 
+            process?.Dispose();
             return null;
         }
 

@@ -35,10 +35,26 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             Unknown,
         }
 
+        // Outcome of setting up the package sources. StillRunning: a source command was stopped but the stop was not
+        // confirmed, so it may still be changing the sources; no other winget run may start on top of it.
+        internal enum SourceSetup
+        {
+            Ready,
+            Incomplete,
+            StillRunning,
+        }
+
+        private const int ErrorFileNotFound = 2;
+        private const int ErrorPathNotFound = 3;
+
         private static readonly Regex SourceArgument = new(@"--source\s+""?(?<name>[\w.-]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private readonly ILocalizationService _localization = localization;
         private string? _wingetExePath = null;
+
+        // Set while a source set-up after installing or repairing WinGet has not completed; the next InstallWinGetAsync
+        // finishes it before reporting WinGet as ready (its --version check alone would succeed).
+        private volatile bool _sourceSetupPending;
 
         // The command and limits used for winget runs; tests point them at a stand-in with short limits.
         internal string WinGetCommand { get; init; } = "winget";
@@ -46,6 +62,10 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         internal TimeSpan QueryLimit { get; init; } = QueryTimeout;
 
         internal TimeSpan InstallLimit { get; init; } = InstallTimeout;
+
+        // Runs a process; tests replace it to return a given result without starting anything.
+        internal Func<ProcessStartInfo, TimeSpan, CancellationToken, Action<string>?, Action<string>?, ILogService?, Task<ProcessRunResult>> RunProcess { get; init; }
+            = ProcessRunner.RunAsync;
 
         private async Task<string?> GetWinGetFromAppXAsync(CancellationToken cancellationToken = default)
         {
@@ -143,6 +163,14 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         // it never triggers "source reset --force"; a reset that times out or fails leaves initialisation incomplete.
         internal async Task<bool> InitializeWinGetSourcesAsync(CancellationToken cancellationToken = default)
         {
+            return await SetUpSourcesAsync(cancellationToken) == SourceSetup.Ready;
+        }
+
+        // As InitializeWinGetSourcesAsync, and says when a stopped source command may still be running. Until a set-up
+        // ends Ready, it stays pending for the next InstallWinGetAsync.
+        internal async Task<SourceSetup> SetUpSourcesAsync(CancellationToken cancellationToken = default)
+        {
+            _sourceSetupPending = true;
             try
             {
                 string wingetPath = _wingetExePath ?? WinGetCommand;
@@ -153,13 +181,14 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 if (result.TerminationNote != null)
                 {
                     logService?.LogWarning("WinGet source list did not finish; sources were not reset and initialization is incomplete");
-                    return false;
+                    return result.StopUnconfirmed ? SourceSetup.StillRunning : SourceSetup.Incomplete;
                 }
 
                 if (result.ExitCode == 0)
                 {
                     logService?.LogInformation("WinGet sources initialized successfully");
-                    return true;
+                    _sourceSetupPending = false;
+                    return SourceSetup.Ready;
                 }
 
                 logService?.LogWarning($"WinGet source list returned exit code {result.ExitCode}, attempting reset");
@@ -170,11 +199,12 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                     logService?.LogWarning(reset.TerminationNote != null
                         ? "WinGet source reset did not finish; initialization is incomplete"
                         : $"WinGet source reset returned exit code {reset.ExitCode}; initialization is incomplete");
-                    return false;
+                    return reset.StopUnconfirmed ? SourceSetup.StillRunning : SourceSetup.Incomplete;
                 }
 
                 logService?.LogInformation("WinGet sources reset and initialized");
-                return true;
+                _sourceSetupPending = false;
+                return SourceSetup.Ready;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -183,7 +213,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             catch (Exception ex)
             {
                 logService?.LogWarning($"Failed to initialize WinGet sources: {ex.Message}");
-                return false;
+                return SourceSetup.Incomplete;
             }
         }
 
@@ -267,7 +297,16 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                         return false;
                     }
 
-                    if (!await InitializeWinGetSourcesAsync(cancellationToken))
+                    var sources = await SetUpSourcesAsync(cancellationToken);
+                    if (sources == SourceSetup.StillRunning)
+                    {
+                        // The stopped source command may still be changing the sources: do not run winget on top of it.
+                        logService?.LogWarning("A WinGet source command could not be confirmed stopped after the repair; the installation is not retried");
+                        taskProgressService?.UpdateProgress(0, _localization.GetString("Progress_WinGet_FailedRepair", displayName));
+                        return false;
+                    }
+
+                    if (sources != SourceSetup.Ready)
                     {
                         logService?.LogWarning("WinGet sources are not fully initialized after the repair; retrying the installation anyway");
                     }
@@ -360,7 +399,20 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             var probe = await ProbeWinGetAsync(cancellationToken);
             if (probe == WinGetProbe.Installed)
             {
-                return true;
+                if (!_sourceSetupPending)
+                {
+                    return true;
+                }
+
+                // WinGet answers, but setting up its sources after it was installed or repaired did not complete.
+                logService?.LogInformation("WinGet is installed; finishing the source set-up that did not complete earlier");
+                if (await SetUpSourcesAsync(cancellationToken) == SourceSetup.Ready)
+                {
+                    return true;
+                }
+
+                taskProgressService?.UpdateProgress(0, "WinGet is installed, but setting up its package sources did not complete. Please try again.");
+                return false;
             }
 
             if (probe == WinGetProbe.Unknown)
@@ -456,7 +508,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
         // Runs winget with a wall-clock limit. Exceeding it stops winget and everything it started and returns a non-zero
         // exit code (ProcessRunner.StoppedExitCode) with a TerminationNote saying so; cancellation stops it the same way
         // and throws OperationCanceledException.
-        internal async Task<(int ExitCode, string Output, string? TerminationNote)> ExecuteProcessAsync(
+        internal async Task<(int ExitCode, string Output, string? TerminationNote, bool StopUnconfirmed)> ExecuteProcessAsync(
             string fileName,
             string arguments,
             string displayName,
@@ -524,7 +576,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 }
             }
 
-            var result = await ProcessRunner.RunAsync(
+            var result = await RunProcess(
                 startInfo,
                 limit,
                 cancellationToken,
@@ -544,7 +596,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 var note = ProcessRunner.DescribeTermination(result, "winget", limit)!;
                 logService?.LogWarning($"{logTag} {note} ({displayName}: {fileName} {arguments})");
                 ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress { Status = note, Details = note, IsActive = false });
-                return (result.ExitCode, result.StandardOutput, note);
+                return (result.ExitCode, result.StandardOutput, note, result.StopUnconfirmed);
             }
 
             logService?.LogInformation($"{logTag} {displayName}: exit code {result.ExitCode} (0x{result.ExitCode:X8}) after {result.Duration.TotalSeconds:0}s");
@@ -554,7 +606,7 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
                 ((IProgress<WinGetProgress>)progress).Report(new WinGetProgress { Status = "Completed", IsActive = false });
             }
 
-            return (result.ExitCode, result.StandardOutput, null);
+            return (result.ExitCode, result.StandardOutput, null, false);
         }
 
         private string GetInitialStatusMessage(string arguments, string displayName, string operationContext)
@@ -667,8 +719,9 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             return await ProbeWinGetAsync(cancellationToken) == WinGetProbe.Installed;
         }
 
-        // "winget --version": Installed on exit code 0; Missing when winget cannot be started or exits with an error;
-        // Unknown when the probe timed out or failed unexpectedly, which callers must not treat as "not installed".
+        // "winget --version": Installed on exit code 0; Missing when winget is not found or exits with an error;
+        // Unknown when the probe timed out, winget exists but could not be started (for example access denied), or the
+        // probe failed unexpectedly, which callers must not treat as "not installed".
         internal async Task<WinGetProbe> ProbeWinGetAsync(CancellationToken cancellationToken = default)
         {
             try
@@ -686,11 +739,17 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             {
                 throw;
             }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is ErrorFileNotFound or ErrorPathNotFound)
+            {
+                // winget was not found (not on PATH): it is missing.
+                logService?.LogInformation($"WinGet was not found: {ex.Message}");
+                return WinGetProbe.Missing;
+            }
             catch (System.ComponentModel.Win32Exception ex)
             {
-                // winget could not be started at all (not on PATH): it is missing.
-                logService?.LogInformation($"WinGet could not be started: {ex.Message}");
-                return WinGetProbe.Missing;
+                // Any other start error (for example access denied) does not show that WinGet is missing.
+                logService?.LogWarning($"WinGet could not be started (Windows error {ex.NativeErrorCode}: {ex.Message}); treating its state as unknown, not as missing");
+                return WinGetProbe.Unknown;
             }
             catch (Exception ex)
             {
@@ -704,14 +763,18 @@ namespace Winhance.Infrastructure.Features.SoftwareApps.Services
             try
             {
                 logService?.LogInformation("Checking WinGet availability...");
-                bool isInstalled = await IsWinGetInstalledAsync(cancellationToken);
+                var probe = await ProbeWinGetAsync(cancellationToken);
 
-                if (!isInstalled)
+                if (probe == WinGetProbe.Missing)
                 {
                     logService?.LogInformation("WinGet is not installed - will use WMI/Registry for app detection");
                 }
+                else if (probe == WinGetProbe.Unknown)
+                {
+                    logService?.LogWarning("The WinGet check timed out or could not start WinGet, so whether WinGet is installed is unknown - will use WMI/Registry for app detection");
+                }
 
-                return isInstalled;
+                return probe == WinGetProbe.Installed;
             }
             catch (Exception ex)
             {
