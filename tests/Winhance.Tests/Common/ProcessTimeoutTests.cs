@@ -121,12 +121,15 @@ public class ProcessTimeoutTests
         var unconfirmed = new ProcessRunResult(
             ProcessRunner.StoppedExitCode, string.Empty, string.Empty, ProcessTermination.Cancelled, TimeSpan.FromSeconds(1), StopConfirmed: false);
         unconfirmed.StopUnconfirmed.Should().BeTrue();
+        unconfirmed.StopRequested.Should().BeTrue("a stop was attempted");
+        unconfirmed.WasKilled.Should().BeFalse("an unconfirmed stop is not a kill");
         ProcessRunner.DescribeTermination(unconfirmed, "PowerShell", TimeSpan.FromMinutes(1))
-            .Should().Contain("cancelled", "the reason is kept").And.Contain("could not confirm");
+            .Should().Contain("cancelled", "the reason is kept").And.Contain("could not confirm").And.NotContain("Winhance stopped");
         ProcessRunner.DescribeTermination(unconfirmed with { Termination = ProcessTermination.TimedOut }, "PowerShell", TimeSpan.FromMinutes(1))
-            .Should().Contain("time limit").And.Contain("could not confirm");
+            .Should().Contain("time limit").And.Contain("could not confirm").And.NotContain("Winhance stopped");
         ProcessRunner.DescribeTermination(unconfirmed with { StopConfirmed = true }, "PowerShell", TimeSpan.FromMinutes(1))
-            .Should().NotContain("could not confirm");
+            .Should().NotContain("could not confirm").And.Contain("Winhance stopped");
+        (unconfirmed with { StopConfirmed = true }).WasKilled.Should().BeTrue();
         (unconfirmed with { Termination = ProcessTermination.None }).StopUnconfirmed.Should().BeFalse("only a stopped run can be unconfirmed");
     }
 

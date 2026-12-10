@@ -33,10 +33,14 @@ internal sealed record ProcessRunResult(
     TimeSpan Duration,
     bool StopConfirmed = true)
 {
-    public bool WasKilled => Termination != ProcessTermination.None;
+    /// <summary>Winhance tried to stop the run (time limit or cancel), whether or not the stop was confirmed.</summary>
+    public bool StopRequested => Termination != ProcessTermination.None;
+
+    /// <summary>Winhance stopped the run and confirmed that it (and what it started) is gone.</summary>
+    public bool WasKilled => StopRequested && StopConfirmed;
 
     /// <summary>Winhance tried to stop the run but could not confirm that everything it started has stopped.</summary>
-    public bool StopUnconfirmed => WasKilled && !StopConfirmed;
+    public bool StopUnconfirmed => StopRequested && !StopConfirmed;
 }
 
 /// <summary>
@@ -155,22 +159,21 @@ internal static class ProcessRunner
     /// When Winhance could not confirm the stop, that is said after the reason.</summary>
     public static string? DescribeTermination(ProcessRunResult result, string processName, TimeSpan timeout)
     {
-        var reason = result.Termination switch
+        if (!result.StopRequested)
         {
-            ProcessTermination.TimedOut =>
-                $"{processName} was stopped by Winhance after exceeding its {FormatDuration(timeout)} time limit.",
-            ProcessTermination.Cancelled =>
-                $"{processName} was stopped because the operation was cancelled.",
-            _ => null,
-        };
+            return null;
+        }
 
-        return reason != null && result.StopUnconfirmed
-            ? $"{reason} {UnconfirmedNote(processName)}"
-            : reason;
+        var why = result.Termination == ProcessTermination.TimedOut
+            ? $"{processName} exceeded its {FormatDuration(timeout)} time limit"
+            : "The operation was cancelled";
+        return result.StopConfirmed
+            ? $"{why}; Winhance stopped {processName}."
+            : $"{why}; Winhance tried to stop {processName}, but {UnconfirmedNote(processName)}";
     }
 
     internal static string UnconfirmedNote(string processName) =>
-        $"Winhance could not confirm that {processName} and the programs it started have stopped.";
+        $"could not confirm that {processName} and the programs it started have stopped.";
 
     /// <summary>
     /// Stops a run: ends its job (every process in it, even after the root exited) or, without a job, kills the
