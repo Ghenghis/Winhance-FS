@@ -178,9 +178,9 @@ internal static class ProcessRunner
     /// <summary>
     /// Stops a run: ends its job (every process in it, even after the root exited) or, without a job, kills the
     /// process tree; then waits, bounded by <see cref="KillWaitLimit"/>, for the root to exit, its output to close
-    /// and the job to empty. Returns true only when all of that is confirmed: an assigned job verified empty, or,
-    /// without a job, a kill of a tree whose root was still running. Without a job, a root that had already exited
-    /// leaves the programs it started out of reach, so that stop is not confirmed.
+    /// and the job to empty. Returns true only when an assigned job is verified empty. Without a job the tree kill is
+    /// still attempted, but nothing can show that every program the run started has exited (a root that had already
+    /// exited leaves them out of reach, and the root's exit says nothing about them), so that stop is not confirmed.
     /// </summary>
     internal static async Task<bool> StopAsync(Process process, ProcessJob? job, ILogService? logService)
     {
@@ -225,8 +225,12 @@ internal static class ProcessRunner
             {
                 logService?.LogWarning($"{name} had already exited and is not in a job object, so the programs it started could not be reached; the stop is not confirmed");
             }
+            else if (stopIssued)
+            {
+                logService?.LogWarning($"{name} was stopped, but it is not in a job object, so Winhance cannot check that the programs it started have exited; the stop is not confirmed");
+            }
 
-            return stopIssued;
+            return false;
         }
 
         // With a job, an empty job confirms the stop even when the root had already exited and the job could not be ended.

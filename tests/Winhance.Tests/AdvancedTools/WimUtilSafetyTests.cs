@@ -238,6 +238,7 @@ public sealed class WimUtilSafetyTests : IDisposable
             : Answer(string.Empty));
 
         (await service.ExtractIsoAsync(iso, work, run)).Should().BeTrue();
+        service.IsoCleanupWarning.Should().BeNull("nothing was left to clean up");
 
         File.Exists(Path.Combine(work, "sources", "install.wim")).Should().BeTrue();
         run.Commands.Should().NotContain(c => c.StartsWith("Mount-DiskImage", StringComparison.Ordinal) || c.Contains("(Mount-DiskImage", StringComparison.Ordinal));
@@ -305,6 +306,7 @@ public sealed class WimUtilSafetyTests : IDisposable
             : Answer(string.Empty));
 
         (await service.ExtractIsoAsync(iso, work, run)).Should().BeTrue("the files were copied");
+        service.IsoCleanupWarning.Should().Contain("may still be mounted", "the caller can tell the user");
 
         File.Exists(Path.Combine(work, "sources", "install.wim")).Should().BeTrue();
         run.Dismounts.Should().Be(1);

@@ -24,6 +24,12 @@ namespace Winhance.Core.Features.AdvancedTools.Interfaces
             IProgress<TaskProgressDetail>? progress = null,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Set by the last <see cref="ExtractIsoAsync"/>: why its clean-up did not complete (the ISO may still be
+        /// mounted), or null when it completed. The extraction itself can still have succeeded.
+        /// </summary>
+        string? IsoCleanupWarning { get; }
+
         Task<bool> ExtractIsoAsync(
             string isoPath,
             string workingDirectory,

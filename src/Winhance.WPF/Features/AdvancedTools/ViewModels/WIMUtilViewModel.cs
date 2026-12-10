@@ -761,12 +761,23 @@ namespace Winhance.WPF.Features.AdvancedTools.ViewModels
                     IsExtractionComplete = true;
                     UpdateStepStates();
 
-                    _dialogService.ShowLocalizedDialog(
-                        "Dialog_ExtractionComplete",
-                        "WIMUtil_Msg_ExtractionComplete",
-                        DialogType.Success,
-                        "CheckCircle"
-                    );
+                    // The files were copied, but the ISO may still be mounted: say so instead of a plain success.
+                    var cleanupWarning = _wimUtilService.IsoCleanupWarning;
+                    if (cleanupWarning != null)
+                    {
+                        await _dialogService.ShowWarningAsync(
+                            $"{_localizationService.GetString("WIMUtil_Msg_ExtractionComplete")}{Environment.NewLine}{Environment.NewLine}{cleanupWarning}",
+                            _localizationService.GetString("Dialog_ExtractionComplete"));
+                    }
+                    else
+                    {
+                        _dialogService.ShowLocalizedDialog(
+                            "Dialog_ExtractionComplete",
+                            "WIMUtil_Msg_ExtractionComplete",
+                            DialogType.Success,
+                            "CheckCircle"
+                        );
+                    }
                 }
                 else
                 {

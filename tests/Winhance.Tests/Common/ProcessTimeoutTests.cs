@@ -147,6 +147,18 @@ public class ProcessTimeoutTests
     }
 
     [Fact]
+    public async Task ProcessRunner_TreeKillWithoutAJob_IsNotConfirmed()
+    {
+        // Without a job object the root can be killed, but nothing shows that every program it started has exited.
+        var log = new RecordingLogService();
+        using var running = Process.Start(CmdStartInfo("ping -n 30 127.0.0.1 > nul"))!;
+
+        (await ProcessRunner.StopAsync(running, job: null, log)).Should().BeFalse();
+        running.HasExited.Should().BeTrue("the tree kill is still attempted");
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("not in a job object") && e.Message.Contains("not confirmed"));
+    }
+
+    [Fact]
     public async Task ProcessRunner_ProcessThatExits_ReturnsExitCodeAndBothStreams()
     {
         var result = await ProcessRunner.RunAsync(

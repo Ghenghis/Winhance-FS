@@ -935,12 +935,16 @@ catch {{
             }
         }
 
+        public string? IsoCleanupWarning { get; private set; }
+
         public async Task<bool> ExtractIsoAsync(
             string isoPath,
             string workingDirectory,
             IProgress<TaskProgressDetail>? progress = null,
             CancellationToken cancellationToken = default)
         {
+            IsoCleanupWarning = null;
+
             // True only for an attachment this run created (or may have created before a stop): that is the only one
             // the clean-up dismounts. An ISO that was already mounted (for example in File Explorer) is left mounted.
             var isoMounted = false;
@@ -1095,9 +1099,13 @@ catch {{
                             : $"Dismounting the ISO failed (exit code {dismount.ExitCode}).";
                         cleanupWarning = $"Warning: {why} The ISO may still be mounted; eject it in File Explorer.";
                         _logService.LogWarning(cleanupWarning);
+                        IsoCleanupWarning = cleanupWarning;
                     }
-
-                    isoMounted = false;
+                    else
+                    {
+                        // Only a confirmed dismount clears the flag; after a failed one a later error still retries it.
+                        isoMounted = false;
+                    }
                 }
 
                 var extractedDirs = Directory.GetDirectories(workingDirectory);
