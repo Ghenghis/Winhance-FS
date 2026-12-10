@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-10
 
 Things Windows cannot do, that happen by themselves: five automatic features that run hidden in the background (no
 window, no question; only quiet notices, each kind with its own switch in Settings: Space watch at most one a day per

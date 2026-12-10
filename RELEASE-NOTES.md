@@ -1,6 +1,6 @@
 # Winhance-FS Release Notes
 
-## Version 2.1.0 - December 2026
+## Version 2.1.0 - December 10, 2026
 
 Five automatic features that run by themselves in the background, and colour schemes.
 
@@ -12,7 +12,7 @@ Five automatic features that run by themselves in the background, and colour sch
 - Downloads tidy (off until you accept a one-day dry run): new downloads sorted into folders by kind, with undo.
 - Colour schemes for the dark and the light theme.
 
-Full list: [CHANGELOG.md](CHANGELOG.md#210---unreleased).
+Full list: [CHANGELOG.md](CHANGELOG.md#210---2026-12-10).
 
 ## Version 2.0.4 - December 10, 2026
 

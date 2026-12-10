@@ -337,6 +337,20 @@ were not rerun. Unit tests: 793/793 with an engine built from the same source.
 | S6 | `fc6eced2` | 43/43: Setup install, repair, uninstall, upgrade over 1.9.0 and 2.0.0 (settings kept); x64 and x86 copies start, find their engine and close; ARM64 by file; MCP smoke test | None | 2026-12-10 |
 | S1 (changed screens) | `fc6eced2` | Self-check 11/11; stock pages 20/20 in the dark and the light theme. The first stock run had 19/20: the display had gone into power saving during S6 and the dark screenshot was white (2.0.3 too); rerun with the display woken (harness fix, PR #19) | None | 2026-12-10 |
 
+**Sign-off table: 2.1.0 (automatic features Z5 to Z9, colour schemes)**
+
+v2.1.0 is the release built from `666d5ea8` on `main` (PR #21): 64 files, each checked against its SHA-256. It adds
+Space watch, Duplicate watch, offline drive catalogs (engine `search/catalog.rs`), the deleted-file safety net (USN
+dates) and Downloads tidy, and the colour schemes; two CodeRabbit review rounds were fixed before the build. Unit
+tests: 1,040 (.NET) and 131 (engine), MCP smoke 49/49.
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `666d5ea8` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-10 |
+| S6 | `666d5ea8` | 43/43: Setup install, repair, uninstall, upgrade over 1.9.0 and 2.0.0 (settings kept); x64 and x86 copies start, find their engine and close; ARM64 by file; MCP smoke test | None | 2026-12-10 |
+| S4 | `666d5ea8` | 33/33: missing engine, damaged settings, clock change, sleep and resume (simulated), full disk, no OCR language | None | 2026-12-10 |
+| S1 (changed screens) | `666d5ea8` | Self-check 11/11; v21 (the five features' places) 13/13; Drive Atlas 13/13; Duplicates and Forensics 26/26; Search 25/25 (first run 24/25: v21's seeded test catalog was still in the shared folder and its picture showed in a later search check; the check got its own folder) | None | 2026-12-10 |
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |

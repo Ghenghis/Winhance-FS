@@ -1,7 +1,11 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-12-10, v2.0.4 published)
+## PROJECT STATUS (2026-12-10, v2.1.0 published)
 
+- **2.1.0 is released** (tag `v2.1.0` at `666d5ea8`, from `main`, 2026-12-10): automatic features Z5-Z9 (Space watch,
+  Duplicate watch, offline drive catalogs, deleted-file safety net, Downloads tidy) and colour schemes. UI check
+  `e2e.py v21`. Next: 2.2.0 per `docs/FINAL_RELEASE_PLAN.md` (rest of Phase G, Phase E, full sweeps; plus the Phase D
+  and H items moved out of 2.1).
 - **2.0.4 is released** (tag `v2.0.4` at `fc6eced2`, from `release/2.0.x`, 2026-12-10): MCP server System.Text.Json
   security update and the second review batch for 2.0.3. UI sweeps wake a display in power saving first
   (`tests/e2e/display.ps1`); a window opened while the display is off is captured white.
