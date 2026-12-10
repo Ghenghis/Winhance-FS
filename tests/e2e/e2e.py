@@ -29,11 +29,11 @@ if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
     os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
 results = []
 
-# Keep the display on while a check runs: with the screen in power saving Windows draws nothing, so screenshots come
-# back blank and on-screen checks see nothing (2026-12-06). Released when this process ends.
-if sys.platform == 'win32':
-    import ctypes
-    ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000002 | 0x00000001)  # continuous, display, system
+# Keep the display on while a check runs, and turn it back on if it is off: with the display off WPF does not draw a
+# window opened then, so screenshots come back white (2026-12-06, 2026-12-09; see display.py). Ends with this process.
+sys.path.insert(0, W)
+import display  # noqa: E402  (next to this file)
+display.keep_display_on()
 
 
 def ps(script, *args, timeout=90):
@@ -57,7 +57,12 @@ def ui(action, **kw):
 
 
 def shot(name):
-    ps('shot.ps1', '-Out', os.path.join(SHOTS, f'{len(os.listdir(SHOTS)):02d}-{name}.png'))
+    out = ps('shot.ps1', '-Out', os.path.join(SHOTS, f'{len(os.listdir(SHOTS)):02d}-{name}.png'))
+    # A picture of one flat colour even after turning the display back on is not the window: never let it pass (a
+    # white one passed the light-theme check, 2026-12-09).
+    if 'BLANK' in out:
+        check(f'screenshot {name} shows the window', False, out)
+    return out
 
 
 # Plan C14: the app notes every UI freeze of 100 ms or more here; the timeline says which step was running then.
