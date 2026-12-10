@@ -61,8 +61,10 @@ REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
 if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
     os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
 # Drive catalogs (2.1, plan Z7) a sweep makes of plugged-in USB drives go to its own folder, never the user's.
+# v21 seeds a catalog of its own: kept apart, so its file never shows up in another mode's search checks.
 if 'WINHANCE_FS_CATALOGS' not in os.environ:
-    os.environ['WINHANCE_FS_CATALOGS'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'catalogs')
+    os.environ['WINHANCE_FS_CATALOGS'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e',
+                                                      'catalogs-v21' if SWEEP == 'v21' else 'catalogs')
 
 
 def seed_drive_catalog():
