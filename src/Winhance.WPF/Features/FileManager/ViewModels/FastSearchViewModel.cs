@@ -26,6 +26,7 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
 
     private const int ResultLimit = 500;
     private readonly INexusIndexerService? _engine;
+    private readonly IDriveCatalogService? _catalogs;
     private readonly object _resultsLock = new();
     private CancellationTokenSource? _buildCts;
     private CancellationTokenSource? _searchCts;
@@ -96,10 +97,16 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         new SortChoice("Newest first", NexusSort.Modified),
     };
 
-    public FastSearchViewModel(INexusIndexerService? engine)
+    public FastSearchViewModel(INexusIndexerService? engine, IDriveCatalogService? catalogs = null)
     {
         _engine = engine;
+        _catalogs = catalogs?.IsAvailable == true ? catalogs : null;
         BindingOperations.EnableCollectionSynchronization(Results, _resultsLock);
+        if (_catalogs != null)
+        {
+            _catalogs.CatalogsChanged += (_, _) => OnUi(ShowCatalogs);
+        }
+
         foreach (var drive in SafeDrives())
         {
             Drives.Add(new DriveChoice(drive.Root, drive.Label, drive.IsFixed));
@@ -195,6 +202,18 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         }
 
         _loadStarted = true;
+        if (_catalogs != null)
+        {
+            try
+            {
+                await _catalogs.RefreshListAsync();
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"The drive catalogs could not be read: {ex.Message}";
+            }
+        }
+
         if (_engine.HasIndex)
         {
             ShowIndex(_engine.Current!);
@@ -251,7 +270,7 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
 
     private async Task RunSearchAsync(string text, CancellationToken ct = default)
     {
-        if (_engine == null || !_engine.HasIndex)
+        if (_engine == null || (!_engine.HasIndex && !HasCatalogs))
         {
             if (!string.IsNullOrWhiteSpace(text))
             {
@@ -275,6 +294,12 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         try
         {
             var result = await _engine.SearchAsync(text, ResultLimit, ct, SelectedSort.Sort);
+            if (_catalogs != null && HasCatalogs)
+            {
+                // 2.1 (plan Z7): files on catalogued USB disks, SD cards and external drives, connected or not.
+                result = await _catalogs.AddCatalogHitsAsync(result, text, ResultLimit, SelectedSort.Sort, ct);
+            }
+
             ct.ThrowIfCancellationRequested();
             lock (_resultsLock)
             {
@@ -286,6 +311,12 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
                 : result.Total > result.Results.Count
                     ? $"{result.Total:N0} matches · {result.Milliseconds} ms · showing the best {result.Results.Count:N0}"
                     : $"{Plural(result.Total, "match", "matches")} · {result.Milliseconds} ms";
+            var offline = result.Results.Count(r => r.NotConnected);
+            if (offline > 0)
+            {
+                ResultSummary += $" · {offline:N0} on drives not connected";
+            }
+
             SelectedResult = Results.FirstOrDefault();
         }
         catch (OperationCanceledException)
@@ -493,6 +524,12 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             return;
         }
 
+        if (row.Entry.NotConnected)
+        {
+            StatusMessage = NotConnectedMessage(row);
+            return;
+        }
+
         if (row.Entry.Missing || !(File.Exists(row.Entry.Path) || Directory.Exists(row.Entry.Path)))
         {
             StatusMessage = $"{row.Entry.Path} no longer exists. Build the index again to refresh it.";
@@ -515,6 +552,12 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         row ??= SelectedResult;
         if (row == null)
         {
+            return;
+        }
+
+        if (row.Entry.NotConnected)
+        {
+            StatusMessage = NotConnectedMessage(row);
             return;
         }
 
@@ -550,6 +593,52 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
             StatusMessage = $"Could not copy: {ex.Message}";
         }
     }
+
+    /// <summary>Gets the catalogued USB disks, SD cards and external drives (2.1, plan Z7).</summary>
+    public ObservableCollection<CatalogedDriveRow> CatalogedDrives { get; } = new();
+
+    [ObservableProperty]
+    private bool _hasCatalogs;
+
+    [ObservableProperty]
+    private int _catalogCount;
+
+    private void ShowCatalogs()
+    {
+        var list = _catalogs?.Catalogs ?? Array.Empty<DriveCatalog>();
+        CatalogedDrives.Clear();
+        foreach (var catalog in list)
+        {
+            CatalogedDrives.Add(new CatalogedDriveRow(catalog));
+        }
+
+        CatalogCount = list.Count;
+        HasCatalogs = list.Count > 0;
+    }
+
+    /// <summary>Removes a drive's catalog (Winhance's own file; nothing on the drive changes).</summary>
+    [RelayCommand]
+    private async Task ForgetCatalogAsync(CatalogedDriveRow? row)
+    {
+        if (row == null || _catalogs == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _catalogs.ForgetAsync(row.Catalog.Serial);
+            StatusMessage = $"Forgot drive {row.Name}. It is catalogued again the next time it is plugged in.";
+            await RunSearchAsync(Query);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Could not forget drive {row.Name}: {ex.Message}";
+        }
+    }
+
+    private static string NotConnectedMessage(FastSearchRow row) =>
+        $"{row.Entry.Path} is on drive {FastSearchRow.DriveName(row.Entry.Catalog!)}, which is not connected (last seen {FastSearchRow.Seen(row.Entry.Catalog!.LastSeenUtc)}). Plug it in to open it.";
 
     internal static string Plural(long n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
 
@@ -634,13 +723,34 @@ public sealed class FastSearchRow : IListedFile
 
     public string ListedPath => Entry.Path;
 
-    public string? OpenablePath => Entry.Missing ? null : Entry.Path;
+    public string? OpenablePath => Entry.Missing || Entry.NotConnected ? null : Entry.Path;
 
     public NexusFileEntry Entry { get; }
 
     public string Name => Entry.Name;
 
     public string Folder => Entry.Folder;
+
+    /// <summary>Gets "on drive Backup-2 (not connected), last seen 2026-12-01 14:05" for a file on a catalogued drive
+    /// that is away (2.1, plan Z7), "on drive Backup-2" for one that is connected, or empty.</summary>
+    public string DriveNote => Entry.Catalog is not { } source
+        ? string.Empty
+        : source.Connected
+            ? string.Format(Text("FM_FastSearch_OnDriveNote", "on drive {0}"), DriveName(source))
+            : string.Format(Text("FM_FastSearch_NotConnectedNote", "on drive {0} (not connected), last seen {1}"), DriveName(source), Seen(source.LastSeenUtc));
+
+    public bool HasDriveNote => Entry.Catalog != null;
+
+    internal static string DriveName(DriveCatalogSource source) => source.Label.Length > 0 ? source.Label : source.Serial;
+
+    internal static string Seen(DateTime utc) => utc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+    /// <summary>A language-file text, or the English one when the language files are not loaded (tests).</summary>
+    private static string Text(string key, string english)
+    {
+        var text = Winhance.WPF.Features.Common.Services.LocalizationManager.Instance[key];
+        return string.IsNullOrEmpty(text) || text.StartsWith('[') || !text.Contains("{0}", StringComparison.Ordinal) ? english : text;
+    }
 
     public string Icon => Entry.IsDirectory ? "Folder" : "FileOutline";
 
@@ -655,5 +765,33 @@ public sealed class FastSearchRow : IListedFile
 
     public string ModifiedText => Entry.Missing ? "deleted or moved" : Entry.Modified?.ToString("yyyy-MM-dd HH:mm") ?? string.Empty;
 
-    public double Opacity => Entry.Missing ? 0.5 : 1.0;
+    public double Opacity => Entry.Missing ? 0.5 : Entry.NotConnected ? 0.7 : 1.0;
+}
+
+/// <summary>One catalogued drive in the Search tab's list (2.1, plan Z7).</summary>
+public sealed class CatalogedDriveRow
+{
+    public CatalogedDriveRow(DriveCatalog catalog) => Catalog = catalog;
+
+    public DriveCatalog Catalog { get; }
+
+    public string Name => Catalog.Label.Length > 0 ? Catalog.Label : Catalog.Serial;
+
+    public string FilesText => Catalog.Files.ToString("N0");
+
+    public string SizeText => Catalog.TotalBytes > 0 ? DuplicateFinderViewModel.FormatBytes(Catalog.TotalBytes) : string.Empty;
+
+    public string FileSystem => Catalog.FileSystem;
+
+    public bool IsConnected => Catalog.IsConnected;
+
+    public bool IsAway => !Catalog.IsConnected;
+
+    public bool IsBuilding => Catalog.IsBuilding;
+
+    public string? ConnectedAt => Catalog.ConnectedAt?.TrimEnd('\\');
+
+    public string LastSeenText => FastSearchRow.Seen(Catalog.LastSeenUtc);
+
+    public string Serial => Catalog.Serial;
 }

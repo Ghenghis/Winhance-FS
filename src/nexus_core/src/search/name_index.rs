@@ -1594,13 +1594,30 @@ impl NameIndex {
     /// Runs a query with a chosen order. With [`SortBy::Size`] or [`SortBy::Modified`] an empty query
     /// matches everything, e.g. the largest files of all indexed drives.
     pub fn search_sorted(&self, query: &Query, limit: usize, sort: SortBy) -> SearchOutcome {
+        self.search_ranked(query, limit, sort, false).0
+    }
+
+    /// [`search_sorted`](Self::search_sorted) that also returns each hit's order key (lower comes first; keys of
+    /// different indexes compare, so results of several indexes can be merged). With `offline` the disk is never
+    /// touched: sizes and dates are the stored ones and nothing is marked missing (plan Z7: the catalog of a drive
+    /// that is not connected, or whose letter now belongs to another drive).
+    pub fn search_ranked(
+        &self,
+        query: &Query,
+        limit: usize,
+        sort: SortBy,
+        offline: bool,
+    ) -> (SearchOutcome, Vec<u64>) {
         let start = Instant::now();
         if query.is_empty() && sort == SortBy::Relevance {
-            return SearchOutcome {
-                total: 0,
-                ms: 0,
-                results: Vec::new(),
-            };
+            return (
+                SearchOutcome {
+                    total: 0,
+                    ms: 0,
+                    results: Vec::new(),
+                },
+                Vec::new(),
+            );
         }
         let first = query
             .terms
@@ -1661,7 +1678,7 @@ impl NameIndex {
                 // Size and date last: for some indexes they are read from disk.
                 let mut size = None;
                 if let Some((lo, hi)) = query.size {
-                    let s = self.size_of(i);
+                    let s = self.size_at(i, offline);
                     if s < lo || s > hi {
                         return None;
                     }
@@ -1669,7 +1686,7 @@ impl NameIndex {
                 }
                 let mut mtime = None;
                 if let Some((from, to)) = query.modified {
-                    let m = self.mtime_of(i);
+                    let m = self.mtime_at(i, offline);
                     if m == UNKNOWN_TIME || m < from || m >= to {
                         return None;
                     }
@@ -1682,12 +1699,12 @@ impl NameIndex {
                         let s = if is_dir && !query.folders_only {
                             0
                         } else {
-                            size.unwrap_or_else(|| self.size_of(i))
+                            size.unwrap_or_else(|| self.size_at(i, offline))
                         };
                         return Some((u64::MAX - s, i));
                     }
                     SortBy::Modified => {
-                        let m = mtime.unwrap_or_else(|| self.mtime_of(i));
+                        let m = mtime.unwrap_or_else(|| self.mtime_at(i, offline));
                         let key = if m == UNKNOWN_TIME {
                             u64::MAX
                         } else {
@@ -1725,11 +1742,60 @@ impl NameIndex {
             matches.truncate(limit);
         }
         matches.sort_unstable();
-        let results = matches.par_iter().map(|&(_, i)| self.hit(i)).collect();
-        SearchOutcome {
-            total,
-            ms: start.elapsed().as_millis() as u64,
-            results,
+        let results = matches
+            .par_iter()
+            .map(|&(_, i)| {
+                if offline {
+                    self.stored_hit(i)
+                } else {
+                    self.hit(i)
+                }
+            })
+            .collect();
+        let keys = matches.iter().map(|&(k, _)| k).collect();
+        (
+            SearchOutcome {
+                total,
+                ms: start.elapsed().as_millis() as u64,
+                results,
+            },
+            keys,
+        )
+    }
+
+    /// Size for searching: the stored one when `offline`.
+    fn size_at(&self, i: u32, offline: bool) -> u64 {
+        if offline && self.flags[i as usize] & FLAG_DIR == 0 {
+            return self.size[i as usize];
+        }
+        self.size_of(i)
+    }
+
+    /// Modified time for searching: the stored one when `offline`.
+    fn mtime_at(&self, i: u32, offline: bool) -> i64 {
+        if offline {
+            return self.mtime[i as usize];
+        }
+        self.mtime_of(i)
+    }
+
+    /// A hit from the table alone, without looking at the disk.
+    fn stored_hit(&self, idx: u32) -> Hit {
+        let flags = self.flags[idx as usize];
+        let is_dir = flags & FLAG_DIR != 0;
+        let modified = self.mtime[idx as usize];
+        Hit {
+            name: self.name(idx).to_string(),
+            path: self.full_path(idx),
+            folder: self.full_path(self.parent[idx as usize]),
+            is_dir,
+            size: if is_dir {
+                self.totals().size[idx as usize]
+            } else {
+                self.size[idx as usize]
+            },
+            modified: (modified != UNKNOWN_TIME).then_some(modified),
+            missing: false,
         }
     }
 

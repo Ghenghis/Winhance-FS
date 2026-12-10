@@ -2159,5 +2159,18 @@
   "Tooltip_OpenGuide": "User guide for this page",
   "FM_FileManager_OpenGuide": "Open the illustrated guide",
   "FM_FileManager_OpenGuideTip": "Every feature with pictures and step-by-step instructions, in your browser (works offline)",
-  "FM_DualPaneBrowser_EarlierFolders": "Earlier folders in the path"
+  "FM_DualPaneBrowser_EarlierFolders": "Earlier folders in the path",
+  "FM_FastSearch_CataloguedDrives": "Catalogued drives",
+  "FM_FastSearch_CataloguedDrives0": "Catalogued drives ({0})",
+  "FM_FastSearch_CataloguedDrivesTip": "USB disks, SD cards and external drives are catalogued by themselves when plugged in, and their files stay searchable after they are unplugged",
+  "FM_FastSearch_CatalogSerial0": "Volume serial number {0}",
+  "FM_FastSearch_CatalogFiles0": "{0} files",
+  "FM_FastSearch_CatalogConnectedAs0": "connected as {0}",
+  "FM_FastSearch_CatalogLastSeen0": "last seen {0}",
+  "FM_FastSearch_CatalogBuilding": "cataloguing now...",
+  "FM_FastSearch_Forget": "Forget",
+  "FM_FastSearch_ForgetTip": "Remove this drive's catalog from Winhance-FS. Nothing on the drive changes; it is catalogued again the next time it is plugged in",
+  "FM_FastSearch_ForgetDrive0": "Forget drive {0}",
+  "FM_FastSearch_OnDriveNote": "on drive {0}",
+  "FM_FastSearch_NotConnectedNote": "on drive {0} (not connected), last seen {1}"
 }

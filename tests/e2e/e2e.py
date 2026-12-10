@@ -27,6 +27,9 @@ os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content inde
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
 if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
     os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
+# Drive catalogs (2.1, plan Z7) a sweep makes of plugged-in USB drives go to its own folder, never the user's.
+if 'WINHANCE_FS_CATALOGS' not in os.environ:
+    os.environ['WINHANCE_FS_CATALOGS'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'catalogs')
 results = []
 
 # Keep the display on while a check runs, and turn it back on if it is off: with the display off WPF does not draw a

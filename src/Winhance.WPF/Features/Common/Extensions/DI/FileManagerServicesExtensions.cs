@@ -51,6 +51,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
             services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddHostedService(sp => sp.GetRequiredService<SearchIndexGuard>());
+            // 2.1 (plan Z7): USB disks, SD cards and external drives are catalogued when plugged in and stay searchable.
+            services.TryAddSingleton<IRemovableVolumeSource>(_ => new SystemRemovableVolumeSource());
+            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.TryAddSingleton<IDriveCatalogService>(sp => sp.GetRequiredService<DriveCatalogService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DriveCatalogService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             
             // Navigation and UI Services

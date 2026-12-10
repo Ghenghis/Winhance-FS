@@ -169,7 +169,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
             DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>());
             ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>());
-            FastSearchViewModel = new FastSearchViewModel(_nexusIndexer)
+            FastSearchViewModel = new FastSearchViewModel(_nexusIndexer, _serviceProvider?.GetService<IDriveCatalogService>())
             {
                 Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>()),
             };
