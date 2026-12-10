@@ -13,9 +13,12 @@ def install(e2e):
         return ui('texts', Value=pattern).strip()
 
     def space_watch_v21() -> None:
-        ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
-        ui('radio', Name='Drive Atlas'); time.sleep(1)
-        shown = wait(lambda: texts(r'^Space watch$') != '', timeout=60, step=2)
+        # The service takes its first reading 2 minutes after the app appears: open the page again until it shows.
+        def opened():
+            ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+            ui('radio', Name='Drive Atlas'); time.sleep(2)
+            return texts(r'^Space watch$') != ''
+        shown = wait(opened, timeout=240, step=10)
         check('Drive Atlas shows the Space watch block (Z5)', shown, texts(r'^Space watch$')[:80])
         said = texts(r'fills in about|steady|freeing space|learning|Learning')
         check('each fixed drive has a forecast or says it is still learning', said != '', said.replace('\n', ' | ')[:200])
@@ -53,4 +56,4 @@ def install(e2e):
         check('Search shows the "Catalogued drives" section (Z7)', shown, texts(r'Catalogued drives')[:80])
         shot('v21-catalogued-drives')
 
-    return [space_watch_v21, duplicate_watch_v21, deleted_watch_v21, downloads_tidy_v21, drive_catalog_v21]
+    return [duplicate_watch_v21, deleted_watch_v21, downloads_tidy_v21, drive_catalog_v21, space_watch_v21]

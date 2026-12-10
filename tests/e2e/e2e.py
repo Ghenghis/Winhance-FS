@@ -24,7 +24,23 @@ os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), '
 os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
 os.environ['WINHANCE_DUPLICATE_WATCH'] = '0'  # no Downloads watching (or notices) during a sweep
 os.environ['WINHANCE_DELETED_WATCH'] = '0'  # no automatic deleted-file check during a sweep (Z8)
-os.environ['WINHANCE_SPACE_WATCH'] = '0'  # no drive-filling or folder-growth notices during a sweep (Z5)
+if SWEEP != 'v21':  # v21 checks Space watch's own block, which shows only while the service runs
+    os.environ['WINHANCE_SPACE_WATCH'] = '0'  # no drive-filling or folder-growth notices during a sweep (Z5)
+else:
+    # Duplicate watch's section shows only when it has found something: give it one found copy in a temp list (the
+    # user's own list is never touched). Both files exist, so the entry is not pruned.
+    import json
+    _dup = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'duplicate-watch')
+    os.makedirs(_dup, exist_ok=True)
+    for _n in ('report-download.pdf', 'report-original.pdf'):
+        with open(os.path.join(_dup, _n), 'wb') as _fh:
+            _fh.write(b'%PDF-1.4 e2e duplicate watch ' * 400)
+    _now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    with open(os.path.join(_dup, 'list.json'), 'w', encoding='utf-8') as _fh:
+        json.dump({'Version': 1, 'Entries': [{'Path': os.path.join(_dup, 'report-download.pdf'), 'Size': 12000,
+                   'ModifiedUtc': _now, 'Copies': [os.path.join(_dup, 'report-original.pdf')], 'FoundUtc': _now,
+                   'Dismissed': False}]}, _fh)
+    os.environ['WINHANCE_DUPLICATE_WATCH_FILE'] = os.path.join(_dup, 'list.json')
 os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
