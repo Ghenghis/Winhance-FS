@@ -12,10 +12,10 @@
     <!-- Force icon refresh -->
     <Win32Resource></Win32Resource>
     <!-- Version information -->
-    <Version>2.0.3</Version>
-    <FileVersion>2.0.3.0</FileVersion>
-    <AssemblyVersion>2.0.3.0</AssemblyVersion>
-    <InformationalVersion>2.0.3</InformationalVersion>
+    <Version>2.0.4</Version>
+    <FileVersion>2.0.4.0</FileVersion>
+    <AssemblyVersion>2.0.4.0</AssemblyVersion>
+    <InformationalVersion>2.0.4</InformationalVersion>
     <!-- Publisher metadata shown in the exe's Properties > Details and by Windows -->
     <Product>Winhance-FS</Product>
     <Company>Ghenghis</Company>

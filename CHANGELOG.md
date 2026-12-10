@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.4] - 2026-12-10
+
+Fixes for 2.0.3, found in a review of its changes, and one security update. No new features. The release notes are in
+`docs/release-notes/v2.0.4.md`.
+
+- **Security (MCP server):** System.Text.Json is pinned to 10.0.16 in `Winhance.Mcp` (GHSA-jhxf-6qff-p2jg /
+  CVE-2026-128145, High: crafted JSON could use excessive CPU). The server only reads JSON from the local assistant
+  that started it, so the exposure was low.
+- Process runs: a stop Winhance attempted but could not confirm is no longer reported as "stopped" (`WasKilled` is
+  true only for a confirmed stop; `StopRequested` covers both).
+- Process runs: when Windows refused the job object and the run's own program had already exited, the stop was
+  reported as confirmed although nothing was stopped. It is now reported as unconfirmed.
+- WinGet: a version check that times out is logged as "the check did not complete, state unknown", not as "WinGet is
+  not installed"; WIM Util no longer says "installing WinGet" in that case.
+- WinGet: only "file not found" or "path not found" when starting WinGet counts as WinGet missing. Any other start
+  error (for example access denied) leaves its state unknown, and the WinGet installer is not started.
+- WinGet: when WinGet was installed but setting up its package sources did not complete, the next check finishes the
+  set-up before reporting WinGet as ready.
+- WinGet: when a source reset after a repair timed out and its stop could not be confirmed, the install is no longer
+  retried on top of it; the repair is reported as failed.
+- WIM Util: an ISO that was already mounted (for example opened in File Explorer) is used as it is and left mounted;
+  only a mount that the extraction itself started is dismounted, also after a cancel.
+- WIM Util: when the dismount after a finished extraction times out or fails, the copied files are kept and the
+  extraction's final status line warns that the ISO may still be mounted.
+- Tests: the memory-sampling test judges stalls by wall-clock time again (the CPU-time budget is unchanged); the
+  process tests hold a handle to each child they check, so a reused process ID cannot make them stop another program.
+
 ## [2.0.3] - 2026-12-10
 
 Fixes for 2.0.2, found in a review of its changes. No new features. The release notes are in
@@ -29,8 +56,7 @@ Fixes for 2.0.2, found in a review of its changes. No new features. The release 
   that ends by itself leaves programs it started on purpose running.
 - When Winhance cannot confirm that a stopped run is gone (the kill failed or it did not exit), the log says so,
   separately from why it was stopped.
-- WinGet: a version check that times out no longer counts as "WinGet not installed", so the WinGet installer is not
-  started; a "source list" that times out no longer resets the sources; a source reset that times out reports set-up
+- WinGet: a version check that times out never starts the WinGet installer; a "source list" that times out no longer resets the sources; a source reset that times out reports set-up
   as incomplete; a WinGet self-update that times out reports failure instead of success.
 - WIM Util: mounting (5 minutes) and dismounting (2 minutes) an ISO have time limits, including the dismount after a
   cancel.

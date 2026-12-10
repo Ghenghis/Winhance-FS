@@ -230,14 +230,17 @@ public sealed class MemoryHistoryTests : IDisposable
 
             leaker.HasExited.Should().BeFalse("the leaking test program runs");
             var watch = Stopwatch.StartNew();
-            var took = new List<TimeSpan>();
+            var took = new List<TimeSpan>(); // CPU time of each sample
+            var elapsed = new List<TimeSpan>(); // wall-clock time of each sample
             for (var i = 0; i < 45; i++)
             {
                 var started = ThreadCpuTime();
+                var clock = Stopwatch.StartNew();
                 service.Tick().Should().NotBeNull();
                 if (i > 0) // the first sample includes loading the code
                 {
                     took.Add(ThreadCpuTime() - started);
+                    elapsed.Add(clock.Elapsed);
                 }
                 await Task.Delay(1000);
             }
@@ -249,8 +252,8 @@ public sealed class MemoryHistoryTests : IDisposable
             // Wall-clock time: on a shared CI runner one sample can wait for the machine (seen: 1.2 s), so one slow
             // sample is allowed; a sample that really stalls is caught by the 3-second limit, repeated slowness by the
             // count.
-            took.Count(t => t > TimeSpan.FromMilliseconds(500)).Should().BeLessThanOrEqualTo(1, "samples do not stall");
-            took.Max().Should().BeLessThan(TimeSpan.FromSeconds(3), "no sample stalls");
+            elapsed.Count(t => t > TimeSpan.FromMilliseconds(500)).Should().BeLessThanOrEqualTo(1, "samples do not stall");
+            elapsed.Max().Should().BeLessThan(TimeSpan.FromSeconds(3), "no sample stalls");
 
             var range = await service.ReadAsync(DateTime.Now.AddMinutes(-5), DateTime.Now.AddMinutes(1));
             var scaled = LeakDetector.Rules.Default with
