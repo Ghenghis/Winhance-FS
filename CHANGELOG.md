@@ -9,6 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.0] - Unreleased
 
+Things Windows cannot do, that happen by themselves: five automatic features that run hidden in the background (no
+window, no question; only quiet notices, each kind with its own switch in Settings: Space watch at most one a day per
+drive and per folder, Duplicate watch one per download it lists, Downloads tidy one when its dry run ends), and colour
+schemes. The release notes are in `docs/release-notes/v2.1.0.md`.
+
+### Automatic features
+- **Space watch (Z5):** the free space of every fixed drive is read every 30 minutes while Winhance runs and kept for
+  30 days. Space Recovery → Drive Atlas shows, per drive, when it will be full at the current rate ("fills in about N
+  days", "steady", "freeing space"), leaving out a single big copy or delete. A notice comes when a drive will be full
+  within a week, or when a folder grew 5 GB in a day, naming the files that did it (at most once a day each). Fast-
+  growing folders need live index updates.
+- **Duplicate watch (Z6):** new downloads that are byte-for-byte copies of files already on the PC are listed in
+  Duplicate Finder under "New downloads you already have" (open, show in folder, show the copy, dismiss), with one
+  quiet notice per file. Nothing is ever removed. Needs the file-name index.
+- **Offline drive catalog (Z7):** USB disks, SD cards and external drives are catalogued by themselves when plugged in
+  and stay searchable after they are unplugged: Search shows "on drive <label> (not connected), last seen <date>".
+  Search → Catalogued drives lists them with Forget. Silent, low priority, cancelled cleanly when a drive is pulled
+  out; the main index is not changed. The MCP `search_files` tool includes these files (`drive`, `notConnected`,
+  `driveLastSeen`).
+- **Deleted-file safety net (Z8):** Forensics → Deleted files lists files deleted in the last 7 days on NTFS drives
+  (Shift+Delete, deletes by programs: what the Recycle Bin misses), newest first, with when each was deleted (from the
+  drive's change journal) and its chance of recovery. Checked by itself every few hours while the PC is idle and not
+  on battery; it never delays your own scan or recovery. One checkbox turns it off.
+- **Downloads tidy (Z9), off until you accept a dry run:** new downloads are sorted into folders by kind (Pictures,
+  Documents, Videos, Music, Archives, Installers, Disk images, Other) with Undo per file and Undo all. Turning it on
+  starts a one-day dry run that moves nothing; it only starts moving once you have seen that report and accepted it.
+  Files already in Downloads, subfolders, shortcuts and unfinished downloads are never touched, and a name clash gets
+  a numbered name instead of an overwrite.
+
+### Also changed
+- Duplicate Finder: files with ".." inside their name (for example `report..pdf`) are no longer refused, and the
+  byte-for-byte compare reads whole blocks.
+- Deleted-file scans can date deletions from the drive's change journal and leave out Windows and program churn.
+
 ### Colour schemes
 - **Pick a colour scheme** in Winhance Settings → General → **Colour scheme**: Classic, Pink, Teal, Violet, Amber,
   Blue, Green or Neon. A scheme colours buttons and their hover fill, the selected page and tab highlight, check

@@ -142,7 +142,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             BatchRenameViewModel = new BatchRenameViewModel(_batchRenameService);
-            OrganizerViewModel = new OrganizerViewModel(_organizerService);
+            OrganizerViewModel = new OrganizerViewModel(_organizerService)
+            {
+                DownloadsTidy = new DownloadsTidyViewModel(_serviceProvider?.GetService<IDownloadsTidyService>()),
+            };
             SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService)
             {
                 Cleanup = new CleanupViewModel(
@@ -155,6 +158,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     _serviceProvider?.GetService<IFileUndoService>()),
                 Atlas = new DriveAtlasViewModel(_nexusIndexer)
                 {
+                    Watch = _serviceProvider?.GetService<ISpaceWatchService>(),
                     ShowInSearch = query =>
                     {
                         if (FastSearchViewModel != null)
@@ -167,9 +171,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 },
             };
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
-            DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>());
-            ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>());
-            FastSearchViewModel = new FastSearchViewModel(_nexusIndexer)
+            DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>(), _serviceProvider?.GetService<IDuplicateWatchService>());
+            ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>(), _serviceProvider?.GetService<IDeletedFileWatch>());
+            FastSearchViewModel = new FastSearchViewModel(_nexusIndexer, _serviceProvider?.GetService<IDriveCatalogService>())
             {
                 Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>()),
             };
@@ -181,6 +185,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             // 2.0 (plan C13): every file list can open its folder in the File Browser.
             FastSearchViewModel.OpenInBrowser = DuplicateFinderViewModel.OpenInBrowser = ForensicsViewModel.OpenInBrowser = FastSearchViewModel.Content.OpenInBrowser;
+            if (SpaceRecoveryViewModel?.Atlas is { } atlas)
+            {
+                atlas.OpenInBrowser = FastSearchViewModel.Content.OpenInBrowser;
+            }
+
             ActivityViewModel = new ActivityViewModel(_nexusIndexer, autoRefresh: true)
             {
                 OpenInBrowser = folder =>

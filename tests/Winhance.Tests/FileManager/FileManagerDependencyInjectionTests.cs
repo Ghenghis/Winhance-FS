@@ -18,13 +18,18 @@ namespace Winhance.Tests.FileManager;
 /// </summary>
 public class FileManagerDependencyInjectionTests
 {
-    /// <summary>Builds the exact host the app uses (CompositionRoot.CreateWinhanceHost).</summary>
-    /// <summary>The app's container, except that the File Browser's tabs are kept in a temporary file: resolving the
-    /// browser restores and saves its tabs, which must never touch the user's own session file.</summary>
-    private static IHost BuildAppHost() => CompositionRoot.CreateWinhanceHost()
-        .ConfigureServices(services => services.AddSingleton<IBrowserSessionStore>(
-            new BrowserSessionStore(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "winhance-di-" + Guid.NewGuid().ToString("N"), "browser-session.json"))))
-        .Build();
+    /// <summary>The app's container with its per-user files in a temporary folder (see <see cref="TestAppHost"/>).</summary>
+    private static IHost BuildAppHost() => TestAppHost.Build();
+
+    [Fact]
+    [Trait("Category", "Backend")]
+    public void The_Test_Host_Keeps_The_Duplicate_Watch_List_Out_Of_The_Users_Folder()
+    {
+        using var host = BuildAppHost();
+        var list = host.Services.GetRequiredService<DuplicateWatchService>().List.FilePath;
+        list.Should().StartWith(System.IO.Path.GetTempPath()).And.NotBe(DuplicateWatchList.DefaultFile);
+        host.Services.GetRequiredService<IDuplicateWatchService>().Should().BeSameAs(host.Services.GetRequiredService<DuplicateWatchService>());
+    }
 
     [Fact]
     [Trait("Category", "Backend")]

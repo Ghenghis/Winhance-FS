@@ -367,7 +367,11 @@ public sealed class ActivityTests
         await vm.RefreshAsync(force: true);
         var file = Path.Combine(Path.GetTempPath(), $"wfs-activity-{Guid.NewGuid():N}.csv");
         string? suggested = null;
-        vm.PickSaveFile = name => { suggested = name; return file; };
+        vm.PickSaveFile = name =>
+        {
+            suggested = name;
+            return file;
+        };
         try
         {
             vm.SaveCsvCommand.Execute(null);

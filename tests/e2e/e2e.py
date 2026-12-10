@@ -22,11 +22,76 @@ os.makedirs(SHOTS, exist_ok=True)
 # The app under test keeps its own content index (Search > Inside files), never the user's.
 os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.bin')
 os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
+os.environ['WINHANCE_DUPLICATE_WATCH'] = '0'  # no Downloads watching (or notices) during a sweep
+os.environ['WINHANCE_DELETED_WATCH'] = '0'  # no automatic deleted-file check during a sweep (Z8)
+# What Space watch (Z5) and Duplicate watch (Z6) keep is the sweep's own in every mode, never the user's: Space watch
+# saves its drive readings and notice times, and opening the Duplicate Finder prunes (and saves) the list.
+_E2E_DIR = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e')
+os.environ['WINHANCE_SPACE_HISTORY'] = os.path.join(_E2E_DIR, 'space-history.json')
+_dup = os.path.join(_E2E_DIR, 'duplicate-watch')
+os.makedirs(_dup, exist_ok=True)
+_dup_list = os.path.join(_dup, 'list.json')
+os.environ['WINHANCE_DUPLICATE_WATCH_FILE'] = _dup_list
+# Two v21 checks need more: Space watch running, and one found copy listed. Only the v21 mode sets that up; every
+# other sweep (the full one too) keeps Space watch off and the list empty, and e2e_v21 leaves those two checks out.
+V21_PREPARED = SWEEP == 'v21'
+if not V21_PREPARED:
+    os.environ['WINHANCE_SPACE_WATCH'] = '0'  # no drive-filling or folder-growth notices during a sweep (Z5)
+    if os.path.exists(_dup_list):
+        os.remove(_dup_list)  # left by a v21 run: an empty list shows no section
+else:
+    # Duplicate watch's section shows only when it has found something: one found copy, both files there and as
+    # recorded (same size and write time), so the entry is not pruned as gone or changed.
+    import json
+    _content = b'%PDF-1.4 e2e duplicate watch ' * 400
+    _stamp = int(time.time())
+    for _n in ('report-download.pdf', 'report-original.pdf'):
+        with open(os.path.join(_dup, _n), 'wb') as _fh:
+            _fh.write(_content)
+        os.utime(os.path.join(_dup, _n), (_stamp, _stamp))
+    _now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(_stamp))
+    with open(_dup_list, 'w', encoding='utf-8') as _fh:
+        json.dump({'Version': 1, 'Entries': [{'Path': os.path.join(_dup, 'report-download.pdf'), 'Size': len(_content),
+                   'ModifiedUtc': _now, 'Copies': [os.path.join(_dup, 'report-original.pdf')], 'FoundUtc': _now,
+                   'Dismissed': False}]}, _fh)
+os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
 if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
     os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
+# Drive catalogs (2.1, plan Z7) a sweep makes of plugged-in USB drives go to its own folder, never the user's.
+if 'WINHANCE_FS_CATALOGS' not in os.environ:
+    os.environ['WINHANCE_FS_CATALOGS'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'catalogs')
+
+
+def seed_drive_catalog():
+    """The v21 mode checks the Search tab's "Catalogued drives" section, which shows only with a catalog: one is made
+    of a small temporary folder through the engine (no USB drive needed). Returns False when the engine is not found."""
+    import ctypes, json
+    folder = os.environ['WINHANCE_FS_CATALOGS']
+    stick = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'catalog-stick')
+    os.makedirs(stick, exist_ok=True)
+    with open(os.path.join(stick, 'holiday-e2e.jpg'), 'wb') as fh:
+        fh.write(b'x' * 100)
+    for dll in (os.path.join(os.path.dirname(EXE), 'nexus_core.dll'), os.path.join(REPO, 'src', 'target', 'release', 'nexus_core.dll')):
+        if os.path.exists(dll):
+            break
+    else:
+        return False
+    lib = ctypes.CDLL(dll)
+    lib.nexus_catalog_build.restype = ctypes.c_void_p
+    lib.nexus_catalog_build.argtypes = [ctypes.c_char_p]
+    lib.nexus_free_string.argtypes = [ctypes.c_void_p]
+    lib.nexus_catalog_begin()
+    reply = lib.nexus_catalog_build(json.dumps({'root': stick, 'folder': folder, 'serial': 'E2E0-0001', 'label': 'E2E stick'}).encode())
+    try:
+        return bool(json.loads(ctypes.string_at(reply).decode()).get('ok'))
+    finally:
+        lib.nexus_free_string(reply)
+
+
+V21_CATALOG = V21_PREPARED and seed_drive_catalog()
 results = []
 
 # Keep the display on while a check runs, and turn it back on if it is off: with the display off WPF does not draw a
@@ -400,6 +465,8 @@ if __name__ == '__main__':
         sections += e2e_v20.install(sys.modules[__name__])
         import e2e_memory
         sections += e2e_memory.install(sys.modules[__name__])
+        import e2e_v21
+        sections += e2e_v21.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -423,6 +490,7 @@ if __name__ == '__main__':
             'c10': ('theme_c10',),
             'h3': ('space_h3',),
             'stock': ('stock_pictures',),
+            'v21': ('space_watch_v21', 'duplicate_watch_v21', 'deleted_watch_v21', 'downloads_tidy_v21', 'drive_catalog_v21'),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

@@ -182,6 +182,43 @@ public sealed class DriveAtlasTests : IDisposable
     }
 
     [Fact]
+    public void In_A_Small_Window_The_Panels_Above_The_Type_List_Leave_It_Room()
+    {
+        var share = new Winhance.WPF.Features.FileManager.Converters.ShareOfHeightConverter();
+        double Panel(double page, string parameter) => (double)share.Convert(page, typeof(double), parameter, System.Globalization.CultureInfo.InvariantCulture);
+        const double Page = 550; // what an 800-pixel-high window leaves the Drive Atlas page
+        const double Fixed = 38 + 10 + 30 + 24; // header, gap, type header, status line
+
+        var left = Page - Fixed - Panel(Page, "0.25;220") - Panel(Page, "0.3;330");
+
+        left.Should().BeGreaterThan(120, "the type list keeps room for a few rows with both panels full");
+        Panel(2000, "0.25;220").Should().Be(220, "a tall window keeps the usual size");
+        Panel(double.PositiveInfinity, "0.3;330").Should().Be(330);
+        var repo = AppContext.BaseDirectory[..AppContext.BaseDirectory.IndexOf(Path.Combine("tests", "Winhance.Tests"), StringComparison.OrdinalIgnoreCase)];
+        var view = File.ReadAllText(Path.Combine(repo, "src", "Winhance.WPF", "Features", "FileManager", "Views", "DriveAtlasView.xaml"));
+        view.Should().Contain("ConverterParameter=0.25;220}").And.Contain("ConverterParameter=0.3;330}");
+    }
+
+    [Fact]
+    public async Task Find_In_Search_Looks_For_The_Grown_Files_Name_Literally()
+    {
+        var data = Directory.CreateDirectory(Path.Combine(_root, "names")).FullName;
+        foreach (var name in new[] { "tax !draft.pdf", "draft.pdf", "!notes (1).txt", "notes (1).txt" })
+        {
+            await File.WriteAllTextAsync(Path.Combine(data, name), "x");
+        }
+
+        var index = new NexusIndexerService(null, Path.Combine(_root, "index", "search-index.bin"));
+        await index.BuildIndexAsync(new[] { data });
+
+        foreach (var name in new[] { "tax !draft.pdf", "!notes (1).txt" })
+        {
+            var found = await index.SearchAsync(DriveAtlasViewModel.LiteralNameQuery(name), 10);
+            found.Results.Select(r => r.Name).Should().Equal(new[] { name }, "the query is the name itself, not query syntax");
+        }
+    }
+
+    [Fact]
     public async Task The_Engine_Sums_Kinds_And_Types_Of_A_Real_Folder()
     {
         Directory.CreateDirectory(Path.Combine(_root, "data", "Photos"));

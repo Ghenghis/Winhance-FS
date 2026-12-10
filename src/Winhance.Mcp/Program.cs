@@ -62,6 +62,8 @@ builder.Services.AddSingleton<IForensicsService>(sp => new ForensicsService(sp.G
 builder.Services.AddSingleton<IDeletedFileService>(sp => new DeletedFileService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<IContentSearchService>(sp => new ContentSearchService(sp.GetService<ILogService>()));
 builder.Services.AddSingleton<SearchIndexHolder>();
+// Drive catalogs (plan Z7): searched, never built here (the app catalogues drives when they are plugged in).
+builder.Services.AddSingleton<IDriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), new SystemRemovableVolumeSource(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>()));
 builder.Services.AddSingleton<IMemoryCleanerService, MemoryCleanerService>();
 
 builder.Services

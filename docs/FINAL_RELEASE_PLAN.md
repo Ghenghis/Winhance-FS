@@ -11,7 +11,7 @@ The owner asked for two or three more releases, ending in 2.3. Each release is f
 | Release | Scope | Gate |
 |---------|-------|------|
 | 2.0.0 | What is on PR #5 now, Waves 1 and 2 (docs, engine and UI hardening), Drive Atlas basics (H1, H2, H3, H6), Memory Autopilot basics (G1 to G4) | Release Candidate gate for this scope |
-| 2.1.0 | Phase D feature gaps and the rest of Phase H | Changed areas swept; risk work thorough |
+| 2.1.0 | Colour schemes and the automatic features Z5 to Z9 (2026-12-10: the rest of Phase D and H moves to 2.2.0 and 2.3.0; too large for one release) | Changed areas swept; risk work thorough |
 | 2.2.0 | The rest of Phase G, Phase E release engineering, full sweeps S1 to S8 | All gates; sign-off table complete |
 | 2.3.0 (final) | Owner, 2026-12-05: continue to 2.3. Everything automatic with no interaction: the rest of Phase G (Autopilot rules, schedules, quiet tray note), indexes and catalog that keep themselves current, self-check and repair of index files, plus any high defect left from 2.2.0 | All gates; S8 soak with Autopilot on; no window or question during background work |
 
@@ -37,11 +37,11 @@ Automatic features, and the release each one lands in. "Auto" items are on by de
 | Z2 | **Done 2026-12-05.** Drive Atlas is always ready: kinds and types of every drive from the live index, no scan (H1, H2) | Storage settings rescans for minutes and shows a few fixed categories | 2.0.0 |
 | Z3 | Memory history and leak detection run by themselves (G3, G4) | Task Manager shows now, never "this has grown for six hours" | 2.0.0 |
 | Z4 | **Done 2026-12-05** for both search indexes (`SearchIndexGuard`) and for settings files (`SettingsFile`, B13). Index files check and repair themselves at start (B8, B13) | Windows Search rebuilds silently for hours when its catalog breaks, and says nothing | 2.0.0 |
-| Z5 | Space watch: a quiet note when a folder grows fast or a drive will fill within days, naming the files (H11, H7) | Windows warns only when the drive is already full | 2.1.0 |
-| Z6 | Duplicate watch: new downloads that are byte-for-byte copies of files already on the PC are listed, never removed | Nothing | 2.1.0 |
-| Z7 | Offline drive catalog: a USB disk is catalogued when plugged in and stays searchable after it is unplugged (H5) | Nothing | 2.1.0 |
-| Z8 | Deleted-file safety net: files deleted in the last days are listed with their chance of recovery, refreshed in the background | The Recycle Bin misses Shift+Delete, programs' deletes and removable drives | 2.1.0 |
-| Z9 | Downloads tidy (off until a one-day dry run is accepted): sort new downloads by kind with undo (D9) | Nothing | 2.1.0 |
+| Z5 | **Done 2026-12-10** (`SpaceWatchService`, Drive Atlas "Space watch"). Space watch: a quiet note when a folder grows fast or a drive will fill within days, naming the files (H11, H7) | Windows warns only when the drive is already full | 2.1.0 |
+| Z6 | **Done 2026-12-10** (`DuplicateWatchService`, Duplicate Finder "New downloads you already have"). Duplicate watch: new downloads that are byte-for-byte copies of files already on the PC are listed, never removed | Nothing | 2.1.0 |
+| Z7 | **Done 2026-12-10** (`DriveCatalogService`, engine `search/catalog.rs`, Search "Catalogued drives", MCP). Offline drive catalog: a USB disk is catalogued when plugged in and stays searchable after it is unplugged (H5) | Nothing | 2.1.0 |
+| Z8 | **Done 2026-12-10** (`DeletedFileWatchService`, deletion times from the USN journal, Forensics "Recently deleted"). Deleted-file safety net: files deleted in the last days are listed with their chance of recovery, refreshed in the background | The Recycle Bin misses Shift+Delete, programs' deletes and removable drives | 2.1.0 |
+| Z9 | **Done 2026-12-10** (`DownloadsTidyService`, Smart Organizer "Downloads tidy"). Downloads tidy (off until a one-day dry run is accepted): sort new downloads by kind with undo (D9) | Nothing | 2.1.0 |
 | Z10 | Autopilot rules with a dry-run day: trim, Efficiency mode, lower priority for background hogs; restart a leaking program only when the rule allows (G5 to G7) | Nothing automatic; Efficiency mode is set by hand per process | 2.2.0 |
 | Z11 | Foreground boost: background work is held back while a game or heavy program is in front, and restored after (G9, G13) | Game Mode is opaque and does not touch memory | 2.2.0 |
 | Z12 | Startup watch: each boot's cost per startup item is measured; a new startup item is reported the day it appears (G11) | Task Manager shows "High impact" with no numbers and no notice of new items | 2.2.0 |

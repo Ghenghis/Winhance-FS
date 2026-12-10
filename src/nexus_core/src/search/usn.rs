@@ -38,6 +38,8 @@ pub struct Journal {
 pub struct UsnChange {
     /// File reference number (sequence number removed).
     pub frn: u64,
+    /// The sequence number that was part of the file reference number.
+    pub seq: u16,
     /// Parent folder's file reference number (sequence number removed).
     pub parent: u64,
     pub reason: u32,
@@ -51,6 +53,36 @@ pub struct UsnChange {
 pub struct ReadOutcome {
     pub changes: Vec<UsnChange>,
     pub next_usn: i64,
+}
+
+/// Files the journal saw deleted, from its oldest record to now.
+#[derive(Debug, Clone, Default)]
+pub struct JournalDeletions {
+    /// One close record per deleted file (folders left out).
+    pub deleted: Vec<UsnChange>,
+    /// When the oldest record the journal still holds was written (unix seconds): deletions before it are not
+    /// known. None when the journal is empty.
+    pub oldest: Option<i64>,
+}
+
+/// Keeps the records that say a file (not a folder) was deleted.
+pub fn deletions_only(changes: Vec<UsnChange>) -> Vec<UsnChange> {
+    const ATTR_DIRECTORY: u32 = 0x10;
+    changes
+        .into_iter()
+        .filter(|c| c.reason & REASON_FILE_DELETE != 0 && c.attrs & ATTR_DIRECTORY == 0)
+        .collect()
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct ReadUsnJournalDataV0 {
+    start_usn: i64,
+    reason_mask: u32,
+    return_only_on_close: u32,
+    timeout: u64,
+    bytes_to_wait_for: u64,
+    usn_journal_id: u64,
 }
 
 /// Parses the output of `FSCTL_READ_USN_JOURNAL`: the next USN, then `USN_RECORD_V2` records (V3 records,
@@ -70,7 +102,8 @@ pub fn parse_records(bytes: &[u8]) -> (i64, Vec<UsnChange>) {
         }
         let major = u16::from_le_bytes(rec[4..6].try_into().unwrap());
         if major == 2 {
-            let frn = u64::from_le_bytes(rec[8..16].try_into().unwrap()) & FRN_MASK;
+            let full = u64::from_le_bytes(rec[8..16].try_into().unwrap());
+            let frn = full & FRN_MASK;
             let parent = u64::from_le_bytes(rec[16..24].try_into().unwrap()) & FRN_MASK;
             let filetime = i64::from_le_bytes(rec[32..40].try_into().unwrap());
             let reason = u32::from_le_bytes(rec[40..44].try_into().unwrap());
@@ -86,6 +119,7 @@ pub fn parse_records(bytes: &[u8]) -> (i64, Vec<UsnChange>) {
                     .collect();
                 changes.push(UsnChange {
                     frn,
+                    seq: (full >> 48) as u16,
                     parent,
                     reason,
                     attrs,
@@ -316,6 +350,77 @@ impl Reader {
             next_usn: input.start_usn,
         })
     }
+
+    /// Every file deletion the journal still holds (one close record per file), and when its oldest record was
+    /// written. Reads the whole journal; the drive filters it to deletions, so the reply stays small. `stop` ends
+    /// the read early with an error.
+    pub fn deletions(&self, stop: &dyn Fn() -> bool) -> Result<JournalDeletions> {
+        let current = self.query()?;
+        let mut buffer = vec![0u64; 8 * 1024]; // 64 KB, 8-byte aligned
+                                               // StartUsn 0 is the journal's first record: its time tells how far back the journal reaches.
+        let first = ReadUsnJournalDataV0 {
+            start_usn: 0,
+            reason_mask: 0xFFFF_FFFF,
+            return_only_on_close: 0,
+            timeout: 0,
+            bytes_to_wait_for: 0,
+            usn_journal_id: current.id,
+        };
+        let oldest = self
+            .read_once(&first, &mut buffer)?
+            .1
+            .first()
+            .map(|c| c.time);
+        let mut input = ReadUsnJournalDataV0 {
+            reason_mask: REASON_FILE_DELETE,
+            return_only_on_close: 1,
+            ..first
+        };
+        let mut deleted = Vec::new();
+        loop {
+            if stop() {
+                return Err(NexusError::Index("Cancelled".into()));
+            }
+            let (next, batch) = self.read_once(&input, &mut buffer)?;
+            deleted.extend(deletions_only(batch));
+            if next <= input.start_usn || next >= current.next_usn {
+                break;
+            }
+            input.start_usn = next;
+        }
+        Ok(JournalDeletions { deleted, oldest })
+    }
+
+    /// One `FSCTL_READ_USN_JOURNAL` call: the next USN and the records returned.
+    fn read_once(
+        &self,
+        input: &ReadUsnJournalDataV0,
+        buffer: &mut [u64],
+    ) -> Result<(i64, Vec<UsnChange>)> {
+        use windows::Win32::System::Ioctl::FSCTL_READ_USN_JOURNAL;
+        use windows::Win32::System::IO::DeviceIoControl;
+        let mut returned = 0u32;
+        unsafe {
+            DeviceIoControl(
+                self.handle,
+                FSCTL_READ_USN_JOURNAL,
+                Some(input as *const _ as *const _),
+                std::mem::size_of::<ReadUsnJournalDataV0>() as u32,
+                Some(buffer.as_mut_ptr() as *mut _),
+                (buffer.len() * 8) as u32,
+                Some(&mut returned),
+                None,
+            )
+        }
+        .map_err(|e| {
+            NexusError::Index(format!(
+                "the drive's change journal could not be read ({e})"
+            ))
+        })?;
+        let bytes =
+            unsafe { std::slice::from_raw_parts(buffer.as_ptr() as *const u8, returned as usize) };
+        Ok(parse_records(bytes))
+    }
 }
 
 /// Not available off Windows.
@@ -333,6 +438,10 @@ impl Reader {
     }
 
     pub fn read(&self, _from: Journal, _max_bytes: usize) -> Result<ReadOutcome> {
+        Err(NexusError::Windows("only available on Windows".into()))
+    }
+
+    pub fn deletions(&self, _stop: &dyn Fn() -> bool) -> Result<JournalDeletions> {
         Err(NexusError::Windows("only available on Windows".into()))
     }
 }
@@ -387,5 +496,46 @@ mod tests {
         assert_eq!(changes[1].attrs, 0x10);
         assert_eq!(parse_records(&bytes[..8]).1.len(), 0);
         assert_eq!(parse_records(&[1, 2]).1.len(), 0);
+    }
+
+    #[test]
+    fn records_keep_the_sequence_number_apart() {
+        let mut bytes = 1i64.to_le_bytes().to_vec();
+        bytes.extend(record(
+            40,
+            5,
+            REASON_FILE_DELETE | REASON_CLOSE,
+            0x20,
+            "a.txt",
+        ));
+        let (_, changes) = parse_records(&bytes);
+        assert_eq!((changes[0].frn, changes[0].seq), (40, 7));
+    }
+
+    #[test]
+    fn only_deleted_files_are_kept_as_deletions() {
+        let mut bytes = 1i64.to_le_bytes().to_vec();
+        bytes.extend(record(
+            40,
+            5,
+            REASON_FILE_DELETE | REASON_CLOSE,
+            0x20,
+            "gone.txt",
+        ));
+        bytes.extend(record(
+            41,
+            5,
+            REASON_FILE_DELETE | REASON_CLOSE,
+            0x10,
+            "Gone folder",
+        ));
+        bytes.extend(record(42, 5, REASON_DATA | REASON_CLOSE, 0x20, "kept.txt"));
+        let kept = deletions_only(parse_records(&bytes).1);
+        let names: Vec<&str> = kept.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["gone.txt"],
+            "folders and other changes are left out"
+        );
     }
 }

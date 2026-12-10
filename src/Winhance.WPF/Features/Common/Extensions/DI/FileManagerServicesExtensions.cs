@@ -51,7 +51,35 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
             services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddHostedService(sp => sp.GetRequiredService<SearchIndexGuard>());
+            // 2.1 (plan Z5): forecasts when drives fill and names folders that grew fast (no window, no question).
+            services.AddSingleton<SpaceWatchService>(sp => new SpaceWatchService(sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<ISpaceWatchService>(sp => sp.GetRequiredService<SpaceWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<SpaceWatchService>());
+
+            // 2.1 (Z6): lists new downloads that are exact copies of files already on the PC (never removes anything).
+            services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(sp.GetRequiredService<IDuplicateFinderService>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<IDuplicateWatchService>(sp => sp.GetRequiredService<DuplicateWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DuplicateWatchService>());
+
+            // Z8: lists the files deleted in the last days by itself, every few hours while the PC is idle (no window, no question).
+            services.AddSingleton<DeletedFileWatchService>(sp => new DeletedFileWatchService(sp.GetRequiredService<IDeletedFileService>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.TryAddSingleton<IDeletedFileWatch>(sp => sp.GetRequiredService<DeletedFileWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DeletedFileWatchService>());
+
+            // 2.1 (plan Z7): USB disks, SD cards and external drives are catalogued when plugged in and stay searchable.
+            services.TryAddSingleton<IRemovableVolumeSource>(_ => new SystemRemovableVolumeSource());
+            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.TryAddSingleton<IDriveCatalogService>(sp => sp.GetRequiredService<DriveCatalogService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DriveCatalogService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
+            // 2.1 (Z9): sorts new downloads into kind folders, with undo; off until a one-day dry run is accepted.
+            services.AddSingleton<DownloadsTidyService>(sp => new DownloadsTidyService(
+                kindTable: () => sp.GetRequiredService<INexusIndexerService>().GetKindTable(),
+                notices: sp.GetService<INoticeService>(),
+                log: sp.GetService<ILogService>(),
+                work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<IDownloadsTidyService>(sp => sp.GetRequiredService<DownloadsTidyService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DownloadsTidyService>());
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();

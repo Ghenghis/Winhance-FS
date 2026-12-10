@@ -71,6 +71,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private long _duplicateWastedSpace;
 
+        /// <summary>Gets or sets Downloads tidy (2.1, plan Z9), shown at the top of the page.</summary>
+        public DownloadsTidyViewModel? DownloadsTidy { get; set; }
+
         public OrganizerViewModel()
         {
             // Design-time constructor

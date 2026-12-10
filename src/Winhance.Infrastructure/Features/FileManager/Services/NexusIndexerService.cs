@@ -593,6 +593,7 @@ public sealed class NexusIndexerService : INexusIndexerService
             Size = r.GetProperty("size").GetInt64(),
             Modified = r.TryGetProperty("modified", out var m) ? DateTimeOffset.FromUnixTimeSeconds(m.GetInt64()).LocalDateTime : null,
             Missing = r.GetProperty("missing").GetBoolean(),
+            Rank = r.TryGetProperty("rank", out var rank) && rank.TryGetUInt64(out var key) ? key : null,
         }).ToList();
         return new NexusSearchResult(root.GetProperty("total").GetInt64(), root.GetProperty("ms").GetInt64(), results);
     }

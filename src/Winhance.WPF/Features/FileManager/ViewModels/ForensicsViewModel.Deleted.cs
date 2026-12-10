@@ -218,9 +218,54 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         private List<DeletedRow> ChosenDeletedItems()
         {
-            // files already saved are left out, so clicking Recover To... again cannot save a second copy
-            var ticked = DeletedItems.Where(r => r.IsSelected && r.RecoveredTo == null).ToList();
-            return ticked.Count > 0 || SelectedDeletedItem is not { RecoveredTo: null } focused ? ticked : new List<DeletedRow> { focused };
+            // files already saved are left out, so clicking Recover To... again cannot save a second copy; ticks count
+            // in both lists (the scan's and the recently deleted one, when it is shown); a file ticked in both counts once
+            var ticked = DeletedRows().Where(r => r.IsSelected && r.RecoveredTo == null)
+                .GroupBy(RowKey, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+            if (ticked.Count > 0)
+            {
+                return ticked;
+            }
+
+            // Without ticks: the row selected last, in whichever list that was.
+            DeletedRow? scanRow = SelectedDeletedItem, recentRow = ShowRecentlyDeleted ? SelectedRecentDeletedItem : null;
+            var focused = _recentFocused ? recentRow ?? scanRow : scanRow ?? recentRow;
+            return focused is { RecoveredTo: null } ? new List<DeletedRow> { focused } : ticked;
+        }
+
+        /// <summary>Whether any row is ticked, in either list.</summary>
+        private bool AnyDeletedTicked() => DeletedRows().Any(r => r.IsSelected);
+
+        /// <summary>The rows of both lists (the recently deleted one only when it is shown), read under the lock the
+        /// background updates of the recent list take.</summary>
+        private List<DeletedRow> DeletedRows()
+        {
+            lock (_sync)
+            {
+                return ShowRecentlyDeleted ? DeletedItems.Concat(RecentDeletedItems).ToList() : DeletedItems.ToList();
+            }
+        }
+
+        /// <summary>Which deleted file a row is: its drive, record and sequence (the same file can be in both lists).</summary>
+        private string RowKey(DeletedRow row) => Key(row.Drive ?? _deletedScanDrive ?? string.Empty, row.File);
+
+        /// <summary>Whether the row selected last is in the recently deleted list.</summary>
+        private bool _recentFocused;
+
+        partial void OnSelectedDeletedItemChanged(DeletedRow? value)
+        {
+            if (value != null)
+            {
+                _recentFocused = false;
+            }
+        }
+
+        partial void OnSelectedRecentDeletedItemChanged(DeletedRow? value)
+        {
+            if (value != null)
+            {
+                _recentFocused = true;
+            }
         }
 
         /// <summary>A copy left behind by a recovery that a newer operation superseded; shown in the note until the next recovery.</summary>
@@ -243,10 +288,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var chosen = ChosenDeletedItems();
-            var drive = _deletedScanDrive; // the drive these rows came from, not whatever the picker shows now
-            if (chosen.Count == 0 || drive == null)
+            var scanDrive = _deletedScanDrive; // the drive the scan's rows came from, not whatever the picker shows now
+            string? DriveOf(DeletedRow row) => row.Drive ?? scanDrive; // a recently deleted row knows its own drive
+            if (chosen.Count == 0 || chosen.Any(r => DriveOf(r) == null))
             {
-                StatusMessage = SelectedDeletedItem?.RecoveredTo is { } saved && !DeletedItems.Any(r => r.IsSelected)
+                StatusMessage = (SelectedDeletedItem ?? SelectedRecentDeletedItem)?.RecoveredTo is { } saved && !AnyDeletedTicked()
                     ? $"Already recovered to {saved}"
                     : "Tick the files to recover first";
                 return;
@@ -265,9 +311,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 return;
             }
 
-            if (_deletedFiles.IsOnDrive(folder, drive))
+            var sameDrive = usable.Select(r => DriveOf(r)!).Distinct(StringComparer.OrdinalIgnoreCase).FirstOrDefault(d => _deletedFiles.IsOnDrive(folder, d));
+            if (sameDrive != null)
             {
-                StatusMessage = $"Choose a folder on another drive: saving to {drive} could overwrite the files being recovered.";
+                StatusMessage = $"Choose a folder on another drive: saving to {sameDrive} could overwrite the files being recovered.";
                 return;
             }
 
@@ -281,13 +328,30 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 foreach (var row in usable)
                 {
                     ct.ThrowIfCancellationRequested();
+                    var drive = DriveOf(row)!;
+                    var key = Key(drive, row.File); // taken now: the scan's drive may change while the copy runs
                     var result = await _deletedFiles.RecoverAsync(drive, row.File, folder, ct);
                     if (result.Success)
                     {
                         recovered.Add(result);
-                        row.RecoveredVerdict = result.Verdict;
-                        row.RecoveredTo = result.Path;
-                        row.IsSelected = false; // retrying the same selection must not save it twice
+                        // The same file in the other list shows it too (shown or hidden), so it cannot be recovered a
+                        // second time there. Under the lock the list's background refresh takes, so a row it replaces
+                        // meanwhile is either marked here or takes the marks over.
+                        lock (_sync)
+                        {
+                            foreach (var twin in DeletedItems.Select(r => (Row: r, Drive: scanDrive))
+                                .Concat(RecentDeletedItems.Select(r => (Row: r, Drive: r.Drive)))
+                                .Where(t => t.Row == row || string.Equals(Key(t.Row.Drive ?? t.Drive ?? string.Empty, t.Row.File), key, StringComparison.OrdinalIgnoreCase))
+                                .Select(t => t.Row)
+                                .Append(row)
+                                .Distinct())
+                            {
+                                twin.RecoveredVerdict = result.Verdict;
+                                twin.RecoveredTo = result.Path;
+                                twin.IsSelected = false; // retrying the same selection must not save it twice
+                            }
+                        }
+
                         LastRecoveryFolder = folder;
                     }
                     else
@@ -377,6 +441,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     public partial class DeletedRow : ObservableObject, IListedFile
     {
         public DeletedRow(DeletedFile file) => File = file;
+
+        /// <summary>Gets the drive the file was deleted from, for rows of the recently deleted list (each knows its own
+        /// drive); null for rows of a scan, which come from the scanned drive.</summary>
+        public string? Drive { get; init; }
+
+        /// <summary>When the file was deleted, or "Time unknown" when neither the drive's change journal nor the
+        /// activity log knows.</summary>
+        public string DeletedText => File.Deleted is { } t ? t.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture) : "Time unknown";
 
         public string ListedPath => File.Path;
 

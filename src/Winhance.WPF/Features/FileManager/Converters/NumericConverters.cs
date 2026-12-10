@@ -26,4 +26,20 @@ namespace Winhance.WPF.Features.FileManager.Converters
         }
     }
 
+    /// <summary>
+    /// A share of a height, at most a cap: with the parameter "0.25;220" a panel gets a quarter of the page's height and
+    /// never more than 220. Panels stacked above a list share the page this way, so the list keeps room in a small window.
+    /// </summary>
+    public class ShareOfHeightConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            var parts = (parameter as string ?? "1").Split(';');
+            var share = double.Parse(parts[0], CultureInfo.InvariantCulture);
+            var cap = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : double.PositiveInfinity;
+            return value is double height && height > 0 && !double.IsInfinity(height) ? Math.Min(cap, height * share) : cap;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+    }
 }

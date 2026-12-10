@@ -6,6 +6,7 @@
 // FFI functions intentionally take raw pointers and handle safety internally
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+pub mod catalog_api;
 pub mod search_api;
 
 use crate::indexer::ContentHasher;

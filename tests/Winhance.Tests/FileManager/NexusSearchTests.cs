@@ -243,7 +243,7 @@ public sealed class NexusSearchTests : IDisposable
     [Trait("Category", "Backend")]
     public void CompositionRoot_SearchTab_GetsTheNativeEngine()
     {
-        using var host = CompositionRoot.CreateWinhanceHost().Build();
+        using var host = TestAppHost.Build(); // the app's container, its per-user files kept in a temporary folder
         var engine = host.Services.GetRequiredService<INexusIndexerService>();
         engine.Should().BeOfType<NexusIndexerService>();
         engine.Should().BeSameAs(host.Services.GetRequiredService<INexusIndexerService>(), "one engine per app");

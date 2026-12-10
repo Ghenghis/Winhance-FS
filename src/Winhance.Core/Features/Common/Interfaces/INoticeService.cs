@@ -17,6 +17,18 @@ public enum NoticeKind
 
     /// <summary>Deleted files were recovered.</summary>
     FilesRecovered,
+
+    /// <summary>Space watch: a drive will be full within days at its current rate.</summary>
+    SpaceRunningOut,
+
+    /// <summary>Space watch: a folder grew by gigabytes in a day.</summary>
+    FolderGrewFast,
+
+    /// <summary>A new download is a byte-for-byte copy of a file already on the PC (plan Z6).</summary>
+    DuplicateDownload,
+
+    /// <summary>The one-day dry run of Downloads tidy is over and its report is ready to accept.</summary>
+    DownloadsTidyTrialReady,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -50,6 +62,10 @@ public interface INoticeService
         NoticeKind.ContentIndexBuilt => "Inside-files index built",
         NoticeKind.CleanFinished => "Clean-up finished",
         NoticeKind.FilesRecovered => "Deleted files recovered",
+        NoticeKind.SpaceRunningOut => "Drive filling up",
+        NoticeKind.FolderGrewFast => "Folder grew fast",
+        NoticeKind.DuplicateDownload => "Download you already have",
+        NoticeKind.DownloadsTidyTrialReady => "Downloads tidy report ready",
         _ => kind.ToString(),
     };
 
@@ -59,6 +75,10 @@ public interface INoticeService
         NoticeKind.ContentIndexBuilt => "When a build of the search-inside-files index you started finishes",
         NoticeKind.CleanFinished => "When Clean Selected or cleanup suggestions finish",
         NoticeKind.FilesRecovered => "When Forensics finishes recovering deleted files",
+        NoticeKind.SpaceRunningOut => "When a drive will be full within a week at the rate it is filling (at most once a day)",
+        NoticeKind.FolderGrewFast => "When a folder grew by 5 GB or more in a day, with the files that did it (at most once a day)",
+        NoticeKind.DuplicateDownload => "When a new file in Downloads is an exact copy of one already on the PC",
+        NoticeKind.DownloadsTidyTrialReady => "When the one-day dry run of Downloads tidy ends and its report is ready",
         _ => string.Empty,
     };
 }

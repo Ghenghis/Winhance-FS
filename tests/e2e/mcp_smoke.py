@@ -1,8 +1,10 @@
 """Talks to Winhance-FS-MCP.exe over stdio exactly like an MCP client and checks every tool.
 
 usage: python mcp_smoke.py [path-to-Winhance-FS-MCP.exe]
-Works only in C:/Temp/fmtest/mcp and a temporary index file (WINHANCE_FS_INDEX); the user's real index is untouched.
+Works only in C:/Temp/fmtest/mcp, a temporary index file (WINHANCE_FS_INDEX) and a temporary drive catalog folder
+(WINHANCE_FS_CATALOGS); the user's real index and catalogs are untouched.
 """
+import ctypes
 import json
 import os
 import random
@@ -56,6 +58,36 @@ def fixture():
         fh.write(b'[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/tax.pdf\r\n')
 
 
+def engine_dll():
+    """The nexus_core.dll the catalog fixture uses: WINHANCE_NEXUS_CORE_DLL (the release workflow passes the one its
+    Rust build made, since a single-file published exe has the engine inside it), else the one next to the exe, else
+    the repository's own Rust build. The MCP server under test is always the exe given."""
+    candidates = [os.environ.get('WINHANCE_NEXUS_CORE_DLL') or '',
+                  os.path.join(os.path.dirname(EXE), 'nexus_core.dll'),
+                  os.path.join(REPO, 'src', 'target', 'x86_64-pc-windows-msvc', 'release', 'nexus_core.dll'),
+                  os.path.join(REPO, 'src', 'target', 'release', 'nexus_core.dll')]
+    for dll in candidates:
+        if dll and os.path.isfile(dll):
+            return dll
+    raise FileNotFoundError('nexus_core.dll for the catalog fixture not found; set WINHANCE_NEXUS_CORE_DLL')
+
+
+def catalog_call(name, request):
+    """Calls the engine's drive-catalog API directly (the MCP server only reads catalogs; the app builds them)."""
+    dll = ctypes.CDLL(engine_dll())
+    fn = getattr(dll, name)
+    fn.restype = ctypes.c_void_p
+    fn.argtypes = [ctypes.c_char_p]
+    dll.nexus_free_string.argtypes = [ctypes.c_void_p]
+    if name == 'nexus_catalog_build':
+        dll.nexus_catalog_begin()
+    ptr = fn(json.dumps(request).encode())
+    try:
+        return json.loads(ctypes.string_at(ptr).decode())
+    finally:
+        dll.nexus_free_string(ptr)
+
+
 class Client:
     def __init__(self, env):
         self.p = subprocess.Popen([EXE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
@@ -91,7 +123,8 @@ class Client:
 def main():
     fixture()
     tmp = tempfile.mkdtemp(prefix='wfs-mcp-')
-    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'))
+    catalogs = os.path.join(tmp, 'catalogs')
+    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'), WINHANCE_FS_CATALOGS=catalogs)
 
     if os.environ.get('WINHANCE_EXPECTED_VERSION'):
         check(f'src/Cargo.toml version {ENGINE_VERSION} matches the release {APP_VERSION}', ENGINE_VERSION == APP_VERSION)
@@ -119,6 +152,18 @@ def main():
 
     r = c.tool('search_files', query='beach')
     check('search before any index explains how to build one', 'No search index' in r.get('error', '') and 'Build Index' in r.get('hint', ''), r)
+
+    # 2.1: a drive catalog answers even before the main index exists (the drive is a folder here, so "not connected").
+    stick = os.path.join(tmp, 'stick')
+    os.makedirs(stick)
+    with open(os.path.join(stick, 'offline-only-holiday.jpg'), 'wb') as fh:
+        fh.write(b'x' * 100)
+    built = catalog_call('nexus_catalog_build', {'root': stick, 'folder': catalogs, 'serial': '5EED-0001', 'label': 'Smoke'})
+    r = c.tool('search_files', query='offline-only-holiday')
+    found = r.get('results', [])
+    check("search_files finds a catalogued drive's file before any main index exists",
+          built.get('ok') and len(found) == 1 and found[0].get('drive') == 'Smoke' and found[0].get('notConnected') is True, r)
+    catalog_call('nexus_catalog_forget', {'folder': catalogs, 'serial': '5EED-0001'})
 
     r = c.tool('build_search_index', roots=[SB])
     check('build_search_index indexes the folder', r.get('files') == 6 and r.get('folders') == 5, r)

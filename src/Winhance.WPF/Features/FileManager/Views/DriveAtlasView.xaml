@@ -6,6 +6,7 @@
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
+  xmlns:fmconverters="clr-namespace:Winhance.WPF.Features.FileManager.Converters"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
   d:DataContext="{d:DesignInstance Type=viewModels:DriveAtlasViewModel}" mc:Ignorable="d">
 
@@ -15,6 +16,8 @@
         <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
         <ResourceDictionary Source="/Features/Common/Resources/Styles/TableViewStyles.xaml"/>
       </ResourceDictionary.MergedDictionaries>
+
+      <fmconverters:ShareOfHeightConverter x:Key="ShareOfHeight" />
 
       <!-- A bar segment or legend swatch: a plain coloured button. -->
       <ControlTemplate x:Key="SegmentTemplate" TargetType="Button">
@@ -46,10 +49,13 @@
     </ResourceDictionary>
   </UserControl.Resources>
 
-  <Grid>
+  <!-- The two panels above the type list take a share of the page's height (at most 220 and 330), so the list keeps
+       room in a small window when both are full. -->
+  <Grid x:Name="AtlasRoot">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" MaxHeight="330" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
@@ -62,8 +68,83 @@
       <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_DriveAtlas_EachBarIsOneIndexedDrive}" />
     </DockPanel>
 
+    <!-- 2.1 (plan Z5, H11): Space watch, a forecast per fixed drive and the folders that grew fast today -->
+    <ScrollViewer Grid.Row="1" Margin="0,0,0,10" MaxHeight="{Binding ActualHeight, ElementName=AtlasRoot, Converter={StaticResource ShareOfHeight}, ConverterParameter=0.25;220}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding HasSpaceWatch, Converter={StaticResource BooleanToVisibilityConverter}}">
+      <StackPanel>
+        <DockPanel Margin="0,0,0,4">
+          <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="ChartLine" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" Margin="0,0,6,0" />
+          <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_SpaceWatch_Title}" ToolTip="{loc:Localize FM_SpaceWatch_TitleTip}" />
+        </DockPanel>
+        <ItemsControl x:Name="SpaceTrends" ItemsSource="{Binding Trends}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_SpaceWatch_Forecasts}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Margin="0,0,8,6" Padding="8,3" CornerRadius="4" BorderThickness="1" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}">
+                <Border.Style>
+                  <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{DynamicResource SubTextColor}" />
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                        <Setter Property="BorderBrush" Value="#F59E0B" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Border.Style>
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="{Binding Drive}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                  <TextBlock Margin="6,0,0,0" Text="{Binding Text}" Foreground="{DynamicResource PrimaryTextColor}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Visibility="{Binding HasGrewFast, Converter={StaticResource BooleanToVisibilityConverter}}">
+          <TextBlock Margin="0,2,0,4" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Text="{loc:Localize FM_SpaceWatch_GrewFastToday}" />
+          <ItemsControl x:Name="GrewFastList" ItemsSource="{Binding GrewFast}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_SpaceWatch_GrewFastToday}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,0,0,6">
+                  <Button HorizontalAlignment="Left" Template="{StaticResource ChipTemplate}" Cursor="Hand" Command="{Binding DataContext.OpenGrewFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{loc:Localize FM_SpaceWatch_OpenFolderTip}" AutomationProperties.Name="{Binding Text}">
+                    <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                  </Button>
+                  <ItemsControl ItemsSource="{Binding Files}" Margin="12,4,0,0" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Template="{StaticResource ChipTemplate}" Margin="0,0,6,4" Cursor="Hand" Command="{Binding DataContext.OpenGrownFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Tag="{Binding DataContext.FindGrownFileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}">
+                          <Button.ContextMenu>
+                            <ContextMenu>
+                              <MenuItem Header="{loc:Localize FM_SpaceWatch_ShowInExplorer}" Command="{Binding PlacementTarget.Command, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                              <MenuItem Header="{loc:Localize FM_SpaceWatch_FindInSearch}" Command="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                            </ContextMenu>
+                          </Button.ContextMenu>
+                          <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Name}" Foreground="{DynamicResource PrimaryTextColor}" />
+                            <TextBlock Margin="6,0,0,0" Text="{Binding SizeText}" Foreground="{DynamicResource SubTextColor}" />
+                          </StackPanel>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_SpaceWatch_NoActivity}" Visibility="{Binding ActivityAvailable, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+      </StackPanel>
+    </ScrollViewer>
+
     <!-- One coloured bar and legend per drive -->
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer Grid.Row="2" MaxHeight="{Binding ActualHeight, ElementName=AtlasRoot, Converter={StaticResource ShareOfHeight}, ConverterParameter=0.3;330}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <ItemsControl x:Name="DriveList" ItemsSource="{Binding Drives}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_IndexedDrives}" Focusable="False">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
@@ -138,14 +219,14 @@
       </ItemsControl>
     </ScrollViewer>
 
-    <DockPanel Grid.Row="2" Margin="0,4,0,6">
+    <DockPanel Grid.Row="3" Margin="0,4,0,6">
       <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_CopyAsCSV}" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding CopyCsvCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_CopyTheListedFileTypesAs}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_CopyFileTypesAsCSV}" />
       <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_ShowLargest}" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding ShowLargestCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ShowTheLargestFileOfThe}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_ShowTheLargestFileOfThe}" />
       <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_ListFilesInSearch}" Height="28" Padding="10,0" Command="{Binding SearchFilesCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ListTheFilesOfTheSelected}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_ListTheseFilesInSearch}" />
       <TextBlock x:Name="TypesTitle" VerticalAlignment="Center" Text="{Binding TypesTitle}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="{Binding TypesTitle}" />
     </DockPanel>
 
-    <ListView Grid.Row="3" x:Name="TypeList" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="TypeList_MouseDoubleClick" KeyDown="TypeList_KeyDown" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_FileTypes}">
+    <ListView Grid.Row="4" x:Name="TypeList" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="TypeList_MouseDoubleClick" KeyDown="TypeList_KeyDown" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_FileTypes}">
       <ListView.ContextMenu>
         <ContextMenu>
           <MenuItem Header="{loc:Localize FM_DriveAtlas_ListFilesInSearch}" Command="{Binding PlacementTarget.DataContext.SearchFilesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
@@ -174,8 +255,8 @@
         </GridView>
       </ListView.View>
     </ListView>
-    <controls:ListState Grid.Row="3" Count="{Binding Types.Count}" Icon="ChartDonut" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_DriveAtlas_ReadingTheDrive}" EmptyText="{loc:Localize FM_DriveAtlas_PickADriveToSeeWhat}" NoneFoundText="{loc:Localize FM_DriveAtlas_NoFilesOfThisKindOn}" />
+    <controls:ListState Grid.Row="4" Count="{Binding Types.Count}" Icon="ChartDonut" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_DriveAtlas_ReadingTheDrive}" EmptyText="{loc:Localize FM_DriveAtlas_PickADriveToSeeWhat}" NoneFoundText="{loc:Localize FM_DriveAtlas_NoFilesOfThisKindOn}" />
 
-    <TextBlock Grid.Row="4" x:Name="AtlasStatus" Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
+    <TextBlock Grid.Row="5" x:Name="AtlasStatus" Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
   </Grid>
 </UserControl>
