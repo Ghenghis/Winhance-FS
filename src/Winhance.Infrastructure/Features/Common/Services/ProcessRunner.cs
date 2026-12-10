@@ -1,8 +1,10 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 
 namespace Winhance.Infrastructure.Features.Common.Services;
@@ -15,33 +17,51 @@ internal enum ProcessTermination
     TimedOut,
 }
 
+/// <param name="ExitCode">The process exit code, or <see cref="ProcessRunner.StoppedExitCode"/> whenever Winhance stopped
+/// the run: a root that exited 0 while a child kept its output open must not read as success.</param>
+/// <param name="StandardOutput">Everything the process wrote to stdout, including before a stop.</param>
+/// <param name="StandardError">Everything the process wrote to stderr, including before a stop.</param>
+/// <param name="Termination">Why Winhance stopped the run, or <see cref="ProcessTermination.None"/>.</param>
+/// <param name="Duration">Wall-clock time of the run.</param>
+/// <param name="StopConfirmed">False when Winhance stopped the run but could not confirm that the process and the
+/// processes it started are gone (the kill failed, or they did not exit within <see cref="ProcessRunner.KillWaitLimit"/>).</param>
 internal sealed record ProcessRunResult(
     int ExitCode,
     string StandardOutput,
     string StandardError,
     ProcessTermination Termination,
-    TimeSpan Duration)
+    TimeSpan Duration,
+    bool StopConfirmed = true)
 {
     public bool WasKilled => Termination != ProcessTermination.None;
+
+    /// <summary>Winhance tried to stop the run but could not confirm that everything it started has stopped.</summary>
+    public bool StopUnconfirmed => WasKilled && !StopConfirmed;
 }
 
 /// <summary>
 /// Runs an external process (cmd, powershell, winget, ...) so it cannot hang forever:
-/// a wall-clock time limit, cancellation that kills the whole process tree, both output
-/// streams drained (no pipe-buffer deadlock), and the output collected so far kept when
-/// the run is stopped.
+/// a wall-clock time limit, cancellation that stops the process and everything it started,
+/// both output streams drained (no pipe-buffer deadlock), and the output collected so far
+/// kept when the run is stopped. The process is put in a job object at launch, so a stop
+/// also ends descendants that outlived the root (it falls back to a process-tree kill when
+/// Windows refuses the job). A run that ends by itself is not affected: programs it started
+/// on purpose keep running.
 /// </summary>
 internal static class ProcessRunner
 {
-    // After a kill, how long to wait for the process to be reaped and its pipes to close.
-    // A grandchild that escaped the tree kill could hold the pipes open; do not wait on it forever.
+    /// <summary>Exit code reported for every run Winhance stopped (time limit or cancel); never 0.</summary>
+    internal const int StoppedExitCode = -1;
+
+    // After a stop, how long to wait for the process to be reaped, its pipes to close and its job to empty.
+    // A grandchild that escaped could hold the pipes open; do not wait on it forever.
     internal static readonly TimeSpan KillWaitLimit = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// Runs <paramref name="startInfo"/> to completion.
     /// </summary>
     /// <param name="timeout">Wall-clock limit. <see cref="Timeout.InfiniteTimeSpan"/> or a non-positive value disables it.</param>
-    /// <param name="cancellationToken">Kills the process tree when cancelled. The result then reports
+    /// <param name="cancellationToken">Stops the run when cancelled. The result then reports
     /// <see cref="ProcessTermination.Cancelled"/>; callers decide whether to throw.</param>
     public static async Task<ProcessRunResult> RunAsync(
         ProcessStartInfo startInfo,
@@ -71,10 +91,18 @@ internal static class ProcessRunner
 
         var stopwatch = Stopwatch.StartNew();
         process.Start();
+
+        // Right after start, so the programs it launches from now on are in the job too.
+        using var job = ProcessJob.TryAssign(process, logService);
+        logService?.Log(
+            LogLevel.Debug,
+            $"[process] Started {SafeName(process)} (PID {SafeId(process)}){(job == null ? ", no job object" : string.Empty)}");
+
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
         var killed = false;
+        var stopConfirmed = true;
         try
         {
             // Also waits for both redirected streams to reach EOF.
@@ -83,15 +111,7 @@ internal static class ProcessRunner
         catch (OperationCanceledException)
         {
             killed = true;
-            KillTree(process, logService);
-            try
-            {
-                await process.WaitForExitAsync(CancellationToken.None).WaitAsync(KillWaitLimit);
-            }
-            catch (TimeoutException)
-            {
-                logService?.LogWarning($"{startInfo.FileName} (PID {SafeId(process)}) did not exit within {KillWaitLimit.TotalSeconds:0}s of being killed");
-            }
+            stopConfirmed = await StopAsync(process, job, logService);
         }
 
         stopwatch.Stop();
@@ -108,11 +128,12 @@ internal static class ProcessRunner
         int exitCode;
         try
         {
-            exitCode = process.HasExited ? process.ExitCode : -1;
+            // A stopped run never reports the root's own code: it may have exited 0 while a child still ran.
+            exitCode = !killed && process.HasExited ? process.ExitCode : StoppedExitCode;
         }
         catch (InvalidOperationException)
         {
-            exitCode = -1;
+            exitCode = StoppedExitCode;
         }
 
         string output;
@@ -127,13 +148,14 @@ internal static class ProcessRunner
             error = stderr.ToString();
         }
 
-        return new ProcessRunResult(exitCode, output, error, termination, stopwatch.Elapsed);
+        return new ProcessRunResult(exitCode, output, error, termination, stopwatch.Elapsed, stopConfirmed);
     }
 
-    /// <summary>One-line, human-readable reason for a killed run, or null when the process exited by itself.</summary>
+    /// <summary>One-line, human-readable reason for a killed run, or null when the process exited by itself.
+    /// When Winhance could not confirm the stop, that is said after the reason.</summary>
     public static string? DescribeTermination(ProcessRunResult result, string processName, TimeSpan timeout)
     {
-        return result.Termination switch
+        var reason = result.Termination switch
         {
             ProcessTermination.TimedOut =>
                 $"{processName} was stopped by Winhance after exceeding its {FormatDuration(timeout)} time limit.",
@@ -141,6 +163,82 @@ internal static class ProcessRunner
                 $"{processName} was stopped because the operation was cancelled.",
             _ => null,
         };
+
+        return reason != null && result.StopUnconfirmed
+            ? $"{reason} {UnconfirmedNote(processName)}"
+            : reason;
+    }
+
+    internal static string UnconfirmedNote(string processName) =>
+        $"Winhance could not confirm that {processName} and the programs it started have stopped.";
+
+    /// <summary>
+    /// Stops a run: ends its job (every process in it, even after the root exited) or, without a job, kills the
+    /// process tree; then waits, bounded by <see cref="KillWaitLimit"/>, for the root to exit, its output to close
+    /// and the job to empty. Returns true only when all of that is confirmed.
+    /// </summary>
+    internal static async Task<bool> StopAsync(Process process, ProcessJob? job, ILogService? logService)
+    {
+        var name = SafeName(process);
+        var stopIssued = false;
+        if (job != null)
+        {
+            stopIssued = job.Terminate(StoppedExitCode, out var error);
+            if (!stopIssued)
+            {
+                logService?.LogWarning($"Could not end the job object of {name} (Windows error {error}); killing the process tree instead");
+            }
+        }
+
+        if (!stopIssued)
+        {
+            stopIssued = KillTree(process, logService);
+        }
+
+        var waited = Stopwatch.StartNew();
+        try
+        {
+            await process.WaitForExitAsync(CancellationToken.None).WaitAsync(KillWaitLimit);
+        }
+        catch (TimeoutException)
+        {
+            logService?.LogWarning($"{name} (PID {SafeId(process)}) or a program it started did not exit within {KillWaitLimit.TotalSeconds:0}s of being stopped");
+            return false;
+        }
+        catch (InvalidOperationException ex)
+        {
+            logService?.LogWarning($"Could not wait for {name} to stop: {ex.Message}");
+            return false;
+        }
+
+        if (!stopIssued)
+        {
+            return false;
+        }
+
+        if (job == null)
+        {
+            return true;
+        }
+
+        while (true)
+        {
+            var active = job.ActiveProcessCount();
+            if (active == 0)
+            {
+                return true;
+            }
+
+            if (active == null || waited.Elapsed >= KillWaitLimit)
+            {
+                logService?.LogWarning(active == null
+                    ? $"Could not read the job object of {name} after stopping it"
+                    : $"{active} process(es) started by {name} were still running {KillWaitLimit.TotalSeconds:0}s after stopping it");
+                return false;
+            }
+
+            await Task.Delay(50);
+        }
     }
 
     // Used adjectivally ("its 120 minute time limit"), so always singular.
@@ -179,7 +277,8 @@ internal static class ProcessRunner
         }
     }
 
-    private static void KillTree(Process process, ILogService? logService)
+    // True when the kill was issued (or the root had already exited); false when it failed.
+    private static bool KillTree(Process process, ILogService? logService)
     {
         try
         {
@@ -187,12 +286,21 @@ internal static class ProcessRunner
             {
                 process.Kill(entireProcessTree: true);
             }
+
+            return true;
         }
         catch (Exception ex)
         {
-            // Already exited, or access denied: log and let the bounded wait decide.
-            logService?.LogWarning($"Could not kill process tree of {process.StartInfo.FileName}: {ex.Message}");
+            // Access denied, or not a started process: the result reports the stop as unconfirmed.
+            logService?.LogWarning($"Could not kill process tree of {SafeName(process)}: {ex.Message}");
+            return false;
         }
+    }
+
+    private static string SafeName(Process process)
+    {
+        var fileName = process.StartInfo.FileName;
+        return string.IsNullOrEmpty(fileName) ? "process" : Path.GetFileName(fileName);
     }
 
     private static string SafeId(Process process)

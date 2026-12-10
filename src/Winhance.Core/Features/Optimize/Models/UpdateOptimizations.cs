@@ -527,6 +527,7 @@ public static class UpdateOptimizations
                             KeyPath = @"HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate",
                             ValueName = "SetUpdateNotificationLevel",
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 2 }, // written for "on" before 2.0.2
                             DisabledValue = 1,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -648,6 +649,7 @@ public static class UpdateOptimizations
                             ValueName = "AutoDownload",
                             RecommendedValue = 2,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 4 }, // written for "on" before 2.0.2
                             DisabledValue = 2,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -659,6 +661,7 @@ public static class UpdateOptimizations
                             ValueName = "AutoDownload",
                             RecommendedValue = 2,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 4 }, // written for "on" before 2.0.2
                             DisabledValue = 2,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,

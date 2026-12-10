@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.0.3] - 2026-12-10
+
+Fixes for 2.0.2, found in a review of its changes. No new features. The release notes are in
+`docs/release-notes/v2.0.3.md`.
+
+### Settings
+- **Settings turned on by an earlier version show as on again.** Since 2.0.2, turning on Widgets, News and Interests,
+  background apps, Storage Sense, Windows Error Reporting, Store auto-updates, the advertising ID, diagnostic data,
+  tailored experiences, activity history, location, Windows Security notifications or update notifications deletes
+  the group policy. The value earlier versions wrote for "on" (for example AllowNewsAndInterests=1, AutoDownload=4,
+  AllowTelemetry=3) was then read as "off". It now reads as on; turning the setting on still deletes the policy.
+- **An explicit "off" in one hive is no longer outweighed by an absent value in the other.** With Windows Error
+  Reporting disabled by machine policy and no user policy, the setting showed as on. A value set to "off" now wins
+  over the same value being absent; with nothing set the setting still reads as on.
+
+### Programs Winhance runs
+- A run Winhance stopped (time limit or cancel) never reports exit code 0. A program could exit 0 while a program it
+  started kept its output open, and installs, uninstalls and WinGet checks then took the stopped run as a success.
+- Programs a run started are stopped with it even after the run's own program has exited (Windows job object). A run
+  that ends by itself leaves programs it started on purpose running.
+- When Winhance cannot confirm that a stopped run is gone (the kill failed or it did not exit), the log says so,
+  separately from why it was stopped.
+- WinGet: a version check that times out no longer counts as "WinGet not installed", so the WinGet installer is not
+  started; a "source list" that times out no longer resets the sources; a source reset that times out reports set-up
+  as incomplete; a WinGet self-update that times out reports failure instead of success.
+- WIM Util: mounting (5 minutes) and dismounting (2 minutes) an ISO have time limits, including the dismount after a
+  cancel.
+- The command and PowerShell interfaces document that no time limit given means the default (10 minutes for commands,
+  2 hours for PowerShell) and zero or less means no limit.
+
+### Release
+- The 2.0.2 release notes say exactly which runs have time limits and how the release was checked.
+- The release gate fails when a checksum file cannot be downloaded, even if an older copy is on disk, and reuses a
+  downloaded file only after its checksum was downloaded again in the same run.
+- Process tests wait for the child program they started, check that this same child stops, and never touch other
+  programs.
+
 ## [2.0.2] - 2026-12-09
 
 Fixes for the Windows tools Winhance-FS shares with Winhance, ported from upstream Winhance (memstechtips/Winhance),

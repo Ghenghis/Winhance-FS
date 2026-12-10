@@ -159,32 +159,54 @@ def save(version, step):
 
 
 # ------------------------------------------------------------------ download
+def fetch_assets(d, names, fetch, attempts=5, pause=lambda attempt: time.sleep(10 * (attempt + 1))):
+    """Downloads each asset into d with fetch(name) -> bool, file by file and retried, so a dropped connection costs
+    one file and not the whole release. The .sha256 files come first. A .sha256 counts only when it was downloaded in
+    this run: if every attempt fails it is a failure (an older copy left in d is removed, so nothing checks against
+    it), and a payload already in d is kept only when it matches a .sha256 downloaded in this run. Returns the names
+    that failed."""
+    refreshed = set()
+    failed = []
+
+    def matches(target):
+        expected = open(target + '.sha256', encoding='utf-8-sig').read().split()[0].upper()
+        return os.path.exists(target) and sha256(target) == expected
+
+    for name in sorted(names, key=lambda n: not n.endswith('.sha256')):  # the checksums first
+        target = os.path.join(d, name)
+        is_sum = name.endswith('.sha256')
+        fresh_sum = name + '.sha256' in refreshed
+        ok = not is_sum and fresh_sum and matches(target)  # already here and matching this run's checksum
+        attempt = 0
+        while not ok and attempt < attempts:
+            if fetch(name):
+                # A payload whose .sha256 was not refreshed is not checked here: that .sha256 is already a failure.
+                ok = is_sum or not fresh_sum or matches(target)
+            if not ok:
+                pause(attempt)
+            attempt += 1
+        if ok and is_sum:
+            refreshed.add(name)
+        if not ok:
+            failed.append(name)
+            if is_sum and os.path.exists(target):
+                os.remove(target)
+    return failed
+
+
 def download(version):
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
-    # File by file, each retried, so a dropped connection costs one file and not the whole release; a file that
-    # already matches its .sha256 is kept.
     listing = subprocess.run(['gh', 'release', 'view', version, '--json', 'assets', '--jq', '.assets[].name'],
                              capture_output=True, text=True, cwd=REPO)
     names = [n for n in listing.stdout.split() if n]
-    failed = []
-    for name in sorted(names, key=lambda n: not n.endswith('.sha256')):  # the checksums first
-        target = os.path.join(d, name)
-        for attempt in range(5):
-            if not name.endswith('.sha256') and os.path.exists(target + '.sha256') and os.path.exists(target):
-                expected = open(target + '.sha256', encoding='utf-8-sig').read().split()[0].upper()
-                if sha256(target) == expected:
-                    break
-            out = subprocess.run(['gh', 'release', 'download', version, '--pattern', name, '--dir', d, '--clobber'],
-                                 capture_output=True, text=True, cwd=REPO)
-            if out.returncode == 0 and (name.endswith('.sha256') or not os.path.exists(target + '.sha256')):
-                break
-            time.sleep(10 * (attempt + 1))
-        else:
-            ok = os.path.exists(target) and (name.endswith('.sha256') or not os.path.exists(target + '.sha256') or
-                  sha256(target) == open(target + '.sha256', encoding='utf-8-sig').read().split()[0].upper())
-            if not ok:
-                failed.append(name)
+
+    def fetch(name):
+        out = subprocess.run(['gh', 'release', 'download', version, '--pattern', name, '--dir', d, '--clobber'],
+                             capture_output=True, text=True, cwd=REPO)
+        return out.returncode == 0
+
+    failed = fetch_assets(d, names, fetch)
     check('the draft release downloads', bool(names) and not failed, (len(names), failed[:5], listing.stderr.strip()[:200]))
     sums = sorted(glob.glob(os.path.join(d, '*.sha256')))
     check('every file has a .sha256', len(sums) > 10, len(sums))

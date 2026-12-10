@@ -95,6 +95,7 @@ public static class GamingandPerformanceOptimizations
                             ValueName = "LetAppsRunInBackground",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -106,6 +107,7 @@ public static class GamingandPerformanceOptimizations
                             ValueName = "LetAppsRunInBackground",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -128,6 +130,7 @@ public static class GamingandPerformanceOptimizations
                             ValueName = "AllowStorageSenseGlobal",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,
@@ -139,6 +142,7 @@ public static class GamingandPerformanceOptimizations
                             ValueName = "AllowStorageSenseGlobal",
                             RecommendedValue = 0,
                             EnabledValue = null,
+                            AdditionalEnabledValues = new object[] { 1 }, // written for "on" before 2.0.2
                             DisabledValue = 0,
                             DefaultValue = null,
                             ValueType = RegistryValueKind.DWord,

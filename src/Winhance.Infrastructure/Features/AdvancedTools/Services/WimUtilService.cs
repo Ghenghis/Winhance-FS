@@ -14,6 +14,7 @@ using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.Common.Models;
 using Winhance.Core.Features.SoftwareApps.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Helpers;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.AdvancedTools.Services
 {
@@ -58,6 +59,11 @@ namespace Winhance.Infrastructure.Features.AdvancedTools.Services
             "https://go.microsoft.com/fwlink/?linkid=2289980",
             "https://download.microsoft.com/download/2/d/9/2d9c8902-3fcd-48a6-a22a-432b08bed61e/ADK/adksetup.exe",
         };
+
+        // ISO mount and dismount run through hidden PowerShell with a time limit, so a stuck storage stack cannot hang
+        // image building (or the cleanup after a cancel) forever.
+        internal static readonly TimeSpan IsoMountTimeout = TimeSpan.FromMinutes(5);
+        internal static readonly TimeSpan IsoDismountTimeout = TimeSpan.FromMinutes(2);
 
         private const string UnattendedWinstallXmlUrl = "https://raw.githubusercontent.com/memstechtips/UnattendedWinstall/main/autounattend.xml";
 
@@ -1006,24 +1012,21 @@ catch {{
 
                 _logService.LogInformation($"Mounting ISO: {isoPath}");
 
-                var mountProcess = new System.Diagnostics.Process
+                var mount = await RunIsoPowerShellAsync(
+                    $"(Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru | Get-Volume).DriveLetter",
+                    IsoMountTimeout,
+                    cancellationToken);
+
+                if (mount.WasKilled)
                 {
-                    StartInfo = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        Arguments = $"-Command \"(Mount-DiskImage -ImagePath {PsQuote(isoPath)} -PassThru | Get-Volume).DriveLetter\"",
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    },
-                };
+                    // It may have mounted before it was stopped; the handlers below dismount it.
+                    isoMounted = true;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new TimeoutException(ProcessRunner.DescribeTermination(mount, "Mounting the ISO", IsoMountTimeout));
+                }
 
-                mountProcess.Start();
-                var driveLetter = (await mountProcess.StandardOutput.ReadToEndAsync()).Trim();
-                await mountProcess.WaitForExitAsync(cancellationToken);
-
-                if (string.IsNullOrEmpty(driveLetter) || mountProcess.ExitCode != 0)
+                var driveLetter = mount.StandardOutput.Trim();
+                if (string.IsNullOrEmpty(driveLetter) || mount.ExitCode != 0)
                 {
                     _logService.LogError("Failed to mount ISO or get drive letter");
                     return false;
@@ -1049,21 +1052,13 @@ catch {{
 
                 _logService.LogInformation("Dismounting ISO");
 
-                var dismountProcess = new System.Diagnostics.Process
+                var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (dismount.WasKilled)
                 {
-                    StartInfo = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "powershell.exe",
-                        Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                    },
-                };
+                    _logService.LogWarning($"{ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout)} The ISO may still be mounted.");
+                }
 
-                dismountProcess.Start();
-                await dismountProcess.WaitForExitAsync(cancellationToken);
                 isoMounted = false;
 
                 var extractedDirs = Directory.GetDirectories(workingDirectory);
@@ -1100,20 +1095,11 @@ catch {{
                     try
                     {
                         _logService.LogInformation("Dismounting ISO due to cancellation");
-                        var dismountProcess = new System.Diagnostics.Process
+                        var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, CancellationToken.None);
+                        if (dismount.WasKilled)
                         {
-                            StartInfo = new System.Diagnostics.ProcessStartInfo
-                            {
-                                FileName = "powershell.exe",
-                                Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
-                                RedirectStandardOutput = true,
-                                RedirectStandardError = true,
-                                UseShellExecute = false,
-                                CreateNoWindow = true,
-                            },
-                        };
-                        dismountProcess.Start();
-                        await dismountProcess.WaitForExitAsync();
+                            throw new TimeoutException(ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout));
+                        }
                         _logService.LogInformation("ISO dismounted successfully");
                     }
                     catch (Exception dismountEx)
@@ -1137,20 +1123,11 @@ catch {{
                     try
                     {
                         _logService.LogInformation("Dismounting ISO due to error");
-                        var dismountProcess = new System.Diagnostics.Process
+                        var dismount = await RunIsoPowerShellAsync($"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}", IsoDismountTimeout, CancellationToken.None);
+                        if (dismount.WasKilled)
                         {
-                            StartInfo = new System.Diagnostics.ProcessStartInfo
-                            {
-                                FileName = "powershell.exe",
-                                Arguments = $"-Command \"Dismount-DiskImage -ImagePath {PsQuote(isoPath)}\"",
-                                RedirectStandardOutput = true,
-                                RedirectStandardError = true,
-                                UseShellExecute = false,
-                                CreateNoWindow = true,
-                            },
-                        };
-                        dismountProcess.Start();
-                        await dismountProcess.WaitForExitAsync();
+                            throw new TimeoutException(ProcessRunner.DescribeTermination(dismount, "Dismounting the ISO", IsoDismountTimeout));
+                        }
                     }
                     catch (Exception dismountEx)
                     {
@@ -1165,6 +1142,18 @@ catch {{
                 });
                 return false;
             }
+        }
+
+        private Task<ProcessRunResult> RunIsoPowerShellAsync(string command, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-Command \"{command}\"",
+                CreateNoWindow = true,
+            };
+
+            return ProcessRunner.RunAsync(startInfo, timeout, cancellationToken, logService: _logService);
         }
 
         private void CopyDirectory(string sourceDir, string destDir, IProgress<TaskProgressDetail>? progress = null, CancellationToken cancellationToken = default)
