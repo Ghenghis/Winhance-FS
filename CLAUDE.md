@@ -1,7 +1,9 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-12-09, v2.0.2 published)
+## PROJECT STATUS (2026-12-10, v2.0.3 published)
 
+- **2.0.3 is released** (tag `v2.0.3` at `6b03cf91`, from `release/2.0.x`, 2026-12-10): review fixes for the 2.0.2 ports
+  (toggles read values earlier versions wrote; stopped runs never succeed; job object; winget timeouts).
 - **2.0.2 is released** (tag `v2.0.2` at `488c6281`, from `release/2.0.x`, 2026-12-09): Windows-tool fixes ported from
   upstream Winhance (defaults delete policies, process and winget time limits, Store/runtime detection, answer files).
   2.0.x fixes go on `release/2.0.x` (cut before the 2.1 themes) and merge back into `main`.
