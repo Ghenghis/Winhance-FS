@@ -66,6 +66,14 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.TryAddSingleton<IDeletedFileWatch>(sp => sp.GetRequiredService<DeletedFileWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<DeletedFileWatchService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
+            // 2.1 (Z9): sorts new downloads into kind folders, with undo; off until a one-day dry run is accepted.
+            services.AddSingleton<DownloadsTidyService>(sp => new DownloadsTidyService(
+                kindTable: () => sp.GetRequiredService<INexusIndexerService>().GetKindTable(),
+                notices: sp.GetService<INoticeService>(),
+                log: sp.GetService<ILogService>(),
+                work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<IDownloadsTidyService>(sp => sp.GetRequiredService<DownloadsTidyService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DownloadsTidyService>());
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();

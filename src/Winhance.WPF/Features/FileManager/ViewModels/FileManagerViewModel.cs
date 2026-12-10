@@ -142,7 +142,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             BatchRenameViewModel = new BatchRenameViewModel(_batchRenameService);
-            OrganizerViewModel = new OrganizerViewModel(_organizerService);
+            OrganizerViewModel = new OrganizerViewModel(_organizerService)
+            {
+                DownloadsTidy = new DownloadsTidyViewModel(_serviceProvider?.GetService<IDownloadsTidyService>()),
+            };
             SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService)
             {
                 Cleanup = new CleanupViewModel(
