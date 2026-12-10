@@ -24,6 +24,8 @@ os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), '
 os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
 os.environ['WINHANCE_DUPLICATE_WATCH'] = '0'  # no Downloads watching (or notices) during a sweep
 os.environ['WINHANCE_DELETED_WATCH'] = '0'  # no automatic deleted-file check during a sweep (Z8)
+os.environ['WINHANCE_SPACE_WATCH'] = '0'  # no drive-filling or folder-growth notices during a sweep (Z5)
+os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index

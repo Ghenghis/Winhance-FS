@@ -18,6 +18,11 @@ namespace Winhance.Tests.FileManager;
 /// </summary>
 public class FileManagerDependencyInjectionTests
 {
+    // Resolving the Duplicate Finder page reads (and may prune) the duplicate-watch list: never the user's own.
+    static FileManagerDependencyInjectionTests() =>
+        Environment.SetEnvironmentVariable("WINHANCE_DUPLICATE_WATCH_FILE",
+            System.IO.Path.Combine(System.IO.Path.GetTempPath(), "winhance-di-" + Guid.NewGuid().ToString("N"), "duplicate-downloads.json"));
+
     /// <summary>Builds the exact host the app uses (CompositionRoot.CreateWinhanceHost).</summary>
     /// <summary>The app's container, except that the File Browser's tabs are kept in a temporary file: resolving the
     /// browser restores and saves its tabs, which must never touch the user's own session file.</summary>
