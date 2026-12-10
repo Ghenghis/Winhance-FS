@@ -55,6 +55,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<SpaceWatchService>(sp => new SpaceWatchService(sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddSingleton<ISpaceWatchService>(sp => sp.GetRequiredService<SpaceWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<SpaceWatchService>());
+
+            // 2.1 (Z6): lists new downloads that are exact copies of files already on the PC (never removes anything).
+            services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(sp.GetRequiredService<IDuplicateFinderService>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<IDuplicateWatchService>(sp => sp.GetRequiredService<DuplicateWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DuplicateWatchService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             
             // Navigation and UI Services

@@ -23,6 +23,9 @@ public enum NoticeKind
 
     /// <summary>Space watch: a folder grew by gigabytes in a day.</summary>
     FolderGrewFast,
+
+    /// <summary>A new download is a byte-for-byte copy of a file already on the PC (plan Z6).</summary>
+    DuplicateDownload,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -58,6 +61,7 @@ public interface INoticeService
         NoticeKind.FilesRecovered => "Deleted files recovered",
         NoticeKind.SpaceRunningOut => "Drive filling up",
         NoticeKind.FolderGrewFast => "Folder grew fast",
+        NoticeKind.DuplicateDownload => "Download you already have",
         _ => kind.ToString(),
     };
 
@@ -69,6 +73,7 @@ public interface INoticeService
         NoticeKind.FilesRecovered => "When Forensics finishes recovering deleted files",
         NoticeKind.SpaceRunningOut => "When a drive will be full within a week at the rate it is filling (at most once a day)",
         NoticeKind.FolderGrewFast => "When a folder grew by 5 GB or more in a day, with the files that did it (at most once a day)",
+        NoticeKind.DuplicateDownload => "When a new file in Downloads is an exact copy of one already on the PC",
         _ => string.Empty,
     };
 }

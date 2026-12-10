@@ -168,7 +168,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 },
             };
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
-            DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>());
+            DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>(), _serviceProvider?.GetService<IDuplicateWatchService>());
             ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>());
             FastSearchViewModel = new FastSearchViewModel(_nexusIndexer)
             {
