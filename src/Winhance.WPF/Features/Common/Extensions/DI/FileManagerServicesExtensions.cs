@@ -51,6 +51,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
             services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddHostedService(sp => sp.GetRequiredService<SearchIndexGuard>());
+            // 2.1 (plan Z5): forecasts when drives fill and names folders that grew fast (no window, no question).
+            services.AddSingleton<SpaceWatchService>(sp => new SpaceWatchService(sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<ISpaceWatchService>(sp => sp.GetRequiredService<SpaceWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<SpaceWatchService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
             
             // Navigation and UI Services

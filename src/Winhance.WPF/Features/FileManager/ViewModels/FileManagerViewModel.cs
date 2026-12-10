@@ -155,6 +155,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     _serviceProvider?.GetService<IFileUndoService>()),
                 Atlas = new DriveAtlasViewModel(_nexusIndexer)
                 {
+                    Watch = _serviceProvider?.GetService<ISpaceWatchService>(),
                     ShowInSearch = query =>
                     {
                         if (FastSearchViewModel != null)
@@ -181,6 +182,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             // 2.0 (plan C13): every file list can open its folder in the File Browser.
             FastSearchViewModel.OpenInBrowser = DuplicateFinderViewModel.OpenInBrowser = ForensicsViewModel.OpenInBrowser = FastSearchViewModel.Content.OpenInBrowser;
+            if (SpaceRecoveryViewModel?.Atlas is { } atlas)
+            {
+                atlas.OpenInBrowser = FastSearchViewModel.Content.OpenInBrowser;
+            }
+
             ActivityViewModel = new ActivityViewModel(_nexusIndexer, autoRefresh: true)
             {
                 OpenInBrowser = folder =>
