@@ -1,5 +1,19 @@
 # Winhance-FS Release Notes
 
+## Version 2.2.0 - December 2026
+
+Five more automatic features, each watching first, logged and undoable, and a fix for closing.
+
+- Memory Autopilot: rules that trim, set Efficiency mode or lower the priority of background programs; each watches
+  for a day first and acts only after you have seen its report.
+- Foreground boost: Winhance's own background work waits while a game is in front.
+- Startup watch: what each startup item costs at boot, and a note when a new one appears.
+- Ransomware tripwire: an alarm when many files are scrambled within a minute.
+- Weekly report: what Winhance found and did in the last 7 days.
+- Fixed: 2.1.0 said "closed unexpectedly" at every start after a normal close.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#220---unreleased).
+
 ## Version 2.1.0 - December 10, 2026
 
 Five automatic features that run by themselves in the background, and colour schemes.
