@@ -55,6 +55,7 @@ else:
                    'ModifiedUtc': _now, 'Copies': [os.path.join(_dup, 'report-original.pdf')], 'FoundUtc': _now,
                    'Dismissed': False}]}, _fh)
 os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
+os.environ['WINHANCE_FOREGROUND_BOOST'] = '0'  # background work is never held for the window in front (Z11)
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index

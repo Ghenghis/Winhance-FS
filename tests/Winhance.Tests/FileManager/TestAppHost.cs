@@ -12,7 +12,8 @@ namespace Winhance.Tests.FileManager;
 /// <summary>
 /// The app's real container (CompositionRoot.CreateWinhanceHost) for tests, with the per-user files that resolving
 /// the File Manager writes kept in a temporary folder of its own: the File Browser's tabs (restored and saved when
-/// the browser is built) and the duplicate-watch list (read, and pruned, when the Duplicate Finder page is built).
+/// the browser is built), the duplicate-watch list (read, and pruned, when the Duplicate Finder page is built) and
+/// the foreground boost switch (read when the Settings page is built).
 /// Every test that builds the app host uses this, so none of them can touch the user's own files.
 /// </summary>
 internal static class TestAppHost
@@ -31,6 +32,9 @@ internal static class TestAppHost
                     sp.GetService<ILogService>(),
                     listFile: Path.Combine(folder, "duplicate-downloads.json"),
                     work: sp.GetService<IBackgroundWork>()));
+                services.AddSingleton<Winhance.Infrastructure.Features.Common.Services.ForegroundWatchService>(sp =>
+                    new Winhance.Infrastructure.Features.Common.Services.ForegroundWatchService(
+                        sp.GetService<IBackgroundWork>(), sp.GetService<ILogService>(), Path.Combine(folder, "foreground-boost.json")));
             })
             .Build();
     }

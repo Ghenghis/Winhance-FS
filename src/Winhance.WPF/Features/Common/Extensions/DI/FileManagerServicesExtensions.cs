@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.WPF.Features.Common.Extensions.DI
@@ -80,6 +81,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 work: sp.GetService<IBackgroundWork>()));
             services.AddSingleton<IDownloadsTidyService>(sp => sp.GetRequiredService<DownloadsTidyService>());
             services.AddHostedService(sp => sp.GetRequiredService<DownloadsTidyService>());
+            // 2.2 (Z11): holds the background work above while a game or heavy full-screen program is in front.
+            services.AddSingleton<ForegroundWatchService>(sp => new ForegroundWatchService(sp.GetService<IBackgroundWork>(), sp.GetService<ILogService>()));
+            services.TryAddSingleton<IForegroundBoost>(sp => sp.GetRequiredService<ForegroundWatchService>());
+            services.TryAddSingleton<IForegroundState>(sp => sp.GetRequiredService<ForegroundWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<ForegroundWatchService>());
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();

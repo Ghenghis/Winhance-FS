@@ -41,6 +41,27 @@ namespace Winhance.WPF.Features.Common.ViewModels
         /// <summary>Gets one switch per kind of notice (plan C12).</summary>
         public System.Collections.Generic.IReadOnlyList<NoticeSettingRow> NoticeSettings { get; }
 
+        private readonly IForegroundBoost? _foregroundBoost;
+
+        /// <summary>Gets whether the foreground boost switch is shown (2.2, Z11).</summary>
+        public bool HasForegroundBoost => _foregroundBoost != null;
+
+        /// <summary>Gets or sets "Hold background work while a game is in front" (Z11; on by default).</summary>
+        [ObservableProperty]
+        private bool _holdWhileGameInFront;
+
+        /// <summary>Gets whether the last change of the switch could not be saved (it applies until Winhance closes).</summary>
+        [ObservableProperty]
+        private bool _foregroundBoostNotSaved;
+
+        partial void OnHoldWhileGameInFrontChanged(bool value)
+        {
+            if (_foregroundBoost != null)
+            {
+                ForegroundBoostNotSaved = !_foregroundBoost.SetHoldsBackgroundWork(value);
+            }
+        }
+
         public ICommand ImportConfigCommand { get; }
         public ICommand ExportConfigCommand { get; }
         public ICommand ToggleThemeCommand { get; }
@@ -52,9 +73,12 @@ namespace Winhance.WPF.Features.Common.ViewModels
             IUserPreferencesService preferencesService,
             IDialogService dialogService,
             INoticeService? notices = null,
-            Winhance.WPF.Features.Common.Resources.Theme.IThemeManager? themeManager = null)
+            Winhance.WPF.Features.Common.Resources.Theme.IThemeManager? themeManager = null,
+            IForegroundBoost? foregroundBoost = null)
         {
             _themeManager = themeManager;
+            _foregroundBoost = foregroundBoost;
+            _holdWhileGameInFront = foregroundBoost?.HoldsBackgroundWork ?? true;
             NoticeSettings = notices == null
                 ? System.Array.Empty<NoticeSettingRow>()
                 : notices.Kinds.Select(k => new NoticeSettingRow(notices, k)).ToList();

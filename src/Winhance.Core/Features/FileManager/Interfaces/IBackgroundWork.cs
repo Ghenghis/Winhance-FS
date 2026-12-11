@@ -30,16 +30,34 @@ public interface IBackgroundWork
 {
     IReadOnlyList<BackgroundJob> Running { get; }
 
+    /// <summary>Gets whether background work waits: the user paused it, or the app holds it (<see cref="HeldFor"/>).</summary>
     bool IsPaused { get; }
+
+    /// <summary>Gets whether the user paused background work (a hold by the app is not counted).</summary>
+    bool IsPausedByUser { get; }
+
+    /// <summary>Gets what the app holds background work for (2.2, Z11: the game or heavy program in front), or null
+    /// when it holds nothing. A hold pauses work like the user's Pause, and ends with <see cref="Release"/> or the
+    /// user's Resume; it never ends a pause the user made.</summary>
+    string? HeldFor { get; }
 
     /// <summary>Raised on any change: a job starts, reports, ends, or pause changes. May come from any thread.</summary>
     event EventHandler? Changed;
 
     IBackgroundJobHandle Begin(string title);
 
+    /// <summary>Pauses background work until the user resumes it or the app restarts.</summary>
     void Pause();
 
+    /// <summary>Resumes background work: ends the user's pause and any hold by the app.</summary>
     void Resume();
+
+    /// <summary>Holds background work for <paramref name="reason"/> (a program's name) until <see cref="Release"/>;
+    /// called again, it only changes the reason.</summary>
+    void Hold(string reason);
+
+    /// <summary>Ends the app's hold; work stays paused when the user paused it.</summary>
+    void Release();
 
     /// <summary>Completes at once when not paused, otherwise when resumed.</summary>
     Task WaitWhilePausedAsync(CancellationToken ct = default);

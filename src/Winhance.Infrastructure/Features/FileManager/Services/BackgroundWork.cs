@@ -19,6 +19,8 @@ public sealed class BackgroundWork : IBackgroundWork
     private TaskCompletionSource _resumed = Resumed();
     private readonly TaskCompletionSource _shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _next;
+    private bool _byUser;
+    private string? _heldFor;
 
     public BackgroundWork(ILogService? log = null) => _log = log;
 
@@ -42,6 +44,28 @@ public sealed class BackgroundWork : IBackgroundWork
             lock (_gate)
             {
                 return _pause.IsCancellationRequested;
+            }
+        }
+    }
+
+    public bool IsPausedByUser
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _byUser;
+            }
+        }
+    }
+
+    public string? HeldFor
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _heldFor;
             }
         }
     }
@@ -85,40 +109,95 @@ public sealed class BackgroundWork : IBackgroundWork
 
     public void Pause()
     {
-        CancellationTokenSource toCancel;
         lock (_gate)
         {
-            if (_pause.IsCancellationRequested)
+            if (_byUser)
             {
                 return;
             }
 
-            toCancel = _pause;
-            _resumed = Resumed();
+            _byUser = true;
         }
 
         _log?.Log(LogLevel.Info, "Background work paused by the user.");
-        toCancel.Cancel();
-        Raise();
+        Apply();
     }
 
     public void Resume()
     {
-        TaskCompletionSource resumed;
         lock (_gate)
         {
-            if (!_pause.IsCancellationRequested)
+            if (!_byUser && _heldFor == null)
             {
                 return;
             }
 
-            _pause.Dispose();
-            _pause = new CancellationTokenSource();
-            resumed = _resumed;
+            _byUser = false;
+            _heldFor = null;
         }
 
         _log?.Log(LogLevel.Info, "Background work resumed.");
-        resumed.TrySetResult();
+        Apply();
+    }
+
+    public void Hold(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        lock (_gate)
+        {
+            if (_heldFor == reason)
+            {
+                return;
+            }
+
+            _heldFor = reason;
+        }
+
+        _log?.Log(LogLevel.Info, $"Background work held while {reason} is in front.");
+        Apply();
+    }
+
+    public void Release()
+    {
+        lock (_gate)
+        {
+            if (_heldFor == null)
+            {
+                return;
+            }
+
+            _heldFor = null;
+        }
+
+        _log?.Log(LogLevel.Info, "Background work no longer held.");
+        Apply();
+    }
+
+    /// <summary>Makes the pause token and the resume wait follow the user's pause and the app's hold, then
+    /// raises <see cref="Changed"/> (a held reason can change while work stays paused).</summary>
+    private void Apply()
+    {
+        CancellationTokenSource? toCancel = null;
+        TaskCompletionSource? resumed = null;
+        lock (_gate)
+        {
+            var paused = _byUser || _heldFor != null;
+            if (paused && !_pause.IsCancellationRequested)
+            {
+                toCancel = _pause;
+                _resumed = Resumed();
+            }
+            else if (!paused && _pause.IsCancellationRequested)
+            {
+                // Not disposed: a pause or hold on another thread may still be cancelling it (no timer, so the
+                // collector frees it).
+                _pause = new CancellationTokenSource();
+                resumed = _resumed;
+            }
+        }
+
+        toCancel?.Cancel();
+        resumed?.TrySetResult();
         Raise();
     }
 
