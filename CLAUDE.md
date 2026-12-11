@@ -1,6 +1,10 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-12-10, v2.1.0 published)
+## PROJECT STATUS (2026-12-11, v2.1.1 published)
+
+- **2.1.1 is released** (tag `v2.1.1` at `3255c457`, from `release/2.1.x`, 2026-12-11): only the closing fix (2.1.0
+  left the run mark on every exit, so each start said "closed unexpectedly"). 2.2.0 (Z10-Z14) is merged on `main` and
+  in its release checks.
 
 - **2.1.0 is released** (tag `v2.1.0` at `666d5ea8`, from `main`, 2026-12-10): automatic features Z5-Z9 (Space watch,
   Duplicate watch, offline drive catalogs, deleted-file safety net, Downloads tidy) and colour schemes. UI check
