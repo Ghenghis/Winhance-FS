@@ -82,6 +82,11 @@ def close_all():
 def start_and_close(exe, label, linger=8):
     """Starts exe, waits for the startup to finish, closes it, and checks nothing was logged as an error."""
     close_all()
+    # The app writes this mark at start and removes it at the end of a clean exit; one left behind makes the next
+    # start say "Winhance closed unexpectedly" (2.1.0 left it on every exit).
+    marker = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Winhance', 'running.marker')
+    if os.path.exists(marker):
+        os.remove(marker)
     before = len(lines())
     subprocess.Popen([exe], cwd=os.path.dirname(exe))
     # An older version stops at its update offer once a newer release is published: that is a finished start too.
@@ -94,7 +99,10 @@ def start_and_close(exe, label, linger=8):
     new = lines_since(before)
     errors = [l for l in new if 'Error' in l or 'Exception' in l]
     check(f'{label}: starts, runs and closes without an error', started and running and not errors, (started, running, errors[:3]))
-    return started and running and not errors
+    offered_update = any('Update available:' in l for l in new)  # an older version stopped at its update offer
+    clean = offered_update or not os.path.exists(marker)
+    check(f'{label}: closes cleanly (no "closed unexpectedly" mark left)', clean, marker)
+    return started and running and not errors and clean
 
 
 def has_engine(exe):
