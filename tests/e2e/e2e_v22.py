@@ -52,7 +52,7 @@ def install(e2e):
 
     def weekly_report_v22() -> None:
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
-        ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+        ui('tab', Value='Space Recovery'); time.sleep(1.5)
         ui('radio', Name='Weekly report'); time.sleep(1.5)
         shown = wait(lambda: 'Build now' in names('Build now') or texts(r'^Build now$') != '', timeout=20, step=1)
         check('Space Recovery has the Weekly report with Build now (Z14)', shown, names('Weekly')[:6])
