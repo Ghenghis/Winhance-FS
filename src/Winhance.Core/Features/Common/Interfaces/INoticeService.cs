@@ -32,6 +32,9 @@ public enum NoticeKind
 
     /// <summary>The weekly report (plan Z14) for the last 7 days is ready.</summary>
     WeeklyReportReady,
+
+    /// <summary>Ransomware tripwire: many files were rewritten with random-looking contents in a short time (plan Z13).</summary>
+    MassRewrite,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -77,6 +80,7 @@ public interface INoticeService
         NoticeKind.DuplicateDownload => "Download you already have",
         NoticeKind.DownloadsTidyTrialReady => "Downloads tidy report ready",
         NoticeKind.WeeklyReportReady => "Weekly report ready",
+        NoticeKind.MassRewrite => "Files rewritten like ransomware",
         _ => kind.ToString(),
     };
 
@@ -91,6 +95,7 @@ public interface INoticeService
         NoticeKind.DuplicateDownload => "When a new file in Downloads is an exact copy of one already on the PC",
         NoticeKind.DownloadsTidyTrialReady => "When the one-day dry run of Downloads tidy ends and its report is ready",
         NoticeKind.WeeklyReportReady => "When the weekly report of what Winhance found and did is ready (once a week)",
+        NoticeKind.MassRewrite => "When many files in Documents, Pictures, Desktop or Downloads are rewritten with random-looking contents within a minute, as ransomware does",
         _ => string.Empty,
     };
 }
