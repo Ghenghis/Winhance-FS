@@ -230,7 +230,10 @@ namespace Winhance.WPF
             }
         }
 
-        protected override async void OnExit(ExitEventArgs e)
+        /// <summary>How long closing waits for the background services to stop (their last saves).</summary>
+        internal static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(15);
+
+        protected override void OnExit(ExitEventArgs e)
         {
             try
             {
@@ -255,7 +258,14 @@ namespace Winhance.WPF
 
                     using (_host)
                     {
-                        await _host.StopAsync();
+                        // OnExit must finish before WPF ends the process: an await here returned to WPF, which then
+                        // ended the process mid-shutdown, so the background services' last saves, the mutex release
+                        // and the clean-exit mark below never ran (every next start said "closed unexpectedly").
+                        // Stop them on a worker thread, bounded, and wait here.
+                        var stopped = System.Threading.Tasks.Task.Run(() => _host.StopAsync()).Wait(ShutdownLimit);
+                        LogStartupMessage(stopped
+                            ? "Background services stopped"
+                            : $"Background services did not stop within {ShutdownLimit.TotalSeconds:0} s; closing anyway");
                     }
                 }
                 else
