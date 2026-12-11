@@ -118,6 +118,12 @@
               <TextBlock Text="{loc:Localize MemoryCleaner_HistoryAndLeaks}" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" />
             </StackPanel>
           </RadioButton>
+          <RadioButton Style="{StaticResource MemorySectionTab}" IsChecked="{Binding IsStartupSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize MemoryCleaner_StartupSection}">
+            <StackPanel Orientation="Horizontal">
+              <iconPacks:PackIconMaterial Kind="RocketLaunchOutline" Width="16" Height="16" VerticalAlignment="Center" />
+              <TextBlock Text="{loc:Localize MemoryCleaner_Startup}" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" />
+            </StackPanel>
+          </RadioButton>
         </StackPanel>
 
         <!-- Overview -->
@@ -453,6 +459,82 @@
               <TextBlock Text="{Binding PoolScale}" FontSize="11" Foreground="{DynamicResource SubTextColor}" />
             </StackPanel>
           </Grid>
+        </Grid>
+
+        <!-- Startup (plan Z12, G11) -->
+        <Grid Grid.Row="1" Visibility="{Binding IsStartupSection, Converter={StaticResource BoolToVis}}" behaviors:MotionBehaviors.SlideInWhenShown="True">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <StackPanel>
+            <WrapPanel>
+              <Button Content="{loc:Localize MemoryCleaner_Refresh}" Style="{StaticResource ToolButton}" Command="{Binding RefreshStartupCommand}" />
+              <TextBlock Text="{Binding StartupSummary}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="4,0,0,6" Foreground="{DynamicResource PrimaryTextColor}" />
+            </WrapPanel>
+            <TextBlock Text="{loc:Localize MemoryCleaner_StartupHowMeasured}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4" Foreground="{DynamicResource SubTextColor}" />
+            <TextBlock Text="{Binding StartupProblem}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4" Foreground="{DynamicResource WarningTextBrush}" />
+          </StackPanel>
+          <ListView Grid.Row="2" ItemsSource="{Binding StartupRows}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}"
+                    ItemContainerStyle="{StaticResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize MemoryCleaner_StartupItems}">
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_Name}" Width="210">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <StackPanel Orientation="Horizontal" ToolTip="{Binding Tip}">
+                        <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="5,0" Margin="0,0,6,0" VerticalAlignment="Center"
+                                Visibility="{Binding IsNew, Converter={StaticResource BoolToVis}}">
+                          <TextBlock Text="{loc:Localize MemoryCleaner_StartupNew}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                        </Border>
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding Name}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupPublisher}" Width="150" DisplayMemberBinding="{Binding Publisher}" />
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_State}" Width="55" DisplayMemberBinding="{Binding StateText}" />
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupStarted}" Width="130" DisplayMemberBinding="{Binding StartedText}" />
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupCpu}" Width="80" DisplayMemberBinding="{Binding CpuText}" />
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupPeakMemory}" Width="95" DisplayMemberBinding="{Binding MemoryText}" />
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupTrend}" Width="120" DisplayMemberBinding="{Binding TrendText}" />
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupMeasurement}" Width="200">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate><TextBlock Text="{Binding CostState}" ToolTip="{Binding CostState}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Width="95">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <Button Content="{Binding ToggleText}" Height="24" Padding="8,0" Visibility="{Binding CanToggle, Converter={StaticResource BoolToVis}}"
+                              Command="{Binding DataContext.ToggleStartupCommand, RelativeSource={RelativeSource AncestorType=ListView}}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding ToggleText}" ToolTip="{loc:Localize MemoryCleaner_StartupToggleTip}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+              </GridView>
+            </ListView.View>
+          </ListView>
+          <StackPanel Grid.Row="3" Margin="0,8,0,0" Visibility="{Binding HasStartupChanges, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="{loc:Localize MemoryCleaner_StartupChanges}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+            <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding StartupChanges}" AutomationProperties.Name="{loc:Localize MemoryCleaner_StartupChanges}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="0,2">
+                      <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_StartupRevert}" Height="22" Padding="8,0" Margin="8,0,0,0"
+                              Visibility="{Binding CanRevert, Converter={StaticResource BoolToVis}}"
+                              Command="{Binding DataContext.RevertStartupCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                              AutomationProperties.Name="{loc:Localize MemoryCleaner_StartupRevert}" />
+                      <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                    </DockPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
         </Grid>
 
         <!-- Status -->

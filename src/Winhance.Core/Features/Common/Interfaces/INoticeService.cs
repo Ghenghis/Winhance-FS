@@ -29,6 +29,9 @@ public enum NoticeKind
 
     /// <summary>The one-day dry run of Downloads tidy is over and its report is ready to accept.</summary>
     DownloadsTidyTrialReady,
+
+    /// <summary>Startup watch: a program was added to what starts with Windows (plan Z12).</summary>
+    NewStartupItem,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -66,6 +69,7 @@ public interface INoticeService
         NoticeKind.FolderGrewFast => "Folder grew fast",
         NoticeKind.DuplicateDownload => "Download you already have",
         NoticeKind.DownloadsTidyTrialReady => "Downloads tidy report ready",
+        NoticeKind.NewStartupItem => "New startup item",
         _ => kind.ToString(),
     };
 
@@ -79,6 +83,7 @@ public interface INoticeService
         NoticeKind.FolderGrewFast => "When a folder grew by 5 GB or more in a day, with the files that did it (at most once a day)",
         NoticeKind.DuplicateDownload => "When a new file in Downloads is an exact copy of one already on the PC",
         NoticeKind.DownloadsTidyTrialReady => "When the one-day dry run of Downloads tidy ends and its report is ready",
+        NoticeKind.NewStartupItem => "When a program is added to what starts with Windows (once per program)",
         _ => string.Empty,
     };
 }
