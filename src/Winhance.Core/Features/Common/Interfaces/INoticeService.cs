@@ -38,6 +38,9 @@ public enum NoticeKind
 
     /// <summary>Startup watch: a program was added to what starts with Windows (plan Z12).</summary>
     NewStartupItem,
+
+    /// <summary>An Autopilot rule finished its watch-only day and its report is ready (plan Z10, G6).</summary>
+    AutopilotReportReady,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -86,6 +89,7 @@ public interface INoticeService
         NoticeKind.MassRewrite => "Files rewritten like ransomware",
 
         NoticeKind.NewStartupItem => "New startup item",
+        NoticeKind.AutopilotReportReady => "Autopilot report ready",
         _ => kind.ToString(),
     };
 
@@ -103,6 +107,7 @@ public interface INoticeService
         NoticeKind.MassRewrite => "When many files in Documents, Pictures, Desktop or Downloads are rewritten with random-looking contents within a minute, as ransomware does",
 
         NoticeKind.NewStartupItem => "When a program is added to what starts with Windows (once per program)",
+        NoticeKind.AutopilotReportReady => "When an Autopilot rule finishes its watch-only day and its report is ready",
         _ => string.Empty,
     };
 }

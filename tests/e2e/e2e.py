@@ -63,6 +63,8 @@ os.environ['WINHANCE_TRIPWIRE'] = '0'  # the ransomware tripwire does not watch 
 # Startup watch (Z12) never measures or posts notices during a sweep; opening its section uses the sweep's own file.
 os.environ['WINHANCE_STARTUP_WATCH'] = '0'
 os.environ['WINHANCE_STARTUP_WATCH_FILE'] = os.path.join(_E2E_DIR, 'startup-watch.json')
+os.environ['WINHANCE_AUTOPILOT'] = '0'  # Memory Autopilot never watches or acts during a sweep (Z10)
+os.environ['WINHANCE_AUTOPILOT_FILE'] = os.path.join(_E2E_DIR, 'autopilot.json')  # the sweep's own rules, never the user's
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index

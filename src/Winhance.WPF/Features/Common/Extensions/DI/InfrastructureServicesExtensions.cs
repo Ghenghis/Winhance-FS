@@ -176,6 +176,18 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 sp.GetRequiredService<Winhance.Infrastructure.Features.AdvancedTools.Services.StartupWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<Winhance.Infrastructure.Features.AdvancedTools.Services.StartupWatchService>());
 
+            // 2.2 (plan Z10): Memory Autopilot, rules matched against the memory history (watch-only for a day first).
+            services.AddSingleton<Winhance.Infrastructure.Features.AdvancedTools.Services.AutopilotService>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.AutopilotService(
+                    sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(),
+                    knowledge: sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IProgramKnowledgeService>(),
+                    notices: sp.GetService<Winhance.Core.Features.Common.Interfaces.INoticeService>(),
+                    log: sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>(),
+                    work: sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>()));
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService>(sp =>
+                sp.GetRequiredService<Winhance.Infrastructure.Features.AdvancedTools.Services.AutopilotService>());
+            services.AddHostedService(sp => sp.GetRequiredService<Winhance.Infrastructure.Features.AdvancedTools.Services.AutopilotService>());
+
             // 2.0 (plan C12): notices for finished work, one switch per kind
             // 2.2 (plan Z14): every notice posted is noted, shown or not, for the weekly report.
             services.AddSingleton(sp => new Winhance.Infrastructure.Features.Common.Services.NoticeLog(null, sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
