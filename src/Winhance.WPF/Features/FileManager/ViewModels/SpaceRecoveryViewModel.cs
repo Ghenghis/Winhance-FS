@@ -48,9 +48,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private ObservableCollection<TreeMapItem> _treeMapItems = new();
 
-        /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup", "Map" or "Atlas".</summary>
+        /// <summary>Which section is shown: "Analyze" (drive analysis), "Cleanup", "Map", "Atlas" or "Report".</summary>
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap), nameof(ShowAtlas))]
+        [NotifyPropertyChangedFor(nameof(ShowAnalyze), nameof(ShowCleanup), nameof(ShowSpaceMap), nameof(ShowAtlas), nameof(ShowReport))]
         private string _mode = "Atlas"; // 2.0: opens on the coloured Drive Atlas
 
         // The section buttons are RadioButtons bound TwoWay to these, so keyboard, screen readers and UI Automation
@@ -79,6 +79,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             set => SetModeIf(value, "Atlas");
         }
 
+        /// <summary>Gets or sets whether the weekly report (2.2, plan Z14) is shown.</summary>
+        public bool ShowReport
+        {
+            get => Mode == "Report";
+            set => SetModeIf(value, "Report");
+        }
+
         private void SetModeIf(bool selected, string mode)
         {
             if (selected)
@@ -99,8 +106,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Gets or sets the Drive Atlas (2.0.0): kinds and file types of every indexed drive.</summary>
         public DriveAtlasViewModel? Atlas { get; set; }
 
+        /// <summary>Gets or sets the weekly report (2.2, plan Z14).</summary>
+        public WeeklyReportViewModel? Report { get; set; }
+
         [RelayCommand]
-        private void SetMode(string? mode) => Mode = mode is "Cleanup" or "Map" or "Atlas" ? mode : "Analyze";
+        private void SetMode(string? mode) => Mode = mode is "Cleanup" or "Map" or "Atlas" or "Report" ? mode : "Analyze";
 
         partial void OnModeChanged(string value)
         {
@@ -114,6 +124,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (value == "Atlas" && Atlas is { IsBusy: false })
             {
                 _ = Atlas.RefreshCommand.ExecuteAsync(null);
+            }
+
+            // The weekly report is read when it is shown (and again whenever a new one is built).
+            if (value == "Report")
+            {
+                Report?.Refresh();
             }
         }
 
@@ -634,7 +650,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 await AnalyzeAsync();
                 StatusMessage = $"Recovered {FormatSize(totalRecovered)} ({filesDeleted} files deleted, {filesKept} kept because recent or in use)";
                 Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
-                    Winhance.Core.Features.Common.Interfaces.NoticeKind.CleanFinished, "Clean-up finished", StatusMessage, started.Elapsed));
+                    Winhance.Core.Features.Common.Interfaces.NoticeKind.CleanFinished, "Clean-up finished", StatusMessage, started.Elapsed)
+                {
+                    Bytes = totalRecovered, // for the weekly report (Z14)
+                    Items = filesDeleted,
+                });
             }
             catch (Exception ex)
             {

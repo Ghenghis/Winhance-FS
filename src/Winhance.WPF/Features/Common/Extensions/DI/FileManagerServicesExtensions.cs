@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Common.Services;
@@ -86,6 +87,20 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.TryAddSingleton<IForegroundBoost>(sp => sp.GetRequiredService<ForegroundWatchService>());
             services.TryAddSingleton<IForegroundState>(sp => sp.GetRequiredService<ForegroundWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<ForegroundWatchService>());
+
+
+            // 2.2 (plan Z14): the weekly report, built once a week from each feature's source (no window, no question).
+            // Autopilot (Z10) adds its own IWeeklyReportSource.
+            services.AddSingleton<IWeeklyReportSource>(sp => new SpaceReportSource(sp.GetRequiredService<SpaceWatchService>().ReadHistoryAsync, sp.GetService<NoticeLog>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new CleanupReportSource(sp.GetRequiredService<NoticeLog>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new LeakReportSource(sp.GetRequiredService<IMemoryHistoryService>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new DuplicateReportSource(sp.GetRequiredService<IDuplicateWatchService>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new DeletedReportSource(sp.GetService<IDeletedFileWatch>(), sp.GetService<NoticeLog>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new DownloadsTidyReportSource(sp.GetRequiredService<IDownloadsTidyService>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new CatalogReportSource(sp.GetRequiredService<IDriveCatalogService>()));
+            services.AddSingleton<WeeklyReportService>(sp => new WeeklyReportService(sp.GetServices<IWeeklyReportSource>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<IWeeklyReportService>(sp => sp.GetRequiredService<WeeklyReportService>());
+            services.AddHostedService(sp => sp.GetRequiredService<WeeklyReportService>());
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();

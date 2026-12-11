@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.WPF.Features.Common.Extensions.DI;
 
@@ -35,6 +36,15 @@ internal static class TestAppHost
                 services.AddSingleton<Winhance.Infrastructure.Features.Common.Services.ForegroundWatchService>(sp =>
                     new Winhance.Infrastructure.Features.Common.Services.ForegroundWatchService(
                         sp.GetService<IBackgroundWork>(), sp.GetService<ILogService>(), Path.Combine(folder, "foreground-boost.json")));
+
+                // 2.2 (Z14): the notice log and the weekly reports.
+                services.AddSingleton(new NoticeLog(Path.Combine(folder, "notice-log.json")));
+                services.AddSingleton<WeeklyReportService>(sp => new WeeklyReportService(
+                    sp.GetServices<IWeeklyReportSource>(),
+                    sp.GetService<INoticeService>(),
+                    sp.GetService<ILogService>(),
+                    work: sp.GetService<IBackgroundWork>(),
+                    file: Path.Combine(folder, "weekly-reports.json")));
             })
             .Build();
     }

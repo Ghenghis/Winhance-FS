@@ -16,9 +16,12 @@ public sealed class NoticeService : INoticeService
     private readonly string _file;
     private readonly HashSet<NoticeKind> _off;
     private readonly object _gate = new();
+    private readonly NoticeLog? _log;
 
-    public NoticeService(string? settingsFile = null)
+    /// <param name="log">Where every posted notice is noted, shown or not (the weekly report reads it).</param>
+    public NoticeService(string? settingsFile = null, NoticeLog? log = null)
     {
+        _log = log;
         _file = settingsFile ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "notices.json");
         _off = Load(_file);
@@ -52,6 +55,7 @@ public sealed class NoticeService : INoticeService
     public void Post(Notice notice)
     {
         ArgumentNullException.ThrowIfNull(notice);
+        _log?.Add(notice);
         if (IsEnabled(notice.Kind))
         {
             Posted?.Invoke(this, notice);

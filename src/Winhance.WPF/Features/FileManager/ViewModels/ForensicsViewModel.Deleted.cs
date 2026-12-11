@@ -380,6 +380,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                         Winhance.Core.Features.Common.Interfaces.NoticeKind.FilesRecovered, "Deleted files recovered", StatusMessage, started.Elapsed)
                     {
                         OpenPath = folder,
+                        Items = recovered.Count, // for the weekly report (Z14)
+                        Bytes = recovered.Sum(r => r.Bytes),
                     });
                 }
             }

@@ -238,7 +238,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     : $"Sent {result.Recycled.Count} item(s) to the Recycle Bin; {result.Errors.Count} could not be removed (in use?): {result.Errors[0]}";
                 UpdateSummary();
                 Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
-                    Winhance.Core.Features.Common.Interfaces.NoticeKind.CleanFinished, "Clean-up finished", Status, started.Elapsed));
+                    Winhance.Core.Features.Common.Interfaces.NoticeKind.CleanFinished, "Clean-up finished", Status, started.Elapsed)
+                {
+                    Bytes = freed, // for the weekly report (Z14)
+                    Items = result.Recycled.Count,
+                });
             }
             finally
             {

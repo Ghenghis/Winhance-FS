@@ -80,6 +80,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 Mode("Drive Atlas: What Kinds of File Use the Space", "Atlas", "atlas kinds types colours colors drive bar");
                 Mode("Space Map", "Map", "treemap biggest folders boxes");
                 Mode("Cleanup Suggestions", "Cleanup", "clean temp old downloads free space");
+                Mode("Weekly Report: What Winhance Found and Did", "Report", "weekly report week summary space returned leaks found autopilot");
                 Run("Analyze a Drive", space, space.AnalyzeCommand, "analyze drive large folders recovery", () => space.Mode = "Analyze");
             }
 
