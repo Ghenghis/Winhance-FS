@@ -42,7 +42,7 @@ def install(e2e):
         shot('v22-foreground-boost')
 
     def tripwire_v22() -> None:
-        ui('clicktext', Value='File Manager'); time.sleep(2)
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         out = ui('tab', Value='Forensics'); time.sleep(1.5)
         check('Forensics tab selectable', 'selected' in out, out)
         ui('radio', Name='Ransomware tripwire'); time.sleep(1.5)
@@ -51,6 +51,7 @@ def install(e2e):
         shot('v22-tripwire')
 
     def weekly_report_v22() -> None:
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
         ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
         ui('radio', Name='Weekly report'); time.sleep(1.5)
         shown = wait(lambda: 'Build now' in names('Build now') or texts(r'^Build now$') != '', timeout=20, step=1)
