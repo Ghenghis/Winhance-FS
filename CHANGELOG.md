@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.1.0] - Unreleased
+## [2.1.1] - 2026-12-11
+
+One fix for 2.1.0. No new features. The release notes are in `docs/release-notes/v2.1.1.md`.
+
+- **Closing:** 2.1.0 ended the app before its background services had stopped, so their last saves were cut short and
+  every next start said "Winhance closed unexpectedly last time". Closing now waits (up to 15 s) for them to stop.
+
+## [2.1.0] - 2026-12-10
 
 Things Windows cannot do, that happen by themselves: five automatic features that run hidden in the background (no
 window, no question; only quiet notices, each kind with its own switch in Settings: Space watch at most one a day per
