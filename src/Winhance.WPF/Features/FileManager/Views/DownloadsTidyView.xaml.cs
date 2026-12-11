@@ -1,4 +1,6 @@
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace Winhance.WPF.Features.FileManager.Views
 {
@@ -8,6 +10,15 @@ namespace Winhance.WPF.Features.FileManager.Views
         public DownloadsTidyView()
         {
             InitializeComponent();
+            // The header holds the title and the on/off switch, so the expander's own open/close button has no text
+            // for screen readers: give it the panel's name.
+            Panel.Loaded += (_, _) =>
+            {
+                if (Panel.Template?.FindName("HeaderSite", Panel) is ToggleButton header)
+                {
+                    AutomationProperties.SetName(header, AutomationProperties.GetName(Panel));
+                }
+            };
         }
     }
 }
