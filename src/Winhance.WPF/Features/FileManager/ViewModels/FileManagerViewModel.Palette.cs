@@ -59,6 +59,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Section("Previous Versions", "Versions", "shadow copies restore point backup");
             Section("Hidden Streams", "Streams", "ads alternate data zone identifier");
             Section("Content Check", "Content", "file type signature extension mismatch");
+            Section("Ransomware Tripwire", "Tripwire", "ransomware encrypted alarm mass rewrite end program");
 
             if (ActivityViewModel != null)
             {

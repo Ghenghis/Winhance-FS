@@ -60,7 +60,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public bool CanUseDeletedFiles => _deletedFiles != null;
 
-        /// <summary>Shows one section ("Streams", "Content", "Versions", "Recycle" or "Deleted"), as its tab does.</summary>
+        /// <summary>Shows one section ("Streams", "Content", "Versions", "Recycle", "Deleted" or "Tripwire"), as its tab does.</summary>
         public void ShowSection(string section)
         {
             IsStreamsSection = section == "Streams";
@@ -68,6 +68,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             IsVersionsSection = section == "Versions";
             IsRecycleSection = section == "Recycle";
             IsDeletedSection = section == "Deleted";
+            IsTripwireSection = section == "Tripwire";
         }
 
         partial void OnIsDeletedSectionChanged(bool value)
@@ -322,6 +323,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             var recovered = new List<DeletedFileRecovery>();
             var errors = new List<string>();
             var started = System.Diagnostics.Stopwatch.StartNew();
+            string? summary = null;
             _leftCopy = null;
             try
             {
@@ -374,14 +376,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     + (unlocked > 0 ? $"; {unlocked} copied while the drive was in use: check them, as space freed during the copy could hold other data" : string.Empty)
                     + (skipped > 0 ? $"; {skipped} could not be recovered" : string.Empty)
                     + (errors.Count > 0 ? $"; {errors.Count} failed - {FirstToShow(errors)}" : ".");
-                if (recovered.Count > 0)
-                {
-                    Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
-                        Winhance.Core.Features.Common.Interfaces.NoticeKind.FilesRecovered, "Deleted files recovered", StatusMessage, started.Elapsed)
-                    {
-                        OpenPath = folder,
-                    });
-                }
+                summary = StatusMessage;
             }
             catch (OperationCanceledException)
             {
@@ -407,6 +402,22 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 {
                     _leftCopy = FirstToShow(errors);
                     DeletedNote = WithLeftCopy(DeletedIntro);
+                }
+
+                // What was recovered is noted once, also after a cancel or a newer operation (the weekly report
+                // counts these notices); the status line is left to whoever owns it.
+                if (recovered.Count > 0)
+                {
+                    Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
+                        Winhance.Core.Features.Common.Interfaces.NoticeKind.FilesRecovered,
+                        "Deleted files recovered",
+                        summary ?? $"Recovered {recovered.Count} of {chosen.Count} file(s) to {folder} before the recovery was stopped.",
+                        started.Elapsed)
+                    {
+                        OpenPath = folder,
+                        Items = recovered.Count, // for the weekly report (Z14)
+                        Bytes = recovered.Sum(r => r.Bytes),
+                    });
                 }
 
                 End(ct);

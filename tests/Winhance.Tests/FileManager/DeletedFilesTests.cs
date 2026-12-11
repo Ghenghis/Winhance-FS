@@ -283,9 +283,13 @@ public sealed class DeletedFilesTests
                 return new DeletedFileRecovery(true, "E:\\R\\a.docx", 100, DeletedFileVerdict.Recoverable, 0, 0, null);
             });
         vm.ChooseRecoveryFolder = () => "E:\\R";
+        var noticed = new List<Winhance.Core.Features.Common.Interfaces.Notice>();
+        vm.Notify = noticed.Add;
         await vm.RecoverDeletedCommand.ExecuteAsync(null);
 
         vm.StatusMessage.Should().Be("Cancelled after recovering 1 file(s)");
+        noticed.Should().ContainSingle("what was recovered before the cancel is counted by the weekly report")
+            .Which.Should().Match<Winhance.Core.Features.Common.Interfaces.Notice>(n => n.Items == 1 && n.Bytes == 100);
         vm.LastRecoveryFolder.Should().Be("E:\\R");
         vm.OpenRecoveryFolderCommand.CanExecute(null).Should().BeTrue();
         vm.DeletedItems[0].StatusText.Should().Be("Recovered");

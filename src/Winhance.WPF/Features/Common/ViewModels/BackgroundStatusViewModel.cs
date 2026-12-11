@@ -85,18 +85,24 @@ public sealed partial class BackgroundStatusViewModel : ObservableObject
     {
         var jobs = _work.Running;
         var paused = _work.IsPaused;
+        // 2.2 (Z11): held while a game is in front, and not paused by the user: say so, and Resume ends the hold.
+        var heldFor = _work.IsPausedByUser ? null : _work.HeldFor;
         IsPaused = paused;
         IsRunning = jobs.Count > 0;
         IsVisible = jobs.Count > 0 || paused;
         IsSpinning = jobs.Count > 0 && !paused && AnimationsOn();
-        PauseLabel = paused ? "Resume" : "Pause";
-        PauseHint = paused
-            ? "Background work is paused until you resume or restart the app"
-            : "Pause background work (index updates and repairs) until you resume";
+        PauseLabel = paused ? T("Background_Resume", "Resume") : T("Background_Pause", "Pause");
+        PauseHint = heldFor != null
+            ? Format("Background_HeldHint", "Resume background work now; it is not held again until {0} leaves the front", heldFor)
+            : paused
+                ? T("Background_ResumeHint", "Background work is paused until you resume or restart the app")
+                : T("Background_PauseHint", "Pause background work (index updates and repairs) until you resume");
         if (jobs.Count == 0)
         {
-            Title = paused ? "Background work paused" : string.Empty;
-            Detail = paused ? "index updates wait until you resume" : string.Empty;
+            Title = heldFor != null ? Format("Background_HeldFor", "Background work held while {0} is in front", heldFor)
+                : paused ? T("Background_Paused", "Background work paused") : string.Empty;
+            Detail = heldFor != null ? Format("Background_HeldDetail", "it carries on by itself when {0} is no longer in front", heldFor)
+                : paused ? T("Background_PausedDetail", "index updates wait until you resume") : string.Empty;
             IsIndeterminate = false;
             Progress = 0;
             return;
@@ -104,8 +110,19 @@ public sealed partial class BackgroundStatusViewModel : ObservableObject
 
         var job = jobs[0];
         Title = jobs.Count == 1 ? job.Title : $"{job.Title} (+{jobs.Count - 1} more)";
-        Detail = paused ? "pausing..." : job.Detail ?? string.Empty;
+        Detail = heldFor != null ? Format("Background_HeldFor", "Background work held while {0} is in front", heldFor)
+            : paused ? T("Background_Pausing", "pausing...") : job.Detail ?? string.Empty;
         IsIndeterminate = job.Progress == null;
         Progress = (job.Progress ?? 0) * 100;
     }
+
+    /// <summary>Plan C9: text from the language file; the English text when no language is loaded (tests).</summary>
+    private static string T(string key, string english)
+    {
+        var text = Winhance.WPF.Features.Common.Services.LocalizationManager.Instance[key];
+        return string.IsNullOrEmpty(text) || text.StartsWith('[') ? english : text;
+    }
+
+    private static string Format(string key, string english, string value) =>
+        string.Format(System.Globalization.CultureInfo.CurrentCulture, T(key, english), value);
 }

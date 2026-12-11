@@ -374,7 +374,23 @@ def install(e2e: Any) -> List[Callable[[], None]]:
         recording = wait(lambda: bool(texts('^Recording every 30 seconds in the background')), timeout=20, step=1)
         check('memory history records in the background from the start', recording, texts('^(Recording|On;|Off|History)')[:2])
         listed = wait(lambda: len(rows()) > 0, timeout=40, step=2)
-        check('the History section lists the recorded programs with a chart', listed and bool(texts(': memory over ')), rows()[:2])
+        # The history keeps 6 hours, so the top row can be a program that ran briefly long ago (one sample, no chart).
+        # Select the first shown row whose process still runs (and is the first row of that name, as select matches
+        # by name), then wait for its chart (two samples, 30 s apart).
+        if listed:
+            alive = set(e2e.ps_cmd('(Get-Process).Id -join " "').split()) if hasattr(e2e, 'ps_cmd') else set(
+                subprocess.run(['powershell', '-NoProfile', '-Command', '(Get-Process).Id -join " "'],
+                               capture_output=True, text=True).stdout.split())
+            seen = set()
+            for r in rows():
+                cells = [c.strip() for c in r.split('|')]
+                if len(cells) > 1 and cells[0] not in seen:
+                    seen.add(cells[0])
+                    if cells[1] in alive:
+                        ui('select', Index=0, Value=cells[0]); time.sleep(1)
+                        break
+        charted = listed and wait(lambda: bool(texts(': memory over ')), timeout=70, step=3)
+        check('the History section lists the recorded programs with a chart', charted, rows()[:2])
         # G0: background jobs start no console, window or tool: the app has no child processes while it records.
         script = ("$app = (Get-Process Winhance | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1).Id; "
                   "try { 'CHILDREN=' + @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object { $_.ParentProcessId -eq $app }).Count } catch { 'ERROR' }")

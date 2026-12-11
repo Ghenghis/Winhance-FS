@@ -33,6 +33,18 @@ public class FileManagerDependencyInjectionTests
 
     [Fact]
     [Trait("Category", "Backend")]
+    public void The_Foreground_Boost_Is_One_Hosted_Service_With_Its_Switch_In_A_Temporary_File()
+    {
+        using var host = BuildAppHost();
+        var watch = host.Services.GetRequiredService<Winhance.Infrastructure.Features.Common.Services.ForegroundWatchService>();
+        watch.SettingsFilePath.Should().StartWith(System.IO.Path.GetTempPath(), "the test host never reads the user's own switch");
+        host.Services.GetRequiredService<Winhance.Core.Features.Common.Interfaces.IForegroundState>().Should().BeSameAs(watch);
+        host.Services.GetRequiredService<Winhance.Core.Features.Common.Interfaces.IForegroundBoost>().Should().BeSameAs(watch);
+        host.Services.GetServices<IHostedService>().Should().Contain(watch);
+    }
+
+    [Fact]
+    [Trait("Category", "Backend")]
     public void CompositionRoot_RegistersEveryFileManagerBackendService()
     {
         var services = new ServiceCollection();

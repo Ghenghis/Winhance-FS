@@ -156,6 +156,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     _nexusIndexer,
                     _serviceProvider?.GetService<IFileTransferService>(),
                     _serviceProvider?.GetService<IFileUndoService>()),
+                Report = new WeeklyReportViewModel(_serviceProvider?.GetService<IWeeklyReportService>()) { Open = OpenReportLink },
                 Atlas = new DriveAtlasViewModel(_nexusIndexer)
                 {
                     Watch = _serviceProvider?.GetService<ISpaceWatchService>(),
@@ -172,7 +173,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             };
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
             DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>(), _serviceProvider?.GetService<IDuplicateWatchService>());
-            ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>(), _serviceProvider?.GetService<IDeletedFileWatch>());
+            ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>(), _serviceProvider?.GetService<IDeletedFileWatch>(), _serviceProvider?.GetService<IRansomwareTripwire>());
             FastSearchViewModel = new FastSearchViewModel(_nexusIndexer, _serviceProvider?.GetService<IDriveCatalogService>())
             {
                 Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>()),
@@ -240,6 +241,44 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 BrowserViewModel.LeftPanePath = path;
                 _ = BrowserViewModel.RefreshAsync();
+            }
+        }
+
+        /// <summary>Opens the page a line of the weekly report (2.2, plan Z14) links to.</summary>
+        private void OpenReportLink(WeeklyReportLink link)
+        {
+            switch (link)
+            {
+                case WeeklyReportLink.DriveAtlas when SpaceRecoveryViewModel != null:
+                    ShowTab(SpaceRecoveryViewModel);
+                    SpaceRecoveryViewModel.Mode = "Atlas";
+                    break;
+                case WeeklyReportLink.CleanupSuggestions when SpaceRecoveryViewModel != null:
+                    ShowTab(SpaceRecoveryViewModel);
+                    SpaceRecoveryViewModel.Mode = "Cleanup";
+                    break;
+                case WeeklyReportLink.DuplicateFinder:
+                    ShowTab(DuplicateFinderViewModel);
+                    break;
+                case WeeklyReportLink.RecentlyDeleted when ForensicsViewModel != null:
+                    ShowTab(ForensicsViewModel);
+                    ForensicsViewModel.ShowSection("Deleted");
+                    break;
+                case WeeklyReportLink.DownloadsTidy when OrganizerViewModel != null:
+                    ShowTab(OrganizerViewModel);
+                    if (OrganizerViewModel.DownloadsTidy != null)
+                    {
+                        OrganizerViewModel.DownloadsTidy.IsExpanded = true;
+                    }
+
+                    break;
+                case WeeklyReportLink.DriveCatalogs when FastSearchViewModel != null:
+                    ShowTab(FastSearchViewModel);
+                    FastSearchViewModel.IsContentMode = false;
+                    break;
+                case WeeklyReportLink.MemoryCleaner:
+                    GoToPage("MemoryCleaner");
+                    break;
             }
         }
 

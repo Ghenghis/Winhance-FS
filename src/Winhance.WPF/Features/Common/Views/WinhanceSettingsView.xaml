@@ -222,6 +222,33 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
+            <!-- 2.2 (Z11): foreground boost, Winhance's own background work waits while a game is in front -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,20" Padding="15,10"
+                    Visibility="{Binding HasForegroundBoost, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal">
+                        <iconPacks:PackIconMaterial Kind="GamepadVariant" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center" MaxWidth="640">
+                            <TextBlock Text="{loc:Localize Settings_ForegroundBoost_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_ForegroundBoost_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_ForegroundBoost_NotSaved}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
+                                       Visibility="{Binding ForegroundBoostNotSaved, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <CheckBox Grid.Column="1" IsChecked="{Binding HoldWhileGameInFront}" VerticalAlignment="Center"
+                              AutomationProperties.Name="{loc:Localize Settings_ForegroundBoost_Title}"/>
+                </Grid>
+            </Border>
+
             <!-- Data & Config Group -->
             <TextBlock Text="{loc:Localize Category_Configuration}" 
                        FontSize="14" FontWeight="SemiBold" 

@@ -55,6 +55,16 @@ else:
                    'ModifiedUtc': _now, 'Copies': [os.path.join(_dup, 'report-original.pdf')], 'FoundUtc': _now,
                    'Dismissed': False}]}, _fh)
 os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
+os.environ['WINHANCE_FOREGROUND_BOOST'] = '0'  # background work is never held for the window in front (Z11)
+os.environ['WINHANCE_WEEKLY_REPORT'] = '0'  # no weekly report (or its notice) during a sweep (Z14)
+os.environ['WINHANCE_WEEKLY_REPORT_FILE'] = os.path.join(_E2E_DIR, 'weekly-reports.json')
+os.environ['WINHANCE_NOTICE_LOG'] = os.path.join(_E2E_DIR, 'notice-log.json')  # a sweep's clean-ups are its own
+os.environ['WINHANCE_TRIPWIRE'] = '0'  # the ransomware tripwire does not watch the user's folders during a sweep (Z13)
+# Startup watch (Z12) never measures or posts notices during a sweep; opening its section uses the sweep's own file.
+os.environ['WINHANCE_STARTUP_WATCH'] = '0'
+os.environ['WINHANCE_STARTUP_WATCH_FILE'] = os.path.join(_E2E_DIR, 'startup-watch.json')
+os.environ['WINHANCE_AUTOPILOT'] = '0'  # Memory Autopilot never watches or acts during a sweep (Z10)
+os.environ['WINHANCE_AUTOPILOT_FILE'] = os.path.join(_E2E_DIR, 'autopilot.json')  # the sweep's own rules, never the user's
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
@@ -475,6 +485,8 @@ if __name__ == '__main__':
         sections += e2e_memory.install(sys.modules[__name__])
         import e2e_v21
         sections += e2e_v21.install(sys.modules[__name__])
+        import e2e_v22
+        sections += e2e_v22.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -499,6 +511,7 @@ if __name__ == '__main__':
             'h3': ('space_h3',),
             'stock': ('stock_pictures',),
             'v21': ('space_watch_v21', 'duplicate_watch_v21', 'deleted_watch_v21', 'downloads_tidy_v21', 'drive_catalog_v21'),
+            'v22': ('autopilot_v22', 'startup_v22', 'foreground_v22', 'tripwire_v22', 'weekly_report_v22'),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

@@ -638,6 +638,8 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
             NoticeElapsed)
         {
             OpenPath = copies[0],
+            Items = 1, // for the weekly report (Z14), which counts these also after the row is dealt with
+            Bytes = size,
         });
         return found;
     }

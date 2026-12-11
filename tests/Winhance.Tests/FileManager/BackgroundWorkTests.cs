@@ -76,6 +76,30 @@ public sealed class BackgroundWorkTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Resume_Before_The_Pause_Token_Is_Cancelled_Still_Ends_The_Pause()
+    {
+        var work = new BackgroundWork();
+        using var running = work.Begin("Rebuilding");
+        var once = true;
+        work.BeforeCancel = () =>
+        {
+            if (once)
+            {
+                once = false;
+                work.Resume(); // on another thread, between the pause choosing its token and cancelling it
+            }
+        };
+
+        work.Hold("game.exe");
+
+        running.Paused.IsCancellationRequested.Should().BeTrue("jobs of that pause are still told to stop");
+        work.IsPaused.Should().BeFalse("both causes are clear");
+        await work.WaitWhilePausedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        using var next = work.Begin("Updating");
+        next.Paused.IsCancellationRequested.Should().BeFalse();
+    }
+
+    [Fact]
     public void The_Strip_Says_What_Runs_And_Pauses_It()
     {
         var work = new BackgroundWork();

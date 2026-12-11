@@ -382,6 +382,9 @@ internal static class MemoryNative
         public ulong WorkingSet;
         public ulong PrivateBytes;
         public bool Suspended;
+
+        /// <summary>Bytes written since the process started (all files and devices).</summary>
+        public ulong WriteBytes;
     }
 
     /// <summary>
@@ -422,6 +425,7 @@ internal static class MemoryNative
         var x64 = IntPtr.Size == 8;
         int offNameBuffer = x64 ? 64 : 60, offPid = x64 ? 80 : 68, offParent = x64 ? 88 : 72, offHandles = x64 ? 96 : 76;
         int offSession = x64 ? 100 : 80, offWorkingSet = x64 ? 144 : 104, offPrivate = x64 ? 200 : 132;
+        int offWriteTransfer = x64 ? 240 : 168; // IO_COUNTERS.WriteTransferCount
         int offThreads = x64 ? 256 : 184, threadSize = x64 ? 80 : 64, offThreadState = x64 ? 68 : 52, offWaitReason = x64 ? 72 : 56;
 
         ulong Size(IntPtr at) => x64 ? (ulong)Marshal.ReadInt64(at) : (uint)Marshal.ReadInt32(at);
@@ -450,6 +454,7 @@ internal static class MemoryNative
                 SessionId = Marshal.ReadInt32(p, offSession),
                 WorkingSet = Size(p + offWorkingSet),
                 PrivateBytes = Size(p + offPrivate),
+                WriteBytes = (ulong)Marshal.ReadInt64(p, offWriteTransfer),
             };
 
             // Suspended: every thread waits with a suspend reason (state 5 = waiting; see IsSuspendWait).

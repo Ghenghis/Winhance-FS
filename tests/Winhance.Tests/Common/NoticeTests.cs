@@ -37,6 +37,29 @@ public sealed class NoticeTests : IDisposable
         new(NoticeKind.SearchIndexBuilt, "Search index built", "1,234 items in C:\\", TimeSpan.FromSeconds(seconds));
 
     [Fact]
+    public void A_Notice_Log_That_Cannot_Be_Read_Does_Not_Stop_The_Notice_And_Keeps_Its_History()
+    {
+        var file = Path.Combine(_dir, "notice-log.json");
+        new NoticeLog(file).Add(Built(60)).Should().BeTrue();
+        var before = File.ReadAllText(file);
+        var log = new NoticeLog(file);
+        var service = new NoticeService(Path.Combine(_dir, "n.json"), log);
+        var shown = new List<Notice>();
+        service.Posted += (_, n) => shown.Add(n);
+
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            service.Post(Built(61)); // the first post after a restart, the file locked by a backup or scanner
+        }
+
+        shown.Should().ContainSingle("delivery does not depend on the history file");
+        File.ReadAllText(file).Should().Be(before, "the history is not overwritten while it could not be read");
+
+        log.Add(Built(62)).Should().BeTrue();
+        new NoticeLog(file).Between(DateTime.MinValue, DateTime.MaxValue).Should().HaveCount(3, "the waiting notice was kept");
+    }
+
+    [Fact]
     public void Every_Kind_Is_On_Until_Turned_Off_And_The_Choice_Is_Remembered()
     {
         var file = Path.Combine(_dir, "notices.json");

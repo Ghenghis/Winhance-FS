@@ -230,8 +230,14 @@ namespace Winhance.WPF
             }
         }
 
-        protected override async void OnExit(ExitEventArgs e)
+        /// <summary>How long closing waits for the background services to stop (their last saves).</summary>
+        internal static readonly TimeSpan ShutdownLimit = TimeSpan.FromSeconds(15);
+
+        protected override void OnExit(ExitEventArgs e)
         {
+            // Set only once the background services stopped and were disposed: a shutdown that timed out or failed
+            // may have left a save unfinished, so the next start must still say Winhance did not close properly.
+            var clean = false;
             try
             {
                 _quickSearchHotkey?.Dispose();
@@ -255,12 +261,21 @@ namespace Winhance.WPF
 
                     using (_host)
                     {
-                        await _host.StopAsync();
+                        // OnExit must finish before WPF ends the process: an await here returned to WPF, which then
+                        // ended the process mid-shutdown, so the background services' last saves, the mutex release
+                        // and the clean-exit mark below never ran (every next start said "closed unexpectedly").
+                        // Stop them on a worker thread, bounded, and wait here.
+                        var stopped = System.Threading.Tasks.Task.Run(() => _host.StopAsync()).Wait(ShutdownLimit);
+                        LogStartupMessage(stopped
+                            ? "Background services stopped"
+                            : $"Background services did not stop within {ShutdownLimit.TotalSeconds:0} s; closing anyway");
+                        clean = stopped;
                     }
                 }
                 else
                 {
                     LogStartupMessage("Host was null during shutdown - constructor likely failed");
+                    clean = true; // nothing ran that could be cut short
                 }
 
                 // Release the single instance mutex
@@ -284,8 +299,17 @@ namespace Winhance.WPF
             }
             finally
             {
-                // A normal exit: the next start does not report a crash (plan B11).
-                Winhance.Infrastructure.Features.Common.Services.ErrorReporter.Shared.MarkCleanExit();
+                // A normal exit: the next start does not report a crash (plan B11). After a shutdown that timed out or
+                // failed, the run mark stays and the next start says so.
+                if (clean)
+                {
+                    Winhance.Infrastructure.Features.Common.Services.ErrorReporter.Shared.MarkCleanExit();
+                }
+                else
+                {
+                    LogStartupMessage("Shutdown did not finish cleanly; the next start reports it");
+                }
+
                 base.OnExit(e);
             }
         }

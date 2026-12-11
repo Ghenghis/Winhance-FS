@@ -79,9 +79,14 @@ def close_all():
     ps("Get-Process Winhance -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow(); if (-not $_.WaitForExit(30000)) { Stop-Process -Id $_.Id -Force } }", 90)
 
 
-def start_and_close(exe, label, linger=8):
+def start_and_close(exe, label, linger=8, old_baseline=False):
     """Starts exe, waits for the startup to finish, closes it, and checks nothing was logged as an error."""
     close_all()
+    # The app writes this mark at start and removes it at the end of a clean exit; one left behind makes the next
+    # start say "Winhance closed unexpectedly" (2.1.0 left it on every exit).
+    marker = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Winhance', 'running.marker')
+    if os.path.exists(marker):
+        os.remove(marker)
     before = len(lines())
     subprocess.Popen([exe], cwd=os.path.dirname(exe))
     # An older version stops at its update offer once a newer release is published: that is a finished start too.
@@ -94,7 +99,12 @@ def start_and_close(exe, label, linger=8):
     new = lines_since(before)
     errors = [l for l in new if 'Error' in l or 'Exception' in l]
     check(f'{label}: starts, runs and closes without an error', started and running and not errors, (started, running, errors[:3]))
-    return started and running and not errors
+    # Only an older release used as an upgrade baseline may stop at its update offer (a candidate must close cleanly:
+    # declining the offer goes on with a normal start).
+    offered_update = old_baseline and any('Update available:' in l for l in new)
+    clean = offered_update or not os.path.exists(marker)
+    check(f'{label}: closes cleanly (no "closed unexpectedly" mark left)', clean, marker)
+    return started and running and not errors and clean
 
 
 def has_engine(exe):
@@ -317,7 +327,7 @@ def s6(version):
         if not os.path.exists(old):
             continue
         check(f'Upgrade: {prev} installs', install(old, f'install-{prev}') and version_of(app).startswith(prev), version_of(app))
-        start_and_close(app, f'{prev} app')
+        start_and_close(app, f'{prev} app', old_baseline=True)
         kept = sorted(os.path.basename(f) for f in glob.glob(os.path.join(APPDATA, '*.json')))
         check(f'Upgrade: {version} installs over {prev}', install(setup, f'upgrade-{prev}') and version_of(app).startswith(number), version_of(app))
         start_and_close(app, f'app upgraded from {prev}')

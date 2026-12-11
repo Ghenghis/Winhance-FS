@@ -32,11 +32,13 @@
       <RadioButton Content="{loc:Localize FM_SpaceRecovery_AnalyzeDrive}" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowAnalyze, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_SpaceRecovery_AnalyzeDrive}" />
       <RadioButton Content="{loc:Localize FM_SpaceRecovery_CleanupSuggestions}" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowCleanup, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_SpaceRecovery_CleanupSuggestions}" />
       <RadioButton Content="{loc:Localize FM_SpaceRecovery_SpaceMap}" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowSpaceMap, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_SpaceRecovery_SpaceMap}" />
+      <RadioButton Content="{loc:Localize FM_SpaceRecovery_WeeklyReport}" GroupName="SpaceRecoveryMode" IsChecked="{Binding ShowReport, Mode=TwoWay}" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_SpaceRecovery_WeeklyReport}" />
     </StackPanel>
 
     <views:CleanupView Grid.Row="1" behaviors:MotionBehaviors.SlideInWhenShown="True" DataContext="{Binding Cleanup}" Visibility="{Binding DataContext.ShowCleanup, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
     <views:DriveAtlasView Grid.Row="1" behaviors:MotionBehaviors.SlideInWhenShown="True" DataContext="{Binding Atlas}" Visibility="{Binding DataContext.ShowAtlas, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
     <views:SpaceMapView Grid.Row="1" behaviors:MotionBehaviors.SlideInWhenShown="True" DataContext="{Binding SpaceMap}" Visibility="{Binding DataContext.ShowSpaceMap, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:WeeklyReportView Grid.Row="1" behaviors:MotionBehaviors.SlideInWhenShown="True" DataContext="{Binding Report}" Visibility="{Binding DataContext.ShowReport, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
   <Grid Grid.Row="1" Visibility="{Binding ShowAnalyze, Converter={StaticResource BooleanToVisibilityConverter}}">
     <Grid.RowDefinitions>

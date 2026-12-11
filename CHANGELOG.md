@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0] - Unreleased
+
+Five more automatic features: anything that acts on another program watches first, is logged and can be undone. And
+a fix for closing in 2.1.0. The release notes are in `docs/release-notes/v2.2.0.md`.
+
+### Automatic features
+- **Memory Autopilot (Z10):** rules in Memory Cleaner → Autopilot trim, turn on Efficiency mode or lower the priority
+  of background programs, and restart a leaking program only where a rule allows it. Every rule first watches for a
+  day and acts only after you have seen its report; nothing acts by default. Every action and every "would have done"
+  is logged with time, program and values before and after; Undo restores priority and Efficiency mode. Winhance,
+  Windows' own processes and the program in front are never touched. A rule can depend on "a game is in front".
+- **Foreground boost (Z11):** while a game or another full-screen program is in front, Winhance's own background work
+  (index updates, content updates, watchers) waits, and carries on by itself 15 s after it leaves. Settings → "Hold
+  background work while a game is in front" (on by default). A pause you make yourself is never ended by the app.
+- **Startup watch (Z12):** Memory Cleaner → Startup lists what starts with Windows (Run keys, Startup folders,
+  sign-in tasks) with what each item cost on recent boots (start time after sign-in, CPU time, peak memory) and a
+  trend over 10 boots. A program newly added to startup raises one quiet notice. Turn an item off or on with the switch
+  Task Manager uses, with one-click revert; nothing is deleted or turned off by itself.
+- **Ransomware tripwire (Z13):** when 20 or more files in Documents, Pictures, Desktop or Downloads are rewritten with
+  random-looking contents within a minute, or renamed to one new unknown extension, one notice says so and Forensics →
+  Ransomware tripwire lists the files and the program. "End this program" acts only when you press it and confirm.
+  Copying, backups and normal saves do not trigger it.
+- **Weekly report (Z14):** Space Recovery → Weekly report, built once a week by itself: drive space and Space watch
+  warnings, space returned by clean-ups, leaks found, downloads you already had, deleted files and recoveries,
+  Downloads tidy, new drive catalogs and what Autopilot did and undid. 8 weeks are kept; "Build now" makes one at any
+  time. Notices are now kept in a 60-day log so clean-ups and recoveries can be counted.
+
+### Fixed
+- **Closing in 2.1.0:** closing ended the app before its background services had stopped, so their last saves were
+  cut short and every next start said "Winhance closed unexpectedly last time". Closing now waits (up to 15 s) for
+  them to stop.
+
 ## [2.1.0] - 2026-12-10
 
 Things Windows cannot do, that happen by themselves: five automatic features that run hidden in the background (no

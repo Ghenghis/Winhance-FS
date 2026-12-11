@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.WPF.Features.Common.Extensions.DI
@@ -80,6 +82,38 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 work: sp.GetService<IBackgroundWork>()));
             services.AddSingleton<IDownloadsTidyService>(sp => sp.GetRequiredService<DownloadsTidyService>());
             services.AddHostedService(sp => sp.GetRequiredService<DownloadsTidyService>());
+            // 2.2 (Z11): holds the background work above while a game or heavy full-screen program is in front.
+            services.AddSingleton<ForegroundWatchService>(sp => new ForegroundWatchService(sp.GetService<IBackgroundWork>(), sp.GetService<ILogService>()));
+            services.TryAddSingleton<IForegroundBoost>(sp => sp.GetRequiredService<ForegroundWatchService>());
+            services.TryAddSingleton<IForegroundState>(sp => sp.GetRequiredService<ForegroundWatchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<ForegroundWatchService>());
+
+
+            // 2.2 (plan Z14): the weekly report, built once a week from each feature's source (no window, no question).
+            // Autopilot (Z10) adds its own IWeeklyReportSource.
+            services.AddSingleton<IWeeklyReportSource>(sp => new SpaceReportSource(sp.GetRequiredService<SpaceWatchService>().ReadHistoryAsync, sp.GetService<NoticeLog>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new CleanupReportSource(sp.GetRequiredService<NoticeLog>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new LeakReportSource(sp.GetRequiredService<IMemoryHistoryService>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new DuplicateReportSource(sp.GetRequiredService<IDuplicateWatchService>(), sp.GetService<NoticeLog>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new DeletedReportSource(sp.GetService<IDeletedFileWatch>(), sp.GetService<NoticeLog>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new DownloadsTidyReportSource(sp.GetRequiredService<IDownloadsTidyService>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new CatalogReportSource(sp.GetRequiredService<IDriveCatalogService>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new AutopilotReportSource(sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService>()));
+            services.AddSingleton<WeeklyReportService>(sp => new WeeklyReportService(sp.GetServices<IWeeklyReportSource>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<IWeeklyReportService>(sp => sp.GetRequiredService<WeeklyReportService>());
+            services.AddHostedService(sp => sp.GetRequiredService<WeeklyReportService>());
+
+
+            // 2.2 (Z13): ransomware tripwire. Watches the document folders; mass rewriting with random-looking contents
+            // raises one alarm. A program is ended only when the user presses "End this program".
+            services.AddSingleton<TripwireService>(sp => new TripwireService(
+                sp.GetService<INoticeService>(),
+                sp.GetService<ILogService>(),
+                sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService>(),
+                sp.GetService<INexusIndexerService>(),
+                work: sp.GetService<IBackgroundWork>()));
+            services.TryAddSingleton<IRansomwareTripwire>(sp => sp.GetRequiredService<TripwireService>());
+            services.AddHostedService(sp => sp.GetRequiredService<TripwireService>());
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();
