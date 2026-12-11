@@ -183,7 +183,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                     knowledge: sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IProgramKnowledgeService>(),
                     notices: sp.GetService<Winhance.Core.Features.Common.Interfaces.INoticeService>(),
                     log: sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>(),
-                    work: sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>()));
+                    work: sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>(),
+                    gameInFront: () => sp.GetService<Winhance.Core.Features.Common.Interfaces.IForegroundState>()?.IsHeavyInFront == true));
             services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService>(sp =>
                 sp.GetRequiredService<Winhance.Infrastructure.Features.AdvancedTools.Services.AutopilotService>());
             services.AddHostedService(sp => sp.GetRequiredService<Winhance.Infrastructure.Features.AdvancedTools.Services.AutopilotService>());

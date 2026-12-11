@@ -78,6 +78,22 @@ public sealed class AutopilotTests : IDisposable
     }
 
     [Fact]
+    public void The_Game_In_Front_Condition_Follows_Foreground_Boost()
+    {
+        var rule = new AutopilotRule("g", "g", new[]
+        {
+            new AutopilotCondition(AutopilotConditionKind.GameInFront),
+            new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 5),
+        }, AutopilotActionKind.LowerPriority);
+        var hog = new AutopilotCandidate("app.exe", 10, 1, 600 * MB, 30, false, TimeSpan.FromMinutes(45));
+
+        AutopilotRules.Matches(rule, hog, new AutopilotContext(false, GameInFront: true)).Should().BeTrue();
+        AutopilotRules.Matches(rule, hog, new AutopilotContext(false)).Should().BeFalse("no game is in front");
+        AutopilotRules.HasValue(AutopilotConditionKind.GameInFront).Should().BeFalse();
+        AutopilotRules.Describe(rule.Conditions[0]).Should().Contain("game");
+    }
+
+    [Fact]
     public void A_Restart_Rule_Needs_The_Leaking_Condition_And_Every_Rule_A_Background_Time()
     {
         var restart = new AutopilotRule("x", "x", new[] { new AutopilotCondition(AutopilotConditionKind.MemoryOver, 100), new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 60) }, AutopilotActionKind.Restart);

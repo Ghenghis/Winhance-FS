@@ -405,3 +405,68 @@ public sealed class CatalogReportSource : IWeeklyReportSource
         return ReportText.Done(lines);
     }
 }
+
+/// <summary>What Memory Autopilot (plan Z10) did, would have done (watch-only rules) and had undone in the week.</summary>
+public sealed class AutopilotReportSource : IWeeklyReportSource
+{
+    private readonly Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService _autopilot;
+
+    public AutopilotReportSource(Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService autopilot) =>
+        _autopilot = autopilot ?? throw new ArgumentNullException(nameof(autopilot));
+
+    public string Id => "autopilot";
+
+    public string Title => "Memory Autopilot";
+
+    public int Order => 80;
+
+    public Task<IReadOnlyList<WeeklyReportLine>> GetLinesAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
+    {
+        var lines = new List<WeeklyReportLine>();
+        var actions = _autopilot.GetActions(fromUtc).Where(a => ReportText.In(a.TimeUtc, fromUtc, toUtc)).ToList();
+
+        var done = actions.Where(a => a.Status == Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionStatus.Done).ToList();
+        if (done.Count > 0)
+        {
+            var kinds = string.Join(", ", done.GroupBy(a => a.Action).OrderByDescending(g => g.Count())
+                .Select(g => $"{Describe(g.Key)} {g.Count().ToString("N0", CultureInfo.CurrentCulture)}"));
+            var programs = string.Join(", ", done.Select(a => a.Program).Distinct(StringComparer.OrdinalIgnoreCase).Take(5));
+            lines.Add(new WeeklyReportLine(
+                $"Acted {ReportText.Plural(done.Count, "time", "times")} ({kinds}) on {programs}",
+                WeeklyReportLink.MemoryCleaner));
+        }
+
+        // An action taken before the week can be undone in it.
+        var undone = _autopilot.GetActions(DateTime.MinValue).Count(a => a.UndoneUtc is { } u && ReportText.In(u, fromUtc, toUtc));
+        if (undone > 0)
+        {
+            lines.Add(new WeeklyReportLine($"{ReportText.Plural(undone, "action was", "actions were")} undone", WeeklyReportLink.MemoryCleaner));
+        }
+
+        var would = actions.Count(a => a.Status == Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionStatus.WouldHave);
+        if (would > 0)
+        {
+            lines.Add(new WeeklyReportLine(
+                $"Rules still watching noted {ReportText.Plural(would, "action", "actions")} they would have taken (nothing was done)",
+                WeeklyReportLink.MemoryCleaner));
+        }
+
+        var failed = actions.Count(a => a.Status is Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionStatus.Failed
+            or Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionStatus.Interrupted);
+        if (failed > 0)
+        {
+            lines.Add(new WeeklyReportLine($"{ReportText.Plural(failed, "action", "actions")} did not complete", WeeklyReportLink.MemoryCleaner));
+        }
+
+        return Task.FromResult<IReadOnlyList<WeeklyReportLine>>(lines);
+    }
+
+    private static string Describe(Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind kind) => kind switch
+    {
+        Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.Trim => "trimmed",
+        Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.EfficiencyMode => "Efficiency mode",
+        Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.LowerPriority => "lower priority",
+        Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.Restart => "restarted",
+        _ => kind.ToString(),
+    };
+}

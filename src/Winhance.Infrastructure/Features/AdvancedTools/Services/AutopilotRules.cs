@@ -13,7 +13,7 @@ namespace Winhance.Infrastructure.Features.AdvancedTools.Services;
 public sealed record AutopilotCandidate(string Name, int Id, long CreateTime, ulong PrivateBytes, double? CpuAverage, bool Leaking, TimeSpan InBackground);
 
 /// <summary>What holds for the whole PC when rules are matched. Z11 adds "a game or full-screen program is in front".</summary>
-public sealed record AutopilotContext(bool OnBattery);
+public sealed record AutopilotContext(bool OnBattery, bool GameInFront = false);
 
 /// <summary>Built-in rules, rule matching, checks of a rule and the words shown for it (plan G5).</summary>
 public static class AutopilotRules
@@ -80,6 +80,7 @@ public static class AutopilotRules
         AutopilotConditionKind.OnBattery => context.OnBattery,
         AutopilotConditionKind.CpuOver => candidate.CpuAverage is { } cpu && cpu > condition.Value,
         AutopilotConditionKind.CpuUnder => candidate.CpuAverage is { } cpu && cpu < condition.Value,
+        AutopilotConditionKind.GameInFront => context.GameInFront,
         _ => false,
     };
 
@@ -124,7 +125,7 @@ public static class AutopilotRules
 
     /// <summary>Whether the condition kind takes a value.</summary>
     public static bool HasValue(AutopilotConditionKind kind) =>
-        kind is not (AutopilotConditionKind.Leaking or AutopilotConditionKind.OnBattery);
+        kind is not (AutopilotConditionKind.Leaking or AutopilotConditionKind.OnBattery or AutopilotConditionKind.GameInFront);
 
     /// <summary>The unit of a condition's value ("MB", "minutes", "%").</summary>
     public static string Unit(AutopilotConditionKind kind) => kind switch
@@ -143,6 +144,7 @@ public static class AutopilotRules
         AutopilotConditionKind.OnBattery => "on battery",
         AutopilotConditionKind.CpuOver => $"CPU over {c.Value:0.#} % (5-minute average)",
         AutopilotConditionKind.CpuUnder => $"CPU under {c.Value:0.#} % (5-minute average)",
+        AutopilotConditionKind.GameInFront => "while a game or full-screen program is in front",
         _ => c.Kind.ToString(),
     };
 

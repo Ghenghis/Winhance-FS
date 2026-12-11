@@ -98,6 +98,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<IWeeklyReportSource>(sp => new DeletedReportSource(sp.GetService<IDeletedFileWatch>(), sp.GetService<NoticeLog>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new DownloadsTidyReportSource(sp.GetRequiredService<IDownloadsTidyService>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new CatalogReportSource(sp.GetRequiredService<IDriveCatalogService>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new AutopilotReportSource(sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService>()));
             services.AddSingleton<WeeklyReportService>(sp => new WeeklyReportService(sp.GetServices<IWeeklyReportSource>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddSingleton<IWeeklyReportService>(sp => sp.GetRequiredService<WeeklyReportService>());
             services.AddHostedService(sp => sp.GetRequiredService<WeeklyReportService>());

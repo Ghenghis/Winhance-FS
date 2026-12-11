@@ -75,6 +75,9 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     private readonly Func<DateTime> _clock;
     private readonly IBackgroundWork? _work;
     private readonly Func<bool> _onBattery;
+
+    // Foreground boost (Z11): whether a game or heavy full-screen program is in front, for the GameInFront condition.
+    private readonly Func<bool> _gameInFront;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _op = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
@@ -107,7 +110,8 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         AutopilotTimings? timings = null,
         Func<DateTime>? clock = null,
         IBackgroundWork? work = null,
-        Func<bool>? onBattery = null)
+        Func<bool>? onBattery = null,
+        Func<bool>? gameInFront = null)
     {
         _history = history;
         _stateFile = stateFile ?? DefaultStateFile();
@@ -118,6 +122,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         _clock = clock ?? (() => DateTime.UtcNow);
         _work = work;
         _onBattery = onBattery ?? MemoryHistoryService.OnBattery;
+        _gameInFront = gameInFront ?? (() => false);
     }
 
     /// <inheritdoc />
@@ -797,7 +802,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             _leaksCheckedUtc = now;
         }
 
-        var context = new AutopilotContext(_onBattery());
+        var context = new AutopilotContext(_onBattery(), _gameInFront());
         var foregroundPid = Actuator.ForegroundProcessId();
         var foregroundName = foregroundPid > 0 ? Actuator.ProcessName(foregroundPid) : null;
         if (foregroundName != null)

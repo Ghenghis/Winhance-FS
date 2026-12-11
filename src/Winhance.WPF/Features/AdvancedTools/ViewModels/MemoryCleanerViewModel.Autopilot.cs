@@ -326,6 +326,7 @@ public partial class AutopilotConditionEdit : ObservableObject
         AutopilotConditionKind.OnBattery => "On battery",
         AutopilotConditionKind.CpuOver => "CPU over (5-minute average)",
         AutopilotConditionKind.CpuUnder => "CPU under (5-minute average)",
+        AutopilotConditionKind.GameInFront => "While a game or full-screen program is in front",
         _ => Condition.Kind.ToString(),
     };
 

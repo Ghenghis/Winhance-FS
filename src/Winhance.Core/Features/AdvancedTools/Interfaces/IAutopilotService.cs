@@ -28,6 +28,9 @@ public enum AutopilotConditionKind
 
     /// <summary>CPU under <see cref="AutopilotCondition.Value"/> percent on average over the last 5 minutes (idle).</summary>
     CpuUnder,
+
+    /// <summary>A game or another heavy full-screen program is in front (Foreground boost, plan Z11, G9). No value.</summary>
+    GameInFront,
 }
 
 /// <summary>One condition of a rule; <see cref="Value"/> is in the unit its kind names (unused by some kinds).</summary>

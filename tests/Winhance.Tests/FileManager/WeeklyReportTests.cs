@@ -189,6 +189,31 @@ public sealed class WeeklyReportTests : IDisposable
     }
 
     [Fact]
+    public async Task Autopilot_Counts_What_It_Did_Would_Have_Done_And_Had_Undone()
+    {
+        static AutopilotActionRecord Act(string id, DateTime at, AutopilotActionKind kind, AutopilotActionStatus status, string program = "app.exe") =>
+            new(id, at, "r", "rule", kind, program, 1, 1, status);
+        var autopilot = new Mock<IAutopilotService>();
+        autopilot.Setup(a => a.GetActions(It.IsAny<DateTime>())).Returns(new[]
+        {
+            Act("1", Now.AddDays(-1), AutopilotActionKind.Trim, AutopilotActionStatus.Done),
+            Act("2", Now.AddDays(-2), AutopilotActionKind.LowerPriority, AutopilotActionStatus.Done, "other.exe"),
+            Act("3", Now.AddDays(-20), AutopilotActionKind.EfficiencyMode, AutopilotActionStatus.Done) with { UndoneUtc = Now.AddDays(-1) },
+            Act("4", Now.AddDays(-3), AutopilotActionKind.Trim, AutopilotActionStatus.WouldHave),
+            Act("5", Now.AddDays(-3), AutopilotActionKind.Trim, AutopilotActionStatus.Failed),
+            Act("6", Now.AddDays(-30), AutopilotActionKind.Trim, AutopilotActionStatus.Done),
+        });
+
+        var lines = (await new AutopilotReportSource(autopilot.Object).GetLinesAsync(From, Now)).Select(l => l.Text).ToList();
+
+        lines.Should().HaveCount(4);
+        lines[0].Should().Contain("2 times").And.Contain("app.exe").And.Contain("other.exe");
+        lines[1].Should().Contain("1 action was undone", "an action from before the week was undone in it");
+        lines[2].Should().Contain("would have");
+        lines[3].Should().Contain("did not complete");
+    }
+
+    [Fact]
     public async Task Downloads_Tidy_Counts_Moves_Undos_And_The_Dry_Run()
     {
         var tidy = new Mock<IDownloadsTidyService>();
