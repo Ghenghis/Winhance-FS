@@ -1,5 +1,12 @@
 # Winhance-FS Release Notes
 
+## Version 2.1.1 - December 11, 2026
+
+One fix for 2.1.0: it said "Winhance closed unexpectedly last time" at every start after a normal close, and its
+background features' last saves at closing were cut short. Closing now waits for them.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#211---2026-12-11).
+
 ## Version 2.1.0 - December 2026
 
 Five automatic features that run by themselves in the background, and colour schemes.
