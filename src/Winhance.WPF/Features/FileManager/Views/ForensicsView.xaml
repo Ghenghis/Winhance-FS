@@ -118,6 +118,9 @@
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsDeletedSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_Forensics_DeletedFiles}" controls:FileList.IsEnabled="True">
         <TextBlock Text="{loc:LocFormat FM_Forensics_DeletedFiles0, Path=DeletedItems.Count}" FontWeight="SemiBold" />
       </RadioButton>
+      <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsTripwireSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_Forensics_Tripwire}">
+        <TextBlock Text="{loc:LocFormat FM_Forensics_Tripwire0, Path=TripwireAlarms.Count}" FontWeight="SemiBold" />
+      </RadioButton>
     </StackPanel>
 
     <Border Grid.Row="2" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="12">
@@ -464,6 +467,77 @@
             <!-- Plan A9: what each verdict means -->
             <common:TermsHelp Margin="0,6,0,0" Title="{loc:Localize FM_Forensics_WhatDoTheseVerdictsMean}" Terms="{x:Static commonVm:HelpTerms.DeletedVerdicts}" />
           </StackPanel>
+        </Grid>
+        <!-- Z13: ransomware tripwire alarms, their files and the program (ended only on the user's press) -->
+        <Grid Visibility="{Binding IsTripwireSection, Converter={StaticResource BooleanToVisibilityConverter}}">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <TextBlock Grid.Row="0" Margin="0,0,0,8" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding TripwireStatus}" />
+          <ListView Grid.Row="1" MaxHeight="180" ItemsSource="{Binding TripwireAlarms}" SelectedItem="{Binding SelectedTripwireAlarm}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" AutomationProperties.Name="{loc:Localize FM_Forensics_TripwireAlarms}">
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireWhen}" Width="140" DisplayMemberBinding="{Binding WhenText}" />
+                <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireWhat}" Width="300" DisplayMemberBinding="{Binding WhatText}" />
+                <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireFolder}" Width="260">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Incident.Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Incident.Folder}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireProgram}" Width="300">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding ProgramText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Incident.Program.Path}" FontWeight="SemiBold" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireResult}" Width="300">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding EndedText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding EndedText}" Foreground="{DynamicResource SubTextColor}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+              </GridView>
+            </ListView.View>
+          </ListView>
+          <WrapPanel Grid.Row="2" Margin="0,8,0,8">
+            <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_TripwireEndProgram}" Style="{DynamicResource PrimaryButtonStyle}" Width="Auto" MinWidth="150" Height="28" Padding="12,0" Command="{Binding EndTripwireProgramCommand}" ToolTip="{loc:Localize FM_Forensics_TripwireEndProgramTip}" />
+            <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_OpenLocation}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenTripwireFolderCommand}" />
+            <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_TripwireDismiss}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding DismissTripwireAlarmCommand}" ToolTip="{loc:Localize FM_Forensics_TripwireDismissTip}" />
+          </WrapPanel>
+          <ListView Grid.Row="3" ItemsSource="{Binding TripwireFiles}" SelectedItem="{Binding SelectedTripwireFile}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_Forensics_TripwireFiles}">
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="{loc:Localize FM_Forensics_Name}" Width="230">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding File.Path}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireWas}" Width="180" DisplayMemberBinding="{Binding WasText}" />
+                <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireFolder}" Width="300">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" />
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireTime}" Width="90" DisplayMemberBinding="{Binding TimeText}" />
+                <GridViewColumn Header="{loc:Localize FM_Forensics_Entropy}" Width="90" DisplayMemberBinding="{Binding EntropyText}" />
+                <GridViewColumn Header="{loc:Localize FM_Forensics_Why}" Width="300" DisplayMemberBinding="{Binding File.Reason}" />
+              </GridView>
+            </ListView.View>
+          </ListView>
+          <controls:ListState Grid.Row="3" Count="{Binding TripwireFiles.Count}" Icon="ShieldCheckOutline" EmptyText="{loc:Localize FM_Forensics_TripwireNoAlarms}" />
+          <TextBlock Grid.Row="4" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Forensics_TripwireExplained}" />
         </Grid>
       </Grid>
     </Border>

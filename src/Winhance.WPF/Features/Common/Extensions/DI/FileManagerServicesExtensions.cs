@@ -80,6 +80,17 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 work: sp.GetService<IBackgroundWork>()));
             services.AddSingleton<IDownloadsTidyService>(sp => sp.GetRequiredService<DownloadsTidyService>());
             services.AddHostedService(sp => sp.GetRequiredService<DownloadsTidyService>());
+
+            // 2.2 (Z13): ransomware tripwire. Watches the document folders; mass rewriting with random-looking contents
+            // raises one alarm. A program is ended only when the user presses "End this program".
+            services.AddSingleton<TripwireService>(sp => new TripwireService(
+                sp.GetService<INoticeService>(),
+                sp.GetService<ILogService>(),
+                sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService>(),
+                sp.GetService<INexusIndexerService>(),
+                work: sp.GetService<IBackgroundWork>()));
+            services.TryAddSingleton<IRansomwareTripwire>(sp => sp.GetRequiredService<TripwireService>());
+            services.AddHostedService(sp => sp.GetRequiredService<TripwireService>());
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();
