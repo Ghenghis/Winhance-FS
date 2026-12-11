@@ -12,7 +12,7 @@
   <!-- 2.1 (plan Z9, D9): new downloads sorted into folders by kind, with undo; off until a one-day dry run is accepted. -->
   <Border Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15" Margin="0,0,0,10"
           Visibility="{Binding IsAvailable, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}">
-    <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextColor}"
+    <Expander x:Name="Panel" IsExpanded="{Binding IsExpanded, Mode=TwoWay}" Foreground="{DynamicResource PrimaryTextColor}"
               AutomationProperties.Name="{loc:Localize FM_DownloadsTidy_Title}">
       <Expander.Header>
         <DockPanel LastChildFill="True">

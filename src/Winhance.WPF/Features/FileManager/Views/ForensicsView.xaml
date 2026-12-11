@@ -382,7 +382,7 @@
                 <TextBlock Text="{loc:Localize FM_Forensics_RecentlyDeletedNotCheckedYet}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" Visibility="{Binding IsRecentNeverChecked, Converter={StaticResource BooleanToVisibilityConverter}}" />
               </WrapPanel>
               <StackPanel Visibility="{Binding ShowRecentlyDeleted, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <ListView Margin="0,6,0,0" MaxHeight="240" ItemsSource="{Binding RecentDeletedItems}" SelectedItem="{Binding SelectedRecentDeletedItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_Forensics_RecentlyDeletedFiles}">
+                <ListView Margin="0,6,0,0" MaxHeight="150" ItemsSource="{Binding RecentDeletedItems}" SelectedItem="{Binding SelectedRecentDeletedItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_Forensics_RecentlyDeletedFiles}">
                   <ListView.View>
                     <GridView>
                       <GridViewColumn Header="" Width="36">
@@ -463,7 +463,12 @@
           </ListView>
           <controls:ListState Grid.Row="2" Count="{Binding DeletedItems.Count}" Icon="FileRestore" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_Forensics_ReadingTheDriveSFileTable}" EmptyText="{loc:Localize FM_Forensics_ChooseADriveAndClickFind}" NoneFoundText="{loc:Localize FM_Forensics_NoDeletedFilesFoundOnThis}" IsAdministrator="{x:Static viewModels:FileManagerViewModel.IsAdministrator}" AdminText="{loc:Localize FM_Forensics_ListingDeletedFilesNeedsAdministratorRights}" />
           <StackPanel Grid.Row="3" Margin="0,8,0,0">
-            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding DeletedNote}" />
+            <!-- Plan C4: on a short window the general introduction steps aside so the lists above keep their room; a
+                 note with a finding (TRIM, a copy left behind and its path) always stays visible -->
+            <Border Visibility="{Binding IsDeletedNoteJustTheIntro, Converter={StaticResource BooleanToVisibilityConverter}}">
+              <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding DeletedNote}" common:Compact.HideBelowHeight="560" />
+            </Border>
+            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding DeletedNote}" Visibility="{Binding IsDeletedNoteJustTheIntro, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
             <!-- Plan A9: what each verdict means -->
             <common:TermsHelp Margin="0,6,0,0" Title="{loc:Localize FM_Forensics_WhatDoTheseVerdictsMean}" Terms="{x:Static commonVm:HelpTerms.DeletedVerdicts}" />
           </StackPanel>

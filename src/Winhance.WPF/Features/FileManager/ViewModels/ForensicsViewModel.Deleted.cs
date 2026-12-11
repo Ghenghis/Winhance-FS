@@ -49,7 +49,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private DeletedRow? _selectedDeletedItem;
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsDeletedNoteJustTheIntro))]
         private string _deletedNote = DeletedIntro;
+
+        /// <summary>
+        /// The note is only the general introduction (no TRIM finding, no left-behind copy): the view lets it step
+        /// aside on a short window. A note with a finding or a file to delete always stays visible.
+        /// </summary>
+        public bool IsDeletedNoteJustTheIntro => DeletedNote == DeletedIntro;
 
         /// <summary>Folder chooser; tests replace it.</summary>
         internal Func<string?> ChooseRecoveryFolder { get; set; } = () =>

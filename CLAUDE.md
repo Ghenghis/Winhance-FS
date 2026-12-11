@@ -1,10 +1,12 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-12-11, v2.1.1 published)
+## PROJECT STATUS (2026-12-11, v2.2.0 published)
 
+- **2.2.0 is released** (tag `v2.2.0` at `5c31d7ff`, from `main`, 2026-12-11): automatic features Z10-Z14 (Memory
+  Autopilot, Foreground boost, Startup watch, ransomware tripwire, weekly report). UI check `e2e.py v22`. Next: 2.3.0
+  per `docs/FINAL_RELEASE_PLAN.md` (Z15-Z17, plus the Phase D and H items moved out of 2.1).
 - **2.1.1 is released** (tag `v2.1.1` at `3255c457`, from `release/2.1.x`, 2026-12-11): only the closing fix (2.1.0
-  left the run mark on every exit, so each start said "closed unexpectedly"). 2.2.0 (Z10-Z14) is merged on `main` and
-  in its release checks.
+  left the run mark on every exit, so each start said "closed unexpectedly").
 
 - **2.1.0 is released** (tag `v2.1.0` at `666d5ea8`, from `main`, 2026-12-10): automatic features Z5-Z9 (Space watch,
   Duplicate watch, offline drive catalogs, deleted-file safety net, Downloads tidy) and colour schemes. UI check

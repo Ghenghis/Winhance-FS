@@ -13,7 +13,13 @@ def install(e2e):
     def texts(pattern):
         return ui('texts', Value=pattern).strip()
 
+    def to_file_manager():
+        """In the full sweep these run after Memory Cleaner (Advanced Tools): go back to the File Manager first."""
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager')
+        wait(lambda: 'Forensics' in ui('names', Value='Forensics'), timeout=20, step=0.5)
+
     def space_watch_v21() -> None:
+        to_file_manager()
         # The service takes its first reading 2 minutes after the app appears: open the page again until it shows.
         def opened():
             ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
@@ -26,6 +32,7 @@ def install(e2e):
         shot('v21-space-watch')
 
     def duplicate_watch_v21() -> None:
+        to_file_manager()
         out = ui('tab', Value='Duplicates'); time.sleep(1.5)
         check('Duplicates tab selectable', 'selected' in out, out)
         shown = wait(lambda: texts(r'New downloads you already have') != '', timeout=20, step=1)
@@ -33,6 +40,7 @@ def install(e2e):
         shot('v21-duplicate-watch')
 
     def deleted_watch_v21() -> None:
+        to_file_manager()
         out = ui('tab', Value='Forensics'); time.sleep(1.5)
         check('Forensics tab selectable', 'selected' in out, out)
         ui('radio', Name='Deleted files'); time.sleep(1)
@@ -43,6 +51,7 @@ def install(e2e):
         shot('v21-recently-deleted')
 
     def downloads_tidy_v21() -> None:
+        to_file_manager()
         ui('clicktext', Value='Smart Organizer'); time.sleep(1.2)
         shown = wait(lambda: texts(r'^Downloads tidy$') != '', timeout=20, step=1)
         check('Smart Organizer shows the Downloads tidy panel (Z9)', shown)
@@ -51,6 +60,7 @@ def install(e2e):
         shot('v21-downloads-tidy')
 
     def drive_catalog_v21() -> None:
+        to_file_manager()
         out = ui('tab', Value='Search'); time.sleep(1.5)
         check('Search tab selectable', 'selected' in out, out)
         shown = wait(lambda: texts(r'Catalogued drives') != '', timeout=20, step=1)
