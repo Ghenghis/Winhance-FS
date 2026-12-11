@@ -588,7 +588,10 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
 
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Settings'); time.sleep(2.5)
         switches = [n for n in names('Notice: ') if n.startswith('Notice: ')]
-        check('Winhance Settings has a switch for each kind of notice', len(switches) == 4, switches)
+        # One switch per NoticeKind (2.0 had 4; 2.1 and 2.2 added more): counted from the source, not hard-coded.
+        src = open(os.path.join(e2e.REPO, 'src', 'Winhance.Core', 'Features', 'Common', 'Interfaces', 'INoticeService.cs'), encoding='utf-8-sig').read()
+        kinds = re.findall(r'^\s+([A-Z]\w+),\s*$', src.split('enum NoticeKind', 1)[1].split('}', 1)[0], re.M)
+        check('Winhance Settings has a switch for each kind of notice', len(switches) == len(kinds), (len(kinds), switches))
         shot('notice-settings')
 
     def layout_c4() -> None:
