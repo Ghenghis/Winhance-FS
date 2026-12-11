@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.WPF.Features.Common.Extensions.DI;
 
@@ -31,6 +32,14 @@ internal static class TestAppHost
                     sp.GetService<ILogService>(),
                     listFile: Path.Combine(folder, "duplicate-downloads.json"),
                     work: sp.GetService<IBackgroundWork>()));
+                // 2.2 (Z14): the notice log and the weekly reports.
+                services.AddSingleton(new NoticeLog(Path.Combine(folder, "notice-log.json")));
+                services.AddSingleton<WeeklyReportService>(sp => new WeeklyReportService(
+                    sp.GetServices<IWeeklyReportSource>(),
+                    sp.GetService<INoticeService>(),
+                    sp.GetService<ILogService>(),
+                    work: sp.GetService<IBackgroundWork>(),
+                    file: Path.Combine(folder, "weekly-reports.json")));
             })
             .Build();
     }

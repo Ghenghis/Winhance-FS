@@ -159,6 +159,22 @@ public sealed class SpaceWatchService : ISpaceWatchService, IHostedService, IDis
         }
     }
 
+    /// <summary>A copy of the free-space readings kept (30 days), per drive root, oldest first (the weekly report
+    /// reads it). Waits for a check that is running.</summary>
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<SpaceSample>>> ReadHistoryAsync(CancellationToken cancellationToken = default)
+    {
+        await _one.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var history = _history ??= SpaceHistory.Load(_historyPath, _log);
+            return history.Drives.ToDictionary(d => d.Key, d => (IReadOnlyList<SpaceSample>)d.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
     private async Task<SpaceWatchReport> CheckAsync(CancellationToken ct)
     {
         var now = _utcNow();

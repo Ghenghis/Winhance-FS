@@ -55,6 +55,9 @@ else:
                    'ModifiedUtc': _now, 'Copies': [os.path.join(_dup, 'report-original.pdf')], 'FoundUtc': _now,
                    'Dismissed': False}]}, _fh)
 os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
+os.environ['WINHANCE_WEEKLY_REPORT'] = '0'  # no weekly report (or its notice) during a sweep (Z14)
+os.environ['WINHANCE_WEEKLY_REPORT_FILE'] = os.path.join(_E2E_DIR, 'weekly-reports.json')
+os.environ['WINHANCE_NOTICE_LOG'] = os.path.join(_E2E_DIR, 'notice-log.json')  # a sweep's clean-ups are its own
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index

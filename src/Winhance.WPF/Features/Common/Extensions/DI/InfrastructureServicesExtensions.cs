@@ -167,8 +167,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 new Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryHistoryService(sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
 
             // 2.0 (plan C12): notices for finished work, one switch per kind
-            services.AddSingleton<Winhance.Core.Features.Common.Interfaces.INoticeService>(_ =>
-                new Winhance.Infrastructure.Features.Common.Services.NoticeService());
+            // 2.2 (plan Z14): every notice posted is noted, shown or not, for the weekly report.
+            services.AddSingleton(sp => new Winhance.Infrastructure.Features.Common.Services.NoticeLog(null, sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
+            services.AddSingleton<Winhance.Core.Features.Common.Interfaces.INoticeService>(sp =>
+                new Winhance.Infrastructure.Features.Common.Services.NoticeService(log: sp.GetService<Winhance.Infrastructure.Features.Common.Services.NoticeLog>()));
 
             // File Manager Services
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IFileManagerService,

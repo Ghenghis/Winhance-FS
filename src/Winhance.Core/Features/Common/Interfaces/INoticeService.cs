@@ -29,6 +29,9 @@ public enum NoticeKind
 
     /// <summary>The one-day dry run of Downloads tidy is over and its report is ready to accept.</summary>
     DownloadsTidyTrialReady,
+
+    /// <summary>The weekly report (plan Z14) for the last 7 days is ready.</summary>
+    WeeklyReportReady,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -36,6 +39,13 @@ public sealed record Notice(NoticeKind Kind, string Title, string Message, TimeS
 {
     /// <summary>A file or folder the notice can open.</summary>
     public string? OpenPath { get; init; }
+
+    /// <summary>Bytes the work freed or brought back (a clean-up, a recovery), for the weekly report; null when not
+    /// measured.</summary>
+    public long? Bytes { get; init; }
+
+    /// <summary>Items (files, folders) the work handled, for the weekly report; null when not counted.</summary>
+    public int? Items { get; init; }
 }
 
 /// <summary>
@@ -66,6 +76,7 @@ public interface INoticeService
         NoticeKind.FolderGrewFast => "Folder grew fast",
         NoticeKind.DuplicateDownload => "Download you already have",
         NoticeKind.DownloadsTidyTrialReady => "Downloads tidy report ready",
+        NoticeKind.WeeklyReportReady => "Weekly report ready",
         _ => kind.ToString(),
     };
 
@@ -79,6 +90,7 @@ public interface INoticeService
         NoticeKind.FolderGrewFast => "When a folder grew by 5 GB or more in a day, with the files that did it (at most once a day)",
         NoticeKind.DuplicateDownload => "When a new file in Downloads is an exact copy of one already on the PC",
         NoticeKind.DownloadsTidyTrialReady => "When the one-day dry run of Downloads tidy ends and its report is ready",
+        NoticeKind.WeeklyReportReady => "When the weekly report of what Winhance found and did is ready (once a week)",
         _ => string.Empty,
     };
 }
