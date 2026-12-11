@@ -24,8 +24,14 @@ public sealed class AutopilotActuatorTests
     private readonly AutopilotActuator _actuator = new(start: (_, _) => throw new InvalidOperationException("not expected to start anything"));
 
     /// <summary>A hidden child process that waits two minutes (PING to this PC).</summary>
-    internal static Process StartChild() =>
-        Process.Start(new ProcessStartInfo(Ping, "-n 120 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
+    internal static Process StartChild()
+    {
+        var child = Process.Start(new ProcessStartInfo(Ping, "-n 120 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
+
+        // A child takes its parent's priority class; CI runs the tests at Below normal, so start from Normal here.
+        child.PriorityClass = ProcessPriorityClass.Normal;
+        return child;
+    }
 
     internal static void Kill(Process child)
     {
