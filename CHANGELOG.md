@@ -10,8 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Small display problems found in the 2.2.0 full sweep: Forensics → Deleted files no longer cuts off its note or the
-  Recently deleted list's scroll bar on a 1280x720 or 1100x660 window; the Downloads tidy open/close button has a name
+- Small display problems found in the 2.2.0 full sweep: on a short window (1280x720, 1100x660) Forensics → Deleted
+  files hides its general introduction (a note with a finding or a file to delete stays) and no longer cuts off the
+  Recently deleted list's scroll bar; the Downloads tidy open/close button has a name
   for screen readers; the light theme's amber warning text reads at 4.5:1 on a selected row too.
 - An update check without internet is logged as a warning, not an error.
 
