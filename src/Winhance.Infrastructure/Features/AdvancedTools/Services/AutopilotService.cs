@@ -51,6 +51,9 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     /// <summary>A failed action is tried again on the same process after this long.</summary>
     public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(30);
 
+    /// <summary>The undo opt-outs kept at most (the oldest go first; their processes have long ended).</summary>
+    public const int MaxOptOuts = 2000;
+
     /// <summary>A program is restarted at most once a day.</summary>
     public static readonly TimeSpan RestartAgainAfter = TimeSpan.FromHours(24);
 
@@ -88,6 +91,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     private Data? _data;
     private Task? _loop;
     private string _status = "Autopilot starts a minute after Winhance.";
+    private string _statusKey = string.Empty;
     private int _disposed;
     private volatile bool _unsaved;
     private volatile bool _loadFailed;
@@ -268,6 +272,13 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     public async Task<AutopilotChangeResult> SaveRuleAsync(AutopilotRule rule, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(rule);
+        if (rule.Conditions == null)
+        {
+            return new AutopilotChangeResult(false, "A rule needs at least one condition.");
+        }
+
+        // What is checked is what is kept: a caller changing its list afterwards changes nothing here.
+        rule = AutopilotRules.Snapshot(rule);
         if (AutopilotRules.Problem(rule) is { } problem)
         {
             return new AutopilotChangeResult(false, problem);
@@ -297,7 +308,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
                         : old with
                         {
                             Name = rule.Name,
-                            Conditions = rule.Conditions.ToList(),
+                            Conditions = rule.Conditions,
                             Action = rule.Action,
                             Enabled = true,
                             Acting = false,
@@ -472,19 +483,47 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
                 return new AutopilotChangeResult(false, record.UndoneUtc != null ? "It was undone already." : record.NoUndoReason ?? "There is nothing to undo.");
             }
 
-            // The request is saved first: from then on no rule applies this action to that program again.
-            var savedRequest = true;
+            // The request is saved first: from then on no rule applies this action to that process again. Without
+            // that record the program is not changed (a restart of Winhance would offer the same undo again).
             if (record.UndoRequestedUtc == null)
             {
+                var original = record;
+                var optOut = OptOutKey(record.Action, record.ProcessId, record.CreateTime);
                 record = Replace(data, record with { UndoRequestedUtc = Now() });
-                savedRequest = Save();
+                bool added;
+                lock (_gate)
+                {
+                    added = !data.OptOuts.Contains(optOut);
+                    if (added)
+                    {
+                        data.OptOuts.Add(optOut);
+                        if (data.OptOuts.Count > MaxOptOuts)
+                        {
+                            data.OptOuts.RemoveRange(0, data.OptOuts.Count - MaxOptOuts);
+                        }
+                    }
+                }
+
+                if (!Save())
+                {
+                    Replace(data, original);
+                    if (added)
+                    {
+                        lock (_gate)
+                        {
+                            data.OptOuts.Remove(optOut);
+                        }
+                    }
+
+                    return new AutopilotChangeResult(false, "Not undone: Winhance could not save its Autopilot log, so the program was not changed. Try again.");
+                }
             }
 
             var step = Actuator.Restore(record.ProcessId, record.CreateTime, record.Action, record.PriorityBefore, record.EfficiencyBefore);
             record = Replace(data, step.Ok
                 ? record with { UndoneUtc = Now(), UndoResult = step.Message }
                 : record with { UndoResult = step.Message });
-            var saved = Save() && savedRequest;
+            var saved = Save();
             _log?.Log(step.Ok ? LogLevel.Info : LogLevel.Warning, $"Autopilot: undo of {Text(record.Action)} for {record.Program} ({record.ProcessId}): {step.Message}");
             result = new AutopilotChangeResult(
                 step.Ok,
@@ -558,6 +597,12 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     {
         await _op.WaitAsync(ct).ConfigureAwait(false);
         var changed = false;
+        string statusBefore;
+        lock (_gate)
+        {
+            statusBefore = _statusKey;
+        }
+
         try
         {
             if (_unsaved)
@@ -600,6 +645,12 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         }
         finally
         {
+            lock (_gate)
+            {
+                // A new kind of status (history came back, the rules file became readable) is news for the page too.
+                changed |= _statusKey != statusBefore;
+            }
+
             _op.Release();
             if (changed)
             {
@@ -643,6 +694,11 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             AutopilotActionKind.EfficiencyMode => AutopilotActuator.PriorityName(look.Priority) + (look.Efficiency ? ", Efficiency mode on" : ", Efficiency mode off"),
             _ => AutopilotActuator.PriorityName(look.Priority),
         };
+        if (!Enum.IsDefined(rule.Action))
+        {
+            return Outcome.Skipped; // never matched (LookAsync skips such rules); never dispatched either
+        }
+
         var record = new AutopilotActionRecord(
             Guid.NewGuid().ToString("N"), now, rule.Id, rule.Name, rule.Action, c.Name, c.Id, c.CreateTime,
             acting ? AutopilotActionStatus.Pending : AutopilotActionStatus.WouldHave)
@@ -654,6 +710,8 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             Result = acting ? "Starting" : $"Watch only: would have {AutopilotRules.Describe(rule.Action)}",
         };
 
+        // The log as it was, so a failed save of the record takes nothing older with it (Add drops the oldest).
+        var kept = acting ? Read(d => d.Actions.ToList()) : null;
         Add(data, record);
         var saved = Save();
         if (!acting)
@@ -665,19 +723,30 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         if (!saved)
         {
             // No action without its record: nothing is done while the log cannot be written.
-            Remove(data, record);
+            lock (_gate)
+            {
+                data.Actions.Clear();
+                data.Actions.AddRange(kept!);
+            }
+
             SetStatus("Autopilot did nothing: its action log could not be saved. It tries again in a minute.");
             _log?.Log(LogLevel.Warning, $"Autopilot: {Text(rule.Action)} for {c.Name} ({c.Id}) not done: the action log could not be saved");
             return Outcome.StopLook;
         }
 
-        var step = rule.Action switch
-        {
-            AutopilotActionKind.Trim => Actuator.Trim(c.Id, c.CreateTime),
-            AutopilotActionKind.EfficiencyMode => Actuator.SetEfficiency(c.Id, c.CreateTime),
-            AutopilotActionKind.LowerPriority => Actuator.LowerPriority(c.Id, c.CreateTime),
-            _ => await Actuator.RestartAsync(c.Id, c.CreateTime, ct).ConfigureAwait(false),
-        };
+        // The program in front is looked at again right before acting: the user may have switched to it meanwhile.
+        var frontPid = Actuator.ForegroundProcessId();
+        var frontName = frontPid > 0 ? Actuator.ProcessName(frontPid) : null;
+        var step = frontPid == c.Id || (frontName != null && string.Equals(frontName, c.Name, StringComparison.OrdinalIgnoreCase))
+            ? new AutopilotStepResult(false, "Not done: it came to the front")
+            : rule.Action switch
+            {
+                AutopilotActionKind.Trim => Actuator.Trim(c.Id, c.CreateTime),
+                AutopilotActionKind.EfficiencyMode => Actuator.SetEfficiency(c.Id, c.CreateTime),
+                AutopilotActionKind.LowerPriority => Actuator.LowerPriority(c.Id, c.CreateTime),
+                AutopilotActionKind.Restart => await Actuator.RestartAsync(c.Id, c.CreateTime, ct).ConfigureAwait(false),
+                _ => new AutopilotStepResult(false, "Not done: Autopilot does not know that action"),
+            };
 
         var after = !step.Ok
             ? string.Empty
@@ -693,8 +762,9 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             Status = step.Ok ? AutopilotActionStatus.Done : AutopilotActionStatus.Failed,
             After = after,
             Result = step.Message,
-            PriorityBefore = step.Ok && rule.Action is AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority ? step.PriorityBefore : record.PriorityBefore,
-            EfficiencyBefore = step.Ok && rule.Action == AutopilotActionKind.EfficiencyMode ? step.EfficiencyBefore : record.EfficiencyBefore,
+            PartlyDone = !step.Ok && step.PartlyDone,
+            PriorityBefore = (step.Ok || step.PartlyDone) && rule.Action is AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority ? step.PriorityBefore : record.PriorityBefore,
+            EfficiencyBefore = (step.Ok || step.PartlyDone) && rule.Action == AutopilotActionKind.EfficiencyMode ? step.EfficiencyBefore : record.EfficiencyBefore,
             MemoryBefore = step.MemoryBefore != 0 ? step.MemoryBefore : record.MemoryBefore,
             MemoryAfter = step.MemoryAfter,
         });
@@ -718,15 +788,22 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
 
     /// <summary>
     /// Whether this rule already handled this program: a trim (or would-be trim) in the last 30 minutes; a priority or
-    /// Efficiency mode change for this process at all (once undone it is never applied to that process again); a
-    /// restart of this program in the last day; a failure in the last 30 minutes. Watching and acting count separately,
-    /// so a rule let act is not held back by what it only watched.
+    /// Efficiency mode change for this process at all (once undone it is never applied to that process again, kept
+    /// apart from the log so it holds after the entry is gone); a restart of this program in the last day; a failure in
+    /// the last 30 minutes. Watching and acting count separately, so a rule let act is not held back by what it only
+    /// watched; would-have entries count only from the rule's current watch-only day on, and only the same action.
     /// </summary>
-    private bool HandledBefore(Data data, AutopilotRule rule, AutopilotCandidate c, bool acting, DateTime now) => Read(_ => data.Actions.Any(a =>
+    private bool HandledBefore(Data data, AutopilotRule rule, AutopilotCandidate c, bool acting, DateTime now) => Read(_ =>
+        (acting && data.OptOuts.Contains(OptOutKey(rule.Action, c.Id, c.CreateTime))) || data.Actions.Any(a =>
     {
-        if (a.RuleId != rule.Id || (a.Status == AutopilotActionStatus.WouldHave) == acting)
+        if (a.RuleId != rule.Id || a.Action != rule.Action || (a.Status == AutopilotActionStatus.WouldHave) == acting)
         {
             return false;
+        }
+
+        if (!acting && (rule.WatchStartedUtc is not { } watchStarted || a.TimeUtc < watchStarted))
+        {
+            return false; // noted for an earlier version of the rule: its report does not show it
         }
 
         if (rule.Action == AutopilotActionKind.Restart)
@@ -755,7 +832,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     private async Task<LookResult> LookAsync(CancellationToken ct)
     {
         var empty = new LookResult(Array.Empty<AutopilotMatch>(), Array.Empty<Target>());
-        var rules = Read(d => d.Rules.Where(r => r.Enabled).ToList());
+        var rules = Read(d => d.Rules.Where(r => r.Enabled && AutopilotRules.Problem(r) == null).ToList());
         if (rules.Count == 0)
         {
             SetStatus("Every rule is off: Autopilot does nothing.");
@@ -843,9 +920,11 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         }
 
         var acting = rules.Count(r => r.Acting && MayAct(r, now));
-        SetStatus(acting == 0
-            ? $"Watching with {rules.Count} rule(s), doing nothing yet. Last look {nowLocal:t}: {matches.Count} match(es)."
-            : $"{acting} of {rules.Count} rule(s) act. Last look {nowLocal:t}: {matches.Count} match(es).");
+        SetStatus(
+            acting == 0
+                ? $"Watching with {rules.Count} rule(s), doing nothing yet. Last look {nowLocal:t}: {matches.Count} match(es)."
+                : $"{acting} of {rules.Count} rule(s) act. Last look {nowLocal:t}: {matches.Count} match(es).",
+            $"look {acting}/{rules.Count}");
         return new LookResult(matches, targets);
     }
 
@@ -949,10 +1028,15 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             var lastLook = DateTime.MinValue;
             while (!ct.IsCancellationRequested)
             {
-                if (_work is { IsPaused: true })
+                // Only the user's Pause stops Autopilot. A hold while a game is in front does not: Autopilot reads the
+                // history the recorder keeps taking, and its "a game is in front" rules exist for exactly that time.
+                if (_work is { IsPausedByUser: true })
                 {
                     SetStatus("Paused with the other background work.");
-                    await _work.WaitWhilePausedAsync(ct).ConfigureAwait(false);
+                    while (_work.IsPausedByUser)
+                    {
+                        await Task.Delay(_timings.ForegroundPoll, ct).ConfigureAwait(false);
+                    }
 
                     // What was in front during the pause is unknown: background time counts again from now.
                     WatchingSinceUtc = Now();
@@ -968,8 +1052,9 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
                         await EvaluateOnceAsync(ct).ConfigureAwait(false);
                     }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
+                    // One failed look never ends the loop; the next look runs as usual.
                     _log?.Log(LogLevel.Warning, $"Autopilot: look failed: {ex.Message}");
                 }
 
@@ -1049,6 +1134,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
 
     private bool MayAct(AutopilotRule rule, DateTime now) =>
         rule.Enabled
+        && AutopilotRules.Problem(rule) == null
         && rule.WatchStartedUtc is { } s && now >= s + WatchPeriod
         && ReportShownAfterWatch(rule)
         && (rule.Action != AutopilotActionKind.Restart || rule.AllowRestart);
@@ -1058,13 +1144,18 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
 
     private DateTime Now() => DateTime.SpecifyKind(_clock(), DateTimeKind.Utc);
 
-    private void SetStatus(string text)
+    /// <param name="text">What the page shows.</param>
+    /// <param name="key">What kind of status it is (default: the text); a new kind is news for the page.</param>
+    private void SetStatus(string text, string? key = null)
     {
         lock (_gate)
         {
             _status = text;
+            _statusKey = key ?? text;
         }
     }
+
+    private static string OptOutKey(AutopilotActionKind action, int pid, long createTime) => $"{action}:{pid}:{createTime}";
 
     private static string Text(AutopilotActionKind action) => action switch
     {
@@ -1087,14 +1178,6 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             {
                 data.Actions.RemoveRange(0, data.Actions.Count - MaxLogEntries);
             }
-        }
-    }
-
-    private void Remove(Data data, AutopilotActionRecord record)
-    {
-        lock (_gate)
-        {
-            data.Actions.RemoveAll(a => a.Id == record.Id);
         }
     }
 
@@ -1149,7 +1232,15 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         loaded.Rules ??= new List<AutopilotRule>();
         loaded.Actions ??= new List<AutopilotActionRecord>();
         loaded.Noticed ??= new List<string>();
-        loaded.Rules = loaded.Rules.Where(r => r != null && r.Conditions != null).ToList();
+        loaded.OptOuts ??= new List<string>();
+
+        // Each rule keeps a snapshot of its conditions; one that cannot be checked (an unknown action, a value out of
+        // range) is switched off and never matched or acted on.
+        loaded.Rules = loaded.Rules
+            .Where(r => r != null && r.Conditions != null && r.Conditions.All(c => c != null))
+            .Select(r => AutopilotRules.Snapshot(r))
+            .Select(r => AutopilotRules.Problem(r) == null ? r : r with { Enabled = false, Acting = false })
+            .ToList();
         if (!readable)
         {
             // A locked file is never overwritten with defaults and nothing acts on rules not read: the built-in rules
@@ -1170,6 +1261,12 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         // An action recorded but whose result was never saved: Winhance stopped in between. Its undo stays.
         for (var i = 0; i < loaded.Actions.Count; i++)
         {
+            var a = loaded.Actions[i];
+            if (a.UndoRequestedUtc != null && !loaded.OptOuts.Contains(OptOutKey(a.Action, a.ProcessId, a.CreateTime)))
+            {
+                loaded.OptOuts.Add(OptOutKey(a.Action, a.ProcessId, a.CreateTime)); // files from before the list
+            }
+
             if (loaded.Actions[i].Status == AutopilotActionStatus.Pending)
             {
                 loaded.Actions[i] = loaded.Actions[i] with
@@ -1248,5 +1345,8 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
 
         /// <summary>Watch-only days already announced ("rule@start ticks").</summary>
         public List<string> Noticed { get; set; } = new();
+
+        /// <summary>Changes the user undid ("action:pid:start time"): never applied to that process again.</summary>
+        public List<string> OptOuts { get; set; } = new();
     }
 }

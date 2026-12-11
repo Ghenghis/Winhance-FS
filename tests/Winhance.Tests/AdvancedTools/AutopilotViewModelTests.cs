@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -115,5 +116,80 @@ public sealed class AutopilotViewModelTests
         await row.ApplyCommand.ExecuteAsync(null);
         autopilot.Verify(a => a.SaveRuleAsync(It.Is<AutopilotRule>(r => r.Id == "w" && r.Conditions[0].Value == 25 && r.Conditions[1].Value == 10), It.IsAny<CancellationToken>()), Times.Once());
         vm.AutopilotMessage.Should().Contain("watches for a day");
+    }
+    [Fact]
+    public async Task A_Value_Typed_And_Not_Applied_Survives_A_Background_Refresh()
+    {
+        var (vm, _) = Create();
+        await vm.RefreshAutopilotAsync();
+        vm.AutopilotRuleRows[0].Conditions[0].Value = "42";
+
+        await vm.RefreshAutopilotAsync(); // Autopilot.Changed after a look
+
+        vm.AutopilotRuleRows[0].Conditions[0].Value.Should().Be("42");
+        vm.AutopilotRuleRows[0].Conditions[1].Value.Should().Be("10");
+    }
+
+    [Fact]
+    public async Task An_Accepted_Value_Comes_Back_In_The_Editor_As_Saved()
+    {
+        var (vm, autopilot) = Create();
+        var small = Waiting with { Conditions = new[] { new AutopilotCondition(AutopilotConditionKind.CpuOver, 0.004), new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 10) } };
+        autopilot.SetupGet(a => a.Rules).Returns(new[] { small });
+        autopilot.Setup(a => a.SaveRuleAsync(It.IsAny<AutopilotRule>(), It.IsAny<CancellationToken>())).ReturnsAsync(new AutopilotChangeResult(true, "Saved."));
+        await vm.RefreshAutopilotAsync();
+        var row = vm.AutopilotRuleRows[0];
+
+        row.Conditions[0].Value.Should().Be(0.004.ToString(CultureInfo.CurrentCulture));
+        await row.ApplyCommand.ExecuteAsync(null);
+
+        autopilot.Verify(a => a.SaveRuleAsync(It.Is<AutopilotRule>(r => r.Conditions[0].Value == 0.004), It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task A_Selected_Report_Whose_Day_Ends_During_A_Refresh_Counts_As_Shown()
+    {
+        var (vm, autopilot) = Create();
+        vm.IsAutopilotSection = true;
+        await vm.RefreshAutopilotAsync();
+        vm.SelectedAutopilotRule = vm.AutopilotRuleRows.Single(r => r.Rule.Id == "n");
+        autopilot.Verify(a => a.MarkReportShownAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()), Times.Never());
+
+        // Its watch-only day ends while it stays selected.
+        autopilot.Setup(a => a.StateOf(It.Is<AutopilotRule>(r => r.Id == "n"))).Returns(AutopilotRuleState.ReportWaiting);
+        autopilot.Setup(a => a.GetWatchReport("n")).Returns(new AutopilotWatchReport("n", Watching.WatchStartedUtc!.Value, Watching.WatchStartedUtc.Value.AddHours(24), true, Array.Empty<AutopilotActionRecord>()));
+        await vm.RefreshAutopilotAsync();
+
+        autopilot.Verify(a => a.MarkReportShownAsync(It.Is<IEnumerable<string>>(ids => ids.Single() == "n"), It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task A_Change_During_A_Refresh_Runs_The_Refresh_Once_More()
+    {
+        var (vm, autopilot) = Create();
+        var first = new TaskCompletionSource<IReadOnlyList<AutopilotMatch>>();
+        var calls = 0;
+        autopilot.Setup(a => a.PreviewAsync(It.IsAny<CancellationToken>())).Returns(() => ++calls == 1 ? first.Task : Task.FromResult<IReadOnlyList<AutopilotMatch>>(Array.Empty<AutopilotMatch>()));
+
+        var running = vm.RefreshAutopilotAsync();
+        await vm.RefreshAutopilotAsync(); // Changed arrives meanwhile
+        first.SetResult(Array.Empty<AutopilotMatch>());
+        await running;
+
+        calls.Should().Be(2, "the rows must not mix the old preview with the new rules");
+    }
+
+    [Fact]
+    public void The_Autopilot_Section_Is_Read_Again_When_The_Page_Reopens()
+    {
+        var (vm, autopilot) = Create();
+        vm.IsAutopilotSection = true;
+        vm.IsActive = true;
+        vm.IsActive = false;
+        autopilot.Invocations.Clear();
+
+        vm.IsActive = true;
+
+        autopilot.Verify(a => a.PreviewAsync(It.IsAny<CancellationToken>()), Times.Once());
     }
 }

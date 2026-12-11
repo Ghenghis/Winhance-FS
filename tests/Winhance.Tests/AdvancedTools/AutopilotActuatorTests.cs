@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -21,16 +22,30 @@ public sealed class AutopilotActuatorTests
 {
     private static readonly string Ping = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\PING.EXE");
 
-    private readonly AutopilotActuator _actuator = new(start: (_, _) => throw new InvalidOperationException("not expected to start anything"));
+    private readonly AutopilotActuator _actuator = new(start: (_, _, _) => throw new InvalidOperationException("not expected to start anything"));
 
     /// <summary>A hidden child process that waits two minutes (PING to this PC).</summary>
-    internal static Process StartChild()
+    internal static Process StartChild(string? folder = null)
     {
-        var child = Process.Start(new ProcessStartInfo(Ping, "-n 120 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
+        var info = new ProcessStartInfo(Ping, "-n 120 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true };
+        if (folder != null)
+        {
+            info.WorkingDirectory = folder;
+        }
 
-        // A child takes its parent's priority class; CI runs the tests at Below normal, so start from Normal here.
-        child.PriorityClass = ProcessPriorityClass.Normal;
-        return child;
+        var child = Process.Start(info)!;
+        try
+        {
+            // A child takes its parent's priority class; CI runs the tests at Below normal, so start from Normal here.
+            child.PriorityClass = ProcessPriorityClass.Normal;
+            return child;
+        }
+        catch
+        {
+            Kill(child);
+            child.Dispose();
+            throw;
+        }
     }
 
     internal static void Kill(Process child)
@@ -174,15 +189,16 @@ public sealed class AutopilotActuatorTests
     }
 
     [Fact]
-    public async Task Restart_Ends_The_Child_And_Starts_The_Same_Program_With_Its_Arguments()
+    public async Task Restart_Ends_The_Child_And_Starts_The_Same_Program_With_Its_Arguments_In_Its_Folder()
     {
-        var started = new List<(string Path, string Arguments)>();
-        var actuator = new AutopilotActuator(start: (path, arguments) =>
+        var started = new List<(string Path, string Arguments, string Folder)>();
+        var actuator = new AutopilotActuator(start: (path, arguments, folder) =>
         {
-            started.Add((path, arguments));
+            started.Add((path, arguments, folder));
             return 4242;
         });
-        using var child = StartChild();
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "wfs-autopilot-cwd-" + Guid.NewGuid().ToString("N"))).FullName;
+        using var child = StartChild(folder);
         try
         {
             var created = CreateTime(child);
@@ -195,11 +211,74 @@ public sealed class AutopilotActuatorTests
             started.Should().ContainSingle();
             started[0].Path.Should().BeEquivalentTo(Ping);
             started[0].Arguments.Should().Be("-n 120 127.0.0.1");
+            Path.TrimEndingDirectorySeparator(started[0].Folder).Should().BeEquivalentTo(folder, "it comes back in the folder it ran in, not the program's own");
             step.Message.Should().Contain("4242");
         }
         finally
         {
             Kill(child);
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public async Task Restart_Refuses_Before_Ending_When_The_Command_Line_Cannot_Be_Read()
+    {
+        var actuator = new AutopilotActuator(start: (_, _, _) => throw new InvalidOperationException("never started"), commandLine: _ => null);
+        using var child = StartChild();
+        try
+        {
+            var step = await actuator.RestartAsync(child.Id, CreateTime(child), CancellationToken.None);
+
+            step.Ok.Should().BeFalse();
+            step.Message.Should().Contain("command line");
+            child.HasExited.Should().BeFalse("it would come back without its arguments");
+        }
+        finally
+        {
+            Kill(child);
+        }
+    }
+
+    [Fact]
+    public async Task Restart_Does_Not_End_The_Program_When_Winhance_Is_Stopping()
+    {
+        using var child = StartChild();
+        using var stopping = new CancellationTokenSource();
+        stopping.Cancel();
+        try
+        {
+            var step = await _actuator.RestartAsync(child.Id, CreateTime(child), stopping.Token);
+
+            step.Ok.Should().BeFalse();
+            child.HasExited.Should().BeFalse("a program ended now would not be started again");
+        }
+        finally
+        {
+            Kill(child);
+        }
+    }
+
+    [Fact]
+    public void A_Visible_Owned_Dialog_Blocks_A_Restart_And_A_Hidden_Window_Does_Not()
+    {
+        // Off screen, not activated: a hidden owner and a visible dialog it owns (as a program in the background
+        // showing only a dialog).
+        var owner = CreateWindowEx(0x08000080 /* NOACTIVATE | TOOLWINDOW */, "STATIC", "owner", 0x80000000 /* POPUP */, -20000, -20000, 20, 20, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        var dialog = CreateWindowEx(0x08000000 /* NOACTIVATE */, "STATIC", "Save changes?", 0x90000000 /* POPUP | VISIBLE */, -20000, -20000, 20, 20, owner, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            owner.Should().NotBe(IntPtr.Zero);
+            dialog.Should().NotBe(IntPtr.Zero);
+
+            MemoryNative.IsAppWindow(dialog).Should().BeFalse("an owned window is not in the app switcher");
+            AutopilotActuator.BlocksRestart(dialog).Should().BeTrue("it may hold unsaved work");
+            AutopilotActuator.BlocksRestart(owner).Should().BeFalse("a hidden window does not");
+        }
+        finally
+        {
+            DestroyWindow(dialog);
+            DestroyWindow(owner);
         }
     }
 
@@ -228,4 +307,11 @@ public sealed class AutopilotActuatorTests
     [InlineData("", "")]
     public void The_Arguments_Are_What_Follows_The_Program(string commandLine, string arguments) =>
         AutopilotActuator.ArgumentsOf(commandLine).Should().Be(arguments);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateWindowEx(int exStyle, string className, string title, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(IntPtr window);
 }

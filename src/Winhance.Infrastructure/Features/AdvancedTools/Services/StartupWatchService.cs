@@ -16,28 +16,31 @@ namespace Winhance.Infrastructure.Features.AdvancedTools.Services;
 
 /// <summary>Timings of <see cref="StartupWatchService"/>; tests use short ones.</summary>
 /// <param name="StartDelay">After the app is shown, before the first check.</param>
-/// <param name="MeasureAfterSignIn">A boot is measured this long after sign-in (so its startup programs have started).</param>
+/// <param name="MeasureAfterSignIn">A boot is measured this long after sign-in (so its startup programs have started;
+/// no sooner than <see cref="StartupBootCost.StartWindow"/>, the time a program may take to count as started by it).</param>
 /// <param name="Interval">Between checks for new items.</param>
 public sealed record StartupWatchTimings(TimeSpan StartDelay, TimeSpan MeasureAfterSignIn, TimeSpan Interval)
 {
-    /// <summary>One minute after the app is shown, the boot three minutes after sign-in, new items every hour.</summary>
-    public static StartupWatchTimings Default { get; } = new(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(3), TimeSpan.FromHours(1));
+    /// <summary>One minute after the app is shown, the boot once its start window is over, new items every hour.</summary>
+    public static StartupWatchTimings Default { get; } = new(TimeSpan.FromMinutes(1), StartupBootCost.StartWindow, TimeSpan.FromHours(1));
 }
 
 /// <summary>
 /// Startup watch (2.2, plan Z12, G11). Task Manager says "High impact" with no numbers and never says when something
-/// new starts with Windows. This lists every startup item (<see cref="StartupList"/>), and once per sign-in, three
+/// new starts with Windows. This lists every startup item (<see cref="StartupList"/>), and once per sign-in, five
 /// minutes after it, reads each item's program from its own process counters: how long after sign-in it started, its
 /// CPU time and its peak memory (<see cref="StartupBootCost"/>); items it cannot measure say why. The last 10 boots are
 /// kept (<see cref="StartupWatchState"/>). Every hour it lists the items again; an item that was not there before gets
-/// one quiet notice naming it, its command and its publisher, once. Turning an item off or on is the user's action
+/// one quiet notice naming it, its program and its publisher, once (several at once share one notice; the arguments,
+/// which may hold secrets, are shown only on the Startup page, never kept in notices or logs). Turning an item off or on is the user's action
 /// only (<see cref="SetEnabledAsync"/>), written the way Task Manager writes it, logged, and reverted in one click; no
 /// item is ever deleted. No window, no question. <c>WINHANCE_STARTUP_WATCH=0</c> turns the background part off.
 /// </summary>
 public sealed class StartupWatchService : IStartupWatchService, IHostedService, IDisposable
 {
-    /// <summary>Up to this many new items get a notice each; more at once get one notice naming them all.</summary>
-    public const int MaxNoticesEach = 3;
+    /// <summary>One new item gets its own notice; more at once get one notice naming them all (the notice bar shows
+    /// one at a time, so a second notice would replace the first).</summary>
+    public const int MaxNoticesEach = 1;
 
     /// <summary>An item is shown as new for this long after it appeared.</summary>
     public static readonly TimeSpan NewFor = TimeSpan.FromDays(7);
@@ -189,10 +192,18 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         return Current;
     }
 
+    /// <summary>Reads a <see cref="StartupApproved"/> value (tests make it fail or change it meanwhile).</summary>
+    internal Func<RegistryKey, string, string, byte[]?> ReadApproved { get; set; } = StartupApproved.Read;
+
     private StartupWatchReport Check()
     {
         var now = _utcNow();
         var state = LoadState();
+        if (Settle(state) && TrySave(state) is { } settleProblem)
+        {
+            _log?.Log(LogLevel.Warning, $"Startup watch: {settleProblem}");
+        }
+
         var problems = new List<string>();
         var items = StartupList.Read(_where.Value, _knowledge, problems);
         var fresh = UpdateSeen(state, items, now);
@@ -237,7 +248,6 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             }
 
             seen.Name = item.Name;
-            seen.Command = item.Command;
             if (now - seen.LastSeenUtc > TimeSpan.FromDays(1))
             {
                 // Once a day is enough to know it is still there (and keeps the file unchanged in between).
@@ -296,8 +306,10 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             _log?.Log(LogLevel.Info, $"Startup watch: measured the boot of {signIn.ToLocalTime():g}: {measured} of {costs.Count} startup items measured.");
         }
 
+        // Windows logs the event after this boot started; one logged before it belongs to the boot before.
         if (boot is { BootDuration: null } && _probe.LastBootEvent() is { } logged
-            && logged.LoggedUtc >= signIn - TimeSpan.FromMinutes(5) && logged.LoggedUtc <= signIn + BootEventWithin)
+            && logged.LoggedUtc >= signIn - TimeSpan.FromMinutes(5) && logged.LoggedUtc <= signIn + BootEventWithin
+            && logged.LoggedUtc >= _probe.BootUtc())
         {
             var index = state.Boots.IndexOf(boot);
             state.Boots[index] = boot with { BootDuration = logged.Duration };
@@ -321,12 +333,12 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         }
     }
 
-    /// <summary>"New startup item: Foo": what runs, from where, who makes it.</summary>
+    /// <summary>"New startup item: Foo": what runs (its program, without arguments), from where, who makes it.</summary>
     internal static Notice NewItemNotice(StartupItem item)
     {
         var message = $"{item.Name} now starts with Windows{(item.Enabled ? string.Empty : " (turned off)")}. "
-            + $"Command: {item.Command}. Publisher: {item.Publisher ?? "unknown"}. Added in: {item.Location}. "
-            + "Memory Cleaner → Startup shows what it costs and can turn it off.";
+            + $"Program: {item.ProgramPath ?? "unknown"}. Publisher: {item.Publisher ?? "unknown"}. Added in: {item.Location}. "
+            + "Memory Cleaner → Startup shows its command, what it costs, and can turn it off.";
         var folder = item.ProgramPath is { } p && Path.GetDirectoryName(p) is { Length: > 0 } dir && Directory.Exists(dir) ? dir : null;
         return new Notice(NoticeKind.NewStartupItem, $"New startup item: {item.Name}", message, NoticeElapsed) { OpenPath = folder };
     }
@@ -352,8 +364,11 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             var isNew = state.FirstLookUtc is { } first && seen.FirstSeenUtc > first && now - seen.FirstSeenUtc < NewFor;
             return new StartupItemReport(item, seen.FirstSeenUtc, isNew, last, history, StartupBootCost.TrendOf(history));
         }).ToList();
-        return new StartupWatchReport(reports, boots, state.Changes.ToList(), now, problems.Count == 0 ? null : string.Join(" ", problems.Distinct()));
+        return new StartupWatchReport(reports, boots, state.Changes.Select(Copy).ToList(), now, problems.Count == 0 ? null : string.Join(" ", problems.Distinct()));
     }
+
+    /// <summary>A change with its own byte arrays: what callers get can never change what a revert writes.</summary>
+    private static StartupChange Copy(StartupChange change) => change with { Before = change.Before?.ToArray(), After = change.After?.ToArray() };
 
     // ---- Turning items off and on (the user's action only) ----
 
@@ -395,7 +410,7 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         byte[]? before;
         try
         {
-            before = StartupApproved.Read(root, spot.ApprovedSub!, name);
+            before = ReadApproved(root, spot.ApprovedSub!, name);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
@@ -404,12 +419,15 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
 
         if (StartupApproved.IsEnabled(before) == enabled)
         {
+            // Changed elsewhere (Task Manager) since the page was filled: the page shows it as it is now.
+            RefreshAfterChange(state);
             return new StartupChangeResult(true, $"{display} is already {(enabled ? "on" : "off")}.", null);
         }
 
         var after = enabled ? StartupApproved.EnabledValue() : StartupApproved.DisabledValue(_utcNow());
-        var change = new StartupChange(NewId(), _utcNow(), key, display, enabled, before, after, null, false, "pending", false);
-        return Apply(state, root, spot, name, change, null);
+        var identity = StartupList.CommandOf(where, spot, name) is { } command ? StartupList.Fingerprint(command) : null;
+        var change = new StartupChange(NewId(), _utcNow(), key, display, enabled, before, after, null, false, "pending", false) { Identity = identity };
+        return Apply(state, root, spot, name, change, null, before);
     }
 
     public async Task<StartupChangeResult> RevertAsync(string changeId, CancellationToken cancellationToken = default)
@@ -444,6 +462,12 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             return new StartupChangeResult(false, $"The change to {change.Name} was already reverted.", null);
         }
 
+        // Only the item's latest change can be put back; an older one would undo what was chosen after it.
+        if (state.Changes.LastOrDefault(c => c.Done && string.Equals(c.Key, change.Key, StringComparison.OrdinalIgnoreCase)) is { } latest && latest.Id != change.Id)
+        {
+            return new StartupChangeResult(false, $"{change.Name} was changed again after that; only its latest change can be reverted.", null);
+        }
+
         if (StartupList.Toggleable(change.Key) is not { } place)
         {
             return new StartupChangeResult(false, "That item cannot be changed here.", null);
@@ -451,10 +475,24 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
 
         var (spot, name) = place;
         var root = StartupList.RootOf(_where.Value, spot);
+
+        // The value slot is the item's name; what runs from it may have been replaced (an installer writing a new
+        // command, a new shortcut under the same name).
+        var nowRuns = StartupList.CommandOf(_where.Value, spot, name);
+        if (nowRuns == null)
+        {
+            return new StartupChangeResult(false, $"{change.Name} is no longer there; nothing was changed.", null);
+        }
+
+        if (change.Identity != null && StartupList.Fingerprint(nowRuns) != change.Identity)
+        {
+            return new StartupChangeResult(false, $"{change.Name} now runs something else than when it was changed; nothing was done.", null);
+        }
+
         byte[]? current;
         try
         {
-            current = StartupApproved.Read(root, spot.ApprovedSub!, name);
+            current = ReadApproved(root, spot.ApprovedSub!, name);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
@@ -466,12 +504,19 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             return new StartupChangeResult(false, $"{change.Name} was changed since (in Task Manager, Settings or by another program); nothing was done.", null);
         }
 
-        var revert = new StartupChange(NewId(), _utcNow(), change.Key, change.Name, StartupApproved.IsEnabled(change.Before), current, change.Before, change.Id, false, "pending", false);
-        return Apply(state, root, spot, name, revert, change);
+        var revert = new StartupChange(NewId(), _utcNow(), change.Key, change.Name, StartupApproved.IsEnabled(change.Before), current, change.Before?.ToArray(), change.Id, false, "pending", false)
+        {
+            Identity = change.Identity ?? StartupList.Fingerprint(nowRuns),
+        };
+        return Apply(state, root, spot, name, revert, change, current);
     }
 
-    /// <summary>Logs the change as pending and saves that first, writes the value, confirms it, then marks it done.</summary>
-    private StartupChangeResult Apply(StartupWatchState state, RegistryKey root, StartupSpot spot, string name, StartupChange change, StartupChange? original)
+    /// <summary>
+    /// Logs the change as pending and saves that first, writes the value, confirms it, then marks it done. The value is
+    /// read again right before it is written: one changed meanwhile (Task Manager) is not overwritten. The registry has
+    /// no compare-and-set, so a change landing between that read and the write is still possible (a very short window).
+    /// </summary>
+    private StartupChangeResult Apply(StartupWatchState state, RegistryKey root, StartupSpot spot, string name, StartupChange change, StartupChange? original, byte[]? expected)
     {
         var verb = original != null ? "revert" : change.Enable ? "turn on" : "turn off";
         state.Changes.Add(change);
@@ -485,9 +530,28 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         string result;
         try
         {
-            StartupApproved.Write(root, spot.ApprovedSub!, name, change.After);
-            ok = StartupApproved.Same(StartupApproved.Read(root, spot.ApprovedSub!, name), change.After);
-            result = ok ? "done" : "the value did not stay as written";
+            if (!StartupApproved.Same(ReadApproved(root, spot.ApprovedSub!, name), expected))
+            {
+                ok = false;
+                result = "not applied: it was changed elsewhere meanwhile";
+            }
+            else
+            {
+                StartupApproved.Write(root, spot.ApprovedSub!, name, change.After);
+                try
+                {
+                    ok = StartupApproved.Same(ReadApproved(root, spot.ApprovedSub!, name), change.After);
+                    result = ok ? "done" : "the value did not stay as written";
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+                {
+                    // Written, not confirmed: it stays pending and the next check confirms it (without writing again).
+                    _log?.Log(LogLevel.Warning, $"Startup watch: {verb} {change.Name}: written, not confirmed yet: {ex.Message}");
+                    TrySave(state);
+                    RefreshAfterChange(state);
+                    return new StartupChangeResult(false, $"{change.Name} was written but could not be read back ({ex.Message}); Winhance checks it again shortly.", Copy(change));
+                }
+            }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
@@ -510,7 +574,7 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
 
         if (!ok)
         {
-            return new StartupChangeResult(false, $"Could not {verb} {change.Name}: {result}", done);
+            return new StartupChangeResult(false, $"Could not {verb} {change.Name}: {result}", Copy(done));
         }
 
         var message = original != null
@@ -523,7 +587,7 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             message += $" The change log could not be saved: {saveProblem}";
         }
 
-        return new StartupChangeResult(true, message, done);
+        return new StartupChangeResult(true, message, Copy(done));
     }
 
     private void RefreshAfterChange(StartupWatchState state)
@@ -568,6 +632,21 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         }
 
         var state = StartupWatchState.Load(_path, _log);
+        if (Settle(state) && TrySave(state) is { } problem)
+        {
+            _log?.Log(LogLevel.Warning, $"Startup watch: {problem}");
+        }
+
+        _state = state;
+        return state;
+    }
+
+    /// <summary>
+    /// Settles changes left pending (by a stop, or a write that could not be read back) from what the registry holds
+    /// now; one whose value cannot be read stays pending for the next check. True when something was settled.
+    /// </summary>
+    private bool Settle(StartupWatchState state)
+    {
         var settled = false;
         for (var i = 0; i < state.Changes.Count; i++)
         {
@@ -582,18 +661,18 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             {
                 try
                 {
-                    written = StartupApproved.Same(StartupApproved.Read(StartupList.RootOf(_where.Value, place.Spot), place.Spot.ApprovedSub!, place.Name), change.After);
+                    written = StartupApproved.Same(ReadApproved(StartupList.RootOf(_where.Value, place.Spot), place.Spot.ApprovedSub!, place.Name), change.After);
                 }
                 catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
                 {
-                    written = false;
+                    continue; // not known yet: asked again at the next check
                 }
             }
 
             state.Changes[i] = change with
             {
                 Done = written,
-                Result = written ? "done (confirmed at the next start)" : "did not finish (the app stopped before the value was written)",
+                Result = written ? "done (confirmed later)" : "did not finish (the value was not written)",
             };
             if (written && change.RevertOf != null && state.Changes.FindIndex(c => c.Id == change.RevertOf) is var at && at >= 0)
             {
@@ -603,13 +682,7 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             settled = true;
         }
 
-        if (settled && TrySave(state) is { } problem)
-        {
-            _log?.Log(LogLevel.Warning, $"Startup watch: {problem}");
-        }
-
-        _state = state;
-        return state;
+        return settled;
     }
 
     /// <summary>Saves; null when saved, otherwise what went wrong (logged).</summary>

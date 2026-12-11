@@ -9,13 +9,11 @@ using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Infrastructure.Features.AdvancedTools.Services;
 
-/// <summary>A startup item the watch has seen.</summary>
+/// <summary>A startup item the watch has seen (its name only: its command, which may hold secrets, is not kept).</summary>
 /// <param name="Notified">Its "new startup item" notice was posted (or it was there at the first look, so it never gets one).</param>
 public sealed class SeenStartupItem
 {
     public string Name { get; set; } = string.Empty;
-
-    public string Command { get; set; } = string.Empty;
 
     public DateTime FirstSeenUtc { get; set; }
 
@@ -70,26 +68,39 @@ public sealed class StartupWatchState
     {
         var state = SettingsFile.Load(path, text => JsonSerializer.Deserialize<StartupWatchState>(text, Json), log) ?? new StartupWatchState();
         state.Seen = new Dictionary<string, SeenStartupItem>(state.Seen ?? new(), StringComparer.OrdinalIgnoreCase);
-        state.Boots = (state.Boots ?? new()).Where(b => b?.Costs != null).OrderBy(b => b.SignInUtc).ToList();
+
+        // Item keys compare without case everywhere (the file's dictionaries come back case-sensitive).
+        state.Boots = (state.Boots ?? new())
+            .Where(b => b?.Costs != null)
+            .Select(b => b with { Costs = new Dictionary<string, StartupCost>(b.Costs, StringComparer.OrdinalIgnoreCase) })
+            .OrderBy(b => b.SignInUtc)
+            .ToList();
         state.Changes ??= new();
-        state._saved = JsonSerializer.Serialize(state, Json);
+
+        // Counted as saved only when the file holds it: a good copy restored from the backup over a damaged file that
+        // could not be replaced is written at the next save.
+        var text = JsonSerializer.Serialize(state, Json);
+        try
+        {
+            state._saved = File.Exists(path) && File.ReadAllText(path) == text ? text : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            state._saved = null;
+        }
+
         return state;
     }
 
     /// <summary>Saves the state when it changed since it was last saved or loaded; throws on failure (the caller reports it).</summary>
     public void Save(string path)
     {
-        if (Boots.Count > MaxBoots)
-        {
-            Boots.RemoveRange(0, Boots.Count - MaxBoots);
-        }
-
-        if (Changes.Count > MaxChanges)
-        {
-            Changes.RemoveRange(0, Changes.Count - MaxChanges);
-        }
-
-        var text = JsonSerializer.Serialize(this, Json);
+        // What is written is trimmed; the state in memory is trimmed only once that is saved (a failed save drops
+        // no undo record).
+        var boots = Boots.Skip(Math.Max(0, Boots.Count - MaxBoots)).ToList();
+        var changes = Changes.Skip(Math.Max(0, Changes.Count - MaxChanges)).ToList();
+        var copy = new StartupWatchState { Version = Version, FirstLookUtc = FirstLookUtc, Seen = Seen, Boots = boots, Changes = changes };
+        var text = JsonSerializer.Serialize(copy, Json);
         if (text == _saved && File.Exists(path))
         {
             return;
@@ -97,6 +108,15 @@ public sealed class StartupWatchState
 
         SettingsFile.Save(path, text);
         _saved = text;
+        if (boots.Count != Boots.Count)
+        {
+            Boots = boots;
+        }
+
+        if (changes.Count != Changes.Count)
+        {
+            Changes = changes;
+        }
     }
 
     /// <summary>Forgets items not seen for a year.</summary>

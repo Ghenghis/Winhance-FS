@@ -19,6 +19,7 @@ public sealed class BackgroundWork : IBackgroundWork
     private TaskCompletionSource _resumed = Resumed();
     private readonly TaskCompletionSource _shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _next;
+    private bool _paused;
     private bool _byUser;
     private string? _heldFor;
 
@@ -43,7 +44,7 @@ public sealed class BackgroundWork : IBackgroundWork
         {
             lock (_gate)
             {
-                return _pause.IsCancellationRequested;
+                return _paused;
             }
         }
     }
@@ -174,7 +175,10 @@ public sealed class BackgroundWork : IBackgroundWork
     }
 
     /// <summary>Makes the pause token and the resume wait follow the user's pause and the app's hold, then
-    /// raises <see cref="Changed"/> (a held reason can change while work stays paused).</summary>
+    /// raises <see cref="Changed"/> (a held reason can change while work stays paused). Whether work is paused is
+    /// decided under the lock (<see cref="_paused"/>), not from the token: a token is cancelled after the lock is let
+    /// go, and a Resume in between must still start a new generation (the old token is then cancelled late, which only
+    /// stops jobs of the pause that ended).</summary>
     private void Apply()
     {
         CancellationTokenSource? toCancel = null;
@@ -182,31 +186,37 @@ public sealed class BackgroundWork : IBackgroundWork
         lock (_gate)
         {
             var paused = _byUser || _heldFor != null;
-            if (paused && !_pause.IsCancellationRequested)
+            if (paused && !_paused)
             {
+                _paused = true;
                 toCancel = _pause;
                 _resumed = Resumed();
             }
-            else if (!paused && _pause.IsCancellationRequested)
+            else if (!paused && _paused)
             {
                 // Not disposed: a pause or hold on another thread may still be cancelling it (no timer, so the
                 // collector frees it).
+                _paused = false;
                 _pause = new CancellationTokenSource();
                 resumed = _resumed;
             }
         }
 
+        BeforeCancel?.Invoke();
         toCancel?.Cancel();
         resumed?.TrySetResult();
         Raise();
     }
+
+    /// <summary>Runs between choosing the token to cancel and cancelling it (tests put a Resume there).</summary>
+    internal Action? BeforeCancel { get; set; }
 
     public Task WaitWhilePausedAsync(CancellationToken ct = default)
     {
         Task wait;
         lock (_gate)
         {
-            if (!_pause.IsCancellationRequested)
+            if (!_paused)
             {
                 return Task.CompletedTask;
             }

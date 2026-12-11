@@ -25,6 +25,9 @@ internal sealed record AutopilotStepResult(bool Ok, string Message)
     public ulong MemoryBefore { get; init; }
 
     public ulong MemoryAfter { get; init; }
+
+    /// <summary>It failed half way and left a change behind that Undo takes back (Efficiency mode still on).</summary>
+    public bool PartlyDone { get; init; }
 }
 
 /// <summary>The process operations Autopilot uses (the engine's tests replace them).</summary>
@@ -67,12 +70,15 @@ internal sealed class AutopilotActuator : IAutopilotActuator
     private const uint ProcessVmRead = 0x0010;
     private const int ProcessCommandLineInformation = 60;
 
-    private readonly Func<string, string, int> _start;
+    private readonly Func<string, string, string, int> _start;
+    private readonly Func<int, string?> _commandLine;
 
-    /// <param name="start">Starts a program file with its arguments and returns the new process ID (tests record it).</param>
-    public AutopilotActuator(Func<string, string, int>? start = null)
+    /// <param name="start">Starts a program file with its arguments in a working folder and returns the new process ID (tests record it).</param>
+    /// <param name="commandLine">Reads a process's command line, null when it cannot be read (tests replace it).</param>
+    public AutopilotActuator(Func<string, string, string, int>? start = null, Func<int, string?>? commandLine = null)
     {
         _start = start ?? StartProgram;
+        _commandLine = commandLine ?? CommandLine;
     }
 
     /// <summary>Priority classes from lowest to highest (Windows' values are not in order).</summary>
@@ -178,7 +184,19 @@ internal sealed class AutopilotActuator : IAutopilotActuator
         if (!SetPriorityClass(h, IdlePriorityClass))
         {
             var error = Error();
-            Throttle(h, throttled); // all or nothing
+            if (!Throttle(h, throttled)) // all or nothing
+            {
+                // The rollback failed too: say so, and keep it undoable so the user can take it back.
+                return new AutopilotStepResult(false, $"Could not lower its priority: {error}. Efficiency mode is still on; Undo turns it off")
+                {
+                    PriorityBefore = priority,
+                    EfficiencyBefore = throttled,
+                    PriorityAfter = GetPriorityClass(h),
+                    EfficiencyAfter = true,
+                    PartlyDone = true,
+                };
+            }
+
             return new AutopilotStepResult(false, $"Could not lower its priority: {error}") { PriorityBefore = priority, EfficiencyBefore = throttled };
         }
 
@@ -221,6 +239,12 @@ internal sealed class AutopilotActuator : IAutopilotActuator
             }
 
             var priority = GetPriorityClass(h);
+            if (priority == 0)
+            {
+                // Not known is not "changed by someone else": nothing is touched and Undo stays to try again.
+                return new AutopilotStepResult(false, $"Could not read its priority: {Error()}. Nothing was changed; try Undo again");
+            }
+
             var throttled = Throttled(h);
             var restored = new List<string>();
             var leftAlone = new List<string>();
@@ -280,6 +304,7 @@ internal sealed class AutopilotActuator : IAutopilotActuator
     {
         string path;
         string arguments;
+        string folder;
         var h = OpenProcess(ProcessTerminate | Synchronize | ProcessQueryLimitedInformation, false, pid);
         if (h == IntPtr.Zero)
         {
@@ -301,7 +326,21 @@ internal sealed class AutopilotActuator : IAutopilotActuator
             }
 
             path = sb.ToString();
-            arguments = ArgumentsOf(CommandLine(pid) ?? string.Empty);
+
+            // Started again exactly as it was, or not ended at all: without its command line or its working folder
+            // it could come back without its settings or open other files.
+            if (_commandLine(pid) is not { } commandLine)
+            {
+                return new AutopilotStepResult(false, "Not restarted: its command line could not be read");
+            }
+
+            arguments = ArgumentsOf(commandLine);
+            if (WorkingFolder(pid) is not { } workingFolder || !Directory.Exists(workingFolder))
+            {
+                return new AutopilotStepResult(false, "Not restarted: the folder it runs in could not be read");
+            }
+
+            folder = workingFolder;
             if (!ProcessIdToSessionId(pid, out var session) || !ProcessIdToSessionId(Environment.ProcessId, out var own) || session != own)
             {
                 return new AutopilotStepResult(false, "Not restarted: it runs outside this sign-in (a service or another user)");
@@ -312,9 +351,15 @@ internal sealed class AutopilotActuator : IAutopilotActuator
                 return new AutopilotStepResult(false, "Not restarted: it runs with different rights than Winhance, so it would come back with the wrong ones");
             }
 
-            if (HasAppWindow(pid))
+            if (HasVisibleWindow(pid))
             {
                 return new AutopilotStepResult(false, "Not restarted: it has a window open, where unsaved work could be lost");
+            }
+
+            // Last point to stop: once it is ended, it is always started again (that attempt is short and bounded).
+            if (ct.IsCancellationRequested)
+            {
+                return new AutopilotStepResult(false, "Not restarted: Winhance is stopping");
             }
 
             var memory = WorkingSetOf(h);
@@ -328,10 +373,9 @@ internal sealed class AutopilotActuator : IAutopilotActuator
                 return new AutopilotStepResult(false, "It did not end within 5 seconds") { MemoryBefore = memory };
             }
 
-            ct.ThrowIfCancellationRequested();
             try
             {
-                var started = await Task.Run(() => _start(path, arguments), ct).ConfigureAwait(false);
+                var started = await Task.Run(() => _start(path, arguments, folder), CancellationToken.None).ConfigureAwait(false);
                 return new AutopilotStepResult(true, $"Restarted (new process {started})") { MemoryBefore = memory };
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -416,12 +460,12 @@ internal sealed class AutopilotActuator : IAutopilotActuator
         }
     }
 
-    private static int StartProgram(string path, string arguments)
+    private static int StartProgram(string path, string arguments, string folder)
     {
         var info = new ProcessStartInfo(path, arguments)
         {
             UseShellExecute = false,
-            WorkingDirectory = Path.GetDirectoryName(path) ?? string.Empty,
+            WorkingDirectory = folder,
         };
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Windows did not start it");
         return process.Id;
@@ -515,13 +559,99 @@ internal sealed class AutopilotActuator : IAutopilotActuator
         }
     }
 
-    private static bool HasAppWindow(int pid)
+    /// <summary>
+    /// The working folder of a process (its current directory, read from its process parameters), or null when it
+    /// cannot be read: another bitness than Winhance, no access, or it is gone.
+    /// </summary>
+    internal static string? WorkingFolder(int pid)
+    {
+        var h = OpenProcess(ProcessQueryInformation | ProcessVmRead, false, pid);
+        if (h == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            // The layout read here is Winhance's own; a 32-bit program under 64-bit Windows (or the other way) differs.
+            if (!IsWow64Process(h, out var wow) || !IsWow64Process(GetCurrentProcess(), out var ownWow) || wow != ownWow)
+            {
+                return null;
+            }
+
+            var info = new IntPtr[6]; // PROCESS_BASIC_INFORMATION: ExitStatus, PebBaseAddress, ...
+            if (NtQueryInformationProcess(h, 0 /* ProcessBasicInformation */, info, IntPtr.Size * info.Length, out _) != 0 || info[1] == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            var is64 = IntPtr.Size == 8;
+            if (ReadPointer(h, info[1] + (is64 ? 0x20 : 0x10)) is not { } parameters || parameters == IntPtr.Zero)
+            {
+                return null; // PEB.ProcessParameters
+            }
+
+            // RTL_USER_PROCESS_PARAMETERS.CurrentDirectory.DosPath: a UNICODE_STRING (length, then its buffer).
+            var dosPath = parameters + (is64 ? 0x38 : 0x24);
+            var lengthBytes = new byte[2];
+            if (!ReadProcessMemory(h, dosPath, lengthBytes, 2, out _) || ReadPointer(h, dosPath + IntPtr.Size) is not { } buffer || buffer == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            var length = BitConverter.ToUInt16(lengthBytes, 0);
+            if (length == 0)
+            {
+                return null;
+            }
+
+            var text = new byte[length];
+            return ReadProcessMemory(h, buffer, text, length, out _) ? Encoding.Unicode.GetString(text) : null;
+        }
+        finally
+        {
+            CloseHandle(h);
+        }
+    }
+
+    private static IntPtr? ReadPointer(IntPtr process, IntPtr address)
+    {
+        var bytes = new byte[IntPtr.Size];
+        if (!ReadProcessMemory(process, address, bytes, bytes.Length, out _))
+        {
+            return null;
+        }
+
+        return IntPtr.Size == 8 ? new IntPtr(BitConverter.ToInt64(bytes, 0)) : new IntPtr(BitConverter.ToInt32(bytes, 0));
+    }
+
+    /// <summary>
+    /// Whether a window keeps a process from being restarted: any visible window with a size that the window manager
+    /// does not hide, owned dialogs included (an open dialog may hold unsaved work, even when the program has no
+    /// window in the app switcher).
+    /// </summary>
+    internal static bool BlocksRestart(IntPtr window)
+    {
+        if (!IsWindowVisible(window))
+        {
+            return false;
+        }
+
+        if (DwmGetWindowAttribute(window, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0)
+        {
+            return false;
+        }
+
+        return GetWindowRect(window, out var r) && r.Right > r.Left && r.Bottom > r.Top;
+    }
+
+    private static bool HasVisibleWindow(int pid)
     {
         var found = false;
         EnumWindowsProc callback = (hwnd, _) =>
         {
             GetWindowThreadProcessId(hwnd, out var owner);
-            if (owner == pid && IsAppWindow(hwnd))
+            if (owner == pid && BlocksRestart(hwnd))
             {
                 found = true;
                 return false;
@@ -549,4 +679,15 @@ internal sealed class AutopilotActuator : IAutopilotActuator
 
     [DllImport("ntdll.dll")]
     private static extern uint NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr buffer, int length, out int returnLength);
+
+    [DllImport("ntdll.dll")]
+    private static extern uint NtQueryInformationProcess(IntPtr process, int infoClass, [Out] IntPtr[] buffer, int length, out int returnLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReadProcessMemory(IntPtr process, IntPtr address, [Out] byte[] buffer, int size, out IntPtr read);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWow64Process(IntPtr process, [MarshalAs(UnmanagedType.Bool)] out bool wow64);
 }

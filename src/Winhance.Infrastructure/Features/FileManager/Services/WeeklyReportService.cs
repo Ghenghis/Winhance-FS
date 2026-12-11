@@ -147,6 +147,11 @@ public sealed class WeeklyReportService : IWeeklyReportService, IHostedService, 
                     _log?.Log(LogLevel.Warning, $"Weekly report: {ex.Message}");
                 }
 
+                if (_work is { IsPaused: true })
+                {
+                    continue; // paused during the build: built again right after Resume
+                }
+
                 await Task.Delay(_timings.Interval, ct).ConfigureAwait(false);
             }
         }
@@ -173,17 +178,38 @@ public sealed class WeeklyReportService : IWeeklyReportService, IHostedService, 
         if (_unsaved)
         {
             await _one.WaitAsync(cancellationToken).ConfigureAwait(false);
+            bool cleared;
             try
             {
+                var had = SaveProblem != null;
                 SaveAndNotify();
+                cleared = had && SaveProblem == null;
             }
             finally
             {
                 _one.Release();
             }
+
+            if (cleared)
+            {
+                Changed?.Invoke(this, EventArgs.Empty); // the page stops showing the save warning
+            }
         }
 
-        return IsDue(_utcNow()) ? await BuildAsync(scheduled: true, cancellationToken).ConfigureAwait(false) : null;
+        if (!IsDue(_utcNow()))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await BuildAsync(scheduled: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Paused (by the user or while a game is in front): nothing is kept; it is built again after Resume.
+            return null;
+        }
     }
 
     public async Task<WeeklyReport> BuildNowAsync(CancellationToken cancellationToken = default) =>
@@ -201,10 +227,15 @@ public sealed class WeeklyReportService : IWeeklyReportService, IHostedService, 
             }
 
             var from = to - Week;
+
+            // A scheduled build is background work: it shows in the status strip and stops when work is paused.
+            using var job = scheduled ? _work?.Begin("Weekly report") : null;
+            using var paused = job == null ? null : CancellationTokenSource.CreateLinkedTokenSource(ct, job.Paused);
+            var token = paused?.Token ?? ct;
             var sections = new List<WeeklyReportSection>();
             foreach (var source in _sources)
             {
-                sections.Add(await ReadAsync(source, from, to, ct).ConfigureAwait(false));
+                sections.Add(await ReadAsync(source, from, to, token).ConfigureAwait(false));
             }
 
             var report = new WeeklyReport(from, to, scheduled, sections);
@@ -279,11 +310,25 @@ public sealed class WeeklyReportService : IWeeklyReportService, IHostedService, 
         {
             _noticeDue = null;
             var news = report.Sections.Where(s => s.Lines.Count > 0).Select(s => s.Title).ToList();
+            var failed = report.Sections.Count(s => s.Problem != null);
+
+            // A week is quiet only when every part could be read; a part that could not is said, never "nothing".
+            var text = news.Count > 0
+                ? "The last 7 days: " + string.Join(", ", news) + "."
+                : failed == 0
+                    ? "A quiet week: nothing to report."
+                    : failed == report.Sections.Count
+                        ? "None of its parts could be read this time."
+                        : $"Nothing to report from what could be read; {failed} of {report.Sections.Count} parts could not be read.";
+            if (news.Count > 0 && failed > 0)
+            {
+                text += $" {failed} part(s) could not be read.";
+            }
+
             _notices?.Post(new Notice(
                 NoticeKind.WeeklyReportReady,
                 INoticeService.TitleOf(NoticeKind.WeeklyReportReady),
-                (news.Count > 0 ? "The last 7 days: " + string.Join(", ", news) + "." : "A quiet week: nothing to report.") +
-                " Space Recovery → Weekly report shows it.",
+                text + " Space Recovery → Weekly report shows it.",
                 Week));
         }
     }

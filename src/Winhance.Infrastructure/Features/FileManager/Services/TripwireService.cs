@@ -46,8 +46,8 @@ internal sealed record TripwireChange(TripwireChangeKind Kind, string Path, stri
 /// format promises text or a known header and it now holds random-looking bytes with no known header, it counts;
 /// a document renamed to an unknown extension counts too. Twenty distinct files within a minute (see
 /// <see cref="TripwireThresholds"/>) raise one alarm: a notice naming the folder, the count and the program, and the
-/// list in Forensics with "End this program", which only the user can press. Reading, copying, and normal saves never
-/// count (zip, jpg and Office files keep their headers). Silent: no window, no question.
+/// list in Forensics with "End this program", which only the user can press. Reading, copying, and normal saves do not
+/// count (zip, jpg and Office files keep their headers); a tool renaming many documents at once can. Silent: no window, no question.
 /// <c>WINHANCE_TRIPWIRE=0</c> turns it off.
 /// </summary>
 public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisposable
@@ -91,7 +91,12 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
     private readonly Dictionary<(int, long), (TripwireProgram Program, int Files)> _holders = new();
     private readonly List<FileSystemWatcher> _watchers = new();
     private readonly CancellationTokenSource _stop = new();
+    private readonly Queue<(TripwireChange Change, DateTime SeenUtc)> _backlog = new();
     private IReadOnlyList<WriterCount>? _ioBefore;
+    private IReadOnlyList<WriterCount>? _baseline;
+    private DateTime _baselineUtc = DateTime.MinValue;
+    private DateTime _createdSweptUtc = DateTime.MinValue;
+    private int _baselineBusy;
     private int _holderLookups;
     private int _overflow;
     private int _nextId;
@@ -174,6 +179,12 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
     /// <inheritdoc/>
     public bool IsWatching => Volatile.Read(ref _watching);
 
+    /// <summary>Gets or sets how many changed files may wait to be read (tests use a few).</summary>
+    internal int PendingLimit { get; init; } = MaxPending;
+
+    /// <summary>Gets how often the list of recently created files was swept (tests).</summary>
+    internal int CreatedSweeps { get; private set; }
+
     /// <summary>Gets how many changed files wait to be read (tests).</summary>
     internal int PendingCount
     {
@@ -236,6 +247,12 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
         if (ended?.Ended == true)
         {
             return "it was ended";
+        }
+
+        if (program.How == TripwireAttribution.HeldFilesOpenUnconfirmed)
+        {
+            return "it only had the files open, and nothing shows it wrote them (backup and viewer programs hold files open too); "
+                + "check it in Memory Cleaner or Task Manager";
         }
 
         return _end == null ? "ending programs is not available" : CannotEndReason(program.Name, program.ProcessId, _windowsProtected);
@@ -354,8 +371,12 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
             || path.Contains(@"\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>A change seen in a watched folder: it waits to settle, then is read once.</summary>
-    internal void Observe(TripwireChange change)
+    /// <summary>
+    /// A change seen in a watched folder: it waits to settle, then is read once. <paramref name="seenUtc"/> is when a
+    /// replayed change (after a watcher overflow) happened; a replay never makes a queued change wait longer, and what
+    /// does not fit the queue waits in the backlog (not another replay).
+    /// </summary>
+    internal void Observe(TripwireChange change, DateTime? seenUtc = null)
     {
         if (Ignored(change.Path))
         {
@@ -363,6 +384,9 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
         }
 
         var now = _clock();
+        var replay = seenUtc != null;
+        var seen = seenUtc is { } s && s < now ? s : now;
+        bool baseline;
         lock (_gate)
         {
             switch (change.Kind)
@@ -372,28 +396,60 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
                     _created.Remove(change.Path);
                     return;
                 case TripwireChangeKind.Created:
-                    if (_created.Count >= MaxPending)
+                    // Swept at most once a second: a flood of new files never makes every insert walk them all.
+                    if (_created.Count >= PendingLimit && now - _createdSweptUtc >= TimeSpan.FromSeconds(1))
                     {
                         ForgetOldCreated(now);
                     }
 
-                    _created[change.Path] = now;
+                    _created[change.Path] = seen;
                     break;
             }
 
             if (_pending.TryGetValue(change.Path, out var p))
             {
-                p.LastEvent = now;
+                if (!replay || seen > p.LastEvent)
+                {
+                    p.LastEvent = seen;
+                }
+
                 p.Kind = Merge(p.Kind, change.Kind);
                 p.OldPath ??= change.OldPath;
             }
-            else if (_pending.Count < MaxPending)
+            else if (_pending.Count < PendingLimit)
             {
-                _pending[change.Path] = new Pending { Kind = change.Kind, OldPath = change.OldPath, LastEvent = now };
+                _pending[change.Path] = new Pending { Kind = change.Kind, OldPath = change.OldPath, LastEvent = seen };
+            }
+            else if (replay)
+            {
+                if (_backlog.Count < MaxWalk)
+                {
+                    _backlog.Enqueue((change, seen));
+                }
             }
             else
             {
                 _overflow = 1; // looked up by a walk on the next poll
+            }
+
+            // The first change after a quiet minute: what every program had written by then, so a burst's writer
+            // stands out even when it finished before the first file settled.
+            baseline = _window.Hits.Count == 0 && Open(now) == null && now - _baselineUtc > _t.Window;
+        }
+
+        if (baseline && Interlocked.Exchange(ref _baselineBusy, 1) == 0)
+        {
+            try
+            {
+                var counters = _writers.WriteCounters();
+                lock (_gate)
+                {
+                    (_baseline, _baselineUtc) = (counters, counters == null ? DateTime.MinValue : now);
+                }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _baselineBusy, 0);
             }
         }
     }
@@ -408,11 +464,37 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
     /// an alarm.</summary>
     internal async Task PollOnceAsync(CancellationToken ct)
     {
+        // What has settled is read first: a catch-up never pushes queued changes back.
+        ExamineDue(ct);
         if (Interlocked.Exchange(ref _overflow, 0) == 1)
         {
             await CatchUpAsync(ct).ConfigureAwait(false);
         }
 
+        // Replayed changes that did not fit come in as room frees up (they are from the past: due at once).
+        lock (_gate)
+        {
+            while (_backlog.Count > 0 && _pending.Count < PendingLimit)
+            {
+                var (change, seen) = _backlog.Dequeue();
+                if (_pending.TryGetValue(change.Path, out var p))
+                {
+                    p.Kind = Merge(p.Kind, change.Kind);
+                    p.OldPath ??= change.OldPath;
+                }
+                else
+                {
+                    _pending[change.Path] = new Pending { Kind = change.Kind, OldPath = change.OldPath, LastEvent = seen };
+                }
+            }
+        }
+
+        ExamineDue(ct);
+    }
+
+    /// <summary>Reads every changed file that has settled and counts the ones that look scrambled.</summary>
+    private void ExamineDue(CancellationToken ct)
+    {
         var now = _clock();
         List<(string Path, Pending P)> due;
         lock (_gate)
@@ -423,13 +505,16 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
                 _pending.Remove(path);
             }
 
-            ForgetOldCreated(now);
+            if (now - _createdSweptUtc >= TimeSpan.FromSeconds(1))
+            {
+                ForgetOldCreated(now);
+            }
         }
 
         foreach (var (path, p) in due)
         {
             ct.ThrowIfCancellationRequested();
-            var hit = Examine(new TripwireChange(p.Kind, path, p.OldPath), out var unreadable);
+            var hit = Examine(new TripwireChange(p.Kind, path, p.OldPath), p.LastEvent, out var unreadable);
             if (unreadable && p.Attempts + 1 < MaxReadAttempts)
             {
                 lock (_gate)
@@ -456,7 +541,10 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
     /// extension added (<c>report.docx.locked</c>) and scrambled contents; a rename of a document to an unknown
     /// extension counts by itself. <paramref name="unreadable"/> is set when the file could not be read now.
     /// </summary>
-    internal TripwireHit? Examine(TripwireChange change, out bool unreadable)
+    internal TripwireHit? Examine(TripwireChange change, out bool unreadable) => Examine(change, _clock(), out unreadable);
+
+    /// <param name="seenUtc">When the change was seen: the minute window counts from there, not from when it is read.</param>
+    internal TripwireHit? Examine(TripwireChange change, DateTime seenUtc, out bool unreadable)
     {
         unreadable = false;
         var path = change.Path;
@@ -541,7 +629,7 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
             ? renamedTo != null ? $"renamed to {renamedTo}; contents now look random" : "contents now look random"
             : $"renamed to {renamedTo}";
         var oldShown = oldPath != null && !string.Equals(oldPath, path, StringComparison.OrdinalIgnoreCase) ? oldPath : null;
-        return new TripwireHit(key, new TripwireFile(path, oldShown, _clock(), Math.Round(entropy, 2), size, reason), scrambled, renamedTo);
+        return new TripwireHit(key, new TripwireFile(path, oldShown, seenUtc, Math.Round(entropy, 2), size, reason), scrambled, renamedTo);
     }
 
     /// <summary>The first few KB of a file, or null (gone, a folder, online-only, a system file, unreadable).</summary>
@@ -603,16 +691,18 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
 
         if (firstInWindow)
         {
-            // What every program had written when the burst began: the writer stands out at the alarm.
-            var before = _writers.WriteCounters();
+            // What every program had written before the burst began (taken at its first change): the writer stands
+            // out at the alarm. Without one from before the change, the writer is left unknown rather than guessed
+            // from later writes.
             lock (_gate)
             {
-                _ioBefore = before;
+                _ioBefore = _baseline != null && _baselineUtc <= hit.File.TimeUtc ? _baseline : null;
             }
         }
 
-        Attribute(hit.File.Path);
+        var newHolder = Attribute(hit.File.Path);
         Incident? raised = null;
+        Incident? recheck = null;
         var grew = false;
         string? found = null;
         lock (_gate)
@@ -621,11 +711,9 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
             if (open != null)
             {
                 grew = open.Add(hit, now);
-                if (open.Program == null && BestHolder() is { } program)
+                if (newHolder && (open.Program == null || open.Program.How == TripwireAttribution.HeldFilesOpenUnconfirmed))
                 {
-                    open.Program = program;
-                    grew = true;
-                    found = $"ALARM #{open.Id}: the program is {Describe(program)}";
+                    recheck = open;
                 }
             }
             else
@@ -646,9 +734,22 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
             }
         }
 
+        if (recheck != null && ProgramFor(recheck) is { } better)
+        {
+            lock (_gate)
+            {
+                if (recheck.Program == null || (recheck.Program.How == TripwireAttribution.HeldFilesOpenUnconfirmed && better.How != TripwireAttribution.HeldFilesOpenUnconfirmed))
+                {
+                    recheck.Program = better;
+                    grew = true;
+                    found = $"ALARM #{recheck.Id}: the program is {Describe(better)}";
+                }
+            }
+        }
+
         if (raised != null)
         {
-            var program = BestHolderLocked() ?? WriterSinceBurst(raised);
+            var program = ProgramFor(raised);
             lock (_gate)
             {
                 raised.Program ??= program;
@@ -668,18 +769,21 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
         }
     }
 
-    private void Attribute(string path)
+    /// <summary>Asks who holds a counted file open; true when a program holding it was found.</summary>
+    private bool Attribute(string path)
     {
         lock (_gate)
         {
-            if (_holderLookups >= MaxHolderLookups || Open(_clock())?.Program != null)
+            var open = Open(_clock());
+            if (_holderLookups >= MaxHolderLookups || (open?.Program != null && open.Program.How != TripwireAttribution.HeldFilesOpenUnconfirmed))
             {
-                return;
+                return false;
             }
 
             _holderLookups++;
         }
 
+        var found = false;
         foreach (var p in _writers.Holders(path))
         {
             if (!TripwireWriters.CanBeWriter(p.ProcessId, p.Name))
@@ -692,39 +796,63 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
                 var k = (p.ProcessId, p.StartTime);
                 _holders[k] = (p, _holders.TryGetValue(k, out var seen) ? seen.Files + 1 : 1);
             }
+
+            found = true;
         }
+
+        return found;
     }
 
     /// <summary>The program that held the most rewritten files open (caller holds the lock).</summary>
     private TripwireProgram? BestHolder() =>
         _holders.Count == 0 ? null : _holders.Values.OrderByDescending(h => h.Files).First().Program;
 
-    private TripwireProgram? BestHolderLocked()
-    {
-        lock (_gate)
-        {
-            return BestHolder();
-        }
-    }
-
-    /// <summary>The program that wrote by far the most since the burst began, or null.</summary>
-    private TripwireProgram? WriterSinceBurst(Incident incident)
+    /// <summary>
+    /// Who rewrote the files: a program that held them open and also wrote at least as much since the burst began; else
+    /// the program that wrote by far the most (probably); else a holder without proof it wrote (named, never offered
+    /// to end: backup and viewer programs hold files open too); else nobody.
+    /// </summary>
+    private TripwireProgram? ProgramFor(Incident incident)
     {
         IReadOnlyList<WriterCount>? before;
+        TripwireProgram? holder;
         long bytes;
         lock (_gate)
         {
             before = _ioBefore;
+            holder = BestHolder();
             bytes = incident.FileCount * (long)TripwireFormats.MinSampleBytes;
         }
 
         var after = before == null ? null : _writers.WriteCounters();
-        if (before == null || after == null || TripwireWriters.TopWriter(before, after, (ulong)bytes) is not { } top)
+        if (before != null && after != null)
         {
-            return null;
+            if (holder != null && Wrote(holder, before, after) >= (ulong)bytes)
+            {
+                return holder with { How = TripwireAttribution.HeldFilesOpen };
+            }
+
+            if (TripwireWriters.TopWriter(before, after, (ulong)bytes) is { } top)
+            {
+                return new TripwireProgram(top.ProcessId, top.StartTime, top.Name, _writers.PathOf(top.ProcessId), TripwireAttribution.MostWrites);
+            }
         }
 
-        return new TripwireProgram(top.ProcessId, top.StartTime, top.Name, _writers.PathOf(top.ProcessId), TripwireAttribution.MostWrites);
+        return holder == null ? null : holder with { How = TripwireAttribution.HeldFilesOpenUnconfirmed };
+    }
+
+    /// <summary>How much a program wrote between two counts (0 when it is not in the second).</summary>
+    private static ulong Wrote(TripwireProgram program, IReadOnlyList<WriterCount> before, IReadOnlyList<WriterCount> after)
+    {
+        static bool Same(WriterCount c, TripwireProgram p) => c.ProcessId == p.ProcessId && (p.StartTime == 0 || c.StartTime == p.StartTime);
+        var now = after.FirstOrDefault(c => Same(c, program));
+        if (now.Name == null)
+        {
+            return 0;
+        }
+
+        var then = before.FirstOrDefault(c => Same(c, program));
+        return now.Written - Math.Min(now.Written, then.Name == null ? 0 : then.Written);
     }
 
     private void Alarm(Incident incident)
@@ -739,14 +867,20 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
             ? $"renamed to {shown.NewExtension}"
             : "rewritten with random-looking contents";
         var by = shown.Program == null ? "an unknown program" : Describe(shown.Program);
-        Record($"ALARM #{shown.Id}: {shown.FileCount} files in {shown.Folder} {what} within {_t.Window.TotalSeconds:0} s, by {by}");
-        _log?.Log(LogLevel.Warning, $"Ransomware tripwire: {shown.FileCount} files in {shown.Folder} {what} within {_t.Window.TotalSeconds:0} s, by {by}");
+        Record($"ALARM #{shown.Id}: {shown.FileCount} files {Where(shown)} {what} within {_t.Window.TotalSeconds:0} s, by {by}");
+        _log?.Log(LogLevel.Warning, $"Ransomware tripwire: {shown.FileCount} files {Where(shown)} {what} within {_t.Window.TotalSeconds:0} s, by {by}");
         Changed?.Invoke(this, EventArgs.Empty);
+
+        // Files on several drives have no folder in common: nothing to open (Forensics lists each file's place).
         _notices?.Post(new Notice(NoticeKind.MassRewrite, "Files rewritten like ransomware", NoticeText(shown), NoticeElapsed)
         {
-            OpenPath = shown.Folder,
+            OpenPath = string.IsNullOrEmpty(shown.Folder) ? null : shown.Folder,
         });
     }
+
+    /// <summary>"in C:\Users\me\Documents", or "in several places" when the files share no folder.</summary>
+    private static string Where(TripwireIncident incident) =>
+        string.IsNullOrEmpty(incident.Folder) ? "in several places" : $"in {incident.Folder}";
 
     /// <summary>"25 files in C:\Users\me\Documents were rewritten with random-looking contents within a minute by evil.exe. ..."</summary>
     internal static string NoticeText(TripwireIncident incident)
@@ -756,13 +890,23 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
             : "were rewritten with random-looking contents";
         var by = incident.Program == null
             ? "by a program that could not be found"
-            : incident.Program.How == TripwireAttribution.MostWrites ? $"probably by {incident.Program.Name}" : $"by {incident.Program.Name}";
-        return $"{incident.FileCount} files in {incident.Folder} {what} within a minute, {by}. Ransomware does this. "
+            : incident.Program.How switch
+            {
+                TripwireAttribution.MostWrites => $"probably by {incident.Program.Name}",
+                TripwireAttribution.HeldFilesOpenUnconfirmed => $"by a program not confirmed ({incident.Program.Name} had the files open, but nothing shows it wrote them)",
+                _ => $"by {incident.Program.Name}",
+            };
+        return $"{incident.FileCount} files {Where(incident)} {what} within a minute, {by}. Ransomware does this. "
             + "See File Manager > Forensics > Tripwire to end the program.";
     }
 
     private static string Describe(TripwireProgram p) =>
-        $"{p.Name} (process {p.ProcessId}{(p.How == TripwireAttribution.MostWrites ? ", wrote the most" : ", had the files open")})";
+        $"{p.Name} (process {p.ProcessId}" + p.How switch
+        {
+            TripwireAttribution.MostWrites => ", wrote the most)",
+            TripwireAttribution.HeldFilesOpenUnconfirmed => ", had the files open; not confirmed as the writer)",
+            _ => ", had the files open and wrote)",
+        };
 
     /// <summary>The open alarm (a file counted within <see cref="TripwireThresholds.IncidentQuiet"/>), or null. Caller holds the lock.</summary>
     private Incident? Open(DateTime now) =>
@@ -817,6 +961,8 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
 
     private void ForgetOldCreated(DateTime now)
     {
+        _createdSweptUtc = now;
+        CreatedSweeps++;
         foreach (var key in _created.Where(c => now - c.Value > _t.Window).Select(c => c.Key).ToList())
         {
             _created.Remove(key);
@@ -830,49 +976,59 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
     internal async Task CatchUpAsync(CancellationToken ct)
     {
         var since = _clock() - _t.Window;
-        var fromActivity = false;
+        var walk = new List<string>();
+        NexusLiveStatus? live;
         try
         {
-            if (_index != null && _index.GetLiveStatus().Running)
+            live = _index?.GetLiveStatus();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            live = null;
+        }
+
+        foreach (var folder in Folders)
+        {
+            // The Activity log has a folder's changes only when a live root covers it; every other folder is walked.
+            if (live is not { Running: true } || !live.Roots.Any(r => r.Live && IsUnder(folder, r.Path)))
             {
-                foreach (var folder in Folders)
-                {
-                    var report = await _index.GetActivityAsync(
-                        new NexusActivityQuery
-                        {
-                            Since = since.ToLocalTime(),
-                            Under = folder,
-                            MyFilesOnly = false,
-                            Kinds = new[] { NexusActivityKind.Modified, NexusActivityKind.Renamed, NexusActivityKind.Created },
-                            Limit = MaxWalk,
-                        },
-                        ct).ConfigureAwait(false);
-                    foreach (var e in report.Events.Where(e => !e.IsFolder))
+                walk.Add(folder);
+                continue;
+            }
+
+            try
+            {
+                var report = await _index!.GetActivityAsync(
+                    new NexusActivityQuery
                     {
-                        Observe(e.Kind switch
+                        Since = since.ToLocalTime(),
+                        Under = folder,
+                        MyFilesOnly = false,
+                        Kinds = new[] { NexusActivityKind.Modified, NexusActivityKind.Renamed, NexusActivityKind.Created },
+                        Limit = MaxWalk,
+                    },
+                    ct).ConfigureAwait(false);
+                foreach (var e in report.Events.Where(e => !e.IsFolder))
+                {
+                    var when = e.Time.Kind == DateTimeKind.Utc ? e.Time : DateTime.SpecifyKind(e.Time, DateTimeKind.Local).ToUniversalTime();
+                    Observe(
+                        e.Kind switch
                         {
                             NexusActivityKind.Renamed => new TripwireChange(TripwireChangeKind.Renamed, e.Path, e.OldPath),
                             NexusActivityKind.Created => new TripwireChange(TripwireChangeKind.Created, e.Path),
                             _ => new TripwireChange(TripwireChangeKind.Changed, e.Path),
-                        });
-                    }
+                        },
+                        when);
                 }
-
-                fromActivity = true;
             }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
-        {
-            fromActivity = false;
-        }
-
-        if (fromActivity)
-        {
-            return;
+            catch (Exception ex) when (ex is InvalidOperationException or DllNotFoundException or EntryPointNotFoundException)
+            {
+                walk.Add(folder);
+            }
         }
 
         var seen = 0;
-        foreach (var folder in Folders)
+        foreach (var folder in walk)
         {
             IEnumerable<string> files;
             try
@@ -894,9 +1050,10 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
 
                 try
                 {
-                    if (File.GetLastWriteTimeUtc(file) >= since)
+                    var written = File.GetLastWriteTimeUtc(file);
+                    if (written >= since)
                     {
-                        Observe(new TripwireChange(TripwireChangeKind.Changed, file));
+                        Observe(new TripwireChange(TripwireChangeKind.Changed, file), written);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -906,6 +1063,9 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
             }
         }
     }
+
+    private static bool IsUnder(string folder, string root) =>
+        (folder.TrimEnd('\\') + "\\").StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
     private async Task RunAsync(CancellationToken ct)
     {
@@ -939,6 +1099,24 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
     /// <summary>Starts the watchers (tests call it directly).</summary>
     internal void StartWatching()
     {
+        bool watching;
+        lock (_watchers)
+        {
+            StartWatchersLocked();
+            watching = _watchers.Count > 0;
+            Volatile.Write(ref _watching, watching);
+        }
+
+        _log?.Log(LogLevel.Info, $"Ransomware tripwire watches {string.Join(", ", Folders)}");
+        if (watching)
+        {
+            Changed?.Invoke(this, EventArgs.Empty); // the Tripwire page says it watches now
+        }
+    }
+
+    /// <summary>Creates the watchers (caller holds the watcher list's lock).</summary>
+    private void StartWatchersLocked()
+    {
         foreach (var folder in Folders.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             try
@@ -967,29 +1145,42 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
                 _log?.Log(LogLevel.Warning, $"Ransomware tripwire cannot watch {folder}: {ex.Message}");
             }
         }
-
-        Volatile.Write(ref _watching, _watchers.Count > 0);
-        _log?.Log(LogLevel.Info, $"Ransomware tripwire watches {string.Join(", ", Folders)}");
     }
 
-    private void StopWatching()
+    /// <summary>Stops the watchers. The loop's end and <see cref="Dispose"/> may both call it (a shutdown that timed
+    /// out); the watcher list has one owner at a time (its own lock, never the poll's).</summary>
+    internal void StopWatching()
     {
-        foreach (var w in _watchers)
+        bool was;
+        lock (_watchers)
         {
-            w.Dispose();
+            foreach (var w in _watchers)
+            {
+                w.Dispose();
+            }
+
+            _watchers.Clear();
+            was = Volatile.Read(ref _watching);
+            Volatile.Write(ref _watching, false);
         }
 
-        _watchers.Clear();
-        Volatile.Write(ref _watching, false);
+        if (was && Volatile.Read(ref _disposed) == 0)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
-    private static Func<int, long, CancellationToken, Task<(bool Ok, string Message)>>? EnderFor(IMemoryCleanerService? memory) =>
+    /// <summary>Ends through the Memory Cleaner. A program that had already ended (its ID free or reused) is not
+    /// recorded as ended by the user, whatever the timing.</summary>
+    internal static Func<int, long, CancellationToken, Task<(bool Ok, string Message)>>? EnderFor(IMemoryCleanerService? memory) =>
         memory == null
             ? null
             : async (pid, started, ct) =>
             {
                 var r = await memory.EndProcessAsync(pid, false, started, ct).ConfigureAwait(false);
-                return (r.Succeeded, r.Message);
+                return r.AlreadyGone
+                    ? (false, "it had already ended before it could be ended (its process ID may belong to another program now, which was left alone)")
+                    : (r.Succeeded, r.Message);
             };
 
     /// <summary>The user's Documents, Pictures, Desktop and Downloads folders (wherever they were moved).</summary>

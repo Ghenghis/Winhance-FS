@@ -16,6 +16,10 @@ public enum TripwireAttribution
 
     /// <summary>It wrote far more than any other program while the files were rewritten: probably, not surely.</summary>
     MostWrites,
+
+    /// <summary>It had rewritten files open, but nothing shows it wrote them (backup and viewer programs hold files
+    /// open too): named, never offered to end.</summary>
+    HeldFilesOpenUnconfirmed,
 }
 
 /// <summary>Why a burst of changes raised the alarm.</summary>

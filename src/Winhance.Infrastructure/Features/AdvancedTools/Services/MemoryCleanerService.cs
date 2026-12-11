@@ -387,12 +387,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         var target = all.FirstOrDefault(p => p.Id == processId);
         if (target == null)
         {
-            return new ProcessActionResult(true, $"Process {processId} has already ended");
+            return new ProcessActionResult(true, $"Process {processId} has already ended") { AlreadyGone = true };
         }
 
         if (createTime != 0 && target.CreateTime != createTime)
         {
-            return new ProcessActionResult(true, $"Process {processId} has already ended; its ID now belongs to {target.Name}, which was left alone");
+            return new ProcessActionResult(true, $"Process {processId} has already ended; its ID now belongs to {target.Name}, which was left alone") { AlreadyGone = true };
         }
 
         var victims = new List<RawProcess> { target };
@@ -432,10 +432,14 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
         }
 
         var what = victims.Count == 1 ? target.Name : $"{ended} of {victims.Count} processes";
-        // Only a complete success is a success; a partly ended tree reports what ended and what did not.
+        // Only a complete success is a success; a partly ended tree reports what ended and what did not. A single
+        // process that ended and whose ID was reused before it could be opened had already gone, as above.
         return failures.Count == 0
             ? new ProcessActionResult(true, $"Ended {what}; {Format(freed)} released", freed)
-            : new ProcessActionResult(false, (ended > 0 ? $"Ended only {what} ({Format(freed)} released). Not ended: " : string.Empty) + string.Join("; ", failures), freed);
+            : new ProcessActionResult(false, (ended > 0 ? $"Ended only {what} ({Format(freed)} released). Not ended: " : string.Empty) + string.Join("; ", failures), freed)
+            {
+                AlreadyGone = victims.Count == 1 && failures[0].EndsWith(Replaced, StringComparison.Ordinal),
+            };
     }
 
     /// <summary>

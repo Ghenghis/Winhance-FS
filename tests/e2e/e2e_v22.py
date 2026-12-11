@@ -3,6 +3,7 @@
 The background parts are covered by unit tests and are off during a sweep (see e2e.py). This mode only checks what a
 user sees, and changes nothing: no rule, switch or startup item is touched, so the user's own settings stay as they are.
 """
+import re
 import time
 
 
@@ -10,18 +11,26 @@ def install(e2e):
     ui, check, shot, wait = e2e.ui, e2e.check, e2e.shot, e2e.wait
 
     def texts(pattern):
-        return ui('texts', Value=pattern).strip()
+        # The driver answers with a diagnostic when Winhance is gone: only text matching the pattern counts.
+        out = ui('texts', Value=pattern).strip()
+        return out if re.search(pattern, out) else ''
 
     def names(prefix):
         return [n for n in ui('names', Value=prefix).splitlines() if n.strip()]
 
+    def ready(name, timeout=20):
+        """Waits until a control is there (navigation finishes after the click that started it)."""
+        return wait(lambda: name in names(name), timeout=timeout, step=0.5)
+
     def open_memory_cleaner():
-        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Advanced  Tools'); time.sleep(1.5)
-        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Memory Cleaner'); time.sleep(3)
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Advanced  Tools')
+        ready('Memory Cleaner')
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Memory Cleaner')
 
     def autopilot_v22() -> None:
         open_memory_cleaner()
-        ui('radio', Name='Autopilot section'); time.sleep(1.5)
+        ready('Autopilot section')
+        ui('radio', Name='Autopilot section')
         shown = wait(lambda: 'Autopilot rules' in names('Autopilot rules'), timeout=20, step=1)
         check('Memory Cleaner has the Autopilot section with its rules (Z10)', shown, names('Autopilot')[:6])
         said = texts(r'watch|Watch')
@@ -30,7 +39,8 @@ def install(e2e):
 
     def startup_v22() -> None:
         open_memory_cleaner()
-        ui('radio', Name='Startup section'); time.sleep(1.5)
+        ready('Startup section')
+        ui('radio', Name='Startup section')
         shown = wait(lambda: 'Startup items' in names('Startup items'), timeout=30, step=1)
         check('Memory Cleaner has the Startup section listing startup items (Z12)', shown, names('Startup')[:6])
         shot('v22-startup')
@@ -42,18 +52,24 @@ def install(e2e):
         shot('v22-foreground-boost')
 
     def tripwire_v22() -> None:
-        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
-        out = ui('tab', Value='Forensics'); time.sleep(1.5)
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager')
+        ready('Forensics')
+        out = ui('tab', Value='Forensics')
         check('Forensics tab selectable', 'selected' in out, out)
-        ui('radio', Name='Ransomware tripwire'); time.sleep(1.5)
-        shown = wait(lambda: texts(r'Ransomware tripwire|Tripwire') != '', timeout=20, step=1)
-        check('Forensics has the Ransomware tripwire section (Z13)', shown, texts(r'Tripwire')[:120])
+        ready('Ransomware tripwire')
+        picked = ui('radio', Name='Ransomware tripwire')
+        check('the Ransomware tripwire section can be picked', 'NOT FOUND' not in picked, picked)
+        # Text only the open panel shows (the section picker's own label is there whether it is open or not).
+        shown = wait(lambda: texts(r'An alarm is raised when') != '', timeout=20, step=1)
+        check('Forensics has the Ransomware tripwire section (Z13)', shown, texts(r'An alarm is raised when')[:120])
         shot('v22-tripwire')
 
     def weekly_report_v22() -> None:
-        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
-        ui('tab', Value='Space Recovery'); time.sleep(1.5)
-        ui('radio', Name='Weekly report'); time.sleep(1.5)
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager')
+        ready('Space Recovery')
+        ui('tab', Value='Space Recovery')
+        ready('Weekly report')
+        ui('radio', Name='Weekly report')
         shown = wait(lambda: 'Build now' in names('Build now') or texts(r'^Build now$') != '', timeout=20, step=1)
         check('Space Recovery has the Weekly report with Build now (Z14)', shown, names('Weekly')[:6])
         shot('v22-weekly-report')

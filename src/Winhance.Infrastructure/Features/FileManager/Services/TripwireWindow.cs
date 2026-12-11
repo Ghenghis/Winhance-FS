@@ -27,36 +27,45 @@ internal sealed record TripwireHit(string Key, TripwireFile File, bool Scrambled
 /// <summary>
 /// The sliding window of the tripwire: counts distinct files with scrambled contents, and distinct documents renamed
 /// to the same unknown extension, seen within <see cref="TripwireThresholds.Window"/>. Re-saving one file many times
-/// counts once. Not thread-safe (the tripwire calls it under its lock).
+/// counts once. Each kind of evidence keeps its own time and file and leaves the window on its own (a rename a minute
+/// ago does not stay in it because the same document was scrambled later). Not thread-safe (the tripwire calls it
+/// under its lock).
 /// </summary>
 internal sealed class TripwireWindow
 {
     private readonly TripwireThresholds _t;
-    private readonly Dictionary<string, TripwireHit> _hits = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TripwireHit> _scrambled = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TripwireHit> _renamed = new(StringComparer.OrdinalIgnoreCase);
 
     public TripwireWindow(TripwireThresholds thresholds) => _t = thresholds;
 
-    /// <summary>Gets the files counted in the window now.</summary>
-    public IReadOnlyCollection<TripwireHit> Hits => _hits.Values;
+    /// <summary>Gets the files counted in the window now (each document once).</summary>
+    public IReadOnlyCollection<TripwireHit> Hits =>
+        _scrambled.Values.Concat(_renamed.Where(r => !_scrambled.ContainsKey(r.Key)).Select(r => r.Value)).ToList();
 
-    /// <summary>Counts a file (a second hit for the same document replaces the first, it is still one file).</summary>
+    /// <summary>Counts a file (a second hit of the same kind for the same document replaces the first, it is still one file).</summary>
     public void Add(TripwireHit hit)
     {
-        if (_hits.TryGetValue(hit.Key, out var before))
+        if (hit.Scrambled)
         {
-            // Once scrambled or renamed, it stays so for this window.
-            hit = hit with { Scrambled = hit.Scrambled || before.Scrambled, RenamedTo = hit.RenamedTo ?? before.RenamedTo };
+            _scrambled[hit.Key] = hit;
         }
 
-        _hits[hit.Key] = hit;
+        if (hit.RenamedTo != null)
+        {
+            _renamed[hit.Key] = hit;
+        }
     }
 
-    /// <summary>Drops files seen longer than the window before <paramref name="now"/>.</summary>
+    /// <summary>Drops evidence seen longer than the window before <paramref name="now"/>.</summary>
     public void Expire(DateTime now)
     {
-        foreach (var key in _hits.Where(h => now - h.Value.File.TimeUtc > _t.Window).Select(h => h.Key).ToList())
+        foreach (var hits in new[] { _scrambled, _renamed })
         {
-            _hits.Remove(key);
+            foreach (var key in hits.Where(h => now - h.Value.File.TimeUtc > _t.Window).Select(h => h.Key).ToList())
+            {
+                hits.Remove(key);
+            }
         }
     }
 
@@ -68,13 +77,13 @@ internal sealed class TripwireWindow
     public (TripwireTrigger Trigger, IReadOnlyList<TripwireHit> Files, string? Extension)? Evaluate(DateTime now)
     {
         Expire(now);
-        var scrambled = _hits.Values.Where(h => h.Scrambled).OrderBy(h => h.File.TimeUtc).ToList();
+        var scrambled = _scrambled.Values.OrderBy(h => h.File.TimeUtc).ToList();
         if (scrambled.Count >= _t.MinFiles)
         {
             return (TripwireTrigger.RandomContents, scrambled, MostCommonExtension(scrambled));
         }
 
-        var renamed = _hits.Values.Where(h => h.RenamedTo != null)
+        var renamed = _renamed.Values
             .GroupBy(h => h.RenamedTo!, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count())
             .FirstOrDefault();
@@ -86,7 +95,11 @@ internal sealed class TripwireWindow
         return null;
     }
 
-    public void Clear() => _hits.Clear();
+    public void Clear()
+    {
+        _scrambled.Clear();
+        _renamed.Clear();
+    }
 
     /// <summary>The unknown extension most of the files now have (<c>.locked</c>), when at least half have one.</summary>
     private static string? MostCommonExtension(IReadOnlyList<TripwireHit> hits)

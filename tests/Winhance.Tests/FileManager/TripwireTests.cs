@@ -9,8 +9,10 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.AdvancedTools.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.WPF.Features.FileManager.ViewModels;
 using Xunit;
@@ -208,7 +210,7 @@ public sealed class TripwireTests : IDisposable
     public void Later_Files_Join_The_Open_Alarm_Without_A_Second_Notice_A_Burst_After_Quiet_Is_A_New_Alarm()
     {
         var now = new DateTime(2026, 12, 10, 12, 0, 0, DateTimeKind.Utc);
-        var service = Service(clock: () => now, writers: new FakeWriters());
+        using var service = Service(clock: () => now, writers: new FakeWriters());
         for (var i = 0; i < 20; i++)
         {
             service.Count(Hit($@"C:\d\{i}.docx", now));
@@ -243,7 +245,7 @@ public sealed class TripwireTests : IDisposable
     {
         var files = Seed(_documents, 30, ".docx", ".txt", ".jpg");
         var evil = new TripwireProgram(4242, 1234567, "evil.exe", @"C:\Temp\evil.exe", TripwireAttribution.HeldFilesOpen);
-        var service = Service(writers: new FakeWriters { HeldBy = evil });
+        using var service = Service(writers: new FakeWriters { HeldBy = evil, HolderWrites = true });
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -263,7 +265,7 @@ public sealed class TripwireTests : IDisposable
         var incident = service.GetIncidents().Should().ContainSingle().Subject;
         incident.Trigger.Should().Be(TripwireTrigger.RandomContents);
         incident.Folder.Should().Be(_documents);
-        incident.Program.Should().Be(evil);
+        incident.Program.Should().Be(evil, "it held the files open and wrote");
         incident.Files.Should().OnlyContain(f => f.Entropy > 7.5 && files.Contains(f.Path));
         var notice = Posted().Should().ContainSingle().Subject;
         notice.Kind.Should().Be(NoticeKind.MassRewrite);
@@ -276,7 +278,7 @@ public sealed class TripwireTests : IDisposable
     public async Task Renaming_Documents_To_One_New_Extension_Raises_The_Alarm()
     {
         var files = Seed(_documents, 25, ".docx", ".pdf");
-        var service = Service(writers: new FakeWriters());
+        using var service = Service(writers: new FakeWriters());
         service.StartWatching();
         foreach (var file in files)
         {
@@ -295,7 +297,7 @@ public sealed class TripwireTests : IDisposable
     public async Task Scrambled_Copies_With_An_Added_Extension_Whose_Originals_Are_Deleted_Raise_The_Alarm()
     {
         var files = Seed(_documents, 25, ".xlsx", ".txt");
-        var service = Service(writers: new FakeWriters());
+        using var service = Service(writers: new FakeWriters());
         service.StartWatching();
         foreach (var file in files)
         {
@@ -314,7 +316,7 @@ public sealed class TripwireTests : IDisposable
     public async Task A_Backup_Program_Copying_Two_Hundred_Files_Does_Not_Raise_The_Alarm()
     {
         var files = Seed(_documents, 200, ".docx", ".txt", ".jpg", ".pdf", ".zip", ".mp4", ".dat");
-        var service = Service(writers: new FakeWriters());
+        using var service = Service(writers: new FakeWriters());
         service.StartWatching();
         var watchedCopy = Directory.CreateDirectory(Path.Combine(_pictures, "Backup of Documents")).FullName;
         foreach (var file in files)
@@ -340,7 +342,7 @@ public sealed class TripwireTests : IDisposable
     {
         var texts = Seed(_documents, 30, ".txt", ".csv");
         var documents = Seed(_pictures, 30, ".docx", ".xlsx");
-        var service = Service(writers: new FakeWriters());
+        using var service = Service(writers: new FakeWriters());
         service.StartWatching();
         foreach (var file in texts)
         {
@@ -369,7 +371,7 @@ public sealed class TripwireTests : IDisposable
     public async Task Rewriting_Zip_And_Jpg_Files_With_Valid_Headers_Does_Not_Raise_The_Alarm()
     {
         var files = Seed(_pictures, 40, ".zip", ".jpg", ".mp4", ".png");
-        var service = Service(writers: new FakeWriters());
+        using var service = Service(writers: new FakeWriters());
         service.StartWatching();
         foreach (var file in files)
         {
@@ -387,7 +389,7 @@ public sealed class TripwireTests : IDisposable
     public async Task A_Buffer_Overflow_Is_Caught_Up_By_Walking_The_Folders()
     {
         var files = Seed(_documents, 25, ".docx");
-        var service = Service(writers: new FakeWriters());
+        using var service = Service(writers: new FakeWriters());
         foreach (var file in files)
         {
             File.WriteAllBytes(file, RandomBytes(4096)); // no watcher saw these
@@ -406,7 +408,7 @@ public sealed class TripwireTests : IDisposable
     {
         var files = Seed(_documents, 22, ".docx");
         var ended = false;
-        var service = Service(writers: new FakeWriters { Counters = null }, end: (_, _, _) =>
+        using var service = Service(writers: new FakeWriters { Counters = null }, end: (_, _, _) =>
         {
             ended = true;
             return Task.FromResult((true, "ended"));
@@ -436,7 +438,7 @@ public sealed class TripwireTests : IDisposable
         {
             Counters = new[] { new WriterCount(100, 1, "browser.exe", 1000), new WriterCount(200, 2, "evil.exe", 5000) },
         };
-        var service = Service(writers: writers);
+        using var service = Service(writers: writers);
         service.StartWatching();
         writers.OnCountersRead = () => writers.Counters = new[]
         {
@@ -518,7 +520,7 @@ public sealed class TripwireTests : IDisposable
     {
         var evil = new TripwireProgram(4242, 99, "evil.exe", null, TripwireAttribution.HeldFilesOpen);
         var calls = new List<(int, long)>();
-        var service = Service(writers: new FakeWriters { HeldBy = evil }, end: (pid, start, _) =>
+        using var service = Service(writers: new FakeWriters { HeldBy = evil, HolderWrites = true }, end: (pid, start, _) =>
         {
             calls.Add((pid, start));
             File.ReadAllText(_logFile).Should().Contain("ENDING alarm #1", "the record is written before the program is ended");
@@ -542,7 +544,7 @@ public sealed class TripwireTests : IDisposable
     {
         var self = new TripwireProgram(Environment.ProcessId, 1, "Winhance.exe", null, TripwireAttribution.HeldFilesOpen);
         var ended = false;
-        var service = Service(writers: new FakeWriters { HeldBy = self, AllowAny = true }, end: (_, _, _) =>
+        using var service = Service(writers: new FakeWriters { HeldBy = self, AllowAny = true }, end: (_, _, _) =>
         {
             ended = true;
             return Task.FromResult((true, "ended"));
@@ -665,6 +667,207 @@ public sealed class TripwireTests : IDisposable
         vm.SelectedTripwireAlarm!.ProgramText.Should().Be("Not found");
     }
 
+    // ------------------------------------------------------------------ review fixes (PR #23)
+
+    [Fact]
+    public void A_Program_That_Only_Had_The_Files_Open_Is_Named_But_Never_Offered_To_End()
+    {
+        var backup = new TripwireProgram(4343, 77, "backup.exe", null, TripwireAttribution.HeldFilesOpen);
+        using var service = Service(writers: new FakeWriters { HeldBy = backup });
+
+        Raise(service);
+
+        var incident = service.GetIncidents().Single();
+        incident.Program!.Name.Should().Be("backup.exe");
+        incident.Program.How.Should().Be(TripwireAttribution.HeldFilesOpenUnconfirmed, "nothing shows it wrote the files");
+        service.CannotEnd(incident.Id).Should().Contain("only had the files open");
+        TripwireService.NoticeText(incident).Should().Contain("not confirmed");
+    }
+
+    [Fact]
+    public async Task The_Writer_Is_Found_When_It_Finished_Before_The_First_File_Settled()
+    {
+        var files = Seed(_documents, 22, ".docx");
+        var writers = new FakeWriters { Counters = new[] { new WriterCount(200, 2, "evil.exe", 5000) } };
+        using var service = Service(writers: writers);
+        foreach (var file in files)
+        {
+            File.WriteAllBytes(file, RandomBytes(4096));
+            service.Observe(new TripwireChange(TripwireChangeKind.Changed, file)); // as the watcher would
+        }
+
+        writers.Counters = new[] { new WriterCount(200, 2, "evil.exe", 50_000_000) }; // all written before anything settled
+
+        await PumpAsync(service, () => service.GetIncidents().Count > 0);
+
+        var program = service.GetIncidents().Single().Program;
+        program!.Name.Should().Be("evil.exe", "its writes are compared with what it had written before the first change");
+        program.How.Should().Be(TripwireAttribution.MostWrites);
+    }
+
+    [Fact]
+    public async Task Changes_Seen_More_Than_A_Minute_Apart_Are_Not_One_Burst_Even_When_Read_Together()
+    {
+        var now = DateTime.UtcNow;
+        var files = Seed(_documents, 20, ".docx");
+        using var service = Service(clock: () => now, writers: new FakeWriters());
+        foreach (var file in files.Take(10))
+        {
+            File.WriteAllBytes(file, RandomBytes(4096));
+            service.Observe(new TripwireChange(TripwireChangeKind.Changed, file));
+        }
+
+        now = now.AddSeconds(70); // polling fell behind
+        foreach (var file in files.Skip(10))
+        {
+            File.WriteAllBytes(file, RandomBytes(4096));
+            service.Observe(new TripwireChange(TripwireChangeKind.Changed, file));
+        }
+
+        now = now.AddSeconds(1);
+        await service.PollOnceAsync(CancellationToken.None);
+
+        service.GetIncidents().Should().BeEmpty("only 10 changes fall in any minute");
+    }
+
+    [Fact]
+    public async Task An_Overflow_Replay_Never_Holds_Back_What_Was_Queued_And_Every_File_Is_Read()
+    {
+        var offset = TimeSpan.Zero;
+        var files = Seed(_documents, 8, ".docx");
+        foreach (var file in files)
+        {
+            File.WriteAllBytes(file, RandomBytes(4096));
+        }
+
+        using var service = new TripwireService(
+            _notices.Object, null, null, new[] { _documents }, _logFile, TripwireThresholds.Default with { MinFiles = 8 }, Fast, null,
+            () => DateTime.UtcNow + offset, true, new FakeWriters(), (_, _, _) => Task.FromResult((true, "ended")), _ => false)
+        {
+            PendingLimit = 5,
+        };
+        foreach (var file in files)
+        {
+            service.Observe(new TripwireChange(TripwireChangeKind.Changed, file)); // 5 fit, the rest overflow
+        }
+
+        for (var i = 0; i < 6 && service.GetIncidents().Count == 0; i++)
+        {
+            offset += TimeSpan.FromSeconds(1);
+            await service.PollOnceAsync(CancellationToken.None);
+        }
+
+        service.GetIncidents().Should().ContainSingle().Which.FileCount.Should().Be(8);
+    }
+
+    [Fact]
+    public void A_Flood_Of_New_Files_Does_Not_Sweep_The_Created_List_On_Every_Insert()
+    {
+        var now = DateTime.UtcNow;
+        using var service = Service(clock: () => now, writers: new FakeWriters());
+
+        for (var i = 0; i < TripwireService.MaxPending + 1000; i++)
+        {
+            service.Observe(new TripwireChange(TripwireChangeKind.Created, Path.Combine(_documents, $"new{i}.txt")));
+        }
+
+        service.CreatedSweeps.Should().BeLessThanOrEqualTo(1, "at most once a second, not once per file");
+    }
+
+    [Fact]
+    public async Task After_An_Overflow_A_Folder_The_Live_Index_Does_Not_Cover_Is_Walked()
+    {
+        var files = Seed(_documents, 25, ".docx");
+        foreach (var file in files)
+        {
+            File.WriteAllBytes(file, RandomBytes(4096));
+        }
+
+        var index = new Mock<INexusIndexerService>();
+        index.Setup(i => i.GetLiveStatus()).Returns(new NexusLiveStatus(true, new[] { new NexusLiveRoot(@"Q:\", true, null) }, 0, null, null, null));
+        index.Setup(i => i.GetActivityAsync(It.IsAny<NexusActivityQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(NexusActivityReport.Empty);
+        using var service = new TripwireService(
+            _notices.Object, null, index.Object, new[] { _documents }, _logFile, TripwireThresholds.Default, Fast, null, null, true,
+            new FakeWriters(), (_, _, _) => Task.FromResult((true, "ended")), _ => false);
+
+        await service.CatchUpAsync(CancellationToken.None);
+        await PumpAsync(service, () => service.GetIncidents().Count > 0);
+
+        service.GetIncidents().Should().ContainSingle().Which.FileCount.Should().Be(25);
+        index.Verify(i => i.GetActivityAsync(It.IsAny<NexusActivityQuery>(), It.IsAny<CancellationToken>()), Times.Never, "the live index does not cover that folder");
+    }
+
+    [Fact]
+    public void An_Alarm_Across_Drives_Offers_No_Folder_To_Open()
+    {
+        using var service = Service(writers: new FakeWriters());
+        for (var i = 0; i < 20; i++)
+        {
+            service.Count(Hit(i % 2 == 0 ? $@"C:\d\{i}.docx" : $@"D:\p\{i}.jpg", DateTime.UtcNow));
+        }
+
+        var notice = Posted().Should().ContainSingle().Subject;
+        notice.OpenPath.Should().BeNull();
+        notice.Message.Should().Contain("in several places");
+    }
+
+    [Fact]
+    public async Task A_Program_That_Had_Already_Ended_Is_Not_Recorded_As_Ended()
+    {
+        var memory = new Mock<IMemoryCleanerService>();
+        memory.Setup(m => m.EndProcessAsync(4242, false, 99, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessActionResult(true, "Process 4242 has already ended") { AlreadyGone = true });
+
+        var (ok, message) = await TripwireService.EnderFor(memory.Object)!(4242, 99, CancellationToken.None);
+
+        ok.Should().BeFalse("Winhance did not end it");
+        message.Should().Contain("already ended");
+        (await new MemoryCleanerService().EndProcessAsync(int.MaxValue - 3, false, 1)).AlreadyGone.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_Rename_Leaves_The_Window_A_Minute_After_It_Even_When_The_Same_Document_Is_Scrambled_Later()
+    {
+        var t0 = DateTime.UtcNow;
+        var window = new TripwireWindow(TripwireThresholds.Default);
+        window.Add(Hit(@"C:\d\x.docx", t0, scrambled: false, renamedTo: ".lock"));
+        window.Add(Hit(@"C:\d\x.docx", t0.AddSeconds(59)));
+        for (var i = 0; i < 19; i++)
+        {
+            window.Add(Hit($@"C:\d\{i}.docx", t0.AddSeconds(61), scrambled: false, renamedTo: ".lock"));
+        }
+
+        window.Evaluate(t0.AddSeconds(61)).Should().BeNull("only 19 renames happened in the last minute");
+    }
+
+    [Fact]
+    public void An_MPEG_Transport_Stream_Is_Not_Taken_For_A_Scrambled_TypeScript_File()
+    {
+        var stream = RandomBytes(4096);
+        for (var at = 0; at < stream.Length; at += 188)
+        {
+            stream[at] = 0x47;
+        }
+
+        TripwireFormats.LooksScrambled(".ts", stream, out _).Should().BeFalse("compressed video with its sync bytes");
+        TripwireFormats.LooksScrambled(".ts", RandomBytes(4096), out _).Should().BeTrue("random bytes in place of source text still count");
+    }
+
+    [Fact]
+    public void The_Tripwire_Page_Hears_When_Watching_Starts_And_Stops_And_Stopping_Twice_At_Once_Is_Safe()
+    {
+        using var service = Service(writers: new FakeWriters());
+        var heard = 0;
+        service.Changed += (_, _) => Interlocked.Increment(ref heard);
+
+        service.StartWatching();
+        heard.Should().Be(1);
+        Parallel.For(0, 8, _ => service.StopWatching()); // the loop's end and Dispose after a shutdown timeout
+
+        service.IsWatching.Should().BeFalse();
+        heard.Should().Be(2);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private TripwireService Service(
@@ -674,9 +877,10 @@ public sealed class TripwireTests : IDisposable
         new(_notices.Object, null, null, new[] { _documents, _pictures }, _logFile, TripwireThresholds.Default, Fast, null, clock, true,
             writers ?? new FakeWriters(), end ?? ((_, _, _) => Task.FromResult((true, "ended"))), _ => false);
 
-    /// <summary>Raises an alarm directly (no files): 20 hits now.</summary>
+    /// <summary>Raises an alarm directly (no files): a change seen, then 20 hits now.</summary>
     private static void Raise(TripwireService service)
     {
+        service.Observe(new TripwireChange(TripwireChangeKind.Changed, @"C:\d\0.docx"));
         for (var i = 0; i < 20; i++)
         {
             service.Count(Hit($@"C:\d\{i}.docx", DateTime.UtcNow));
@@ -809,6 +1013,8 @@ public sealed class TripwireTests : IDisposable
 
             await Task.Delay(50);
         }
+
+        throw new TimeoutException($"The tripwire did not settle in 20 s: {service.PendingCount} change(s) still wait to be read.");
     }
 
     private sealed class FakeWriters : ITripwireWriters
@@ -826,8 +1032,18 @@ public sealed class TripwireTests : IDisposable
         public IReadOnlyList<TripwireProgram> Holders(string path) =>
             HeldBy is { } p && (AllowAny || TripwireWriters.CanBeWriter(p.ProcessId, p.Name)) ? new[] { p } : Array.Empty<TripwireProgram>();
 
+        /// <summary><see cref="HeldBy"/> also wrote: it has written nothing at the first count and 50 MB at every later one.</summary>
+        public bool HolderWrites { get; init; }
+
+        private int _reads;
+
         public IReadOnlyList<WriterCount>? WriteCounters()
         {
+            if (HolderWrites && HeldBy is { } p)
+            {
+                return new[] { new WriterCount(p.ProcessId, p.StartTime, p.Name, Interlocked.Increment(ref _reads) == 1 ? 0UL : 50_000_000UL) };
+            }
+
             var now = Counters;
             OnCountersRead?.Invoke();
             OnCountersRead = null;

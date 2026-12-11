@@ -22,6 +22,7 @@ public partial class MemoryCleanerViewModel
     public static readonly TimeSpan AutopilotLogSpan = TimeSpan.FromDays(7);
 
     private int _autopilotLoading;
+    private int _autopilotAgain;
     private bool _autopilotSubscribed;
 
     /// <summary>Memory Autopilot (set by the app; none in design mode and most tests).</summary>
@@ -81,45 +82,82 @@ public partial class MemoryCleanerViewModel
 
         if (Interlocked.Exchange(ref _autopilotLoading, 1) == 1)
         {
+            // A change while a refresh runs: that refresh runs once more when it is done (it may have read the old rules).
+            Interlocked.Exchange(ref _autopilotAgain, 1);
             return;
         }
 
         try
         {
-            IReadOnlyList<AutopilotMatch> preview;
-            try
+            do
             {
-                preview = await Autopilot.PreviewAsync(_pageCts.Token);
+                Interlocked.Exchange(ref _autopilotAgain, 0);
+                if (!await RefreshAutopilotOnceAsync())
+                {
+                    return;
+                }
             }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            var selected = SelectedAutopilotRule?.Rule.Id;
-            AutopilotRuleRows.Clear();
-            foreach (var rule in Autopilot.Rules)
-            {
-                AutopilotRuleRows.Add(new AutopilotRuleRow(this, rule, Autopilot.StateOf(rule), preview.Where(m => m.RuleId == rule.Id).ToList(), Autopilot.WatchPeriod));
-            }
-
-            AutopilotActions.Clear();
-            foreach (var record in Autopilot.GetActions(DateTime.UtcNow - AutopilotLogSpan).Take(300))
-            {
-                AutopilotActions.Add(new AutopilotActionRow(this, record));
-            }
-
-            AutopilotStatus = Autopilot.Status;
-            if (selected != null)
-            {
-                SetProperty(ref _selectedAutopilotRule, AutopilotRuleRows.FirstOrDefault(r => r.Rule.Id == selected), nameof(SelectedAutopilotRule));
-                FillReport(SelectedAutopilotRule);
-            }
+            while (Interlocked.Exchange(ref _autopilotAgain, 0) == 1);
         }
         finally
         {
             Interlocked.Exchange(ref _autopilotLoading, 0);
         }
+    }
+
+    /// <summary>One refresh of the section; false when the page closed meanwhile.</summary>
+    private async Task<bool> RefreshAutopilotOnceAsync()
+    {
+        var autopilot = Autopilot!;
+        IReadOnlyList<AutopilotMatch> preview;
+        try
+        {
+            preview = await autopilot.PreviewAsync(_pageCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+
+        var selected = SelectedAutopilotRule?.Rule.Id;
+
+        // Values typed but not applied yet stay as typed while the saved rule is the same.
+        var drafts = AutopilotRuleRows.ToDictionary(r => r.Rule.Id, r => r);
+        AutopilotRuleRows.Clear();
+        foreach (var rule in autopilot.Rules)
+        {
+            var row = new AutopilotRuleRow(this, rule, autopilot.StateOf(rule), preview.Where(m => m.RuleId == rule.Id).ToList(), autopilot.WatchPeriod);
+            if (drafts.TryGetValue(rule.Id, out var old))
+            {
+                row.KeepDrafts(old);
+            }
+
+            AutopilotRuleRows.Add(row);
+        }
+
+        AutopilotActions.Clear();
+        foreach (var record in autopilot.GetActions(DateTime.UtcNow - AutopilotLogSpan).Take(300))
+        {
+            AutopilotActions.Add(new AutopilotActionRow(this, record));
+        }
+
+        AutopilotStatus = autopilot.Status;
+        if (selected != null)
+        {
+            SetProperty(ref _selectedAutopilotRule, AutopilotRuleRows.FirstOrDefault(r => r.Rule.Id == selected), nameof(SelectedAutopilotRule));
+
+            // A report on screen whose watch-only day just ended counts as shown, as when it is selected.
+            if (IsAutopilotSection)
+            {
+                await ShowAutopilotReportAsync(SelectedAutopilotRule);
+            }
+            else
+            {
+                FillReport(SelectedAutopilotRule);
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Shows a rule's watch-only report; once its watch-only day is over, this is what lets it act.</summary>
@@ -213,6 +251,23 @@ public partial class AutopilotRuleRow : ObservableObject
         Matches = matches;
         StateText = MemoryCleanerViewModel.StateText(state, rule, watch, DateTime.UtcNow);
         Conditions = rule.Conditions.Select(c => new AutopilotConditionEdit(c)).ToList();
+    }
+
+    /// <summary>Takes over values typed in <paramref name="old"/> and not applied, where the saved value is still the same.</summary>
+    internal void KeepDrafts(AutopilotRuleRow old)
+    {
+        if (old.Conditions.Count != Conditions.Count)
+        {
+            return;
+        }
+
+        for (var i = 0; i < Conditions.Count; i++)
+        {
+            if (old.Conditions[i].IsEdited && old.Conditions[i].Condition == Conditions[i].Condition)
+            {
+                Conditions[i].Value = old.Conditions[i].Value;
+            }
+        }
     }
 
     public AutopilotRule Rule { get; }
@@ -311,10 +366,19 @@ public partial class AutopilotConditionEdit : ObservableObject
     public AutopilotConditionEdit(AutopilotCondition condition)
     {
         Condition = condition;
-        _value = condition.Value.ToString("0.##", CultureInfo.CurrentCulture);
+
+        // The value exactly as saved (rounded text would be refused or saved as another value on the next Apply).
+        Saved = condition.Value.ToString("R", CultureInfo.CurrentCulture);
+        _value = Saved;
     }
 
     public AutopilotCondition Condition { get; }
+
+    /// <summary>The saved value as text.</summary>
+    public string Saved { get; }
+
+    /// <summary>Whether a value was typed that is not applied yet.</summary>
+    public bool IsEdited => HasValue && Value != Saved;
 
     public bool HasValue => AutopilotRules.HasValue(Condition.Kind);
 

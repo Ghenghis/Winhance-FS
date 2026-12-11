@@ -489,6 +489,11 @@ public partial class MemoryCleanerViewModel : ObservableObject
             {
                 LoadSection("Services");
             }
+            else if (IsAutopilotSection)
+            {
+                // Its preview was cancelled when the page closed; it is read again on return.
+                _ = RefreshAutopilotAsync();
+            }
         }
 
         if (value && _service != null)

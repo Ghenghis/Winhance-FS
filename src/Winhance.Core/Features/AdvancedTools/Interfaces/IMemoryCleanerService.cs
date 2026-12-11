@@ -288,4 +288,9 @@ public sealed record ServiceEntry(
     public bool HostKnown { get; init; }
 }
 
-public sealed record ProcessActionResult(bool Succeeded, string Message, ulong FreedBytes = 0);
+public sealed record ProcessActionResult(bool Succeeded, string Message, ulong FreedBytes = 0)
+{
+    /// <summary>The process had already ended (its ID free, or reused by another program, which was left alone):
+    /// nothing was ended.</summary>
+    public bool AlreadyGone { get; init; }
+}

@@ -203,6 +203,23 @@ public sealed class ForegroundBoostTests : IDisposable
     }
 
     [Fact]
+    public void Resume_During_A_Hold_Holds_Again_When_Another_Game_Takes_Its_Place()
+    {
+        var work = new BackgroundWork();
+        using var watch = NewWatch(work);
+        _source.Sample = Game();
+        Run(watch, 6);
+        work.Resume();
+        Run(watch, 2);
+        work.IsPaused.Should().BeFalse();
+
+        _source.Sample = Game("Another Game"); // straight from one game to the next
+        Run(watch, 2);
+
+        work.HeldFor.Should().Be("Another Game", "the Resume was for the first game only");
+    }
+
+    [Fact]
     public void Resume_During_A_Hold_Ends_It_Until_That_Game_Leaves()
     {
         var work = new BackgroundWork();

@@ -179,33 +179,57 @@ public static class StartupList
         foreach (var file in Directory.EnumerateFiles(folder))
         {
             var name = Path.GetFileName(file);
-            var attributes = File.GetAttributes(file);
+            FileAttributes attributes;
+            try
+            {
+                attributes = File.GetAttributes(file);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                continue; // removed while the folder was read: the other files are still listed
+            }
+
             if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) || (attributes & FileAttributes.Hidden) != 0)
             {
                 continue;
             }
 
-            string command = file;
-            string? program = file;
-            if (name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
-            {
-                var link = ShellLink.Read(file);
-                if (link is { } l && l.Target.Length > 0)
-                {
-                    command = string.IsNullOrEmpty(l.Arguments) ? Quote(l.Target) : $"{Quote(l.Target)} {l.Arguments}";
-                    program = l.Target;
-                }
-                else
-                {
-                    program = null;
-                }
-            }
-
+            var (command, program) = FolderCommand(file);
             var enabled = StartupApproved.IsEnabled(StartupApproved.Read(root, spot.ApprovedSub!, name));
             var shown = Path.GetFileNameWithoutExtension(name);
             items.Add(Make($"{spot.Prefix}:{name}", shown.Length > 0 ? shown : name, command, program, spot.Source, $@"{spot.Label}: {folder}", spot.Machine, enabled, true, knowledge));
         }
     }
+
+    /// <summary>What a Startup folder file runs: a shortcut's target with its arguments, or the file itself.</summary>
+    private static (string Command, string? Program) FolderCommand(string file)
+    {
+        if (!file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+        {
+            return (file, file);
+        }
+
+        return ShellLink.Read(file) is { } l && l.Target.Length > 0
+            ? (string.IsNullOrEmpty(l.Arguments) ? Quote(l.Target) : $"{Quote(l.Target)} {l.Arguments}", l.Target)
+            : (file, null);
+    }
+
+    /// <summary>What a toggleable item runs now (its command), or null when it is not there any more.</summary>
+    internal static string? CommandOf(StartupLocations where, StartupSpot spot, string name)
+    {
+        if (spot.IsFolder)
+        {
+            var file = Path.Combine(spot.UserFolder ? where.UserStartupFolder : where.CommonStartupFolder, name);
+            return File.Exists(file) ? FolderCommand(file).Command : null;
+        }
+
+        using var key = RootOf(where, spot).OpenSubKey(spot.RegistryPath!);
+        return key?.GetValue(name) is string raw && raw.Trim().Length > 0 ? Environment.ExpandEnvironmentVariables(raw.Trim()) : null;
+    }
+
+    /// <summary>A fingerprint of a command (a revert checks the item still runs the same; the command is not kept).</summary>
+    internal static string Fingerprint(string command) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(command)))[..32];
 
     private static void ReadTasks(string folder, IProgramKnowledgeService? knowledge, List<StartupItem> items, ICollection<string>? problems)
     {
@@ -351,10 +375,15 @@ public static class StartupList
         }
 
         string path;
+        var firstWord = text.Split(' ', '\t')[0];
         if (text[0] == '"')
         {
             var end = text.IndexOf('"', 1);
             path = end > 1 ? text[1..end] : text.Trim('"');
+        }
+        else if (!Path.HasExtension(firstWord) && firstWord.IndexOfAny(new[] { '\\', '/' }) < 0 && Hosts.Contains(firstWord + ".exe"))
+        {
+            path = firstWord + ".exe"; // "cmd /c C:\Tools\helper.exe": the program is cmd, not helper.exe
         }
         else if (ProgramInCommand.Match(text) is { Success: true } m)
         {

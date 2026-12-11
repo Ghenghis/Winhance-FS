@@ -172,18 +172,16 @@ public sealed class LeakReportSource : IWeeklyReportSource
         // Memory history keeps local times.
         var from = DateTime.SpecifyKind(fromUtc, DateTimeKind.Utc).ToLocalTime();
         var to = DateTime.SpecifyKind(toUtc, DateTimeKind.Utc).ToLocalTime();
-        var status = _history.GetStatus();
-        if (status.Newest is not { } newest || newest < from)
-        {
-            return new[] { new WeeklyReportLine("Memory history recorded nothing this week: it records while Winhance is open and its switch in Memory Cleaner is on.", WeeklyReportLink.MemoryCleaner) };
-        }
-
+        // Whether the week was recorded is read from the week's history itself (the recorder's own state says only
+        // what it sampled since this start of Winhance).
+        var recorded = false;
         var found = new Dictionary<(LeakKind, HistoryProcess?), LeakSuspect>();
         for (var day = from; day < to; day = day.AddDays(1))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var dayEnd = day.AddDays(1) < to ? day.AddDays(1) : to;
             var range = await _history.ReadAsync(day - Window, dayEnd, cancellationToken).ConfigureAwait(false);
+            recorded |= range.System.Any(p => p.Time >= from && p.Time <= to) || range.Processes.Any(h => h.Points.Any(p => p.Time >= from && p.Time <= to));
             for (var end = day + Step; ; end += Step)
             {
                 if (end > dayEnd)
@@ -193,6 +191,12 @@ public sealed class LeakReportSource : IWeeklyReportSource
 
                 foreach (var suspect in _history.FindLeaks(Slice(range, end - Window, end)))
                 {
+                    // The look-back reaches before the week: a growth that ended before it is not this week's.
+                    if (suspect.Since + suspect.Duration < from)
+                    {
+                        continue;
+                    }
+
                     var key = (suspect.Kind, suspect.Process);
                     if (!found.TryGetValue(key, out var known) || suspect.TotalGrowth > known.TotalGrowth)
                     {
@@ -205,6 +209,11 @@ public sealed class LeakReportSource : IWeeklyReportSource
                     break;
                 }
             }
+        }
+
+        if (!recorded)
+        {
+            return new[] { new WeeklyReportLine("Memory history recorded nothing this week: it records while Winhance is open and its switch in Memory Cleaner is on.", WeeklyReportLink.MemoryCleaner) };
         }
 
         var list = found.Values.OrderByDescending(s => s.Kind == LeakKind.KernelPool).ThenByDescending(s => s.TotalGrowth).ToList();
@@ -244,8 +253,14 @@ public sealed class LeakReportSource : IWeeklyReportSource
 public sealed class DuplicateReportSource : IWeeklyReportSource
 {
     private readonly IDuplicateWatchService _watch;
+    private readonly NoticeLog? _notices;
 
-    public DuplicateReportSource(IDuplicateWatchService watch) => _watch = watch ?? throw new ArgumentNullException(nameof(watch));
+    /// <param name="notices">The notice log: every duplicate found is noted there, also one deleted or dismissed since.</param>
+    public DuplicateReportSource(IDuplicateWatchService watch, NoticeLog? notices = null)
+    {
+        _watch = watch ?? throw new ArgumentNullException(nameof(watch));
+        _notices = notices;
+    }
 
     public string Id => "duplicates";
 
@@ -256,11 +271,18 @@ public sealed class DuplicateReportSource : IWeeklyReportSource
     public Task<IReadOnlyList<WeeklyReportLine>> GetLinesAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
     {
         var found = _watch.GetFound().Where(d => ReportText.In(d.FoundUtc, fromUtc, toUtc)).OrderByDescending(d => d.Size).ToList();
+
+        // Counted from what was found (the notice log keeps it); the list names those still there to act on.
+        var noted = _notices?.Between(fromUtc, toUtc).Where(n => n.Kind == NoticeKind.DuplicateDownload).ToList() ?? new List<NoticeLogEntry>();
+        var count = Math.Max(found.Count, noted.Count);
+        var bytes = Math.Max(found.Sum(d => d.Size), noted.Sum(n => n.Bytes ?? 0));
         var lines = new List<WeeklyReportLine>();
-        if (found.Count > 0)
+        if (count > 0)
         {
             lines.Add(new WeeklyReportLine(
-                $"{ReportText.Plural(found.Count, "new download was an exact copy", "new downloads were exact copies")} of files already on the PC ({ReportText.Size(found.Sum(d => d.Size))})",
+                $"{ReportText.Plural(count, "new download was an exact copy", "new downloads were exact copies")} of files already on the PC"
+                    + (bytes > 0 ? $" ({ReportText.Size(bytes)})" : string.Empty)
+                    + (found.Count < count ? $"; {(count - found.Count).ToString("N0", CultureInfo.CurrentCulture)} dealt with since" : string.Empty),
                 WeeklyReportLink.DuplicateFinder));
             lines.AddRange(ReportText.Listed(
                 found,

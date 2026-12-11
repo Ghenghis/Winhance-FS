@@ -97,8 +97,9 @@ public static class StartupBootCost
         return new StartupCost(StartupCostState.Measured, first - signInUtc, cpu, peak, over < TimeSpan.Zero ? TimeSpan.Zero : over, started.Count);
     }
 
-    /// <summary>Whether a process runs <paramref name="program"/>: the same full path; or the same file name when the
-    /// item names no folder (or a short 8.3 one) or Windows would not tell the process's path.</summary>
+    /// <summary>Whether a process runs <paramref name="program"/>: the same full path (a short 8.3 path is compared as
+    /// its long form; one that cannot be resolved matches nothing); or the same file name when the item names no
+    /// folder or Windows would not tell the process's path.</summary>
     internal static bool Matches(string program, ProcessReading process)
     {
         var fileName = Path.GetFileName(program);
@@ -112,21 +113,40 @@ public static class StartupBootCost
             return true;
         }
 
-        var bare = Path.GetDirectoryName(program) is not { Length: > 0 } || program.Contains('~');
-        return bare || string.Equals(Normalize(process.ImagePath), Normalize(program), StringComparison.OrdinalIgnoreCase);
+        if (Path.GetDirectoryName(program) is not { Length: > 0 })
+        {
+            return true;
+        }
+
+        return string.Equals(Normalize(process.ImagePath), Normalize(program), StringComparison.OrdinalIgnoreCase);
     }
 
     private static string Normalize(string path)
     {
         try
         {
-            return Path.GetFullPath(path.Trim().Trim('"'));
+            var full = Path.GetFullPath(path.Trim().Trim('"'));
+            if (full.Contains('~'))
+            {
+                // Possibly a short 8.3 name: Windows gives its long form when the file is there.
+                var buffer = new StringBuilder(1024);
+                var length = GetLongPathName(full, buffer, buffer.Capacity);
+                if (length > 0 && length < buffer.Capacity)
+                {
+                    return buffer.ToString();
+                }
+            }
+
+            return full;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return path;
         }
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetLongPathName(string shortPath, StringBuilder longPath, int size);
 
     /// <summary>Whether the item's last measured boot cost clearly more or less than its boots before (on average).
     /// "Clearly": half as much again (or a third less) and at least 20 MB of memory or a second of CPU.</summary>

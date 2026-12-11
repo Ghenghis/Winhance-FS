@@ -171,6 +171,9 @@ public sealed class ForegroundWatchService : IForegroundBoost, IHostedService, I
     private bool _holds;
     private bool _holding;
     private bool _userResumed;
+
+    // The program the user resumed background work for: another one coming to the front is held again.
+    private ForegroundProgram? _resumedFor;
     private bool _readFailed;
     private Task? _loop;
     private int _disposed;
@@ -406,13 +409,16 @@ public sealed class ForegroundWatchService : IForegroundBoost, IHostedService, I
         }
 
         var program = _hysteresis.Current;
-        if (program == null)
+        if (program == null || (_userResumed && _resumedFor is { } resumed && (resumed.ProcessId != program.ProcessId || resumed.Name != program.Name)))
         {
             _userResumed = false;
+            _resumedFor = null;
         }
-        else if (_holding && _work.HeldFor == null)
+
+        if (program != null && _holding && _work.HeldFor == null)
         {
             _userResumed = true;
+            _resumedFor = program;
             _holding = false;
             _log?.Log(LogLevel.Info, $"Background work resumed by the user while {program.Name} is in front; not held again until it leaves.");
         }

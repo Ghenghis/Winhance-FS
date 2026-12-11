@@ -1999,7 +1999,7 @@
   "FM_Forensics_TripwireWas": "Was",
   "FM_Forensics_TripwireTime": "Time",
   "FM_Forensics_TripwireNoAlarms": "No alarms. The tripwire watches Documents, Pictures, Desktop and Downloads by itself.",
-  "FM_Forensics_TripwireExplained": "An alarm is raised when 20 or more files are rewritten with random-looking contents within a minute (their format promises text or a known header that is gone), or renamed to one new unknown extension. Ransomware does this; copying, backing up and normal saving do not. Controlled Folder Access in Windows Security blocks programs by list; this watches what programs do. Restore scrambled files from a backup or from Previous Versions. Alarms are also written to tripwire.log in %LOCALAPPDATA%\\Winhance.",
+  "FM_Forensics_TripwireExplained": "An alarm is raised when 20 or more files are rewritten with random-looking contents within a minute (their format promises text or a known header that is gone), or renamed to one new unknown extension. Ransomware does this; copying and normal saving do not, but a program that renames many files at once (some backup or sync tools) can raise one too. Controlled Folder Access in Windows Security blocks programs by list; this watches what programs do. Restore scrambled files from a backup or from Previous Versions. Alarms are also written to tripwire.log in %LOCALAPPDATA%\\Winhance.",
   "FM_Forensics_RecentlyDeletedNone": "No recently deleted files were found (system, program and temporary files are not listed).",
   "FM_Forensics_ReadingTheDriveSFileTable": "Reading the drive\u0027s file table...",
   "FM_Forensics_ChooseADriveAndClickFind": "Choose a drive and click Find Deleted Files",

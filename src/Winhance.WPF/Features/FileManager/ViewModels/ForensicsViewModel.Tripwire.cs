@@ -222,6 +222,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         {
             null => "Not found",
             { How: TripwireAttribution.MostWrites } p => $"Probably {p.Name} (process {p.ProcessId}; wrote the most)",
+            { How: TripwireAttribution.HeldFilesOpenUnconfirmed } p => $"Not confirmed: {p.Name} (process {p.ProcessId}) had the files open, but nothing shows it wrote them",
             { } p => $"{p.Name} (process {p.ProcessId}; had the files open)",
         };
 

@@ -105,7 +105,7 @@ public enum StartupTrend
 
     Steady,
 
-    /// <summary>Starts later or holds clearly more memory or CPU than its average before.</summary>
+    /// <summary>Holds clearly more memory or uses clearly more CPU than its average before (when it starts is shown, not compared).</summary>
     Heavier,
 
     Lighter,
@@ -143,7 +143,12 @@ public sealed record StartupChange(
     string? RevertOf,
     bool Done,
     string Result,
-    bool Reverted);
+    bool Reverted)
+{
+    /// <summary>A fingerprint of what the item ran when it was changed (not the command itself); a revert is refused
+    /// when the item now runs something else. Null in changes logged before it was kept.</summary>
+    public string? Identity { get; init; }
+}
 
 /// <summary>What the startup watch knows now.</summary>
 /// <param name="Problem">Why something could not be listed or measured (shown, never a dialog); null when all went well.</param>

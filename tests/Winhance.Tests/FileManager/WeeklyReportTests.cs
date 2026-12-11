@@ -135,12 +135,15 @@ public sealed class WeeklyReportTests : IDisposable
     {
         var history = new Mock<IMemoryHistoryService>();
         history.Setup(h => h.GetStatus()).Returns(new MemoryHistoryStatus(false, null, null, 0, 0, false, null));
-        (await new LeakReportSource(history.Object).GetLinesAsync(From, Now)).Should().ContainSingle().Which.Text.Should().StartWith("Memory history recorded nothing");
-
-        history.Setup(h => h.GetStatus()).Returns(new MemoryHistoryStatus(true, From.ToLocalTime().Date, Now.ToLocalTime(), 10, 10, false, null));
         history.Setup(h => h.ReadAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime f, DateTime t, CancellationToken _) => MemoryHistoryRange.Empty(f, t));
         history.Setup(h => h.FindLeaks(It.IsAny<MemoryHistoryRange>())).Returns(Array.Empty<LeakSuspect>());
+        (await new LeakReportSource(history.Object).GetLinesAsync(From, Now)).Should().ContainSingle().Which.Text.Should().StartWith("Memory history recorded nothing");
+
+        history.Setup(h => h.GetStatus()).Returns(new MemoryHistoryStatus(true, From.ToLocalTime().Date, Now.ToLocalTime(), 10, 10, false, null));
+        var sample = new SystemPoint(Now.AddDays(-1).ToLocalTime(), 0, 0, 0, 0);
+        history.Setup(h => h.ReadAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime f, DateTime t, CancellationToken _) => new MemoryHistoryRange(f, t, new[] { sample }.Where(p => p.Time > f && p.Time <= t).ToList(), Array.Empty<ProcessHistory>()));
         (await new LeakReportSource(history.Object).GetLinesAsync(From, Now)).Should().ContainSingle().Which.Text.Should().StartWith("No program grew");
     }
 
@@ -466,6 +469,115 @@ public sealed class WeeklyReportTests : IDisposable
         page.StatusMessage.Should().Be("The report for the last 7 days was built.");
         page.OpenLineCommand.Execute(page.Sections[0].Lines[0]);
         opened.Should().Equal(WeeklyReportLink.DriveAtlas);
+    }
+
+    // ---- Review fixes (PR #23) ----
+
+    [Fact]
+    public async Task A_Week_Recorded_Before_A_Restart_Is_Read_Even_When_Recording_Is_Off_Now()
+    {
+        var history = new Mock<IMemoryHistoryService>();
+        history.Setup(h => h.GetStatus()).Returns(new MemoryHistoryStatus(false, null, null, 0, 0, false, null)); // nothing sampled since this start
+        var sample = new SystemPoint(Now.AddDays(-2).ToLocalTime(), 0, 0, 0, 0);
+        history.Setup(h => h.ReadAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime f, DateTime t, CancellationToken _) => new MemoryHistoryRange(f, t, new[] { sample }.Where(p => p.Time > f && p.Time <= t).ToList(), Array.Empty<ProcessHistory>()));
+        history.Setup(h => h.FindLeaks(It.IsAny<MemoryHistoryRange>())).Returns(Array.Empty<LeakSuspect>());
+
+        var lines = await new LeakReportSource(history.Object).GetLinesAsync(From, Now);
+
+        lines.Should().ContainSingle().Which.Text.Should().StartWith("No program grew", "the week's files were read");
+    }
+
+    [Fact]
+    public async Task A_Leak_That_Ended_Before_The_Week_Is_Not_Listed()
+    {
+        var early = new HistoryProcess("early.exe", 11, 1);
+        var history = new Mock<IMemoryHistoryService>();
+        history.Setup(h => h.GetStatus()).Returns(new MemoryHistoryStatus(true, null, Now.ToLocalTime(), 1, 1, false, null));
+        var sample = new SystemPoint(Now.AddDays(-1).ToLocalTime(), 0, 0, 0, 0);
+        history.Setup(h => h.ReadAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime f, DateTime t, CancellationToken _) => new MemoryHistoryRange(f, t, new[] { sample }.Where(p => p.Time > f && p.Time <= t).ToList(), Array.Empty<ProcessHistory>()));
+
+        // Grew from two hours to one hour before the week began (inside the detector's look-back).
+        var since = From.ToLocalTime().AddHours(-2);
+        history.Setup(h => h.FindLeaks(It.IsAny<MemoryHistoryRange>())).Returns(new[]
+        {
+            new LeakSuspect(LeakKind.Memory, early, "early.exe (11) keeps growing", string.Empty, 100 * MB, 100 * MB, TimeSpan.FromHours(1), 0.99, since),
+        });
+
+        var lines = await new LeakReportSource(history.Object).GetLinesAsync(From, Now);
+
+        lines.Should().ContainSingle().Which.Text.Should().StartWith("No program grew");
+    }
+
+    [Fact]
+    public async Task Duplicates_Dealt_With_Since_Are_Still_Counted()
+    {
+        var log = new NoticeLog(Path.Combine(_dir, "log.json"), utcNow: () => Now.AddDays(-1));
+        log.Add(new Notice(NoticeKind.DuplicateDownload, "You already have this download", "a.iso ...", TimeSpan.Zero) { Items = 1, Bytes = 3 * GB });
+        log.Add(new Notice(NoticeKind.DuplicateDownload, "You already have this download", "b.pdf ...", TimeSpan.Zero) { Items = 1, Bytes = GB });
+        var watch = new Mock<IDuplicateWatchService>();
+        watch.Setup(w => w.GetFound()).Returns(Array.Empty<DuplicateDownload>()); // both deleted or dismissed
+
+        var lines = await new DuplicateReportSource(watch.Object, log).GetLinesAsync(From, Now);
+
+        lines.Should().ContainSingle().Which.Text.Should().Be("2 new downloads were exact copies of files already on the PC (4 GB); 2 dealt with since");
+    }
+
+    [Fact]
+    public async Task A_Week_Whose_Parts_Could_Not_Be_Read_Is_Not_Called_Quiet()
+    {
+        var notices = new RecordingNotices();
+        var service = Service(new[] { new FakeSource("a", 1, null), new FakeSource("b", 2, null) }, () => Now, notices: notices);
+
+        await service.BuildIfDueAsync();
+
+        var message = notices.Posted.Should().ContainSingle().Subject.Message;
+        message.Should().NotContain("quiet week").And.Contain("could be read");
+    }
+
+    [Fact]
+    public async Task The_Page_Hears_When_A_Later_Save_Clears_The_Save_Problem()
+    {
+        var file = Path.Combine(_dir, "blocked", "weekly-reports.json");
+        Directory.CreateDirectory(file);
+        var service = new WeeklyReportService(new[] { new FakeSource("a", 1, "x") }, new RecordingNotices(), file: file, utcNow: () => Now, enabled: () => true);
+        await service.BuildIfDueAsync();
+        service.SaveProblem.Should().NotBeNull();
+        var heard = 0;
+        service.Changed += (_, _) => heard++;
+
+        Directory.Delete(file);
+        await service.BuildIfDueAsync();
+
+        service.SaveProblem.Should().BeNull();
+        heard.Should().Be(1, "the page drops its save warning");
+    }
+
+    [Fact]
+    public async Task A_Pause_During_A_Scheduled_Build_Keeps_Nothing_And_It_Is_Built_After_Resume()
+    {
+        var work = new BackgroundWork();
+        var reading = new TaskCompletionSource();
+        var slow = new Mock<IWeeklyReportSource>();
+        slow.Setup(s => s.Id).Returns("slow");
+        slow.Setup(s => s.Title).Returns("Slow");
+        slow.Setup(s => s.GetLinesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Returns(async (DateTime _, DateTime _, CancellationToken ct) =>
+            {
+                reading.TrySetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+                return (IReadOnlyList<WeeklyReportLine>)Array.Empty<WeeklyReportLine>();
+            });
+        var service = new WeeklyReportService(new[] { slow.Object }, null, work: work, file: ReportFile, utcNow: () => Now, enabled: () => true);
+
+        var build = service.BuildIfDueAsync();
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        work.Pause();
+
+        (await build.WaitAsync(TimeSpan.FromSeconds(10))).Should().BeNull("a paused build keeps nothing");
+        service.Reports.Should().BeEmpty("no section is saved as failed because of a pause");
+        service.IsDue(Now).Should().BeTrue("it is built again after Resume");
     }
 
     // ---- Helpers ----

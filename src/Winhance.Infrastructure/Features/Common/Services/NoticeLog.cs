@@ -30,6 +30,9 @@ public sealed class NoticeLog
     private readonly object _gate = new();
     private List<NoticeLogEntry>? _entries;
 
+    // Notices added while the file could not be read: kept here (the file is never overwritten without its history).
+    private readonly List<NoticeLogEntry> _waiting = new();
+
     public NoticeLog(string? path = null, ILogService? log = null, Func<DateTime>? utcNow = null)
     {
         _path = path ?? DefaultPath;
@@ -43,16 +46,31 @@ public sealed class NoticeLog
             ? custom
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "notice-log.json");
 
-    /// <summary>Adds a notice and saves the log. A failed save is logged; the entry stays for the next save.</summary>
+    /// <summary>Adds a notice and saves the log. A failed save is logged; the entry stays for the next save. When the
+    /// file cannot be read (locked), the entry waits in memory and the file is left as it is until it can be.</summary>
     /// <returns>True when the log was saved.</returns>
     public bool Add(Notice notice)
     {
         ArgumentNullException.ThrowIfNull(notice);
         lock (_gate)
         {
-            var entries = Entries();
             var now = _utcNow();
-            entries.Add(new NoticeLogEntry(now, notice.Kind, notice.Title, notice.Message, notice.Bytes, notice.Items));
+            var entry = new NoticeLogEntry(now, notice.Kind, notice.Title, notice.Message, notice.Bytes, notice.Items);
+            List<NoticeLogEntry> entries;
+            try
+            {
+                entries = Entries();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _waiting.Add(entry);
+                _log?.Log(LogLevel.Warning, $"Notice log: could not read {Path.GetFileName(_path)} ({ex.Message}); the notice is kept until it can be");
+                return false;
+            }
+
+            entries.AddRange(_waiting);
+            _waiting.Clear();
+            entries.Add(entry);
             entries.RemoveAll(e => now - e.TimeUtc > Keep);
             if (entries.Count > MaxEntries)
             {

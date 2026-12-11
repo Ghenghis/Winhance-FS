@@ -20,6 +20,12 @@ public static class AutopilotRules
 {
     private const double MB = 1024 * 1024;
 
+    /// <summary>The longest "in the background for" a rule can ask for, in minutes (a week).</summary>
+    public const double MaxBackgroundMinutes = 7 * 24 * 60;
+
+    /// <summary>The highest "memory over" a rule can ask for, in MB (1 TB).</summary>
+    public const double MaxMemoryMegabytes = 1024 * 1024;
+
     /// <summary>
     /// The rules Winhance comes with. All start switched on in watch-only: they note what they would have done for a
     /// day and do nothing. The restart rule also needs its own opt-in before it can act.
@@ -29,43 +35,50 @@ public static class AutopilotRules
         new AutopilotRule(
             "trim-idle",
             "Trim idle background programs holding a lot of memory",
-            new[]
+            Snapshot(new[]
             {
                 new AutopilotCondition(AutopilotConditionKind.MemoryOver, 500),
                 new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 30),
                 new AutopilotCondition(AutopilotConditionKind.CpuUnder, 1),
-            },
+            }),
             AutopilotActionKind.Trim) { Enabled = true, BuiltIn = true },
         new AutopilotRule(
             "efficiency-hogs",
             "Efficiency mode for busy background programs",
-            new[]
+            Snapshot(new[]
             {
                 new AutopilotCondition(AutopilotConditionKind.CpuOver, 15),
                 new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 10),
-            },
+            }),
             AutopilotActionKind.EfficiencyMode) { Enabled = true, BuiltIn = true },
         new AutopilotRule(
             "battery-priority",
             "Lower the priority of busy background programs on battery",
-            new[]
+            Snapshot(new[]
             {
                 new AutopilotCondition(AutopilotConditionKind.OnBattery),
                 new AutopilotCondition(AutopilotConditionKind.CpuOver, 5),
                 new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 5),
-            },
+            }),
             AutopilotActionKind.LowerPriority) { Enabled = true, BuiltIn = true },
         new AutopilotRule(
             "restart-leaking",
             "Restart a leaking background program (only when you allow restarts)",
-            new[]
+            Snapshot(new[]
             {
                 new AutopilotCondition(AutopilotConditionKind.Leaking),
                 new AutopilotCondition(AutopilotConditionKind.MemoryOver, 1024),
                 new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 60),
-            },
+            }),
             AutopilotActionKind.Restart) { Enabled = true, BuiltIn = true },
     };
+
+    /// <summary>A copy of the conditions no caller can change afterwards (a rule's conditions are what was approved).</summary>
+    public static IReadOnlyList<AutopilotCondition> Snapshot(IEnumerable<AutopilotCondition> conditions) =>
+        Array.AsReadOnly(conditions.ToArray());
+
+    /// <summary>A rule with a snapshot of its conditions.</summary>
+    public static AutopilotRule Snapshot(AutopilotRule rule) => rule with { Conditions = Snapshot(rule.Conditions) };
 
     /// <summary>Whether a rule matches a program: it has conditions and every one holds.</summary>
     public static bool Matches(AutopilotRule rule, AutopilotCandidate candidate, AutopilotContext context) =>
@@ -102,9 +115,19 @@ public static class AutopilotRules
             return "A rule needs \"in the background for\": Autopilot never acts on the program you are using.";
         }
 
+        if (!Enum.IsDefined(rule.Action))
+        {
+            return "Autopilot does not know that action.";
+        }
+
         foreach (var c in rule.Conditions)
         {
-            if (double.IsNaN(c.Value) || c.Value < 0 || (HasValue(c.Kind) && c.Value <= 0 && c.Kind != AutopilotConditionKind.InBackgroundFor))
+            if (c == null || !Enum.IsDefined(c.Kind))
+            {
+                return "Autopilot does not know one of its conditions.";
+            }
+
+            if (!double.IsFinite(c.Value) || c.Value < 0 || (HasValue(c.Kind) && c.Value <= 0 && c.Kind != AutopilotConditionKind.InBackgroundFor))
             {
                 return $"\"{Describe(c)}\" needs a value above zero.";
             }
@@ -112,6 +135,16 @@ public static class AutopilotRules
             if (c.Kind is AutopilotConditionKind.CpuOver or AutopilotConditionKind.CpuUnder && c.Value > 100)
             {
                 return "CPU is at most 100 %.";
+            }
+
+            if (c.Kind == AutopilotConditionKind.InBackgroundFor && c.Value > MaxBackgroundMinutes)
+            {
+                return $"\"In the background for\" is at most {MaxBackgroundMinutes:0} minutes (a week).";
+            }
+
+            if (c.Kind == AutopilotConditionKind.MemoryOver && c.Value > MaxMemoryMegabytes)
+            {
+                return $"\"Memory over\" is at most {MaxMemoryMegabytes:0} MB.";
             }
         }
 

@@ -3,12 +3,17 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
+using Winhance.Infrastructure.Features.Common.Services;
+using Winhance.Infrastructure.Features.FileManager.Services;
 using Xunit;
 
 namespace Winhance.Tests.AdvancedTools;
@@ -484,7 +489,7 @@ public sealed class AutopilotTests : IDisposable
         {
             _now = DateTime.UtcNow; // the child's real start time must lie before the clock
             var raw = MemoryNative.ReadProcesses().Single(p => p.Id == child.Id);
-            var autopilot = await Acting("battery-priority", new AutopilotActuator(start: (_, _) => throw new InvalidOperationException("never started")));
+            var autopilot = await Acting("battery-priority", new AutopilotActuator(start: (_, _, _) => throw new InvalidOperationException("never started")));
             _battery = true;
             Program(raw.Name, child.Id, bytes: 50 * MB, cpu: 30, createTime: raw.CreateTime);
 
@@ -504,6 +509,266 @@ public sealed class AutopilotTests : IDisposable
         {
             AutopilotActuatorTests.Kill(child);
         }
+    }
+
+    // ---- Review fixes (PR #23) ----
+
+    [Fact]
+    public void A_Rule_With_A_Value_That_Cannot_Be_Evaluated_Or_An_Unknown_Action_Is_Refused()
+    {
+        var rule = new AutopilotRule("r", "r", new[] { new AutopilotCondition(AutopilotConditionKind.MemoryOver, 500), new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 30) }, AutopilotActionKind.Trim);
+        AutopilotRules.Problem(rule).Should().BeNull();
+        AutopilotRules.Problem(rule with { Conditions = new[] { rule.Conditions[0], new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 1e12) } })
+            .Should().Contain("at most", "TimeSpan.FromMinutes would overflow");
+        AutopilotRules.Problem(rule with { Conditions = new[] { rule.Conditions[0], new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 0) } }).Should().BeNull("0 minutes stays valid");
+        AutopilotRules.Problem(rule with { Conditions = new[] { new AutopilotCondition(AutopilotConditionKind.MemoryOver, double.PositiveInfinity), rule.Conditions[1] } })
+            .Should().NotBeNull("infinity cannot be saved");
+        AutopilotRules.Problem(rule with { Conditions = new[] { new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, double.PositiveInfinity) } })
+            .Should().NotBeNull();
+        AutopilotRules.Problem(rule with { Action = (AutopilotActionKind)7 }).Should().Contain("does not know");
+    }
+
+    [Theory]
+    [InlineData("Action", "7")]
+    [InlineData("Minutes", "1000000000000")]
+    public async Task A_Rule_In_The_File_That_Cannot_Be_Checked_Is_Switched_Off_And_Never_Acts(string what, string value)
+    {
+        await Acting("efficiency-hogs");
+        var root = JsonNode.Parse(File.ReadAllText(_file))!;
+        var rule = root["Rules"]!.AsArray().Single(r => (string?)r!["Id"] == "efficiency-hogs")!;
+        if (what == "Action")
+        {
+            rule["Action"] = JsonValue.Create(int.Parse(value)); // a number the enum does not define
+        }
+        else
+        {
+            rule["Conditions"]!.AsArray().Single(c => (string?)c!["Kind"] == "InBackgroundFor")!["Value"] = JsonValue.Create(double.Parse(value));
+        }
+
+        File.WriteAllText(_file, root.ToJsonString());
+        Program("hog.exe", 500, bytes: 300 * MB, cpu: 30, leaking: true);
+        var autopilot = New();
+
+        var matches = await autopilot.EvaluateOnceAsync();
+
+        _actuator.Calls.Should().BeEmpty("an unknown action is never dispatched (it used to restart)");
+        matches.Should().NotContain(m => m.RuleId == "efficiency-hogs");
+        Rule(autopilot, "efficiency-hogs").Enabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_Changed_Watching_Rule_Notes_Again_What_It_Would_Do()
+    {
+        var autopilot = New();
+        Program("hog.exe", 500, bytes: 300 * MB, cpu: 30);
+        await autopilot.EvaluateOnceAsync();
+        autopilot.GetWatchReport("efficiency-hogs")!.WouldHave.Should().ContainSingle();
+
+        _now = _now.AddMinutes(1);
+        Refresh();
+        var edited = Rule(autopilot, "efficiency-hogs");
+        edited = edited with { Conditions = edited.Conditions.Select(c => c.Kind == AutopilotConditionKind.CpuOver ? c with { Value = 20 } : c).ToList() };
+        (await autopilot.SaveRuleAsync(edited)).Ok.Should().BeTrue();
+        _now = _now.AddMinutes(1);
+        Refresh();
+        await autopilot.EvaluateOnceAsync();
+
+        autopilot.GetWatchReport("efficiency-hogs")!.WouldHave.Should().ContainSingle("the new watch-only day has its own entries")
+            .Which.TimeUtc.Should().Be(_now);
+    }
+
+    [Fact]
+    public async Task A_Program_Brought_To_The_Front_While_Its_Action_Is_Recorded_Is_Left_Alone()
+    {
+        var autopilot = await Acting("efficiency-hogs");
+        Program("hog.exe", 500, bytes: 300 * MB, cpu: 30);
+        _actuator.Names[500] = "hog.exe";
+        autopilot.SaveFile = (file, text) =>
+        {
+            SettingsFile.Save(file, text);
+            _actuator.Foreground = 500; // the user switches to it while the record is written
+        };
+
+        await autopilot.EvaluateOnceAsync();
+
+        _actuator.Calls.Should().BeEmpty();
+        var record = autopilot.GetActions(DateTime.MinValue).Single(a => a.RuleId == "efficiency-hogs" && !a.WatchOnly);
+        record.Status.Should().Be(AutopilotActionStatus.Failed);
+        record.Result.Should().Contain("came to the front");
+    }
+
+    [Fact]
+    public async Task An_Undo_Whose_Request_Cannot_Be_Saved_Leaves_The_Program_And_The_Undo_As_They_Are()
+    {
+        var autopilot = await Acting("battery-priority");
+        _battery = true;
+        Program("hog.exe", 500, bytes: 300 * MB, cpu: 30);
+        await autopilot.EvaluateOnceAsync();
+        var done = autopilot.GetActions(DateTime.MinValue).Single(a => a.Status == AutopilotActionStatus.Done);
+        autopilot.SaveFile = (_, _) => throw new IOException("disk full");
+
+        var undo = await autopilot.UndoAsync(done.Id);
+
+        undo.Ok.Should().BeFalse();
+        undo.Message.Should().Contain("not changed");
+        _actuator.Calls.Should().Equal("lower 500");
+        var after = autopilot.GetActions(DateTime.MinValue).Single(a => a.Id == done.Id);
+        after.CanUndo.Should().BeTrue();
+        after.UndoRequestedUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_Failed_Record_Save_Takes_No_Older_Entry_With_It()
+    {
+        await Acting("efficiency-hogs");
+        var json = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };
+        var root = JsonNode.Parse(File.ReadAllText(_file))!;
+        var actions = root["Actions"]!.AsArray();
+        for (var i = 0; i < AutopilotService.MaxLogEntries; i++)
+        {
+            actions.Add(JsonSerializer.SerializeToNode(new AutopilotActionRecord($"old{i}", _now.AddMinutes(-60), "trim-idle", "t", AutopilotActionKind.Trim, "x.exe", 9000 + i, 1, AutopilotActionStatus.WouldHave), json));
+        }
+
+        File.WriteAllText(_file, root.ToJsonString());
+        var autopilot = New();
+        Program("hog.exe", 500, bytes: 300 * MB, cpu: 30);
+        autopilot.SaveFile = (_, _) => throw new IOException("disk full");
+
+        await autopilot.EvaluateOnceAsync();
+
+        _actuator.Calls.Should().BeEmpty();
+        var log = autopilot.GetActions(DateTime.MinValue);
+        log.Should().HaveCount(AutopilotService.MaxLogEntries);
+        log.Should().Contain(a => a.Id == "old0", "the oldest entry is kept while the new one could not be saved");
+    }
+
+    [Fact]
+    public async Task An_Undone_Change_Is_Not_Applied_Again_After_Its_Log_Entry_Is_Gone()
+    {
+        var autopilot = await Acting("battery-priority");
+        _battery = true;
+        Program("hog.exe", 500, bytes: 300 * MB, cpu: 30);
+        _actuator.Looks[500] = new AutopilotProcessLook(AutopilotActuator.AboveNormalPriorityClass, false, 100 * MB);
+        await autopilot.EvaluateOnceAsync();
+        var done = autopilot.GetActions(DateTime.MinValue).Single(a => a.Status == AutopilotActionStatus.Done);
+        (await autopilot.UndoAsync(done.Id)).Ok.Should().BeTrue();
+
+        // Weeks later the entry ages out of the log (the first new entry drops it); the same process still runs.
+        _now = _now + AutopilotService.KeepLog + TimeSpan.FromDays(1);
+        Program("big.exe", 501, bytes: 900 * MB, cpu: 30);
+        _actuator.Looks[500] = new AutopilotProcessLook(AutopilotActuator.AboveNormalPriorityClass, false, 100 * MB);
+        var reopened = New();
+        await reopened.EvaluateOnceAsync();
+
+        reopened.GetActions(DateTime.MinValue).Should().NotContain(a => a.Id == done.Id, "the entry itself is gone");
+        _actuator.Calls.Should().Contain("lower 501").And.ContainSingle(c => c == "lower 500", "what the user undid stays undone");
+    }
+
+    [Fact]
+    public async Task The_Page_Hears_When_The_Status_Changes_Without_An_Action()
+    {
+        var autopilot = New();
+        Program("tiny.exe", 500, bytes: 1 * MB, cpu: 0);
+        _now = _now.AddMinutes(10); // no fresh samples yet
+        await autopilot.EvaluateOnceAsync();
+        autopilot.Status.Should().Contain("Waiting for memory history");
+        var heard = 0;
+        autopilot.Changed += (_, _) => heard++;
+
+        Refresh();
+        await autopilot.EvaluateOnceAsync();
+
+        autopilot.Status.Should().Contain("Watching");
+        heard.Should().Be(1);
+        _now = _now.AddMinutes(1);
+        Refresh();
+        await autopilot.EvaluateOnceAsync();
+        heard.Should().Be(1, "the same kind of status again is no news");
+    }
+
+    [Fact]
+    public async Task A_Saved_Rule_Does_Not_Follow_Later_Changes_To_The_Callers_List()
+    {
+        var autopilot = New();
+        var conditions = new List<AutopilotCondition> { new(AutopilotConditionKind.MemoryOver, 500), new(AutopilotConditionKind.InBackgroundFor, 30) };
+        (await autopilot.SaveRuleAsync(new AutopilotRule("mine", "Mine", conditions, AutopilotActionKind.Trim))).Ok.Should().BeTrue();
+
+        conditions[0] = new AutopilotCondition(AutopilotConditionKind.MemoryOver, 1);
+
+        Rule(autopilot, "mine").Conditions[0].Value.Should().Be(500);
+        Rule(autopilot, "trim-idle").Conditions.Should().BeAssignableTo<System.Collections.ObjectModel.ReadOnlyCollection<AutopilotCondition>>();
+    }
+
+    [Fact]
+    public async Task Efficiency_Mode_Left_On_By_A_Failed_Action_Can_Be_Undone()
+    {
+        var autopilot = await Acting("efficiency-hogs");
+        Program("hog.exe", 500, bytes: 300 * MB, cpu: 30);
+        _actuator.EfficiencyResult = new AutopilotStepResult(false, "Could not lower its priority. Efficiency mode is still on")
+        {
+            PriorityBefore = 0x20,
+            EfficiencyAfter = true,
+            PartlyDone = true,
+        };
+
+        await autopilot.EvaluateOnceAsync();
+
+        var record = autopilot.GetActions(DateTime.MinValue).Single(a => a.RuleId == "efficiency-hogs" && !a.WatchOnly);
+        record.Status.Should().Be(AutopilotActionStatus.Failed);
+        record.CanUndo.Should().BeTrue();
+        (await autopilot.UndoAsync(record.Id)).Ok.Should().BeTrue();
+        _actuator.Calls.Should().Contain("restore 500 EfficiencyMode 32 False");
+    }
+
+    [Fact]
+    public void A_Failed_Restart_Is_Not_Said_To_Have_Started_The_Program_Again()
+    {
+        var failed = new AutopilotActionRecord("x", _now, "restart-leaking", "r", AutopilotActionKind.Restart, "leaky.exe", 700, 1, AutopilotActionStatus.Failed);
+        failed.NoUndoReason.Should().Be("A restart cannot be undone");
+    }
+
+    [Fact]
+    public async Task A_Hold_While_A_Game_Is_In_Front_Does_Not_Stop_Autopilot_And_A_Pause_Does()
+    {
+        Program("sleeper.exe", 501, bytes: 800 * MB, cpu: 0);
+        var all = new AutopilotRule("all", "All", new[] { new AutopilotCondition(AutopilotConditionKind.MemoryOver, 100), new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, 0) }, AutopilotActionKind.Trim);
+
+        async Task<AutopilotService> Run(Action<BackgroundWork> pause)
+        {
+            if (File.Exists(_file))
+            {
+                File.Delete(_file);
+            }
+
+            var work = new BackgroundWork();
+            work.MarkAppShown();
+            pause(work);
+            var autopilot = new AutopilotService(_history, _file, timings: new AutopilotTimings(TimeSpan.Zero, TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(20), TimeSpan.FromHours(24), TimeSpan.FromMinutes(10)), clock: () => _now, work: work)
+            {
+                Actuator = _actuator,
+            };
+            (await autopilot.SaveRuleAsync(all)).Ok.Should().BeTrue();
+            await autopilot.StartAsync(CancellationToken.None);
+            return autopilot;
+        }
+
+        using (var held = await Run(w => w.Hold("game.exe")))
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!held.GetActions(DateTime.MinValue).Any(a => a.RuleId == "all") && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(20);
+            }
+
+            held.GetActions(DateTime.MinValue).Should().Contain(a => a.RuleId == "all", "Autopilot looks while a game is in front");
+            await held.StopAsync(CancellationToken.None);
+        }
+
+        using var paused = await Run(w => w.Pause());
+        await Task.Delay(500);
+        paused.GetActions(DateTime.MinValue).Should().NotContain(a => a.RuleId == "all", "the user's Pause stops it");
+        paused.Status.Should().Contain("Paused");
+        await paused.StopAsync(CancellationToken.None);
     }
 
     // ---- Helpers ----
@@ -621,8 +886,10 @@ public sealed class AutopilotTests : IDisposable
 
         public AutopilotStepResult Trim(int pid, long createTime) => Act($"trim {pid}", new AutopilotStepResult(true, "Trimmed") { MemoryBefore = 100 * MB, MemoryAfter = 10 * MB });
 
+        public AutopilotStepResult? EfficiencyResult { get; set; }
+
         public AutopilotStepResult SetEfficiency(int pid, long createTime) =>
-            Act($"efficiency {pid}", new AutopilotStepResult(true, "Efficiency mode on") { PriorityBefore = 0x20, PriorityAfter = 0x40, EfficiencyAfter = true });
+            Act($"efficiency {pid}", EfficiencyResult ?? new AutopilotStepResult(true, "Efficiency mode on") { PriorityBefore = 0x20, PriorityAfter = 0x40, EfficiencyAfter = true });
 
         public AutopilotStepResult LowerPriority(int pid, long createTime)
         {

@@ -133,6 +133,10 @@ internal static class TripwireFormats
     /// Whether a sample starts with the header of any known format (any, not only the one the extension promises: a
     /// photo saved as PNG under a .jpg name is common and harmless).
     /// </summary>
+    /// <summary>Whether an MPEG transport stream sync byte (0x47) starts at least three packets of the sample.</summary>
+    private static bool SyncEvery(ReadOnlySpan<byte> s, int first, int packet) =>
+        s.Length > first + (2 * packet) && s[first] == 0x47 && s[first + packet] == 0x47 && s[first + (2 * packet)] == 0x47;
+
     public static bool StartsWithKnownHeader(ReadOnlySpan<byte> s)
     {
         if (s.Length < 4)
@@ -156,6 +160,13 @@ internal static class TripwireFormats
         if (s[0] == 0xFF && (s[1] & 0xE0) == 0xE0)
         {
             return true; // MP3 or AAC frame without a tag
+        }
+
+        // MPEG transport streams (.ts, .mts, .m2ts): a sync byte at the start of every 188-byte packet (192 with the
+        // 4-byte time code of .m2ts). Compressed video, so random-looking; a .ts file may also be TypeScript text.
+        if (SyncEvery(s, 0, 188) || SyncEvery(s, 4, 192))
+        {
+            return true;
         }
 
         // PDF: "%PDF" within the first KB (some writers put bytes before it).

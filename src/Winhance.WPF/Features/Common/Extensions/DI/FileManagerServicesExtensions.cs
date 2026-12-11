@@ -94,7 +94,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<IWeeklyReportSource>(sp => new SpaceReportSource(sp.GetRequiredService<SpaceWatchService>().ReadHistoryAsync, sp.GetService<NoticeLog>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new CleanupReportSource(sp.GetRequiredService<NoticeLog>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new LeakReportSource(sp.GetRequiredService<IMemoryHistoryService>()));
-            services.AddSingleton<IWeeklyReportSource>(sp => new DuplicateReportSource(sp.GetRequiredService<IDuplicateWatchService>()));
+            services.AddSingleton<IWeeklyReportSource>(sp => new DuplicateReportSource(sp.GetRequiredService<IDuplicateWatchService>(), sp.GetService<NoticeLog>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new DeletedReportSource(sp.GetService<IDeletedFileWatch>(), sp.GetService<NoticeLog>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new DownloadsTidyReportSource(sp.GetRequiredService<IDownloadsTidyService>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new CatalogReportSource(sp.GetRequiredService<IDriveCatalogService>()));

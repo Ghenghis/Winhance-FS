@@ -149,15 +149,18 @@ public sealed record AutopilotActionRecord(
     /// <summary>When the undo was asked for (saved before it runs, so the rule never applies it to that program again).</summary>
     public DateTime? UndoRequestedUtc { get; init; }
 
+    /// <summary>The action failed half way and left a change behind (Efficiency mode on) that Undo takes back.</summary>
+    public bool PartlyDone { get; init; }
+
     public DateTime? UndoneUtc { get; init; }
 
     public string? UndoResult { get; init; }
 
     public bool WatchOnly => Status == AutopilotActionStatus.WouldHave;
 
-    /// <summary>Whether Undo applies: a priority or Efficiency mode change that took effect and is not undone yet.</summary>
+    /// <summary>Whether Undo applies: a priority or Efficiency mode change that took effect (in full or in part) and is not undone yet.</summary>
     public bool CanUndo => Action is AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority
-        && Status is AutopilotActionStatus.Done or AutopilotActionStatus.Interrupted
+        && (Status is AutopilotActionStatus.Done or AutopilotActionStatus.Interrupted || (Status == AutopilotActionStatus.Failed && PartlyDone))
         && UndoneUtc == null;
 
     /// <summary>Why there is no undo, for entries without one.</summary>
@@ -166,7 +169,7 @@ public sealed record AutopilotActionRecord(
         : Action switch
         {
             AutopilotActionKind.Trim => "Nothing to undo: the program reads its memory back as it needs it",
-            AutopilotActionKind.Restart => "A restart cannot be undone: the program was ended and started again",
+            AutopilotActionKind.Restart => "A restart cannot be undone",
             _ => null,
         };
 }

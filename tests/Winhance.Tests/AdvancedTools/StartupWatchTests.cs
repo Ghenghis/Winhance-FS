@@ -161,9 +161,10 @@ public sealed class StartupWatchTests : IDisposable
     [InlineData(@"C:\Program Files\App\app.exe --tray", @"C:\Program Files\App\app.exe")]
     [InlineData(@"C:\Tools\run.cmd", @"C:\Tools\run.cmd")]
     [InlineData(@"C:\NoExtension\prog arg", @"C:\NoExtension\prog")]
+    [InlineData(@"cmd /c C:\Tools\helper.exe", "%SystemRoot%\\System32\\cmd.exe")]
     public void The_Program_Of_A_Command_Is_Found(string command, string program)
     {
-        StartupList.ProgramOf(command).Should().Be(program);
+        StartupList.ProgramOf(command).Should().BeEquivalentTo(Environment.ExpandEnvironmentVariables(program));
     }
 
     [Fact]
@@ -194,7 +195,9 @@ public sealed class StartupWatchTests : IDisposable
         var notice = _notices.Sent.Should().ContainSingle().Subject;
         notice.Kind.Should().Be(NoticeKind.NewStartupItem);
         notice.Title.Should().Contain("Sneaky");
-        notice.Message.Should().Contain(@"C:\Sneaky\sneaky.exe --hidden").And.Contain("Publisher: unknown");
+        notice.Message.Should().Contain(@"C:\Sneaky\sneaky.exe").And.Contain("Publisher: unknown");
+        notice.Message.Should().NotContain("--hidden", "arguments may hold secrets: they are shown on the Startup page only");
+        File.ReadAllText(StateFile).Should().NotContain("--hidden", "the command is not kept either");
         notice.Elapsed.Should().BeGreaterThan(TimeSpan.FromMinutes(1), "a background notice is shown even while Winhance is in front");
         report.Items.Single(i => i.Item.Name == "Sneaky").IsNew.Should().BeTrue();
 
@@ -372,6 +375,214 @@ public sealed class StartupWatchTests : IDisposable
         StartupWatchState.Load(StateFile).Changes.Should().OnlyContain(c => c.Result != "pending");
     }
 
+    // ---- Review fixes (PR #23) ----
+
+    [Fact]
+    public async Task Two_New_Items_At_Once_Share_One_Notice()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        var service = Service();
+        await service.CheckNowAsync();
+        SetRun(_user, Run, "One", @"C:\One\one.exe");
+        SetRun(_user, Run, "Two", @"C:\Two\two.exe");
+
+        await service.CheckNowAsync();
+
+        var notice = _notices.Sent.Should().ContainSingle("the notice bar shows one at a time").Subject;
+        notice.Message.Should().Contain("One").And.Contain("Two");
+    }
+
+    [Fact]
+    public async Task Only_The_Latest_Change_Of_An_Item_Can_Be_Reverted()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        var service = Service();
+        await service.SetEnabledAsync("run:hkcu:Alpha", false);
+        var firstOn = await service.SetEnabledAsync("run:hkcu:Alpha", true);
+        await service.SetEnabledAsync("run:hkcu:Alpha", false);
+        var lastOn = await service.SetEnabledAsync("run:hkcu:Alpha", true);
+        firstOn.Change!.After.Should().Equal(lastOn.Change!.After, "both wrote the same 'on' bytes");
+
+        var stale = await service.RevertAsync(firstOn.Change.Id);
+
+        stale.Succeeded.Should().BeFalse();
+        stale.Message.Should().Contain("latest change");
+        StartupApproved.IsEnabled(StartupApproved.Read(_user, "Run", "Alpha")).Should().BeTrue("the user's latest choice stays");
+        (await service.RevertAsync(lastOn.Change.Id)).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_Revert_Is_Refused_When_The_Item_Now_Runs_Something_Else()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        var service = Service();
+        var off = await service.SetEnabledAsync("run:hkcu:Alpha", false);
+        SetRun(_user, Run, "Alpha", @"C:\Other\installer-put-this.exe"); // same name, same switch bytes
+
+        var back = await service.RevertAsync(off.Change!.Id);
+
+        back.Succeeded.Should().BeFalse();
+        back.Message.Should().Contain("something else");
+        StartupApproved.IsEnabled(StartupApproved.Read(_user, "Run", "Alpha")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_Write_That_Cannot_Be_Read_Back_Stays_Pending_And_Is_Confirmed_Later()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        var service = Service();
+        var reads = 0;
+        service.ReadApproved = (root, sub, name) => ++reads == 3 ? throw new IOException("busy") : StartupApproved.Read(root, sub, name);
+
+        var off = await service.SetEnabledAsync("run:hkcu:Alpha", false);
+
+        off.Succeeded.Should().BeFalse();
+        off.Message.Should().Contain("checks it again");
+        StartupApproved.IsEnabled(StartupApproved.Read(_user, "Run", "Alpha")).Should().BeFalse("it was written");
+        StartupWatchState.Load(StateFile).Changes.Single().Result.Should().Be("pending");
+
+        var report = await service.CheckNowAsync();
+
+        report.Changes.Single().Done.Should().BeTrue("confirmed without writing again");
+        (await service.RevertAsync(off.Change!.Id)).Succeeded.Should().BeTrue("so it can be put back");
+    }
+
+    [Fact]
+    public async Task A_Value_Changed_Elsewhere_While_The_Change_Is_Logged_Is_Not_Overwritten()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        var service = Service();
+        var taskManager = StartupApproved.DisabledValue(SignIn.AddMinutes(1));
+        var reads = 0;
+        service.ReadApproved = (root, sub, name) =>
+        {
+            if (++reads == 2)
+            {
+                StartupApproved.Write(_user, "Run", "Alpha", taskManager); // Task Manager, during the save
+            }
+
+            return StartupApproved.Read(root, sub, name);
+        };
+
+        var on = await service.SetEnabledAsync("run:hkcu:Alpha", false);
+
+        on.Succeeded.Should().BeFalse();
+        on.Message.Should().Contain("changed elsewhere");
+        StartupApproved.Read(_user, "Run", "Alpha").Should().Equal(taskManager);
+    }
+
+    [Fact]
+    public async Task An_Item_Already_In_The_Asked_State_Is_Shown_As_It_Is()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        var service = Service();
+        (await service.CheckNowAsync()).Items.Single().Item.Enabled.Should().BeTrue();
+        StartupApproved.Write(_user, "Run", "Alpha", StartupApproved.DisabledValue(SignIn)); // Task Manager
+
+        var off = await service.SetEnabledAsync("run:hkcu:Alpha", false);
+
+        off.Message.Should().Contain("already off");
+        service.Current.Items.Single().Item.Enabled.Should().BeFalse();
+        service.Current.Changes.Should().BeEmpty("nothing was done");
+    }
+
+    [Fact]
+    public async Task What_A_Caller_Does_To_A_Returned_Change_Does_Not_Change_What_A_Revert_Writes()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        var was = StartupApproved.DisabledValue(SignIn);
+        StartupApproved.Write(_user, "Run", "Alpha", was);
+        var service = Service();
+        var on = await service.SetEnabledAsync("run:hkcu:Alpha", true);
+
+        on.Change!.Before![0] = 0x55;
+        service.Current.Changes.Single().Before![4] = 0x55;
+
+        (await service.RevertAsync(on.Change.Id)).Succeeded.Should().BeTrue();
+        StartupApproved.Read(_user, "Run", "Alpha").Should().Equal(was);
+    }
+
+    [Fact]
+    public async Task A_Boot_Event_Logged_Before_This_Boot_Is_Not_Taken_For_It()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        _probe.SignIn = SignIn;
+        _probe.BootEvent = (SignIn.AddMinutes(-3), TimeSpan.FromSeconds(99)); // the probe's boot is 2 minutes before sign-in
+        _now = SignIn.AddMinutes(6);
+
+        (await Service().CheckNowAsync()).Boots.Single().BootDuration.Should().BeNull("the PC restarted after that event");
+    }
+
+    [Fact]
+    public void The_Boot_Is_Measured_Once_Its_Start_Window_Is_Over()
+    {
+        StartupWatchTimings.Default.MeasureAfterSignIn.Should().BeGreaterThanOrEqualTo(StartupBootCost.StartWindow);
+    }
+
+    [Fact]
+    public void A_Tilde_In_A_Folder_Name_Does_Not_Match_The_Same_Program_Elsewhere()
+    {
+        var elsewhere = new ProcessReading(1, "agent.exe", @"D:\Other\agent.exe", SignIn, null, null);
+
+        StartupBootCost.Matches(@"C:\Apps\Tool~Test\agent.exe", elsewhere).Should().BeFalse();
+        StartupBootCost.Matches(@"D:\Other\agent.exe", elsewhere).Should().BeTrue();
+        StartupBootCost.Matches("agent.exe", elsewhere).Should().BeTrue("no folder named");
+    }
+
+    [Fact]
+    public void Changes_Are_Trimmed_Only_Once_They_Are_Saved()
+    {
+        var state = new StartupWatchState();
+        for (var i = 0; i <= StartupWatchState.MaxChanges; i++)
+        {
+            state.Changes.Add(new StartupChange($"c{i}", SignIn, "run:hkcu:Alpha", "Alpha", false, null, null, null, true, "done", false));
+        }
+
+        var blocked = Path.Combine(_dir, "file-not-folder");
+        File.WriteAllText(blocked, string.Empty);
+
+        FluentActions.Invoking(() => state.Save(Path.Combine(blocked, "startup-watch.json"))).Should().Throw<IOException>();
+
+        state.Changes.Should().HaveCount(StartupWatchState.MaxChanges + 1, "a failed save drops no undo record");
+        state.Save(StateFile);
+        state.Changes.Should().HaveCount(StartupWatchState.MaxChanges);
+        state.Changes[0].Id.Should().Be("c1");
+    }
+
+    [Fact]
+    public void Boot_Costs_Are_Found_Without_Case_After_A_Restart()
+    {
+        var state = new StartupWatchState();
+        state.Boots.Add(new StartupBoot(SignIn, SignIn.AddMinutes(5), null, new Dictionary<string, StartupCost>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["folder:user:Tool.lnk"] = StartupCost.Of(StartupCostState.NotRunning),
+        }));
+        state.Save(StateFile);
+
+        StartupWatchState.Load(StateFile).Boots.Single().Costs.ContainsKey("folder:user:tool.lnk").Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_Good_Copy_Restored_Over_A_Damaged_File_That_Could_Not_Be_Replaced_Is_Written_At_The_Next_Save()
+    {
+        var state = new StartupWatchState { FirstLookUtc = SignIn };
+        state.Save(StateFile);
+        state.Seen["run:hkcu:Alpha"] = new SeenStartupItem { Name = "Alpha", FirstSeenUtc = SignIn };
+        state.Save(StateFile); // the first save becomes the .bak
+        File.WriteAllText(StateFile, "{ damaged");
+
+        StartupWatchState loaded;
+        using (new FileStream(StateFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            loaded = StartupWatchState.Load(StateFile); // cannot set the damaged file aside nor copy over it
+        }
+
+        loaded.FirstLookUtc.Should().Be(SignIn);
+        loaded.Save(StateFile);
+
+        File.ReadAllText(StateFile).Should().NotContain("{ damaged");
+    }
+
     // ---- Boot cost ----
 
     private static StartupItem Item(string program, bool enabled = true) =>
@@ -447,10 +658,10 @@ public sealed class StartupWatchTests : IDisposable
         _now = SignIn.AddMinutes(1);
         var service = Service();
 
-        (await service.CheckNowAsync()).Boots.Should().BeEmpty("three minutes after sign-in have not passed");
-        service.NextDelay().Should().BeLessThan(TimeSpan.FromMinutes(3), "the next check comes when the boot is due");
+        (await service.CheckNowAsync()).Boots.Should().BeEmpty("five minutes after sign-in have not passed");
+        service.NextDelay().Should().BeLessThan(TimeSpan.FromMinutes(5), "the next check comes when the boot is due");
 
-        _now = SignIn.AddMinutes(3.5);
+        _now = SignIn.AddMinutes(5.5);
         var report = await service.CheckNowAsync();
         var boot = report.Boots.Should().ContainSingle().Subject;
         boot.Costs["run:hkcu:Alpha"].State.Should().Be(StartupCostState.Measured);
@@ -465,7 +676,7 @@ public sealed class StartupWatchTests : IDisposable
         for (var day = 1; day <= 11; day++)
         {
             _probe.SignIn = SignIn.AddDays(day);
-            _now = _probe.SignIn.AddMinutes(4);
+            _now = _probe.SignIn.AddMinutes(6);
             await service.CheckNowAsync();
         }
 
@@ -480,7 +691,7 @@ public sealed class StartupWatchTests : IDisposable
         SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
         _probe.SignIn = SignIn;
         _probe.BootEvent = (SignIn.AddDays(-1), TimeSpan.FromSeconds(99));
-        _now = SignIn.AddMinutes(4);
+        _now = SignIn.AddMinutes(6);
         var service = Service();
 
         (await service.CheckNowAsync()).Boots.Single().BootDuration.Should().BeNull("that event is from an earlier boot");
