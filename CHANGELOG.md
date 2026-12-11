@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.2.0] - Unreleased
 
 Five more automatic features: anything that acts on another program watches first, is logged and can be undone. And
-a fix for closing in 2.1.0. The release notes are in `docs/release-notes/v2.2.0.md`.
+a fix for closing in 2.1.0 (also released alone as 2.1.1). The release notes are in `docs/release-notes/v2.2.0.md`.
 
 ### Automatic features
 - **Memory Autopilot (Z10):** rules in Memory Cleaner → Autopilot trim, turn on Efficiency mode or lower the priority
@@ -38,6 +38,13 @@ a fix for closing in 2.1.0. The release notes are in `docs/release-notes/v2.2.0.
 - **Closing in 2.1.0:** closing ended the app before its background services had stopped, so their last saves were
   cut short and every next start said "Winhance closed unexpectedly last time". Closing now waits (up to 15 s) for
   them to stop.
+
+## [2.1.1] - 2026-12-11
+
+One fix for 2.1.0. No new features. The release notes are in `docs/release-notes/v2.1.1.md`.
+
+- **Closing:** 2.1.0 ended the app before its background services had stopped, so their last saves were cut short and
+  every next start said "Winhance closed unexpectedly last time". Closing now waits (up to 15 s) for them to stop.
 
 ## [2.1.0] - 2026-12-10
 

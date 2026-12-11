@@ -351,6 +351,19 @@ tests: 1,040 (.NET) and 131 (engine), MCP smoke 49/49.
 | S4 | `666d5ea8` | 33/33: missing engine, damaged settings, clock change, sleep and resume (simulated), full disk, no OCR language | None | 2026-12-10 |
 | S1 (changed screens) | `666d5ea8` | Self-check 11/11; v21 (the five features' places) 13/13; Drive Atlas 13/13; Duplicates and Forensics 26/26; Search 25/25 (first run 24/25: v21's seeded test catalog was still in the shared folder and its picture showed in a later search check; the check got its own folder) | None | 2026-12-10 |
 
+**Sign-off table: 2.1.1 (closing fix)**
+
+v2.1.1 is the release built from `3255c457` on `release/2.1.x` (the v2.1.0 tag plus the closing fix, PR #24): 64 files,
+each checked against its SHA-256. 2.1.0 ended the app before its background services stopped, so every start said
+"closed unexpectedly"; closing now waits up to 15 s. The gate now checks after every start that no run mark is left.
+Unit tests: 1,040 (.NET) and 131 (engine).
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `3255c457` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-11 |
+| S6 | `3255c457` | 52/52: as 2.1.0, plus a clean close (no "closed unexpectedly" mark) after each of the seven starts of 2.1.1 | None | 2026-12-11 |
+| S1 (changed screens) | `3255c457` | Self-check 11/11 | None | 2026-12-11 |
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |
