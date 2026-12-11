@@ -172,6 +172,13 @@ namespace Winhance.Infrastructure.Features.Common.Services
 
                 return latestVersion;
             }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                // Offline, no name resolution, or GitHub did not answer in time: normal on a PC without internet,
+                // not an app error (the 2.2.0 soak's only log error was this, during a network outage).
+                _logService.Log(LogLevel.Warning, $"Could not check for updates (no connection to GitHub): {ex.Message}");
+                return new VersionInfo { IsUpdateAvailable = false };
+            }
             catch (Exception ex)
             {
                 _logService.Log(LogLevel.Error, $"Error checking for updates: {ex.Message}", ex);

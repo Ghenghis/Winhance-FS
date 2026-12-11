@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.2.0] - Unreleased
+## [Unreleased]
+
+### Fixed
+- Small display problems found in the 2.2.0 full sweep: Forensics → Deleted files no longer cuts off its note or the
+  Recently deleted list's scroll bar on a 1280x720 or 1100x660 window; the Downloads tidy open/close button has a name
+  for screen readers; the light theme's amber warning text reads at 4.5:1 on a selected row too.
+- An update check without internet is logged as a warning, not an error.
+
+## [2.2.0] - 2026-12-11
 
 Five more automatic features: anything that acts on another program watches first, is logged and can be undone. And
 a fix for closing in 2.1.0 (also released alone as 2.1.1). The release notes are in `docs/release-notes/v2.2.0.md`.

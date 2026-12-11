@@ -364,6 +364,21 @@ Unit tests: 1,040 (.NET) and 131 (engine).
 | S6 | `3255c457` | 52/52: as 2.1.0, plus a clean close (no "closed unexpectedly" mark) after each of the seven starts of 2.1.1 | None | 2026-12-11 |
 | S1 (changed screens) | `3255c457` | Self-check 11/11 | None | 2026-12-11 |
 
+**Sign-off table: 2.2.0 (automatic features Z10 to Z14)**
+
+v2.2.0 is the release built from `5c31d7ff` on `main` (PR #23): 64 files, each checked against its SHA-256. It adds
+Memory Autopilot, Foreground boost, Startup watch, the ransomware tripwire and the weekly report, and the closing fix
+(also 2.1.1); one CodeRabbit round (70 of 71 findings fixed) before the build. Unit tests: 1,246 (.NET).
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `5c31d7ff` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-11 |
+| S6 | `5c31d7ff` | 52/52: Setup install, repair, uninstall, upgrade over 1.9.0 and 2.0.0 (settings kept); x64 and x86 copies start, close cleanly, find their engine; ARM64 by file; MCP smoke test | None | 2026-12-11 |
+| S4 | `5c31d7ff` | 33/33: missing engine, damaged settings, clock change, sleep and resume (simulated), full disk, no OCR language | None | 2026-12-11 |
+| S1 (changed screens) | `5c31d7ff` | Self-check 11/11; v22 (the five features' places) 10/10; v21 13/13; Memory Cleaner 31/31; Drive Atlas 13/13; Duplicates and Forensics 26/26; Search 25/25; c12 8/8 | None | 2026-12-11 |
+| S1 (full sweep) | `5c31d7ff` | 370/380. Six were the test: the v21 checks ran after Memory Cleaner without going back to the File Manager (5), and the slide check's first sample came after the slide had ended (1); all pass on their own on these files. Four were the app (low, from 2.0/2.1 screens): Deleted files note and Recently deleted scroll bar cut off at 1280x720 and 1100x660; Downloads tidy open/close button unnamed; light amber warning text 4.2:1 on the pink scheme's selected row | 4 low, in the release notes; fixed on main for 2.3 | 2026-12-11 |
+| S8 (8 h soak) | `5c31d7ff` | 7/8: whole C: drive live; private memory 770 MB first hour, 793 MB last hour (peak 864 MB); handles, GDI and USER objects flat; app answers at the end. The one failure: the update check at start logged "No such host is known (api.github.com)" as an error during a network outage (now a warning, main) | None | 2026-12-11 |
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |
