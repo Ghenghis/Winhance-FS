@@ -35,6 +35,9 @@ public enum NoticeKind
 
     /// <summary>Ransomware tripwire: many files were rewritten with random-looking contents in a short time (plan Z13).</summary>
     MassRewrite,
+
+    /// <summary>Startup watch: a program was added to what starts with Windows (plan Z12).</summary>
+    NewStartupItem,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -81,6 +84,8 @@ public interface INoticeService
         NoticeKind.DownloadsTidyTrialReady => "Downloads tidy report ready",
         NoticeKind.WeeklyReportReady => "Weekly report ready",
         NoticeKind.MassRewrite => "Files rewritten like ransomware",
+
+        NoticeKind.NewStartupItem => "New startup item",
         _ => kind.ToString(),
     };
 
@@ -96,6 +101,8 @@ public interface INoticeService
         NoticeKind.DownloadsTidyTrialReady => "When the one-day dry run of Downloads tidy ends and its report is ready",
         NoticeKind.WeeklyReportReady => "When the weekly report of what Winhance found and did is ready (once a week)",
         NoticeKind.MassRewrite => "When many files in Documents, Pictures, Desktop or Downloads are rewritten with random-looking contents within a minute, as ransomware does",
+
+        NoticeKind.NewStartupItem => "When a program is added to what starts with Windows (once per program)",
         _ => string.Empty,
     };
 }

@@ -60,6 +60,9 @@ os.environ['WINHANCE_WEEKLY_REPORT'] = '0'  # no weekly report (or its notice) d
 os.environ['WINHANCE_WEEKLY_REPORT_FILE'] = os.path.join(_E2E_DIR, 'weekly-reports.json')
 os.environ['WINHANCE_NOTICE_LOG'] = os.path.join(_E2E_DIR, 'notice-log.json')  # a sweep's clean-ups are its own
 os.environ['WINHANCE_TRIPWIRE'] = '0'  # the ransomware tripwire does not watch the user's folders during a sweep (Z13)
+# Startup watch (Z12) never measures or posts notices during a sweep; opening its section uses the sweep's own file.
+os.environ['WINHANCE_STARTUP_WATCH'] = '0'
+os.environ['WINHANCE_STARTUP_WATCH_FILE'] = os.path.join(_E2E_DIR, 'startup-watch.json')
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
