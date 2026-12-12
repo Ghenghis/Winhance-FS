@@ -58,10 +58,12 @@ function Press($b) {
   if ($b.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$ip)) { $ip.Invoke(); return $true }
   return $false
 }
-# Windows' Save As and Open dialogs have a "File name" box: FileNameControlHost in Save As, combo box 1148 in Open.
+# Windows' Save As and Open dialogs have a "File name" box: FileNameControlHost in Save As, combo box 1148 in Open,
+# and the folder picker (OpenFolderDialog) has its "Folder:" box as a plain Edit, id 1152, with no combo box around it.
 # Their first edit box is the search box, which must never get the path (it searched the folder and hung, 2026-12-12).
 $fileNameHost = ById 'FileNameControlHost'
 if (-not $fileNameHost) { $fileNameHost = ById '1148' }
+if (-not $fileNameHost) { $fileNameHost = ById '1152' }
 $isFileDialog = $null -ne $fileNameHost
 
 if ($Close) {
@@ -77,6 +79,7 @@ if ($Read) { foreach ($t in (All $CT::Text)) { "text: $($t.Current.Name)" }; for
 # Invoke pattern (2026-12-12), so they are driven by window messages: WM_SETTEXT on the file name box (the Edit inside
 # file name box) and WM_COMMAND with the button's id. The breadcrumb toolbar also has automation id 1001.
 function FileNameBox {
+  if ($fileNameHost.Current.ClassName -eq 'Edit') { return $fileNameHost }
   return $fileNameHost.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ClassNameProperty, 'Edit')))
 }
 $dlgHwnd = [IntPtr]$dlg.Current.NativeWindowHandle
@@ -88,6 +91,7 @@ if ($isFileDialog -and $SetText) {
   $now = [DlgWin]::GetText($h)
   if ($now -ne $SetText) { "TEXT NOT SET in '$Title': '$now'"; exit 1 }
   "set text '$SetText'"
+  $typedLeaf = Split-Path -Leaf $SetText
   $SetText = $null
 }
 if ($isFileDialog -and $Click) {
@@ -95,7 +99,16 @@ if ($isFileDialog -and $Click) {
   $b = ById "$id"
   [DlgWin]::Command($dlgHwnd, $id, $(if ($b) { [IntPtr]$b.Current.NativeWindowHandle } else { [IntPtr]::Zero }))
   # Pressed when the dialog goes away; a dialog still open after 10 s is reported (and closed by the caller).
-  for ($i = 0; $i -lt 40 -and [DlgWin]::IsWindow($dlgHwnd); $i++) { Start-Sleep -Milliseconds 250 }
+  # The folder picker (box 1152) first goes into a typed folder (its box then shows just the folder's name); the
+  # second press chooses it.
+  $again = $id -eq 1 -and $fileNameHost.Current.ClassName -eq 'Edit' -and $typedLeaf
+  for ($i = 0; $i -lt 40 -and [DlgWin]::IsWindow($dlgHwnd); $i++) {
+    Start-Sleep -Milliseconds 250
+    if ($again -and $i -ge 2 -and [DlgWin]::GetText([IntPtr]$fileNameHost.Current.NativeWindowHandle) -eq $typedLeaf) {
+      [DlgWin]::Command($dlgHwnd, $id, $(if ($b) { [IntPtr]$b.Current.NativeWindowHandle } else { [IntPtr]::Zero }))
+      $again = $false
+    }
+  }
   if ([DlgWin]::IsWindow($dlgHwnd)) { "DIALOG '$Title' STILL OPEN after $Click"; exit 1 }
   "clicked '$Click'"
   exit 0

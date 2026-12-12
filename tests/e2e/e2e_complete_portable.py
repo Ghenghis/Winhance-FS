@@ -10,7 +10,9 @@ anything and never clicks "Start only when needed" or "Revert all": no service, 
 
 Not run by the agent that wrote it (it takes over the desktop); run with `python tests/e2e/e2e.py cd`.
 """
+import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -28,10 +30,14 @@ def install(e2e):
     def close(path_prefix=None):
         """Closes Winhance windows politely: every one, or only those started from path_prefix."""
         where = f" | Where-Object {{ $_.Path -like '{path_prefix}*' }}" if path_prefix else ''
-        subprocess.run(['powershell', '-NoProfile', '-Command',
-                        f"$p = Get-Process Winhance -ErrorAction SilentlyContinue{where}; "
-                        "foreach ($x in $p) { [void]$x.CloseMainWindow(); [void]$x.WaitForExit(15000) }"],
-                       capture_output=True)
+        script = (f"$p = Get-Process Winhance -ErrorAction SilentlyContinue{where}; "
+                  "foreach ($x in $p) { [void]$x.CloseMainWindow(); [void]$x.WaitForExit(15000) }; "
+                  f"@(Get-Process Winhance -ErrorAction SilentlyContinue{where}).Count")
+        left = subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True, text=True).stdout.strip()
+        if left not in ('', '0'):
+            # A dialog shown on closing (Support Winhance) keeps it open: WM_CLOSE (its Cancel), then wait again.
+            e2e.close_dialogs()
+            subprocess.run(['powershell', '-NoProfile', '-Command', script], capture_output=True)
 
     def copy_env():
         """The sweep's environment without its path overrides: the copy must decide its folders by itself."""
@@ -53,6 +59,13 @@ def install(e2e):
         # The welcome guide was already seen on this stick (a file in its own Data folder, not the user's).
         os.makedirs(os.path.join(DATA, 'Winhance'), exist_ok=True)
         open(os.path.join(DATA, 'Winhance', 'welcome-shown'), 'w').close()
+        # A fresh copy's first start makes the one-time system backups (a System Restore Point and registry exports to
+        # C:\ProgramData\Winhance\Backups) and asks for support when closed. This PC already has those choices made:
+        # the copy gets them in its own preferences, so a sweep never creates a restore point (2026-12-12: it did).
+        os.makedirs(os.path.join(DATA, 'Winhance', 'Config'), exist_ok=True)
+        with open(os.path.join(DATA, 'Winhance', 'Config', 'UserPreferences.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'SkipSystemBackup': True, 'RegistryBackupCompleted': True, 'DontShowSupport': True,
+                       'ScriptMigrationCompleted': True}, fh, indent=2)
 
         shared = os.path.join(e2e.LOGDIR, 'WinhanceStartupLog.txt')
         shared_before = os.path.getsize(shared) if os.path.exists(shared) else 0
@@ -92,8 +105,11 @@ def install(e2e):
         out = ui('expand', Name='Services idle for weeks')
         check('"Services idle for weeks" opens in Memory Cleaner > Services', 'expanded' in out, out)
         finding = r'^(Services have been watched for|None: every service|\d+ service\(s\) start with Windows|Services could not be read)'
-        said = wait(lambda: texts(finding) != '', timeout=60, step=1)
-        check('it says what it found (watched days, none, or how many idle services)', said, texts(r'service')[:200])
+        # The finding is a labelled text ("Idle services found"): what it says is its help text.
+        def finding_text():
+            return '\n'.join(l for l in ui('helptexts', Value=finding).splitlines() if re.search(finding, l))
+        said = wait(lambda: finding_text() != '', timeout=60, step=1)
+        check('it says what it found (watched days, none, or how many idle services)', said, ui('helptexts', Value='service')[:200])
         check('it offers Start only when needed and Revert all (not clicked here)',
               'Start only when needed' in ui('names', Value='Start only when needed') and 'Revert all' in ui('names', Value='Revert all'))
         listed = texts(r'^.+ \(.+\): Starts with Windows')

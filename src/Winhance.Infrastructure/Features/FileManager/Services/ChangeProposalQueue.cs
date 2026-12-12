@@ -54,11 +54,14 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
     /// <inheritdoc/>
     public TimeSpan Lifetime { get; }
 
-    /// <summary><c>WINHANCE_FS_PROPOSALS</c>, else <c>%LOCALAPPDATA%\Winhance\proposals</c>.</summary>
+    /// <summary>
+    /// <c>WINHANCE_FS_PROPOSALS</c>, else <c>proposals</c> in the app's data folder: <c>%LOCALAPPDATA%\Winhance\proposals</c>,
+    /// or beside the program in portable mode (plan D14; a portable copy watched the PC's own queue before).
+    /// </summary>
     public static string DefaultFolder() =>
         Environment.GetEnvironmentVariable("WINHANCE_FS_PROPOSALS") is { Length: > 0 } custom
             ? Environment.ExpandEnvironmentVariables(custom)
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "proposals");
+            : Winhance.Core.Features.Common.Helpers.AppDataPaths.InRoot("proposals");
 
     /// <summary>Whether <paramref name="id"/> has the form of a proposal id (so it can never name another file).</summary>
     public static bool IsId(string? id) => id != null && IdPattern().IsMatch(id);
