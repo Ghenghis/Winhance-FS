@@ -20,6 +20,8 @@ if ($Window -and $p) {
     (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Window)),
     (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))
   $w = $AE::RootElement.FindFirst($TS::Children, $wc)
+  # A window owned by the main one (Owner = main) is listed under it, not under the desktop.
+  if (-not $w) { $w = $root.FindFirst($TS::Children, $wc) }
   if (-not $w) { "NO WINDOW '$Window'"; exit 1 }
   $root = $w
 }
@@ -251,6 +253,8 @@ public static class M {
       (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Value)),
       (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))
     $w = $AE::RootElement.FindFirst($TS::Children, $c)
+    # A window owned by the main one (Owner = main) is listed under it, not under the desktop.
+    if (-not $w) { $w = $root.FindFirst($TS::Children, $c) }
     if ($w -and -not $w.Current.IsOffscreen) { "open '$Value'" } else { "closed '$Value'" }
   }
   'slide' {
