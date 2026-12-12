@@ -108,9 +108,10 @@ public sealed class GpuMemoryWatch : IGpuMemoryWatch, IDisposable
         {
             Sample();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ExternalException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // A background look never shows an error; it is logged once and the next look tries again.
+            // A background look never shows an error (and never ends the app from its timer thread); it is logged
+            // once and the next look tries again.
             if (!_failedOnce)
             {
                 _failedOnce = true;

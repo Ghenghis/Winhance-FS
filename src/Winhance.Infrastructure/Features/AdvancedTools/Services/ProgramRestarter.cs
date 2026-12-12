@@ -149,9 +149,9 @@ internal sealed class ProgramRestarter
         }
 
         var lower = ours && !elevated;
-        if (lower && ShellProcessId() == 0)
+        if (lower && !CanUseDesktopRights())
         {
-            return (null, "the desktop (Explorer) is not running, so it could not be started without administrator rights");
+            return (null, "the desktop's rights (Explorer's) could not be used, so it could not be started again without administrator rights");
         }
 
         return (new RestartPlan(path, ProcessParameters.ArgumentsOf(commandLine), folder, lower), string.Empty);
@@ -193,6 +193,44 @@ internal sealed class ProgramRestarter
 
         GetWindowThreadProcessId(shell, out var pid);
         return pid;
+    }
+
+    /// <summary>Whether Explorer's token can be copied (checked before anything is ended).</summary>
+    private static bool CanUseDesktopRights()
+    {
+        var shellPid = ShellProcessId();
+        if (shellPid == 0)
+        {
+            return false;
+        }
+
+        var shell = OpenProcess(ProcessQueryLimitedInformation, false, shellPid);
+        if (shell == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        IntPtr token = IntPtr.Zero, primary = IntPtr.Zero;
+        try
+        {
+            const uint access = TokenQuery | TokenDuplicate | TokenAssignPrimary | TokenAdjustDefault | TokenAdjustSessionId;
+            return OpenProcessToken(shell, TokenDuplicate, out token)
+                && DuplicateTokenEx(token, access, IntPtr.Zero, 2 /* SecurityImpersonation */, 1 /* TokenPrimary */, out primary);
+        }
+        finally
+        {
+            if (primary != IntPtr.Zero)
+            {
+                CloseHandle(primary);
+            }
+
+            if (token != IntPtr.Zero)
+            {
+                CloseHandle(token);
+            }
+
+            CloseHandle(shell);
+        }
     }
 
     /// <summary>Starts the program with a copy of Explorer's token: the user's own rights, not Winhance's.</summary>
