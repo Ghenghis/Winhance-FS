@@ -249,6 +249,19 @@ public sealed class AutomaticFeatures : IAutomaticFeatures, IDisposable
         Raise();
     }
 
+    public void PauseUntilResumed()
+    {
+        lock (_gate)
+        {
+            _pausedUntil = null;
+        }
+
+        _resumeTimer.Change(Timeout.Infinite, Timeout.Infinite);
+        _work?.Pause();
+        _log?.Log(LogLevel.Info, "Automatic features: all background work paused until resumed.");
+        Raise();
+    }
+
     public void ResumeAll()
     {
         lock (_gate)

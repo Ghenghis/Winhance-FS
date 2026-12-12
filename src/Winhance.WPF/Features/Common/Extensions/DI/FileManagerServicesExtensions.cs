@@ -149,6 +149,12 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.TryAddSingleton<IRansomwareTripwire>(sp => sp.GetRequiredService<TripwireService>());
             services.AddHostedService(sp => sp.GetRequiredService<TripwireService>());
 
+            // 2.3 (plan Z15): once a day, idle and on mains power, the app clears its own old logs, temp leftovers and
+            // set-aside index copies (no window, no question).
+            services.AddSingleton<SelfMaintenanceService>(sp => new SelfMaintenanceService(sp.GetService<ILogService>(), sp.GetService<IAutomaticFeatures>(), sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<ISelfMaintenanceService>(sp => sp.GetRequiredService<SelfMaintenanceService>());
+            services.AddHostedService(sp => sp.GetRequiredService<SelfMaintenanceService>());
+
             // 2.3 (plan Z17): each feature's last result on the Automatic page, from what it already announces.
             services.AddHostedService(sp => new AutomaticFeatureReporter(sp.GetRequiredService<IAutomaticFeatures>(), sp.GetService<ILogService>()).Follow(
                 space: sp.GetService<ISpaceWatchService>(),

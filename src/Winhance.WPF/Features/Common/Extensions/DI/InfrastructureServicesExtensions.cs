@@ -291,6 +291,13 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 typeof(Winhance.WPF.Features.AdvancedTools.ViewModels.MemoryCleanerViewModel)
             );
 
+            // 2.3 (plan Z17): every automatic feature on one page
+            navigationService.RegisterViewMapping(
+                "Automatic",
+                typeof(Winhance.WPF.Features.Common.Views.AutomaticView),
+                typeof(Winhance.WPF.Features.Common.ViewModels.AutomaticViewModel)
+            );
+
             // Settings view mapping
             navigationService.RegisterViewMapping(
                 "WinhanceSettings",

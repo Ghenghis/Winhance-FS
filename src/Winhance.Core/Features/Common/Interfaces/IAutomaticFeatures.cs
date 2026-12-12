@@ -68,6 +68,9 @@ public interface IAutomaticFeatures
     /// <summary>Pauses all background work for <paramref name="duration"/> (it resumes by itself after).</summary>
     void PauseFor(TimeSpan duration);
 
+    /// <summary>Pauses all background work until <see cref="ResumeAll"/> (or the next start of the app).</summary>
+    void PauseUntilResumed();
+
     /// <summary>Ends a pause (timed or not) now.</summary>
     void ResumeAll();
 }

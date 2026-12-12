@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Automatic features
+- **Automatic page (Z17):** a new page in the navigation lists every automatic feature (15) with what it does, what
+  its last run found or did and when, a switch, and where its results are. One pause for all background work: for an
+  hour (it resumes by itself) or until you resume. A feature turned off skips its runs; the three that already had a
+  switch (Foreground boost, Deleted-file safety net, Memory history) keep it, and the page shows the same one.
+- **Self-maintenance (Z15):** once a day, while the PC is idle on mains power, Winhance clears its own leftovers: its
+  logs older than 30 days (and beyond 200 MB), its temporary folders older than two days, and index copies it set
+  aside as damaged more than 14 days ago. Nothing outside Winhance's own files is touched; every file removed is
+  logged, and a file in use is left for next time.
+
 ### Fixed
 - Small display problems found in the 2.2.0 full sweep: on a short window (1280x720, 1100x660) Forensics → Deleted
   files hides its general introduction (a note with a finding or a file to delete stays) and no longer cuts off the

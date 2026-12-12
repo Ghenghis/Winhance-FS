@@ -1,0 +1,140 @@
+<UserControl x:Class="Winhance.WPF.Features.Common.Views.AutomaticView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
+             xmlns:viewModels="clr-namespace:Winhance.WPF.Features.Common.ViewModels"
+             mc:Ignorable="d"
+             AutomationProperties.Name="Automatic"
+             d:DataContext="{d:DesignInstance Type=viewModels:AutomaticViewModel}">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Features/Common/Resources/Styles/ContainerStyles.xaml"/>
+                <ResourceDictionary Source="/Features/Common/Resources/Styles/ButtonStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!-- 2.3 (plan Z17): every automatic feature, its last result, a switch, and one pause for all of them -->
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" Text="Automatic"
+                   FontSize="32" FontWeight="Bold"
+                   Foreground="{DynamicResource PrimaryTextColor}"
+                   HorizontalAlignment="Center" Margin="0,0,0,16"/>
+
+        <!-- One pause for everything -->
+        <Border Grid.Row="1" Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Padding="15,10" Margin="20,0,20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <iconPacks:PackIconMaterial Kind="RobotOutline" Width="20" Height="20" VerticalAlignment="Center"
+                                                Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,12,0"/>
+                    <TextBlock Text="{Binding PauseState}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"
+                               Foreground="{DynamicResource PrimaryTextColor}" MaxWidth="560"
+                               AutomationProperties.Name="Automatic work state"/>
+                </StackPanel>
+                <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                    <Button Command="{Binding PauseForAnHourCommand}" Style="{StaticResource WizardActionButtonStyle}" Margin="10,2,0,2"
+                            AutomationProperties.Name="Pause for an hour"
+                            ToolTip="Pause all background work for an hour; it carries on by itself after">
+                        <StackPanel Orientation="Horizontal">
+                            <iconPacks:PackIconMaterial Kind="TimerPauseOutline" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Pause for an hour"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding PauseUntilResumedCommand}" Style="{StaticResource WizardActionButtonStyle}" Margin="10,2,0,2"
+                            AutomationProperties.Name="Pause until I resume"
+                            ToolTip="Pause all background work until you resume, or until Winhance starts again">
+                        <StackPanel Orientation="Horizontal">
+                            <iconPacks:PackIconMaterial Kind="Pause" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Pause"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding ResumeCommand}" Style="{StaticResource WizardActionButtonStyle}" Margin="10,2,0,2"
+                            AutomationProperties.Name="Resume"
+                            Visibility="{Binding IsPaused, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            ToolTip="Resume all background work now">
+                        <StackPanel Orientation="Horizontal">
+                            <iconPacks:PackIconMaterial Kind="Play" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Resume"/>
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+            </Grid>
+        </Border>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel Margin="20,0">
+                <ItemsControl ItemsSource="{Binding Features}" Focusable="False" AutomationProperties.Name="Automatic features">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,6" Padding="15,8"
+                                    AutomationProperties.Name="{Binding Name}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                                        <TextBlock Text="{Binding What}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                                        <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,2,0,0"
+                                                   AutomationProperties.Name="{Binding LastResult, StringFormat='Last result: {0}'}">
+                                            <Run Text="{Binding LastRun, Mode=OneWay}" FontStyle="Italic"/><Run Text=": "/><Run Text="{Binding LastResult, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Where}" FontSize="11" Foreground="{DynamicResource SecondaryTextColor}" TextWrapping="Wrap">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Where}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Command="{Binding RunNowCommand}" Style="{StaticResource WizardActionButtonStyle}"
+                                            VerticalAlignment="Center" Margin="10,0"
+                                            Visibility="{Binding CanRunNow, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                            AutomationProperties.Name="{Binding Name, StringFormat='Run now: {0}'}"
+                                            ToolTip="Run it once now, whatever the time and whether the PC is idle">
+                                        <TextBlock Text="Run now"/>
+                                    </Button>
+                                    <CheckBox Grid.Column="2" IsChecked="{Binding IsOn}" VerticalAlignment="Center"
+                                              AutomationProperties.Name="{Binding Name, StringFormat='On: {0}'}"
+                                              ToolTip="On: it runs by itself. Off: it skips its runs until you turn it on again."/>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- Health watch (Z16): each disk at the last check -->
+                <TextBlock Text="{Binding DetailsTitle}" FontSize="14" FontWeight="SemiBold" Margin="5,14,0,4"
+                           Foreground="{DynamicResource PrimaryTextColor}"/>
+                <ItemsControl ItemsSource="{Binding Disks}" Focusable="False" AutomationProperties.Name="Drive health" Margin="0,0,0,20">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontSize="12" TextWrapping="Wrap" Margin="5,0,0,4"
+                                       Foreground="{DynamicResource PrimaryTextColor}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>
