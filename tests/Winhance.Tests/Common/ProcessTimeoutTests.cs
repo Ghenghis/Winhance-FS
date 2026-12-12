@@ -35,8 +35,23 @@ public class ProcessTimeoutTests
         using var pings = new OwnedPings();
         var clock = new ManualClock();
 
-        var run = ProcessRunner.RunAsync(CmdStartInfo(SlowCommand), TimeSpan.FromSeconds(3), clock, logService: log);
+        // The limit fires only once ping has written its first line, so there is output from before the kill to keep
+        // (a ping stopped a moment after it started may not have written anything yet).
+        var wrote = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = ProcessRunner.RunAsync(
+            CmdStartInfo(SlowCommand),
+            TimeSpan.FromSeconds(3),
+            clock,
+            onOutputLine: line =>
+            {
+                if (line.Contains("127.0.0.1", StringComparison.Ordinal))
+                {
+                    wrote.TrySetResult();
+                }
+            },
+            logService: log);
         var ping = await pings.WaitForStartAsync(log, "cmd.exe", run);
+        await wrote.Task.WaitAsync(TimeSpan.FromSeconds(60));
         clock.Advance(TimeSpan.FromSeconds(3));
         var result = await run;
 
