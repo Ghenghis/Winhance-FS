@@ -80,7 +80,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 return features;
             });
             services.AddSingleton<IAutomaticFeatures>(sp => sp.GetRequiredService<AutomaticFeatures>());
-            services.AddSingleton<ContentAutoUpdater>(sp => new ContentAutoUpdater(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
+            // Plan D11: search by meaning (off by default; the model is downloaded only when the user clicks and agrees).
+            services.AddSingleton<SemanticSearchService>(sp => new SemanticSearchService(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
+            services.TryAddSingleton<ISemanticSearchService>(sp => sp.GetRequiredService<SemanticSearchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<SemanticSearchService>());
+            services.AddSingleton<ContentAutoUpdater>(sp => new ContentAutoUpdater(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>(), semantic: sp.GetService<ISemanticSearchService>()));
             services.AddHostedService(sp => sp.GetRequiredService<ContentAutoUpdater>());
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
             services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));

@@ -62,6 +62,7 @@
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
           <TextBlock Text="{loc:Localize FM_ContentSearch_Folders}" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
@@ -82,6 +83,17 @@
           <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
           <TextBlock Text="{Binding OcrInfo}" Margin="0,2,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
           <TextBlock Text="{loc:Localize FM_ContentSearch_TheFolderListChangedClickBuild}" Margin="0,2,0,0" FontSize="12" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding FoldersChanged, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </StackPanel>
+        <!-- Plan D11: search by meaning (off by default; the model is downloaded only after the user agrees) -->
+        <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,8,0,0" Visibility="{Binding MeaningAvailable, Converter={StaticResource BooleanToVisibilityConverter}}">
+          <WrapPanel Orientation="Horizontal">
+            <CheckBox Content="{loc:Localize FM_ContentSearch_SearchByMeaning}" IsChecked="{Binding SearchByMeaning}" IsEnabled="{Binding MeaningModelInstalled}" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.AutomationId="SearchByMeaning" ToolTip="{loc:Localize FM_ContentSearch_SearchByMeaningTip}" />
+            <Button Content="{loc:Localize FM_ContentSearch_GetMeaningModel}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding GetMeaningModelCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.AutomationId="GetMeaningModel" ToolTip="{loc:Localize FM_ContentSearch_GetMeaningModelTip}" Visibility="{Binding MeaningModelInstalled, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+            <Button Content="{loc:Localize FM_ContentSearch_CancelDownload}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding CancelModelDownloadCommand}" Style="{DynamicResource SecondaryButtonStyle}" Visibility="{Binding IsDownloadingModel, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <Button Content="{loc:Localize FM_ContentSearch_RemoveMeaningModel}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding RemoveMeaningModelCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_ContentSearch_RemoveMeaningModelTip}" Visibility="{Binding MeaningModelInstalled, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <ProgressBar Width="160" Height="4" Margin="6,0,0,0" VerticalAlignment="Center" Maximum="100" Value="{Binding ModelProgress}" Visibility="{Binding IsDownloadingModel, Converter={StaticResource BooleanToVisibilityConverter}}" />
+          </WrapPanel>
+          <TextBlock Text="{Binding MeaningInfo}" Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
         </StackPanel>
         <StackPanel Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0">
           <StackPanel Orientation="Horizontal">
@@ -146,6 +158,11 @@
           <ListBox.ItemTemplate>
             <DataTemplate>
               <StackPanel>
+                <!-- Plan D11: the heading above the files found by meaning only -->
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,6" Visibility="{Binding HasGroupHeader, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{Binding GroupHeader}">
+                  <iconPacks:PackIconMaterial Kind="LightbulbOutline" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
+                  <TextBlock Text="{Binding GroupHeader}" Margin="6,0,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
                 <!-- 2.0: the folder, above its first file, when grouped by folder -->
                 <StackPanel Orientation="Horizontal" Margin="0,6,0,6" Visibility="{Binding HasFolderHeader, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{loc:LocFormat FM_ContentSearch_Folder0, Path=FolderHeader}">
                   <iconPacks:PackIconMaterial Kind="Folder" Width="14" Height="14" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
@@ -168,7 +185,7 @@
                 <!-- 2.0: the searched words are marked, so it is clear why the file matched -->
                 <TextBlock Grid.Row="1" Grid.ColumnSpan="2" controls:HighlightText.Parts="{Binding SnippetParts}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding Snippet}" />
                 <TextBlock Grid.Row="2" Grid.ColumnSpan="2" FontSize="11" Opacity="0.7" Margin="0,2,0,0" TextTrimming="CharacterEllipsis">
-                  <Run Text="{Binding Folder, Mode=OneWay}" /><Run Text="{Binding PageSuffix, Mode=OneWay}" />
+                  <Run Text="{Binding Folder, Mode=OneWay}" /><Run Text="{Binding PageSuffix, Mode=OneWay}" /><Run Text="{Binding MeaningSuffix, Mode=OneWay}" />
                 </TextBlock>
               </Grid>
               </StackPanel>

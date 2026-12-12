@@ -1267,7 +1267,7 @@ fn file_key(file: &Path) -> Option<(Option<SystemTime>, u64)> {
 }
 
 /// The content index stored in `file`, loaded once and kept while the file is unchanged.
-fn content_index(file: &Path) -> Result<Option<Arc<ContentIndex>>, String> {
+pub(crate) fn content_index(file: &Path) -> Result<Option<Arc<ContentIndex>>, String> {
     let Some(key) = file_key(file) else {
         return Ok(None);
     };

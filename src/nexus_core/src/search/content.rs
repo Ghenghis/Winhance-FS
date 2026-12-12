@@ -881,7 +881,8 @@ impl ContentIndex {
         Some(places(&text, &parse_query(query), max))
     }
 
-    fn text_of(&self, d: usize) -> Option<String> {
+    /// The text of document `d` (plan D11 embeds it too): stored, or read again; None when it cannot be read now.
+    pub fn text_of(&self, d: usize) -> Option<String> {
         let doc = &self.docs[d];
         if doc.text_z.is_some() {
             return doc.text();

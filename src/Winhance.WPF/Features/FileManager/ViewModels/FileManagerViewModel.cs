@@ -183,7 +183,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>(), _serviceProvider?.GetService<IDeletedFileWatch>(), _serviceProvider?.GetService<IRansomwareTripwire>());
             FastSearchViewModel = new FastSearchViewModel(_nexusIndexer, _serviceProvider?.GetService<IDriveCatalogService>())
             {
-                Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>()),
+                Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>(), _serviceProvider?.GetService<ISemanticSearchService>()),
             };
             FastSearchViewModel.Content.OpenInBrowser = folder =>
             {
