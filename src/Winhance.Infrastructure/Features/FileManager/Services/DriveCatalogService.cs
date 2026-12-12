@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -402,6 +403,41 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
         _log?.Log(LogLevel.Info, $"Drive catalog {serial} forgotten");
         await RefreshListAsync(cancellationToken).ConfigureAwait(false);
         return removed;
+    }
+
+    public async Task<DriveCatalog> ImportAsync(string file, CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException("The search engine (nexus_core.dll) is missing or out of date.");
+        }
+
+        if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
+        {
+            throw new InvalidOperationException($"File not found: {file}");
+        }
+
+        var catalog = await Task.Run(() => _store.Import(file), cancellationToken).ConfigureAwait(false);
+        _log?.Log(LogLevel.Info, $"Drive catalog {catalog.Serial} imported from {file}: {catalog.Files:N0} files");
+        await RefreshListAsync(cancellationToken).ConfigureAwait(false);
+        return catalog;
+    }
+
+    public async Task<(DriveCatalog Catalog, NexusSearchResult Result)> SearchExportedAsync(string file, string query, int limit, NexusSort sort, CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException("The search engine (nexus_core.dll) is missing or out of date.");
+        }
+
+        if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
+        {
+            throw new InvalidOperationException($"File not found: {file}");
+        }
+
+        var (catalog, found) = await Task.Run(() => _store.SearchFile(file, query ?? string.Empty, Math.Max(1, limit), sort), cancellationToken).ConfigureAwait(false);
+        var marked = DriveCatalogStore.Mark(found.Results, new Dictionary<string, string>(), _ => false);
+        return (catalog, found with { Results = marked });
     }
 
     private async Task WhenBuildEndsAsync(string serial, CancellationToken ct)

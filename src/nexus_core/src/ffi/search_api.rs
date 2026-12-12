@@ -28,6 +28,11 @@ static UNSAVED_BUILD: Lazy<parking_lot::Mutex<Option<(u64, u64)>>> =
 static CONTROL: Lazy<RwLock<Arc<BuildControl>>> =
     Lazy::new(|| RwLock::new(Arc::new(BuildControl::default())));
 
+/// The loaded main index (plan H8: exports read it), or None.
+pub(crate) fn current_index() -> Option<Arc<NameIndex>> {
+    INDEX.read().clone()
+}
+
 pub(crate) fn reply(value: Value) -> *mut c_char {
     let text = value.to_string().replace('\0', "");
     CString::new(text)
@@ -422,6 +427,66 @@ pub unsafe extern "C" fn nexus_index_kinds(request: *const c_char) -> *mut c_cha
             index.kind_report(req.path.as_deref(), max)
         };
         match report {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct YearsRequest {
+    #[serde(default)]
+    path: Option<String>,
+    /// Kinds to count, e.g. `"pictures"` or `"photos;video"`; empty for every file.
+    #[serde(default)]
+    kinds: String,
+}
+
+/// Plan H9: files of some kinds per year of their modified time, from the loaded index ("where are my photos from
+/// 2019"). Request: `{"path":"D:\\Photos","kinds":"pictures"}` (`path` absent: the whole index).
+/// Reply: `{"ok":true,"folder":..,"kinds":["pictures"],"files":N,"size":N,"undated":N,"ms":..,
+/// "years":[{year,files,size,largest,largestPath}]}`, newest year first.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_years(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: YearsRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let mut kinds = Vec::new();
+        for word in req
+            .kinds
+            .split([';', ',', '|'])
+            .filter(|w| !w.trim().is_empty())
+        {
+            match crate::search::kinds::kind_named(word) {
+                Some(k) if !kinds.contains(&k) => kinds.push(k),
+                Some(_) => {}
+                None => {
+                    return failure(format!(
+                        "Kind not understood: {} (use one of: {})",
+                        word.trim(),
+                        crate::search::kinds::KINDS.join(", ")
+                    ))
+                }
+            }
+        }
+        let Some(index) = INDEX.read().clone() else {
+            return failure("No index yet");
+        };
+        match index.year_report(req.path.as_deref(), &kinds) {
             Ok(report) => {
                 let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
                 out["ok"] = json!(true);
@@ -1672,6 +1737,53 @@ mod tests {
         );
         assert!(kinds["scopes"][0]["files"].as_u64().unwrap() > 0);
         assert_eq!(call(nexus_index_kinds, "nope")["ok"], false);
+        // Plan H9: per year of the modified time.
+        let years = call(nexus_index_years, r#"{"kinds":"documents"}"#);
+        assert_eq!(years["ok"], true, "{years}");
+        assert_eq!(years["files"], 2, "{years}");
+        assert_eq!(years["kinds"][0], "documents");
+        assert!(years["years"][0]["year"].as_i64().unwrap() >= 2024);
+        assert_eq!(
+            call(nexus_index_years, r#"{"kinds":"spaceships"}"#)["ok"],
+            false
+        );
+        // Plan H8: exports from the loaded index.
+        let out = dir.path().join("exports");
+        let csv = call(
+            crate::ffi::catalog_api::nexus_index_export_csv,
+            &json!({ "file": out.join("all.csv") }).to_string(),
+        );
+        assert_eq!(csv["ok"], true, "{csv}");
+        assert_eq!(csv["rows"], 2);
+        let text = std::fs::read_to_string(out.join("all.csv")).unwrap();
+        assert!(text.starts_with("path,size,modified,kind\n"), "{text}");
+        assert!(text.contains("Quarterly Report.xlsx,4,"), "{text}");
+        let gz = call(
+            crate::ffi::catalog_api::nexus_index_export_csv,
+            &json!({ "path": dir.path(), "file": out.join("all.csv.gz"), "gzip": true })
+                .to_string(),
+        );
+        assert_eq!(gz["ok"], true, "{gz}");
+        let mut unpacked = String::new();
+        std::io::Read::read_to_string(
+            &mut flate2::read::GzDecoder::new(std::fs::File::open(out.join("all.csv.gz")).unwrap()),
+            &mut unpacked,
+        )
+        .unwrap();
+        assert_eq!(unpacked, text);
+        let exported = call(
+            crate::ffi::catalog_api::nexus_index_export_catalog,
+            &json!({ "path": dir.path(), "file": out.join("c.wfscatalog") }).to_string(),
+        );
+        assert_eq!(exported["ok"], true, "{exported}");
+        assert_eq!(exported["catalog"]["files"], 2);
+        assert_eq!(
+            call(
+                crate::ffi::catalog_api::nexus_index_export_catalog,
+                &json!({ "path": "Z:\\nope", "file": out.join("d.wfscatalog") }).to_string(),
+            )["ok"],
+            false
+        );
         let table = call_none(nexus_kind_table);
         assert_eq!(table["extensions"]["mkv"], "video", "{table}");
         assert_eq!(call(nexus_undelete_scan, "nope")["ok"], false);

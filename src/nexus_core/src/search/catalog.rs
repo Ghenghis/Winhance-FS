@@ -399,6 +399,268 @@ pub fn search(
     }
 }
 
+// ----- exported catalogs (plan H8) -----
+
+/// Extension of an exported catalog: one file holding a drive's or folder's description and name index.
+pub const EXPORT_EXT: &str = "wfscatalog";
+const EXPORT_MAGIC: &[u8; 8] = b"WFSCATX1";
+/// Largest description an exported catalog may carry.
+const EXPORT_META_MAX: u32 = 1 << 20;
+
+/// A request to export one folder or drive of a name index as a catalog file.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportRequest {
+    /// The indexed folder or drive to export, e.g. `D:\` or `C:\Users\Me\Pictures`.
+    pub path: String,
+    /// The file to write (`.wfscatalog`).
+    pub file: String,
+    /// Name shown for it; the volume label, or the folder's name, when absent.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Identity of the catalog; made from the volume serial (and the folder, for a folder) when absent.
+    #[serde(default)]
+    pub serial: Option<String>,
+}
+
+/// What an export wrote.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportOutcome {
+    pub catalog: CatalogMeta,
+    pub file: String,
+    pub bytes: u64,
+    /// Files and folders in it.
+    pub entries: u64,
+    pub ms: u64,
+}
+
+/// A short stable hash of a text (FNV-1a), to tell folder exports of one drive apart.
+fn short_hash(text: &str) -> u32 {
+    text.bytes().fold(0x811C_9DC5u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    })
+}
+
+/// Exports `req.path` of `index` (an indexed drive or folder) as one compressed catalog file that the app's
+/// "Catalogued drives" can import and the MCP server can search read-only, on this PC or another. The file is
+/// written next to its final name and moved into place only when complete.
+pub fn export(index: &NameIndex, req: &ExportRequest) -> Result<ExportOutcome> {
+    let start = Instant::now();
+    if req.file.trim().is_empty() {
+        return Err(NexusError::Index("No file to export to".into()));
+    }
+    let sub = index.subtree(&req.path)?;
+    let root = sub.roots[0].path.clone();
+    let volume = volume_info(&root);
+    let whole_volume = is_volume_root(&root);
+    let serial = match req.serial.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(s) => file_stem(s)?,
+        None => {
+            let base = volume
+                .as_ref()
+                .map_or("EXPORT".to_string(), |v| v.serial.clone());
+            if whole_volume {
+                file_stem(&base)?
+            } else {
+                file_stem(&format!("{base}-{:08X}", short_hash(&root.to_lowercase())))?
+            }
+        }
+    };
+    let label = req
+        .label
+        .clone()
+        .filter(|l| !l.trim().is_empty())
+        .or_else(|| {
+            volume
+                .as_ref()
+                .filter(|v| whole_volume && !v.label.is_empty())
+                .map(|v| v.label.clone())
+        })
+        .unwrap_or_else(|| {
+            let trimmed = root.trim_end_matches('\\');
+            trimmed
+                .rsplit('\\')
+                .next()
+                .filter(|n| !n.is_empty())
+                .unwrap_or(trimmed)
+                .to_string()
+        });
+    let (total, free) = if whole_volume {
+        disk_space(&root)
+    } else {
+        (0, 0)
+    };
+    let meta = CatalogMeta {
+        serial,
+        label,
+        root: root.clone(),
+        file_system: volume.map(|v| v.file_system).unwrap_or_default(),
+        total_bytes: total,
+        free_bytes: free,
+        files: sub.file_count(),
+        folders: sub.folder_count(),
+        built: sub.built,
+        build_ms: sub.build_ms,
+        last_seen: if Path::new(&root).is_dir() {
+            unix_now()
+        } else {
+            sub.built
+        },
+        method: sub.roots[0].method.clone(),
+        build_id: sub.build_id,
+    };
+    let file = PathBuf::from(req.file.trim());
+    if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = file.with_extension(format!("{EXPORT_EXT}.{}.tmp", std::process::id()));
+    let written = (|| -> Result<()> {
+        let text = serde_json::to_vec(&meta).map_err(|e| NexusError::Index(e.to_string()))?;
+        let mut w = std::io::BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?);
+        w.write_all(EXPORT_MAGIC)?;
+        w.write_all(&(text.len() as u32).to_le_bytes())?;
+        w.write_all(&text)?;
+        // The index's own columns are LZ4 (fast to open); deflate on top takes another fifth off a file that is
+        // copied to another PC.
+        let z = flate2::write::DeflateEncoder::new(w, flate2::Compression::default());
+        let mut w = sub.write_to(z)?.finish()?;
+        w.flush()?;
+        w.get_ref().sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = written.and_then(|()| fs::rename(&tmp, &file).map_err(Into::into)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(ExportOutcome {
+        bytes: fs::metadata(&file).map(|m| m.len()).unwrap_or(0),
+        entries: sub.live_len().saturating_sub(1) as u64,
+        file: file.to_string_lossy().into_owned(),
+        catalog: meta,
+        ms: start.elapsed().as_millis() as u64,
+    })
+}
+
+/// Reads the description at the start of an exported catalog; an error when the file is not one.
+fn read_export_head<R: std::io::Read>(r: &mut R) -> Result<CatalogMeta> {
+    let mut magic = [0u8; 8];
+    r.read_exact(&mut magic)
+        .map_err(|_| NexusError::Index("Not a Winhance-FS catalog file".into()))?;
+    if &magic != EXPORT_MAGIC {
+        return Err(NexusError::Index("Not a Winhance-FS catalog file".into()));
+    }
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len)?;
+    let len = u32::from_le_bytes(len);
+    if len == 0 || len > EXPORT_META_MAX {
+        return Err(NexusError::Index("The catalog file is damaged".into()));
+    }
+    let mut text = vec![0u8; len as usize];
+    r.read_exact(&mut text)?;
+    let meta: CatalogMeta = serde_json::from_slice(&text)
+        .map_err(|e| NexusError::Index(format!("The catalog file is damaged ({e})")))?;
+    file_stem(&meta.serial)?;
+    Ok(meta)
+}
+
+/// The description of an exported catalog, without loading its index.
+pub fn describe_export(file: &Path) -> Result<CatalogMeta> {
+    let mut r = std::io::BufReader::new(fs::File::open(file)?);
+    read_export_head(&mut r)
+}
+
+/// Loads an exported catalog: its description and its name index (checked against each other).
+pub fn read_export(file: &Path) -> Result<(CatalogMeta, NameIndex)> {
+    let mut r = std::io::BufReader::with_capacity(1 << 20, fs::File::open(file)?);
+    let mut meta = read_export_head(&mut r)?;
+    // No packed column block is over about 8 MB, whatever the file's size after deflate.
+    let index = NameIndex::read_index(flate2::read::DeflateDecoder::new(r), 16 << 20).map_err(
+        |e| match e {
+            NexusError::Io(io) => NexusError::Index(format!("The catalog file is damaged ({io})")),
+            NexusError::Index(m) if m.starts_with("Index file is damaged") => {
+                NexusError::Index(m.replacen("Index file", "The catalog file", 1))
+            }
+            other => other,
+        },
+    )?;
+    if index.roots.len() != 1 || (meta.build_id != 0 && meta.build_id != index.build_id) {
+        return Err(NexusError::Index(
+            "The catalog file is damaged (its description and its files do not match)".into(),
+        ));
+    }
+    meta.build_id = index.build_id;
+    meta.root = index.roots[0].path.clone();
+    Ok((meta, index))
+}
+
+/// Imports an exported catalog into the catalog folder, where search finds it with the catalogued drives. A catalog
+/// of the same drive (same serial) is replaced. The exported file is only read.
+pub fn import(file: &Path, folder: &Path) -> Result<CatalogMeta> {
+    let (meta, index) = read_export(file)?;
+    let (index_file, meta_file) = files_of(folder, &meta.serial)?;
+    let _commit = COMMIT.lock();
+    commit(&index, &index_file, &meta_file, &meta)?;
+    forget_cached(&index_file);
+    Ok(meta)
+}
+
+type LoadedExport = (FileKey, Arc<(CatalogMeta, NameIndex)>);
+
+/// Exported catalogs opened read-only, kept while their file is unchanged.
+static OPENED: Lazy<Mutex<HashMap<PathBuf, LoadedExport>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn opened(file: &Path) -> Result<Arc<(CatalogMeta, NameIndex)>> {
+    let m = fs::metadata(file)?;
+    let key = (m.modified().ok(), m.len());
+    let mut open = OPENED.lock();
+    if let Some((k, loaded)) = open.get(file) {
+        if *k == key {
+            return Ok(loaded.clone());
+        }
+    }
+    let loaded = Arc::new(read_export(file)?);
+    // One at a time is enough for an assistant's questions; keeps memory bounded.
+    open.clear();
+    open.insert(file.to_path_buf(), (key, loaded.clone()));
+    Ok(loaded)
+}
+
+/// Searches an exported catalog file read-only (nothing is imported or written), with the main search's query
+/// syntax. Hits carry the catalog's drive like the catalogued drives' hits.
+pub fn search_export(
+    file: &Path,
+    query: &Query,
+    limit: usize,
+    sort: SortBy,
+) -> Result<CatalogOutcome> {
+    let start = Instant::now();
+    let loaded = opened(file)?;
+    let (meta, index) = (&loaded.0, &loaded.1);
+    let limit = limit.clamp(1, 10_000);
+    let (outcome, keys) = index.search_ranked(query, limit, sort, true);
+    Ok(CatalogOutcome {
+        total: outcome.total,
+        ms: start.elapsed().as_millis() as u64,
+        catalogs: 1,
+        results: outcome
+            .results
+            .into_iter()
+            .zip(keys)
+            .map(|(hit, rank)| CatalogHit {
+                hit,
+                rank,
+                drive_serial: meta.serial.clone(),
+                drive_label: meta.label.clone(),
+                last_seen: meta.last_seen,
+                catalog_root: meta.root.clone(),
+            })
+            .collect(),
+        unreadable: Vec::new(),
+    })
+}
+
 // ----- loaded catalogs -----
 
 type FileKey = (Option<SystemTime>, u64);
@@ -960,5 +1222,197 @@ mod tests {
         assert_eq!(v.serial.len(), 9);
         assert_eq!(&v.serial[4..5], "-");
         assert!(!v.file_system.is_empty());
+    }
+
+    fn indexed(root: &Path) -> NameIndex {
+        NameIndex::build(
+            &[root.to_string_lossy().into_owned()],
+            &BuildControl::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn an_exported_catalog_opens_read_only_and_imports_after_the_files_are_gone() {
+        let drive = tree();
+        let out = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let index = indexed(drive.path());
+        let file = out.path().join("photos.wfscatalog");
+        let done = export(
+            &index,
+            &ExportRequest {
+                path: drive.path().to_string_lossy().into_owned(),
+                file: file.to_string_lossy().into_owned(),
+                label: Some("Old laptop".into()),
+                serial: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(done.catalog.files, 3);
+        assert_eq!(done.catalog.folders, 2);
+        assert_eq!(done.entries, 5);
+        assert_eq!(done.catalog.label, "Old laptop");
+        assert!(done.bytes > 0 && done.bytes == fs::metadata(&file).unwrap().len());
+        // A folder export has its own identity, so it does not replace the drive's catalog.
+        assert!(done.catalog.serial.len() > 9, "{}", done.catalog.serial);
+        assert!(file_stem(&done.catalog.serial).is_ok());
+        let root = drive.path().to_path_buf();
+        drop(drive);
+        assert!(!root.exists());
+
+        // Read-only: searched in place, nothing written next to it.
+        assert_eq!(describe_export(&file).unwrap(), done.catalog);
+        let found = search_export(&file, &Query::parse("beach"), 10, SortBy::Relevance).unwrap();
+        assert_eq!(found.total, 2);
+        assert_eq!(found.results[0].hit.name, "beach.jpg");
+        assert_eq!(found.results[0].hit.size, 3000);
+        assert_eq!(found.results[0].drive_label, "Old laptop");
+        assert!(found.results[0]
+            .hit
+            .path
+            .ends_with(r"Photos\2019\beach.jpg"));
+        assert_eq!(fs::read_dir(out.path()).unwrap().count(), 1);
+
+        // Imported: found with the catalogued drives.
+        let meta = import(&file, store.path()).unwrap();
+        assert_eq!(meta.serial, done.catalog.serial);
+        assert_eq!(list(store.path()), vec![meta.clone()]);
+        let found = search(
+            store.path(),
+            &Query::parse("ext:pdf"),
+            10,
+            SortBy::Relevance,
+            &[],
+        );
+        assert_eq!(found.total, 1);
+        assert_eq!(found.results[0].hit.name, "taxes 2024.pdf");
+        assert_eq!(found.results[0].drive_label, "Old laptop");
+        assert!(file.is_file(), "the exported file is only read");
+    }
+
+    #[test]
+    fn a_folder_of_the_index_exports_alone_and_damaged_files_are_refused() {
+        let drive = tree();
+        let out = tempfile::tempdir().unwrap();
+        let index = indexed(drive.path());
+        let photos = drive.path().join("Photos");
+        let file = out.path().join("p.wfscatalog");
+        let done = export(
+            &index,
+            &ExportRequest {
+                path: photos.to_string_lossy().into_owned(),
+                file: file.to_string_lossy().into_owned(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(done.catalog.files, 2);
+        assert_eq!(done.catalog.label, "Photos");
+        assert_eq!(done.catalog.root, photos.to_string_lossy());
+        assert_eq!(
+            search_export(&file, &Query::parse("taxes"), 10, SortBy::Relevance)
+                .unwrap()
+                .total,
+            0
+        );
+
+        // Cut short, or not a catalog at all: a clear error, nothing imported.
+        let bytes = fs::read(&file).unwrap();
+        let cut = out.path().join("cut.wfscatalog");
+        fs::write(&cut, &bytes[..bytes.len() - 40]).unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let err = import(&cut, store.path()).unwrap_err().to_string();
+        assert!(err.contains("damaged"), "{err}");
+        let other = out.path().join("notes.wfscatalog");
+        fs::write(&other, b"hello, not a catalog").unwrap();
+        assert!(describe_export(&other)
+            .unwrap_err()
+            .to_string()
+            .contains("Not a Winhance-FS catalog"));
+        assert!(list(store.path()).is_empty());
+        assert!(export(
+            &index,
+            &ExportRequest {
+                path: r"Z:\not\indexed".into(),
+                file: out
+                    .path()
+                    .join("x.wfscatalog")
+                    .to_string_lossy()
+                    .into_owned(),
+                ..Default::default()
+            }
+        )
+        .is_err());
+        assert!(!out.path().join("x.wfscatalog").exists());
+    }
+
+    /// Plan H8: "a 6M-file catalog exports under 100 MB", 16.7 bytes per entry. Checked on a million made-up
+    /// entries with names, folders, sizes and dates scattered like a real drive's (run with
+    /// `cargo test --release -- --nocapture large` to see the numbers).
+    #[test]
+    fn a_large_catalog_exports_small_and_searches_after_import() {
+        let entries = 1_000_000;
+        let index = super::super::name_index::synthetic(r"Q:\", entries, 42);
+        let out = tempfile::tempdir().unwrap();
+        let file = out.path().join("big.wfscatalog");
+        let done = export(
+            &index,
+            &ExportRequest {
+                path: r"Q:\".into(),
+                file: file.to_string_lossy().into_owned(),
+                serial: Some("B16-0001".into()),
+                label: Some("Big".into()),
+            },
+        )
+        .unwrap();
+        let per_entry = done.bytes as f64 / done.entries as f64;
+        println!(
+            "export: {} entries, {:.1} MB, {per_entry:.2} bytes per entry, {} ms",
+            done.entries,
+            done.bytes as f64 / 1e6,
+            done.ms
+        );
+        assert_eq!(done.entries, (entries + entries / 10) as u64);
+        assert!(per_entry < 15.0, "{per_entry:.2} bytes per entry");
+        // The plan's 6 million files (and their folders) stay under 100 MB at this rate.
+        assert!(per_entry * 6_600_000.0 < 100e6);
+
+        // The compact CSV of the same drive, gzipped as the app offers it: streamed, a line per file.
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let rows = index
+            .write_csv(
+                None,
+                false,
+                &mut gz,
+                &Default::default(),
+                &Default::default(),
+            )
+            .unwrap();
+        let csv = gz.finish().unwrap().len() as f64;
+        println!(
+            "csv.gz: {rows} files, {:.1} MB, {:.2} bytes per file",
+            csv / 1e6,
+            csv / rows as f64
+        );
+        assert_eq!(rows, entries as u64);
+        assert!(csv / (rows as f64) < 30.0);
+
+        let store = tempfile::tempdir().unwrap();
+        let meta = import(&file, store.path()).unwrap();
+        assert_eq!(meta.files, entries as u64);
+        for q in [
+            "img_004",
+            "ext:heic",
+            "report final",
+            "size:>64mb",
+            "kind:video dm:2015",
+        ] {
+            let query = Query::parse(q);
+            let want = index.search(&query, 5).total;
+            let got = search(store.path(), &query, 5, SortBy::Relevance, &[]);
+            assert!(want > 0, "{q}");
+            assert_eq!(got.total, want, "{q}");
+        }
     }
 }
