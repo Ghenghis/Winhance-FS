@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,8 +30,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _fileManager = fileManager ?? throw new ArgumentNullException(nameof(fileManager));
             
             _analyticsDataPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "Analytics");
+                AppDataPaths.Root, "Analytics");
             
             Directory.CreateDirectory(_analyticsDataPath);
         }

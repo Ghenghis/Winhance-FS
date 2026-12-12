@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -107,7 +108,7 @@ public sealed partial class EnvironmentDoctorService : IEnvironmentDoctorService
         _store = store;
         _log = logService;
         _backupRoot = backupRoot ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "EnvironmentBackups");
+            AppDataPaths.Root, "EnvironmentBackups");
     }
 
     public IReadOnlyList<string> WatchedCommands => Watched;

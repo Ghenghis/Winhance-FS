@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -84,7 +85,7 @@ public sealed class DriveHealthService : IDriveHealthService, IHostedService, ID
 
     /// <summary><c>%LOCALAPPDATA%\Winhance\drive-health.json</c>.</summary>
     public static string DefaultStatePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "drive-health.json");
+        AppDataPaths.Root, "drive-health.json");
 
     public DriveHealthReport Current { get; private set; } = DriveHealthReport.Empty;
 

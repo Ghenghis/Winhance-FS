@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -84,7 +85,7 @@ public sealed class WeeklyReportService : IWeeklyReportService, IHostedService, 
     public static string DefaultPath =>
         Environment.GetEnvironmentVariable("WINHANCE_WEEKLY_REPORT_FILE") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "weekly-reports.json");
+            : Path.Combine(AppDataPaths.Root, "weekly-reports.json");
 
     public event EventHandler? Changed;
 

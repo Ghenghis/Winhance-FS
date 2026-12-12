@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -85,7 +86,7 @@ public sealed class DeletedFileWatchService : IHostedService, IDeletedFileWatch,
         _clock = clock ?? (() => DateTime.Now);
         _onBattery = onBattery ?? OnBattery;
         _idle = idle ?? IdleTime;
-        StateFile = stateFile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "recently-deleted.json");
+        StateFile = stateFile ?? Path.Combine(AppDataPaths.Root, "recently-deleted.json");
         (_autoCheck, _list) = Load(StateFile, log);
         _shownCount = InWindow(_list, _clock()).Files.Count;
     }

@@ -217,7 +217,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             _indexedFolders = status.Folders;
             if (replaceFolders && Folders.Count == 0)
             {
-                foreach (var f in status.Folders)
+                // No index yet (a new PC, an imported setup): the folders saved with the settings (plan D14).
+                var folders = status.Folders.Count > 0 ? status.Folders : _service?.SavedFolders ?? Array.Empty<string>();
+                foreach (var f in folders)
                 {
                     Folders.Add(f);
                 }

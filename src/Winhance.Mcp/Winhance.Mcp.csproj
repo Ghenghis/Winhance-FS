@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <Compile Include="..\Winhance.Core\Features\Common\Enums\LogLevel.cs" Link="Linked\LogLevel.cs" />
+    <!-- Plan D14: the one data-root helper, so the MCP server finds the index of a portable copy beside it. -->
+    <Compile Include="..\Winhance.Core\Features\Common\Helpers\AppDataPaths.cs" Link="Linked\AppDataPaths.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\INexusIndexerService.cs" Link="Linked\INexusIndexerService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IForensicsService.cs" Link="Linked\IForensicsService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDuplicateFinderService.cs" Link="Linked\IDuplicateFinderService.cs" />

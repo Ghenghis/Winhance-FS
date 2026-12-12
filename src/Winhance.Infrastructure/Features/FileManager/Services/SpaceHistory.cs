@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -33,7 +34,7 @@ public sealed class SpaceHistory
     public static string DefaultPath =>
         Environment.GetEnvironmentVariable("WINHANCE_SPACE_HISTORY") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "space-history.json");
+            : Path.Combine(AppDataPaths.Root, "space-history.json");
 
     /// <summary>Samples per drive root, oldest first.</summary>
     public Dictionary<string, List<SpaceSample>> Drives { get; } = new(StringComparer.OrdinalIgnoreCase);

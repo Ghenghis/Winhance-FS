@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -29,8 +30,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         {
             _logService = logService ?? throw new ArgumentNullException(nameof(logService));
             _sessionsPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance",
+                AppDataPaths.Root,
                 SessionsFolder);
 
             Directory.CreateDirectory(_sessionsPath);

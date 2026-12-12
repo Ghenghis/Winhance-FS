@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,6 +30,7 @@ public sealed class ContentSearchService : IContentSearchService
     private volatile string? _repairNote;
     private bool _settingsRead;
     private string? _ocrLanguage;
+    private IReadOnlyList<string> _savedFolders = Array.Empty<string>();
 
     public ContentSearchService(ILogService? log = null, string? indexFilePath = null)
     {
@@ -51,13 +53,22 @@ public sealed class ContentSearchService : IContentSearchService
         {
             lock (_settingsLock)
             {
-                if (!_settingsRead)
-                {
-                    _settingsRead = true;
-                    _ocrLanguage = ReadOcrLanguage();
-                }
-
+                EnsureSettingsRead();
                 return _ocrLanguage;
+            }
+        }
+    }
+
+    /// <summary>Gets the folders of the last successful build (plan D14: kept in the settings beside the index, so
+    /// an exported and imported setup knows what to index even before an index exists).</summary>
+    public IReadOnlyList<string> SavedFolders
+    {
+        get
+        {
+            lock (_settingsLock)
+            {
+                EnsureSettingsRead();
+                return _savedFolders;
             }
         }
     }
@@ -68,40 +79,84 @@ public sealed class ContentSearchService : IContentSearchService
         var value = string.IsNullOrWhiteSpace(language) ? null : language.Trim();
         lock (_settingsLock)
         {
-            _settingsRead = true;
+            EnsureSettingsRead();
             _ocrLanguage = value;
+        }
+
+        SaveSettings();
+    }
+
+    /// <summary>Remembers the indexed folders (saved only when they changed).</summary>
+    internal void SetSavedFolders(IReadOnlyList<string> folders)
+    {
+        lock (_settingsLock)
+        {
+            EnsureSettingsRead();
+            if (_savedFolders.SequenceEqual(folders, StringComparer.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _savedFolders = folders.ToArray();
+        }
+
+        SaveSettings();
+    }
+
+    private void EnsureSettingsRead()
+    {
+        if (!_settingsRead)
+        {
+            _settingsRead = true;
+            (_ocrLanguage, _savedFolders) = ReadSettings();
+        }
+    }
+
+    private void SaveSettings()
+    {
+        string? language;
+        IReadOnlyList<string> folders;
+        lock (_settingsLock)
+        {
+            language = _ocrLanguage;
+            folders = _savedFolders;
         }
 
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(SettingsFilePath) ?? ".");
             var temp = SettingsFilePath + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(new { ocrLanguage = value }));
+            File.WriteAllText(temp, JsonSerializer.Serialize(new { ocrLanguage = language, folders }));
             File.Move(temp, SettingsFilePath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The choice still holds for this session.
-            _log?.Log(LogLevel.Warning, $"The OCR language could not be saved to {SettingsFilePath}: {ex.Message}");
+            _log?.Log(LogLevel.Warning, $"The content search settings could not be saved to {SettingsFilePath}: {ex.Message}");
         }
     }
 
-    private string? ReadOcrLanguage()
+    private (string? Language, IReadOnlyList<string> Folders) ReadSettings()
     {
         try
         {
             if (!File.Exists(SettingsFilePath))
             {
-                return null;
+                return (null, Array.Empty<string>());
             }
 
             using var doc = JsonDocument.Parse(File.ReadAllText(SettingsFilePath));
-            return Str(doc.RootElement, "ocrLanguage") is { Length: > 0 } language ? language.Trim() : null;
+            var language = Str(doc.RootElement, "ocrLanguage") is { Length: > 0 } l ? l.Trim() : null;
+            var folders = doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("folders", out var f) && f.ValueKind == JsonValueKind.Array
+                ? f.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).Where(x => x.Length > 0).ToArray()
+                : Array.Empty<string>();
+            return (language, folders);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             _log?.Log(LogLevel.Warning, $"The content search settings could not be read from {SettingsFilePath}: {ex.Message}");
-            return null;
+            return (null, Array.Empty<string>());
         }
     }
 
@@ -113,7 +168,7 @@ public sealed class ContentSearchService : IContentSearchService
     public static string DefaultIndexPath() =>
         Environment.GetEnvironmentVariable("WINHANCE_CONTENT_INDEX") is { Length: > 0 } path
             ? path
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "content-index.bin");
+            : Path.Combine(AppDataPaths.FsRoot, "content-index.bin");
 
     public async Task<ContentIndexStatus> GetStatusAsync(bool checkOcr = false, CancellationToken ct = default)
     {
@@ -151,6 +206,7 @@ public sealed class ContentSearchService : IContentSearchService
             if (result.Ok)
             {
                 _repairNote = null;
+                SetSavedFolders(folders);
             }
 
             if (!result.Ok && !result.Cancelled)

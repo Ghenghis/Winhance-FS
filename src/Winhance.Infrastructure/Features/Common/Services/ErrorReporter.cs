@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -34,8 +35,8 @@ public sealed class ErrorReporter
 
     public ErrorReporter(string? dataDir = null, string? logDir = null)
     {
-        _dataDir = dataDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance");
-        _logDir = logDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Winhance", "Logs");
+        _dataDir = dataDir ?? Path.Combine(AppDataPaths.Root);
+        _logDir = logDir ?? AppDataPaths.MainLogs;
     }
 
     /// <summary>Gets the app's reporter (the exception handlers start before the service container).</summary>

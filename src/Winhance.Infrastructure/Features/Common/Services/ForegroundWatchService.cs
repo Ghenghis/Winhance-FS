@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -472,10 +473,10 @@ public sealed class ForegroundWatchService : IForegroundBoost, IHostedService, I
         }
     }
 
-    private static string DefaultSettingsFile() =>
+    public static string DefaultSettingsFile() =>
         Environment.GetEnvironmentVariable("WINHANCE_FOREGROUND_BOOST_FILE") is { Length: > 0 } file
             ? file
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "foreground-boost.json");
+            : Path.Combine(AppDataPaths.Root, "foreground-boost.json");
 
     private static string NameOf(ForegroundSample sample)
     {

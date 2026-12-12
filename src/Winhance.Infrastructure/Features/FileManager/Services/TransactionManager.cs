@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,8 +30,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _logService = logService ?? throw new ArgumentNullException(nameof(logService));
             
             var appDataPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "Transactions");
+                AppDataPaths.Root, "Transactions");
             
             _transactionLogPath = Path.Combine(appDataPath, "transactions.log");
             _backupPath = Path.Combine(appDataPath, "backups");

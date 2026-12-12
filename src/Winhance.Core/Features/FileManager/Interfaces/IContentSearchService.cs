@@ -162,6 +162,10 @@ public interface IContentSearchService
     /// </summary>
     string? OcrLanguage => null;
 
+    /// <summary>Gets the folders of the last successful build, kept beside the index (plan D14: settings export and
+    /// import carry them, so a new PC knows what to index before it has an index).</summary>
+    IReadOnlyList<string> SavedFolders => Array.Empty<string>();
+
     /// <summary>
     /// Picks the OCR language for later builds (null for Windows' default) and saves it beside the index. Pictures and
     /// scans read in another language are read again at the next build; a language no longer installed falls back

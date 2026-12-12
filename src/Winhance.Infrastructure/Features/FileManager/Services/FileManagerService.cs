@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -24,8 +25,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         {
             _logService = logService;
             _transactionLogPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "FileManager", "transactions");
+                AppDataPaths.Root, "FileManager", "transactions");
             Directory.CreateDirectory(_transactionLogPath);
         }
 

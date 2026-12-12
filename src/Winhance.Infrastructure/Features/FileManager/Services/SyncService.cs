@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -33,8 +34,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _history = new List<SyncHistoryEntry>();
             _syncSemaphore = new SemaphoreSlim(Environment.ProcessorCount);
             _configPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "sync-config.json");
+                AppDataPaths.Root, "sync-config.json");
         }
 
         /// <inheritdoc />

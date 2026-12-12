@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -31,8 +32,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _logService = logService;
 
             var appDataPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "FileManager");
+                AppDataPaths.Root, "FileManager");
 
             _transactionLogPath = Path.Combine(appDataPath, "rename-transactions");
             _presetsPath = Path.Combine(appDataPath, "rename-presets");

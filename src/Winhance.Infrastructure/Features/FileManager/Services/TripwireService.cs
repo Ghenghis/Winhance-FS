@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -171,7 +172,7 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
     public static string DefaultLogFile =>
         Environment.GetEnvironmentVariable("WINHANCE_TRIPWIRE_LOG") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "tripwire.log");
+            : Path.Combine(AppDataPaths.Root, "tripwire.log");
 
     /// <inheritdoc/>
     public IReadOnlyList<string> Folders { get; }

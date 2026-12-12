@@ -20,9 +20,7 @@ namespace Winhance.Core.Features.Common.Services
         public LogService()
         {
             _logPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "Winhance",
-                "Logs",
+                Winhance.Core.Features.Common.Helpers.AppDataPaths.MainLogs,
                 $"Winhance_Log_{DateTime.Now:yyyyMMdd_HHmmss}.log");
         }
 
