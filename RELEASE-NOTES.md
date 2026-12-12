@@ -1,5 +1,16 @@
 # Winhance-FS Release Notes
 
+## Version 2.3.0 - December 2026
+
+Everything automatic on one page, and two more things that look after the PC by themselves.
+
+- Automatic page: every automatic feature with what it last did, a switch, and one pause for all of them (for an hour,
+  or until you resume).
+- Health watch: drive failure warnings, bad blocks and file-system errors raise one note naming what to back up first.
+- Self-maintenance: Winhance clears its own old logs and leftovers once a day while the PC is idle.
+
+Full list: [CHANGELOG.md](CHANGELOG.md#230---2026-12-11).
+
 ## Version 2.2.0 - December 2026
 
 Five more automatic features, each watching first, logged and undoable, and a fix for closing.

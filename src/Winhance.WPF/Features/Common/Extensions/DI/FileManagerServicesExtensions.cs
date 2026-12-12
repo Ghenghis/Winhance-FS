@@ -155,6 +155,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<ISelfMaintenanceService>(sp => sp.GetRequiredService<SelfMaintenanceService>());
             services.AddHostedService(sp => sp.GetRequiredService<SelfMaintenanceService>());
 
+            // 2.3 (plan Z16): drive health every 6 hours, read-only; one notice with what to back up first.
+            services.AddSingleton<DriveHealthService>(sp => new DriveHealthService(sp.GetService<INoticeService>(), sp.GetService<ILogService>(), sp.GetService<IAutomaticFeatures>(), sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<IDriveHealthService>(sp => sp.GetRequiredService<DriveHealthService>());
+            services.AddHostedService(sp => sp.GetRequiredService<DriveHealthService>());
+
             // 2.3 (plan Z17): each feature's last result on the Automatic page, from what it already announces.
             services.AddHostedService(sp => new AutomaticFeatureReporter(sp.GetRequiredService<IAutomaticFeatures>(), sp.GetService<ILogService>()).Follow(
                 space: sp.GetService<ISpaceWatchService>(),

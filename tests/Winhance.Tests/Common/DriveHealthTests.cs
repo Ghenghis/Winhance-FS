@@ -562,6 +562,10 @@ public sealed class DriveHealthTests : IDisposable
         {
         }
 
+        public void PauseUntilResumed()
+        {
+        }
+
         public void ResumeAll()
         {
         }
