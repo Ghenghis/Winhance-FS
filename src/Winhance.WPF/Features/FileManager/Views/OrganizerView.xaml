@@ -19,8 +19,14 @@
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- 2.1 (Z9): Downloads tidy, above the folder organizer -->
-    <views:DownloadsTidyView Grid.Row="0" DataContext="{Binding DownloadsTidy}" />
+    <!-- 2.1 (Z9): Downloads tidy; plan D9: folder rules and folder compare / sync; above the folder organizer -->
+    <ScrollViewer Grid.Row="0" MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel>
+        <views:DownloadsTidyView DataContext="{Binding DownloadsTidy}" />
+        <views:FolderRulesView DataContext="{Binding FolderRules}" />
+        <views:FolderSyncView DataContext="{Binding FolderSync}" />
+      </StackPanel>
+    </ScrollViewer>
 
     <!-- Source Selection -->
     <Border Grid.Row="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15" Margin="0,0,0,10">

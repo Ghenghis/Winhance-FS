@@ -317,9 +317,9 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{available, image_text, languages, pdf_pages, resolve};
-#[cfg(windows)]
 pub(crate) use imp::open_read;
+#[cfg(windows)]
+pub use imp::{available, image_text, languages, pdf_pages, resolve};
 
 #[cfg(not(windows))]
 mod imp {

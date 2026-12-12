@@ -41,6 +41,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             new KeepRule("Keep the oldest copy", DuplicateKeepStrategy.KeepOldest),
             new KeepRule("Keep the shortest path", DuplicateKeepStrategy.KeepShortestPath),
             new KeepRule("Keep the copy in the first folder listed", DuplicateKeepStrategy.KeepInFolder),
+            new KeepRule("Keep the largest picture", DuplicateKeepStrategy.KeepLargestPicture),
         };
 
         private readonly IDuplicateFinderService? _finder;
@@ -83,6 +84,31 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         [ObservableProperty]
         private KeepRule _selectedRule = KeepRules[0];
+
+        /// <summary>
+        /// Plan D10: look for pictures that look the same (resized, re-encoded) instead of identical files. The keep
+        /// rule becomes "Keep the largest picture" (the suggestion), and the other rules work on these sets too.
+        /// </summary>
+        [ObservableProperty]
+        private bool _similarPictures;
+
+        partial void OnSimilarPicturesChanged(bool value)
+        {
+            Files.Clear();
+            Summary = string.Empty;
+            UpdateMarked();
+            OnPropertyChanged(nameof(GroupCount));
+            if (value)
+            {
+                SelectedRule = KeepRules.First(r => r.Strategy == DuplicateKeepStrategy.KeepLargestPicture);
+                SelectedSize = SizeOptions[0]; // resized copies are often small
+                StatusMessage = "Similar pictures: finds resized and re-encoded copies of the same picture in the folders listed. The largest of each set is suggested to keep.";
+            }
+            else if (SelectedRule.Strategy == DuplicateKeepStrategy.KeepLargestPicture)
+            {
+                SelectedRule = KeepRules[0];
+            }
+        }
 
         [ObservableProperty]
         private bool _includeHidden;
@@ -198,6 +224,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
             }
 
+            if (Folders.Count == 0 && SimilarPictures)
+            {
+                StatusMessage = "Add a folder of pictures to compare first";
+                return;
+            }
+
             if (Folders.Count == 0 && !UseIndex)
             {
                 StatusMessage = "Add a folder to search first, or tick 'Use the search index' to search whole drives";
@@ -233,14 +265,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             try
             {
                 var folders = Folders.ToList();
-                var result = UseIndex
-                    ? await Task.Run(() => _finder.ScanIndexAsync(folders, options, progress, ct), ct)
-                    : await Task.Run(() => _finder.ScanForDuplicatesAsync(folders, options, progress, ct), ct);
+                var similar = SimilarPictures;
+                var result = similar
+                    ? await Task.Run(() => _finder.ScanSimilarPicturesAsync(folders, options, progress, ct), ct)
+                    : UseIndex
+                        ? await Task.Run(() => _finder.ScanIndexAsync(folders, options, progress, ct), ct)
+                        : await Task.Run(() => _finder.ScanForDuplicatesAsync(folders, options, progress, ct), ct);
                 var index = 0;
                 foreach (var group in result.Groups)
                 {
                     index++;
-                    foreach (var entry in group.Files.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase))
+                    // Similar pictures stay largest first (the one suggested to keep at the top).
+                    foreach (var entry in group.IsSimilarPictures ? group.Files.ToList() : group.Files.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList())
                     {
                         Files.Add(new DuplicateRow(group, entry, index, UpdateMarked));
                     }
@@ -249,13 +285,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 Progress = 100;
                 OnPropertyChanged(nameof(GroupCount));
                 Summary = result.Groups.Count == 0
-                    ? "No duplicates"
+                    ? (similar ? "No similar pictures" : "No duplicates")
                     : $"{result.Groups.Count:N0} {(result.Groups.Count == 1 ? "set" : "sets")} · {result.DuplicateCount:N0} extra {(result.DuplicateCount == 1 ? "copy" : "copies")} · {result.FormattedWastedSpace} reclaimable";
                 StatusMessage = ct.IsCancellationRequested
                     ? "Scan cancelled; showing what was found so far."
                     : result.Groups.Count == 0
-                        ? $"Checked {result.TotalFilesScanned:N0} files: no duplicates found."
-                        : $"Checked {result.TotalFilesScanned:N0} files in {result.ScanDuration.TotalSeconds:0.0}s. Choose a keep rule and click Mark, or tick copies yourself.";
+                        ? similar ? $"Compared {result.TotalFilesScanned:N0} pictures: none look alike." : $"Checked {result.TotalFilesScanned:N0} files: no duplicates found."
+                        : similar
+                            ? $"Compared {result.TotalFilesScanned:N0} pictures in {result.ScanDuration.TotalSeconds:0.0}s. The largest picture of each set is listed first; click Mark the others to keep it, or choose another keep rule."
+                            : $"Checked {result.TotalFilesScanned:N0} files in {result.ScanDuration.TotalSeconds:0.0}s. Choose a keep rule and click Mark, or tick copies yourself.";
                 if (result.Notes.Count > 0)
                 {
                     StatusMessage += " " + string.Join(" ", result.Notes);
@@ -311,8 +349,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             UpdateMarked();
         }
 
-        private DuplicateRow PickKeeper(List<DuplicateRow> set, DuplicateKeepStrategy strategy) => strategy switch
+        internal DuplicateRow PickKeeper(List<DuplicateRow> set, DuplicateKeepStrategy strategy) => strategy switch
         {
+            DuplicateKeepStrategy.KeepLargestPicture => set.OrderByDescending(r => (long)r.Entry.Width * r.Entry.Height).ThenByDescending(r => r.Size).ThenBy(r => r.Entry.Path, StringComparer.OrdinalIgnoreCase).First(),
             DuplicateKeepStrategy.KeepNewest => set.OrderByDescending(r => r.Entry.ModifiedTime).First(),
             DuplicateKeepStrategy.KeepOldest => set.OrderBy(r => r.Entry.ModifiedTime).First(),
             DuplicateKeepStrategy.KeepShortestPath => set.OrderBy(r => r.Entry.Path.Length).ThenBy(r => r.Entry.Path, StringComparer.OrdinalIgnoreCase).First(),
@@ -350,11 +389,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var allMarkedSets = Files.GroupBy(f => f.Group).Count(g => g.All(r => r.IsMarked));
-            var bytes = marked.Sum(r => r.Group.FileSize);
-            var message = $"Move {marked.Count:N0} duplicate file(s) ({FormatBytes(bytes)}) to the Recycle Bin?\n\n" +
+            var bytes = marked.Sum(r => r.Size);
+            var similar = marked.Any(r => r.Group.IsSimilarPictures);
+            var message = $"Move {marked.Count:N0} {(similar ? "picture(s)" : "duplicate file(s)")} ({FormatBytes(bytes)}) to the Recycle Bin?\n\n" +
                           string.Join("\n", marked.Take(8).Select(r => "  " + System.IO.Path.Combine(r.Folder, r.Name))) +
                           (marked.Count > 8 ? $"\n  and {marked.Count - 8:N0} more" : string.Empty) + "\n\n" +
-                          "Every file is re-checked right before it is removed: it must still match the copy being kept byte for byte.\n" +
+                          (similar
+                              ? "Every picture is re-checked right before it is removed: it must be unchanged since the search, and a picture of its set is kept.\n"
+                              : "Every file is re-checked right before it is removed: it must still match the copy being kept byte for byte.\n") +
                           (allMarkedSets > 0 ? $"\n{allMarkedSets} set(s) have every copy marked; those are skipped so one copy always remains.\n" : string.Empty) +
                           "\nYou can restore them from the Recycle Bin.";
             if (System.Windows.MessageBox.Show(message, "Delete duplicates", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning) != System.Windows.MessageBoxResult.Yes)
@@ -431,7 +473,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private void UpdateMarked()
         {
             var marked = Files.Where(f => f.IsMarked).ToList();
-            MarkedSummary = marked.Count == 0 ? "0 marked" : $"{marked.Count:N0} marked · {FormatBytes(marked.Sum(r => r.Group.FileSize))}";
+            MarkedSummary = marked.Count == 0 ? "0 marked" : $"{marked.Count:N0} marked · {FormatBytes(marked.Sum(r => r.Size))}";
         }
 
         private static HashSet<string>? ParseExtensions(string text)
@@ -483,17 +525,23 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public string ListedPath => Entry.Path;
 
-        public long Size => Group.FileSize;
+        /// <summary>Gets the file's size: its own for similar pictures, the set's for identical copies.</summary>
+        public long Size => Entry.Size > 0 ? Entry.Size : Group.FileSize;
 
         public string Name => Entry.Name;
 
         public string Folder => Entry.Directory;
 
-        public string SizeText => Group.FormattedSize;
+        public string SizeText => Entry.Size > 0 ? DuplicateFinderViewModel.FormatBytes(Entry.Size) : Group.FormattedSize;
+
+        /// <summary>Gets the picture's width × height (similar pictures), else empty.</summary>
+        public string PictureSize => Entry.Width > 0 ? $"{Entry.Width} × {Entry.Height}" : string.Empty;
 
         public DateTime Modified => Entry.ModifiedTime;
 
-        public string GroupHeader => $"Set {_index}: {Group.Files.Count} copies of {Group.FormattedSize} - {Group.FormattedWasted} reclaimable  ({Group.Hash[..Math.Min(12, Group.Hash.Length)].ToLowerInvariant()})";
+        public string GroupHeader => Group.IsSimilarPictures
+            ? $"Set {_index}: {Group.Files.Count} similar pictures, largest {Group.Files.Max(f => f.Width)} × {Group.Files.Max(f => f.Height)} - {DuplicateFinderViewModel.FormatBytes(Group.Files.OrderByDescending(f => (long)f.Width * f.Height).Skip(1).Sum(f => f.Size))} reclaimable"
+            : $"Set {_index}: {Group.Files.Count} copies of {Group.FormattedSize} - {Group.FormattedWasted} reclaimable  ({Group.Hash[..Math.Min(12, Group.Hash.Length)].ToLowerInvariant()})";
 
         [ObservableProperty]
         private bool _isMarked;

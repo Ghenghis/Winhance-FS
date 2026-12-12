@@ -12,6 +12,7 @@ using Moq;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.FileManager.Services;
+using Winhance.WPF.Features.FileManager.ViewModels;
 using Xunit;
 
 namespace Winhance.Tests.FileManager;
@@ -131,6 +132,33 @@ public sealed class SimilarPicturesTests : IDisposable
         var none = await _service.DeleteMarkedAsync(result.Groups, useRecycleBin: false);
         none.DeletedCount.Should().Be(0);
         File.Exists(newest.Path).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_Similar_Pictures_Mode_Suggests_The_Largest_Picture_And_The_Other_Keep_Rules_Work_Too()
+    {
+        var made = MakePictures();
+        var vm = new DuplicateFinderViewModel(_service);
+        vm.Folders.Add(_root);
+
+        vm.SimilarPictures = true;
+        vm.SelectedRule.Strategy.Should().Be(DuplicateKeepStrategy.KeepLargestPicture);
+        await vm.ScanCommand.ExecuteAsync(null);
+
+        vm.Files.Should().HaveCount(made.Copies.Count);
+        vm.Files[0].PictureSize.Should().Be("1200 × 800", "the largest picture is listed first");
+        vm.Files[0].GroupHeader.Should().Contain("6 similar pictures, largest 1200 × 800");
+        vm.ApplyRuleCommand.Execute(null);
+        vm.Files.Where(f => !f.IsMarked).Select(f => f.PictureSize).Should().Equal("1200 × 800");
+
+        vm.SelectedRule = DuplicateFinderViewModel.KeepRules.Single(r => r.Strategy == DuplicateKeepStrategy.KeepNewest);
+        vm.ApplyRuleCommand.Execute(null);
+        vm.Files.Single(f => !f.IsMarked).Entry.Path.Should().Be(made.Copies[^1], "the newest picture is kept");
+
+        vm.SelectedRule = DuplicateFinderViewModel.KeepRules.Single(r => r.Strategy == DuplicateKeepStrategy.KeepInFolder);
+        vm.Folders.Insert(0, Path.Combine(_root, "resized"));
+        vm.ApplyRuleCommand.Execute(null);
+        Path.GetDirectoryName(vm.Files.Single(f => !f.IsMarked).Entry.Path).Should().Be(Path.Combine(_root, "resized"), "the first folder listed wins");
     }
 
     [Fact]

@@ -7,6 +7,7 @@ using FluentAssertions;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Common.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
+using Winhance.WPF.Features.FileManager.ViewModels;
 using Xunit;
 
 namespace Winhance.Tests.FileManager;
@@ -258,6 +259,67 @@ public sealed class FolderRulesAndSyncTests : IDisposable
         undo.Problems.Should().ContainSingle(p => p.Contains("changed since the sync"));
         File.ReadAllText(Path.Combine(right, "only-left.txt")).Should().Be("edited on the right afterwards");
         sync.Runs[0].UndoneUtc.Should().BeNull("one step is still not undone");
+    }
+
+    [Fact]
+    public async Task The_Rule_Editor_Makes_A_Dry_Run_First_And_Accept_Acts()
+    {
+        Write(_downloads, "a.pdf");
+        Write(_downloads, "b.txt");
+        var rules = New();
+        var vm = new FolderRulesViewModel(rules, a => a())
+        {
+            NewFolder = _downloads,
+            NewTypes = "pdf",
+            NewTarget = _pdfs,
+            NewOlderThanDays = "x",
+        };
+
+        await vm.AddRuleCommand.ExecuteAsync(null);
+        vm.StatusMessage.Should().Contain("whole number of days");
+        rules.Rules.Should().BeEmpty();
+
+        vm.NewOlderThanDays = string.Empty;
+        await vm.AddRuleCommand.ExecuteAsync(null);
+        vm.Rules.Should().ContainSingle();
+        vm.SelectedRule!.Name.Should().Be($"pdf files in Downloads → PDF");
+        vm.SelectedRule.StateText.Should().Be("Dry run: would move 1 file(s)");
+        vm.DryRunFiles.Select(f => f.Name).Should().Equal("a.pdf");
+        File.Exists(Path.Combine(_downloads, "a.pdf")).Should().BeTrue("nothing happens before the dry run is accepted");
+
+        await vm.AcceptCommand.ExecuteAsync(null);
+        File.Exists(Path.Combine(_pdfs, "a.pdf")).Should().BeTrue();
+        vm.SelectedRule!.StateText.Should().Be("On");
+        vm.Log.Should().ContainSingle(l => l.Name == "a.pdf" && l.CanUndo);
+
+        await vm.UndoCommand.ExecuteAsync(vm.Log[0]);
+        File.Exists(Path.Combine(_downloads, "a.pdf")).Should().BeTrue();
+        vm.Log[0].IsUndone.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_Sync_Panel_Compares_Previews_Syncs_And_Undoes()
+    {
+        var (left, right, sync) = SyncFolders();
+        var vm = new FolderSyncViewModel(sync, a => a()) { Left = left, Right = right };
+
+        await vm.CompareCommand.ExecuteAsync(null);
+        vm.Summary.Should().Be("2 only left · 1 only right · 1 different · 2 same");
+        vm.Rows.Should().HaveCount(4, "files that are the same are hidden until asked for");
+        vm.ShowSame = true;
+        vm.Rows.Should().HaveCount(6);
+
+        vm.PreviewCommand.Execute(null);
+        vm.Steps.Should().HaveCount(3);
+        vm.SyncCommand.CanExecute(null).Should().BeTrue();
+        await vm.SyncCommand.ExecuteAsync(null);
+        vm.StatusMessage.Should().StartWith("Synced: 3 file(s) written");
+        vm.Summary.Should().Be("0 only left · 1 only right · 0 different · 5 same");
+        vm.Runs.Should().ContainSingle(r => r.CanUndo);
+
+        await vm.UndoCommand.ExecuteAsync(vm.Runs[0]);
+        vm.StatusMessage.Should().StartWith("Sync undone: 3 file(s)");
+        File.ReadAllText(Path.Combine(right, "bigger.txt")).Should().Be("short");
     }
 
     private static FolderCompareState State(FolderCompareReport report, string path) =>

@@ -47,13 +47,12 @@ pub fn dhash(grey: &[f64]) -> u64 {
             *cell = sum / n;
         }
     }
-    let mut bits = 0u64;
-    for row in &cells {
-        for x in 0..8 {
-            bits = (bits << 1) | u64::from(row[x] > row[x + 1]);
-        }
-    }
-    bits
+    cells
+        .iter()
+        .flat_map(|row| row.windows(2))
+        .fold(0u64, |bits, pair| {
+            (bits << 1) | u64::from(pair[0] > pair[1])
+        })
 }
 
 /// The pHash of a 32 x 32 grey picture (row by row, 0 to 255).
@@ -90,7 +89,9 @@ pub fn phash(grey: &[f64]) -> u64 {
 
 /// Grey (0 to 255) of straight-alpha BGRA pixels, on white where transparent.
 pub fn grey_of_bgra(bgra: &[u8]) -> Vec<f64> {
-    bgra.chunks_exact(4)
+    bgra.as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| {
             let (b, g, r, a) = (p[0] as f64, p[1] as f64, p[2] as f64, p[3] as f64 / 255.0);
             let luma = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -104,8 +105,8 @@ mod imp {
     use super::{dhash, grey_of_bgra, phash, PictureHash, SIDE};
     use std::path::Path;
     use windows::Graphics::Imaging::{
-        BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapTransform,
-        ColorManagementMode, ExifOrientationMode,
+        BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat,
+        BitmapTransform, ColorManagementMode, ExifOrientationMode,
     };
 
     fn err(what: &str, e: windows::core::Error) -> String {
@@ -123,7 +124,8 @@ mod imp {
         if width == 0 || height == 0 {
             return Err("the picture has no size".into());
         }
-        let transform = BitmapTransform::new().map_err(|e| err("the picture could not be read", e))?;
+        let transform =
+            BitmapTransform::new().map_err(|e| err("the picture could not be read", e))?;
         transform
             .SetScaledWidth(SIDE as u32)
             .and_then(|_| transform.SetScaledHeight(SIDE as u32))

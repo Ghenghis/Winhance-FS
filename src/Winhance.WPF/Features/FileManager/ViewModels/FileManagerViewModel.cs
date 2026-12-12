@@ -145,6 +145,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             OrganizerViewModel = new OrganizerViewModel(_organizerService)
             {
                 DownloadsTidy = new DownloadsTidyViewModel(_serviceProvider?.GetService<IDownloadsTidyService>()),
+                FolderRules = new FolderRulesViewModel(_serviceProvider?.GetService<IFolderRulesService>()),
+                FolderSync = new FolderSyncViewModel(_serviceProvider?.GetService<IFolderSyncService>()),
             };
             SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService)
             {

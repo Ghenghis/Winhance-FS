@@ -74,6 +74,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Gets or sets Downloads tidy (2.1, plan Z9), shown at the top of the page.</summary>
         public DownloadsTidyViewModel? DownloadsTidy { get; set; }
 
+        /// <summary>Gets or sets the watch-folder rules (plan D9).</summary>
+        public FolderRulesViewModel? FolderRules { get; set; }
+
+        /// <summary>Gets or sets folder compare and one-way sync (plan D9).</summary>
+        public FolderSyncViewModel? FolderSync { get; set; }
+
         public OrganizerViewModel()
         {
             // Design-time constructor

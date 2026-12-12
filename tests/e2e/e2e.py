@@ -60,6 +60,9 @@ else:
                    'ModifiedUtc': _now, 'Copies': [os.path.join(_dup, 'report-original.pdf')], 'FoundUtc': _now,
                    'Dismissed': False}]}, _fh)
 os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
+os.environ['WINHANCE_FOLDER_RULES'] = '0'  # folder rules never act in the background during a sweep (D9)
+os.environ['WINHANCE_FOLDER_RULES_FILE'] = os.path.join(_E2E_DIR, 'folder-rules.json')  # the sweep's own rules, never the user's
+os.environ['WINHANCE_FOLDER_SYNC_FILE'] = os.path.join(_E2E_DIR, 'folder-sync.json')  # the sweep's own sync list (D9)
 os.environ['WINHANCE_FOREGROUND_BOOST'] = '0'  # background work is never held for the window in front (Z11)
 os.environ['WINHANCE_WEEKLY_REPORT'] = '0'  # no weekly report (or its notice) during a sweep (Z14)
 os.environ['WINHANCE_WEEKLY_REPORT_FILE'] = os.path.join(_E2E_DIR, 'weekly-reports.json')
@@ -511,6 +514,8 @@ if __name__ == '__main__':
         sections += e2e_complete_export.install(sys.modules[__name__])
         import e2e_complete_formats
         sections += e2e_complete_formats.install(sys.modules[__name__])
+        import e2e_complete_rules
+        sections += e2e_complete_rules.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -543,6 +548,7 @@ if __name__ == '__main__':
             'ca': ('drives_ca', 'timeline_ca', 'problems_ca', 'pieces_ca'),
             'ce': ('export_catalog_ce', 'export_csv_ce', 'import_catalog_ce'),
             'cf': ('formats_cf', 'ocr_language_cf'),
+            'cw': ('folder_rules_cw', 'folder_sync_cw', 'similar_pictures_cw'),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

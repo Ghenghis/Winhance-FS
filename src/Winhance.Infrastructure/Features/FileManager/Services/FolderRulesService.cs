@@ -81,8 +81,7 @@ public sealed class FolderRulesService : IFolderRulesService, IHostedService, ID
         IBackgroundWork? work = null,
         IAutomaticFeatures? features = null)
     {
-        _stateFile = stateFile ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "folder-rules.json");
+        _stateFile = stateFile ?? DefaultFile;
         _kindTable = kindTable ?? (() => new Dictionary<string, string>());
         _log = log;
         _timings = timings ?? FolderRulesTimings.Default;
@@ -93,6 +92,12 @@ public sealed class FolderRulesService : IFolderRulesService, IHostedService, ID
 
     /// <inheritdoc />
     public event EventHandler? Changed;
+
+    /// <summary><c>%LOCALAPPDATA%\Winhance\folder-rules.json</c> (<c>WINHANCE_FOLDER_RULES_FILE</c> in UI sweeps).</summary>
+    public static string DefaultFile =>
+        Environment.GetEnvironmentVariable("WINHANCE_FOLDER_RULES_FILE") is { Length: > 0 } f
+            ? f
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "folder-rules.json");
 
     /// <summary>Gets a value indicating whether the background look runs (<c>WINHANCE_FOLDER_RULES=0</c> stops it).</summary>
     public static bool Enabled => Environment.GetEnvironmentVariable("WINHANCE_FOLDER_RULES") is not "0";

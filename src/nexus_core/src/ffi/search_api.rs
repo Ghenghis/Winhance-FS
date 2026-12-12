@@ -660,8 +660,9 @@ pub unsafe extern "C" fn nexus_picture_hashes(request: *const c_char) -> *mut c_
             .paths
             .par_iter()
             .map(|p| {
-                let hashed = std::panic::catch_unwind(|| crate::search::picture::hash_file(Path::new(p)))
-                    .unwrap_or_else(|_| Err("the picture could not be read".into()));
+                let hashed =
+                    std::panic::catch_unwind(|| crate::search::picture::hash_file(Path::new(p)))
+                        .unwrap_or_else(|_| Err("the picture could not be read".into()));
                 match hashed {
                     Ok(h) => json!({
                         "path": p,

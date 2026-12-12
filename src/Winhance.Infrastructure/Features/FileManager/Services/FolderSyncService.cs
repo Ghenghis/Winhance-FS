@@ -44,8 +44,9 @@ public sealed class FolderSyncService : IFolderSyncService
     public FolderSyncService(ICompareService compare, string? stateFile = null, ILogService? log = null, Func<DateTime>? clock = null)
     {
         _compare = compare ?? throw new ArgumentNullException(nameof(compare));
-        _stateFile = stateFile ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "folder-sync.json");
+        _stateFile = stateFile ?? (Environment.GetEnvironmentVariable("WINHANCE_FOLDER_SYNC_FILE") is { Length: > 0 } f
+            ? f
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "folder-sync.json"));
         _log = log;
         _clock = clock ?? (() => DateTime.UtcNow);
     }
