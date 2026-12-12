@@ -204,6 +204,16 @@ mod imp {
             .map_err(|e| err("the file could not be opened", e))
     }
 
+    /// Opens a file for reading through WinRT on this thread (joined to the multithreaded apartment first); used by
+    /// the picture fingerprints too (plan D10).
+    pub(crate) fn open_read(path: &Path) -> Result<IRandomAccessStream, String> {
+        let file = open(path)?;
+        file.OpenReadAsync()
+            .and_then(|op| op.get())
+            .and_then(|s| windows::core::Interface::cast(&s))
+            .map_err(|e| err("the file could not be read", e))
+    }
+
     pub fn image_text(path: &Path, language: Option<&str>) -> Result<String, String> {
         let engine = engine(language)?;
         let file = open(path)?;
@@ -308,6 +318,8 @@ mod imp {
 
 #[cfg(windows)]
 pub use imp::{available, image_text, languages, pdf_pages, resolve};
+#[cfg(windows)]
+pub(crate) use imp::open_read;
 
 #[cfg(not(windows))]
 mod imp {

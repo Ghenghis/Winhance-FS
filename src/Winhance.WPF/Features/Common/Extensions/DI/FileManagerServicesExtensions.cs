@@ -128,6 +128,16 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 features: sp.GetService<IAutomaticFeatures>()));
             services.AddSingleton<IDownloadsTidyService>(sp => sp.GetRequiredService<DownloadsTidyService>());
             services.AddHostedService(sp => sp.GetRequiredService<DownloadsTidyService>());
+            // Plan D9: watch-folder rules (each starts as a dry run, acts quietly once accepted, every action undoable)
+            // and folder compare with a one-way sync (preview first, undo).
+            services.AddSingleton<FolderRulesService>(sp => new FolderRulesService(
+                kindTable: () => sp.GetRequiredService<INexusIndexerService>().GetKindTable(),
+                log: sp.GetService<ILogService>(),
+                work: sp.GetService<IBackgroundWork>(),
+                features: sp.GetService<IAutomaticFeatures>()));
+            services.AddSingleton<IFolderRulesService>(sp => sp.GetRequiredService<FolderRulesService>());
+            services.AddHostedService(sp => sp.GetRequiredService<FolderRulesService>());
+            services.AddSingleton<IFolderSyncService>(sp => new FolderSyncService(sp.GetRequiredService<ICompareService>(), log: sp.GetService<ILogService>()));
             // 2.2 (Z11): holds the background work above while a game or heavy full-screen program is in front.
             services.AddSingleton<ForegroundWatchService>(sp => new ForegroundWatchService(sp.GetService<IBackgroundWork>(), sp.GetService<ILogService>()));
             services.TryAddSingleton<IForegroundBoost>(sp => sp.GetRequiredService<ForegroundWatchService>());
@@ -185,7 +195,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 startup: sp.GetService<IStartupWatchService>(),
                 tripwire: sp.GetService<IRansomwareTripwire>(),
                 weekly: sp.GetService<IWeeklyReportService>(),
-                history: sp.GetService<IMemoryHistoryService>()));
+                history: sp.GetService<IMemoryHistoryService>(),
+                rules: sp.GetService<IFolderRulesService>()));
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();

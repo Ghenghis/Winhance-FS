@@ -13,6 +13,7 @@ pub(crate) mod mft_raw;
 pub mod name_index;
 pub mod ocr;
 pub mod ole;
+pub mod picture;
 #[cfg(all(test, feature = "perf-budgets"))]
 mod perf_budgets;
 pub mod undelete;
