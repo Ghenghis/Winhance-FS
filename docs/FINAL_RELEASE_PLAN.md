@@ -97,6 +97,14 @@ right. High defects block every gate. Lower ones are listed in the release notes
 
 ---
 
+## Completion before 2.4 (owner, 2026-12-12)
+
+The owner's rule: every open item of Phases D, E, G and H is completed and working before 2.4 is even started. An
+audit of the code on 2026-12-12 (after 2.3.0) found these done: D12 (Z13), G6 (Z10), H5 (Z7), H11 (Z5), E1; G7 for
+the actions that exist. Partial: D9, D10, D13, D14, G0, G5, G9, G10, G11, G14, G15, H4, H7, E2, E3, E7, E8, E9, E10.
+Not started: D1 to D8 (except D12), D11, G8, G12, G13, H8, H9, H10, H12, E4, E5, E6. Each row below says what is
+still missing once it is worked on; it is marked Done only when its acceptance check passes.
+
 ## Phase A: make everything say the truth (docs and help)
 
 | ID | Milestone | Done when |
@@ -168,7 +176,7 @@ right. High defects block every gate. Lower ones are listed in the release notes
 | D9 | **risk** Watch-folder rules and folder compare / one-way sync (services exist; give them a UI with preview) | A rule "PDFs in Downloads go to Documents\PDF" runs with undo |
 | D10 | Duplicates: similar pictures (perceptual hash) and same-content-different-name; keep-newest and keep-in-folder rules | A folder of resized photos groups correctly |
 | D11 | Search by meaning (optional, on-device model): "rental contract" finds "tenancy agreement" | Off by default; model download is explicit |
-| D12 | **risk** Ransomware tripwire: many files rewritten with high entropy in a short time raises an alert and offers to end the program | A simulator triggers it; a backup program does not |
+| D12 | **Done 2026-12-11 as Z13** (`TripwireService`; `TripwireTests`: a scrambling simulator raises one alarm, a backup copy does not). **risk** Ransomware tripwire: many files rewritten with high entropy in a short time raises an alert and offers to end the program | A simulator triggers it; a backup program does not |
 | D13 | Saved searches and alerts: "tell me when a file matching X appears" | An alert fires from the Activity feed |
 | D14 | Portable mode and settings export/import | The app runs from a USB stick with its indexes beside it |
 
@@ -186,8 +194,8 @@ rules the user can see and undo. Aim at real gains (leaks, background load, unus
 | G3 | **Done 2026-12-06** (94e93606: every 30 s while the app is open, 7 days, about 11 MB a week; chart for any program). History: memory, CPU, handles, threads, GPU memory per process every 30 s, kept for 7 days in a compact file | A chart for any process; file under 20 MB a week |
 | G4 | **Done 2026-12-06** (94e93606, f65273e5: a 1 MB/min leak flagged at 30 minutes, a browser-like sawtooth not; kernel pools too; judged on continuous recording only). Leak detection by measurement: steady growth over hours without matching use; kernel pool growth for driver leaks | A test program that leaks 1 MB a minute is flagged within 30 minutes; a browser under use is not |
 | G5 | Rules: condition (memory over X, leaking, in background for Y, on battery) and action (trim, Efficiency mode, lower priority, memory cap, restart, end) | Rule editor with a preview of what it matches now |
-| G6 | Watch-only mode: every rule first runs as "would have done" for a day; the report shows it | No new rule can act before its dry run is shown |
-| G7 | Action log with undo: restart what was ended, start what was stopped, restore priority | Every automatic action is listed with its result and an Undo where one exists |
+| G6 | **Done 2026-12-11 as part of Z10** (`AutopilotRuleState`: a rule cannot act until its dry-run day is over and the report was shown). Watch-only mode: every rule first runs as "would have done" for a day; the report shows it | No new rule can act before its dry run is shown |
+| G7 | Done 2026-12-11 for the actions that exist (priority and Efficiency mode undo; trim and restart say why they have none); restart and start come with the end and stop actions (G5, G8). Action log with undo: restart what was ended, start what was stopped, restore priority | Every automatic action is listed with its result and an Undo where one exists |
 | G8 | Service optimizer: services idle for weeks, explained from G2; "start only when needed" instead of disabled; restore point first; one click restores all | A profile is applied and fully reverted in a test VM |
 | G9 | Foreground and background balancing: background programs get lower CPU, disk and memory priority while a game or heavy app is in front | Measured frame-time or responsiveness gain in a test; each decision explained |
 | G10 | GPU memory: VRAM per program, programs holding VRAM while minimized, offer to close or restart them or restart the graphics driver | Per-process VRAM matches Task Manager within 5 % |
@@ -208,20 +216,20 @@ colour, the way the Memory Cleaner shows memory, and makes the catalog smaller a
 | H2 | **Done 2026-12-05** (type table with search and CSV; "map" link still to do with H3). Type breakdown: every file type with count, total size, largest and newest; about 30 kinds with their own colours; one click to search, map or export | Totals equal the drive's used space within 1 % |
 | H3 | **Done 2026-12-07:** colour by kind, age, copies or safe to clean (one engine pass, `ScopeFacts` in `child_kind_report`); switching repaints the same boxes in place (no new layout, no new index pass: `SpaceMapTests.Switching_The_Colouring_*`); **Rings** (sunburst) beside the boxes; the map now redraws when a folder opens and uses its whole area. `e2e.py h3` 16/16. **Kind colouring done 2026-12-05**; 2026-12-06: shown from the start (drive bars by kind in the File Browser, file icons by kind in the browser and Search, Space Recovery opens on the Drive Atlas; one table from the engine, `nexus_kind_table`) (boxes coloured by what most of each is, legend, "Mostly" column; `child_kind_report` in one pass). Age, duplicates, safe-to-clean colouring and the sunburst are still to do. Space map coloured by kind, age, duplicates or "safe to clean"; a sunburst view beside the treemap | Switching colouring does not rebuild the map |
 | H4 | All-drives dashboard: every drive side by side, fullest first, with growth since last week | One screen answers "where is my space" |
-| H5 | Offline drive catalog: keep the catalog of USB drives, SD cards and external disks after they are unplugged; search says "on drive Backup-2 (not connected)" | A file on an unplugged disk is found with its drive's name and last-seen date |
+| H5 | **Done 2026-12-10 as Z7** (`DriveCatalogService`; search and MCP say "on drive X (not connected)"). Offline drive catalog: keep the catalog of USB drives, SD cards and external disks after they are unplugged; search says "on drive Backup-2 (not connected)" | A file on an unplugged disk is found with its drive's name and last-seen date |
 | H6 | **Done 2026-12-07:** index file format 3: the same header, then seven LZ4-compressed columns of varints (parent as distance back, times and file numbers as differences, name lengths, names back to back), 4 MB blocks unpacked in parallel. On the 7,274,481-entry index of this PC: 384.3 MB to 87.5 MB (4.4 times smaller), opens in 157 to 218 ms (format 2: 1,246 ms), saves in 0.5 s, every entry and seven searches identical (`examples/index_format.rs`). Formats 1 and 2 still load and are saved as 3. Not done: memory mapping (the tables stay in memory as before) and front-coded sorted names (not needed to reach the size). Compact catalog format: folder names stored once, names front-coded in sorted blocks, extension dictionary, sizes and dates as deltas, compressed columns, memory-mapped file | 3 to 5 times smaller than today's 320 MB with the same search speed; opens in under 200 ms |
 | H7 | Timeline: where space went, per week and per kind, from the Activity log and index snapshots | "Downloads grew 40 GB this month" is shown with the files |
 | H8 | Small exports: a compressed catalog another PC (or the MCP server) can open, and compact CSV; never one HTML row per file | A 6M-file catalog exports under 100 MB |
 | H9 | Catalog questions for assistants: "what kinds of file use this drive", "largest of kind X", "where are my photos from 2019" | Three new read-only MCP tools with smoke checks |
 | H10 | Problem finders Windows lacks: paths too long, names that differ only by case, empty folder trees, broken shortcuts, future dates, zero-byte files, folders with over 100,000 files | Each finder lists results with a safe fix or an explanation |
-| H11 | Folder growth alerts: "this folder grew 10 GB today" from the Activity feed | An alert names the files that caused it |
+| H11 | **Done 2026-12-10 as Z5** (`SpaceWatchService`, `FolderGrowthFinder`: a folder that grew 5 GB in a day, with the files that caused it). Folder growth alerts: "this folder grew 10 GB today" from the Activity feed | An alert names the files that caused it |
 | H12 | Physical view for hard disks: where a file's pieces lie and how fragmented it is (read-only) | A fragmented test file shows its pieces |
 
 ## Phase E: release engineering
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| E1 | Decided 2026-12-05: ship unsigned with a note. README and release notes explain the SmartScreen warning and list SHA-256 sums | The note is in README and in every release body; sums match the files |
+| E1 | **Done** (README and every release body carry the SmartScreen note and the SHA-256 sums). Decided 2026-12-05: ship unsigned with a note. README and release notes explain the SmartScreen warning and list SHA-256 sums | The note is in README and in every release body; sums match the files |
 | E2 | Install paths: winget manifest, MSIX check, portable zip | Each installs and starts on a clean VM |
 | E3 | Upgrade from 1.9 and 2.0 betas keeps settings and indexes or rebuilds them with a message; clean uninstall | S6 passes |
 | E4 | CI links ARM64 on every PR | A PR that breaks ARM64 fails |
