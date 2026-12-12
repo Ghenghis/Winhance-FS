@@ -34,6 +34,22 @@ namespace Winhance.Core.Features.FileManager.Interfaces
             CancellationToken ct = default);
 
         /// <summary>
+        /// Plan D10: finds pictures that look the same although their bytes differ (resized, saved again at another
+        /// quality or in another format). Every picture under <paramref name="paths"/> (JPEG, PNG, GIF, BMP, TIFF,
+        /// WebP, HEIC, ...; <see cref="DuplicateScanOptions.IncludeExtensions"/> narrows them) is decoded by Windows
+        /// and fingerprinted (perceptual hashes); pictures whose fingerprints differ in only a few bits and whose
+        /// shapes match form one group (<see cref="DuplicateFileGroup.IsSimilarPictures"/>). Each entry carries its own
+        /// <see cref="DuplicateFileEntry.Size"/>, <see cref="DuplicateFileEntry.Width"/> and
+        /// <see cref="DuplicateFileEntry.Height"/>; the largest picture comes first and is marked
+        /// <see cref="DuplicateFileEntry.IsOriginal"/> (the suggested one to keep).
+        /// </summary>
+        Task<DuplicateScanResult> ScanSimilarPicturesAsync(
+            IEnumerable<string> paths,
+            DuplicateScanOptions options,
+            IProgress<DuplicateScanProgress>? progress = null,
+            CancellationToken ct = default);
+
+        /// <summary>
         /// Verify if two files are identical (byte-level comparison).
         /// </summary>
         /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
@@ -56,7 +72,10 @@ namespace Winhance.Core.Features.FileManager.Interfaces
         /// <summary>
         /// Delete the files marked <see cref="DuplicateFileEntry.MarkedForDeletion"/>. Each group always keeps at least
         /// one unmarked copy; every marked file is re-checked (exists, same size and SHA-256 as the kept copy, not a
-        /// hard link to it) right before it is deleted, and skipped otherwise.
+        /// hard link to it) right before it is deleted, and skipped otherwise. In a group of similar pictures
+        /// (<see cref="DuplicateFileGroup.IsSimilarPictures"/>) the copies differ by design, so a marked picture is
+        /// instead re-checked to be unchanged since the scan (same size and modified time) and not a hard link to a
+        /// kept one, and a kept picture must still exist.
         /// </summary>
         /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
         Task<DuplicateDeleteResult> DeleteMarkedAsync(
@@ -138,6 +157,11 @@ namespace Winhance.Core.Features.FileManager.Interfaces
     {
         public string Hash { get; set; } = string.Empty;
 
+        /// <summary>Gets or sets whether this is a group of similar pictures (plan D10), not of identical files: the
+        /// files differ, each has its own <see cref="DuplicateFileEntry.Size"/>, and <see cref="FileSize"/> is the
+        /// largest of them.</summary>
+        public bool IsSimilarPictures { get; set; }
+
         public long FileSize { get; set; }
 
         public List<DuplicateFileEntry> Files { get; set; } = new();
@@ -176,6 +200,15 @@ namespace Winhance.Core.Features.FileManager.Interfaces
         public DateTime ModifiedTime { get; set; }
 
         public DateTime CreatedTime { get; set; }
+
+        /// <summary>Gets or sets the file's size in bytes when it was scanned (set for similar pictures).</summary>
+        public long Size { get; set; }
+
+        /// <summary>Gets or sets the picture's width in pixels as shown (similar pictures only; 0 otherwise).</summary>
+        public int Width { get; set; }
+
+        /// <summary>Gets or sets the picture's height in pixels as shown (similar pictures only; 0 otherwise).</summary>
+        public int Height { get; set; }
 
         public bool IsSelected { get; set; }
 
@@ -248,6 +281,10 @@ namespace Winhance.Core.Features.FileManager.Interfaces
         KeepLongestPath,
         KeepInFolder,
         KeepSelected,
+
+        /// <summary>Plan D10: keep the picture with the most pixels (then the largest file); the suggestion for
+        /// similar pictures.</summary>
+        KeepLargestPicture,
     }
 
     public class DuplicateDeleteResult

@@ -32,7 +32,7 @@
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\NexusIndexerService.cs" Link="Linked\NexusIndexerService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\NexusEngineCheck.cs" Link="Linked\NexusEngineCheck.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ForensicsService*.cs" Link="Linked\%(Filename)%(Extension)" />
-    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DuplicateFinderService.cs" Link="Linked\DuplicateFinderService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DuplicateFinderService*.cs" Link="Linked\%(Filename)%(Extension)" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\FileIdentity.cs" Link="Linked\FileIdentity.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ExactPath.cs" Link="Linked\ExactPath.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\RecycleBinInfo.cs" Link="Linked\RecycleBinInfo.cs" />

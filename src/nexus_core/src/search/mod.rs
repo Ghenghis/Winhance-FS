@@ -17,6 +17,7 @@ pub mod ocr;
 pub mod ole;
 #[cfg(all(test, feature = "perf-budgets"))]
 mod perf_budgets;
+pub mod picture;
 pub mod undelete;
 pub mod usn;
 

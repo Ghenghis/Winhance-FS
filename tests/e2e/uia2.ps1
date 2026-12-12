@@ -77,6 +77,15 @@ switch ($Action) {
     }
     "NOT SEEN '$Value'"; exit 1
   }
+  'expand' {
+    # Open the expander (or anything that expands) whose accessible name is $Name; $Value 'off' closes it.
+    $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Name)
+    $x = @($root.FindAll($TS::Descendants, $c)) | Where-Object { Pat $_ ([System.Windows.Automation.ExpandCollapsePattern]::Pattern) } | Select-Object -First 1
+    if (-not $x) { "NOT FOUND expander '$Name'"; exit 1 }
+    $ec = Pat $x ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($Value -eq 'off') { $ec.Collapse() } else { $ec.Expand() }
+    "expander '$Name' = $($ec.Current.ExpandCollapseState)"
+  }
   'invokename' {
     # Press the button named $Value without focusing it, so the window in front stays in front.
     $b = All $root $CT::Button | Where-Object { $_.Current.Name -eq $Value -and -not $_.Current.IsOffscreen } | Select-Object -First 1

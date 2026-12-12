@@ -633,6 +633,53 @@ pub extern "C" fn nexus_kind_table() -> *mut c_char {
     })
 }
 
+#[derive(Deserialize)]
+struct PictureRequest {
+    paths: Vec<String>,
+}
+
+/// Plan D10: how pictures look, for "Similar pictures" in Duplicate Finder (see [`crate::search::picture`]).
+/// Request: `{"paths":["C:\\Photos\\a.jpg",..]}`. Reply: `{"ok":true,"pictures":[{"path","width","height",
+/// "dhash":"16 hex digits","phash":"16 hex digits"} or {"path","error"}]}` in the order asked. Needs no index; the
+/// pictures are read in parallel.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_picture_hashes(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        use rayon::prelude::*;
+        let req: PictureRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let pictures: Vec<Value> = req
+            .paths
+            .par_iter()
+            .map(|p| {
+                let hashed =
+                    std::panic::catch_unwind(|| crate::search::picture::hash_file(Path::new(p)))
+                        .unwrap_or_else(|_| Err("the picture could not be read".into()));
+                match hashed {
+                    Ok(h) => json!({
+                        "path": p,
+                        "width": h.width,
+                        "height": h.height,
+                        "dhash": format!("{:016x}", h.dhash),
+                        "phash": format!("{:016x}", h.phash),
+                    }),
+                    Err(e) => json!({ "path": p, "error": e }),
+                }
+            })
+            .collect();
+        json!({ "ok": true, "pictures": pictures })
+    })
+}
+
 // ------------------------------------------------------------------ live updates (1.9.0)
 
 /// How live updates are doing, per root.

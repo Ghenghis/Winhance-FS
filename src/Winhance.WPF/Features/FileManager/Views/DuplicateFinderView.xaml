@@ -65,7 +65,9 @@
           <TextBlock Text="{loc:Localize FM_DuplicateFinder_OnlyTypes}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
           <TextBox Text="{Binding Extensions, UpdateSourceTrigger=PropertyChanged}" Width="150" Height="28" VerticalContentAlignment="Center" Margin="0,0,14,0" AutomationProperties.Name="{loc:Localize FM_DuplicateFinder_OnlyTheseFileTypes}" ToolTip="{loc:Localize FM_DuplicateFinder_OptionalEGJpgPngMp4}" />
           <CheckBox Content="{loc:Localize FM_DuplicateFinder_IncludeHiddenFiles}" IsChecked="{Binding IncludeHidden}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_DuplicateFinder_SystemFilesAreAlwaysSkipped}" />
-          <CheckBox Content="{loc:Localize FM_DuplicateFinder_UseTheSearchIndex}" IsChecked="{Binding UseIndex}" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_DuplicateFinder_UseTheSearchIndex}" ToolTip="{loc:Localize FM_DuplicateFinder_MuchFasterOnWholeDrivesFile}" />
+          <CheckBox Content="{loc:Localize FM_DuplicateFinder_UseTheSearchIndex}" IsChecked="{Binding UseIndex}" IsEnabled="{Binding SimilarPictures, Converter={StaticResource InverseBooleanConverter}}" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_DuplicateFinder_UseTheSearchIndex}" ToolTip="{loc:Localize FM_DuplicateFinder_MuchFasterOnWholeDrivesFile}" />
+          <!-- Plan D10: pictures that look the same (resized, re-encoded) -->
+          <CheckBox Content="{loc:Localize FM_DuplicateFinder_SimilarPictures}" IsChecked="{Binding SimilarPictures}" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_DuplicateFinder_SimilarPictures}" ToolTip="{loc:Localize FM_DuplicateFinder_SimilarPicturesTip}" />
         </WrapPanel>
 
         <StackPanel Grid.Row="0" Grid.RowSpan="3" Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Top" MinWidth="230">
@@ -177,6 +179,7 @@
                 </GridViewColumn.CellTemplate>
               </GridViewColumn>
               <GridViewColumn Header="{loc:Localize FM_DuplicateFinder_Size2}" Width="90" DisplayMemberBinding="{Binding SizeText}" controls:FileList.SortBy="Size" />
+              <GridViewColumn Header="{loc:Localize FM_DuplicateFinder_Picture}" Width="110" DisplayMemberBinding="{Binding PictureSize}" />
               <GridViewColumn Header="{loc:Localize FM_DuplicateFinder_Modified}" Width="150" DisplayMemberBinding="{Binding Modified, StringFormat='{}{0:yyyy-MM-dd HH:mm}'}" />
             </GridView>
           </ListView.View>
