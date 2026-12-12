@@ -96,13 +96,13 @@ def isolate():
                    'WINHANCE_FS_DRIVE_CATALOG'):
         env[switch] = '0'
     # First start on a fresh account: no restore point and registry backup (and so no dialog about them), no welcome
-    # page. Written only when this account has no Winhance preferences yet.
+    # page, no support (donation) question when closing. Written only when this account has no Winhance preferences yet.
     local = os.environ['LOCALAPPDATA']
     prefs = os.path.join(local, 'Winhance', 'Config', 'UserPreferences.json')
     if not os.path.exists(prefs):
         os.makedirs(os.path.dirname(prefs), exist_ok=True)
         with open(prefs, 'w', encoding='utf-8') as fh:
-            json.dump({'SkipSystemBackup': True, 'RegistryBackupCompleted': True}, fh)
+            json.dump({'SkipSystemBackup': True, 'RegistryBackupCompleted': True, 'DontShowSupport': True}, fh)
     welcome = os.path.join(local, 'Winhance', 'welcome-shown')
     if not os.path.exists(welcome):
         open(welcome, 'w').close()
@@ -121,8 +121,14 @@ def other_windows(pid):
 
 
 def close_app():
-    ps("Get-Process Winhance -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow(); "
-       "if (-not $_.WaitForExit(30000)) { Stop-Process -Id $_.Id -Force } }", 90)
+    """Asks the app to close; when it is still there after 30 s, notes its windows (what held it up), then ends it."""
+    out = ps("Get-Process Winhance -ErrorAction SilentlyContinue | ForEach-Object { [void]$_.CloseMainWindow(); "
+             "if (-not $_.WaitForExit(30000)) { 'STUCK ' + $_.Id } }", 90)
+    for line in out.splitlines():
+        if line.startswith('STUCK '):
+            pid = int(line[6:])
+            print(f'the app did not close within 30 s; its windows: {other_windows(pid)}', flush=True)
+            ps(f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue", 30)
 
 
 def main():

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -42,6 +43,11 @@ public static class SettingsFile
     }
 
     private static readonly object VersionsGate = new();
+
+    /// <summary>One lock per file: two saves of one file at once (several quick changes each saving on a worker thread)
+    /// would otherwise race to put their copy in place, and the second fails ("Cannot create a file when that file
+    /// already exists").</summary>
+    private static readonly ConcurrentDictionary<string, object> FileGates = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Gets or sets where problems are logged when a caller passes no log (the app's log service).</summary>
     public static ILogService? FallbackLog { get; set; }
@@ -110,23 +116,26 @@ public static class SettingsFile
                 stream.Flush(flushToDisk: true);
             }
 
-            if (!File.Exists(path))
+            lock (FileGates.GetOrAdd(Path.GetFullPath(path), _ => new object()))
             {
-                File.Move(temp, path);
-                NoteWrittenBy(path, keepOld: false);
-                return;
-            }
+                if (!File.Exists(path))
+                {
+                    File.Move(temp, path);
+                    NoteWrittenBy(path, keepOld: false);
+                    return;
+                }
 
-            NoteWrittenBy(path, keepOld: true);
-            try
-            {
-                File.Replace(temp, path, path + ".bak", ignoreMetadataErrors: true);
-            }
-            catch (Exception ex) when (ex is IOException or PlatformNotSupportedException or UnauthorizedAccessException)
-            {
-                // Some drives (FAT, some network shares) cannot replace in one step.
-                File.Copy(path, path + ".bak", overwrite: true);
-                File.Move(temp, path, overwrite: true);
+                NoteWrittenBy(path, keepOld: true);
+                try
+                {
+                    File.Replace(temp, path, path + ".bak", ignoreMetadataErrors: true);
+                }
+                catch (Exception ex) when (ex is IOException or PlatformNotSupportedException or UnauthorizedAccessException)
+                {
+                    // Some drives (FAT, some network shares) cannot replace in one step.
+                    File.Copy(path, path + ".bak", overwrite: true);
+                    File.Move(temp, path, overwrite: true);
+                }
             }
         }
         finally

@@ -261,14 +261,22 @@ jobs:
           WINHANCE_CI_SMOKE_DIR: ${{ runner.temp }}/winhance-ci-smoke
         run: python tests/e2e/ci_smoke.py src/Winhance.WPF/bin/Release/net9.0-windows/Winhance.exe
 
-      - name: Upload the smoke results and the app's logs
+      # Two uploads: one artifact's files must share a folder above them, and these are on different drives.
+      - name: Upload the smoke results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke-results
+          path: ${{ runner.temp }}/winhance-ci-smoke/results.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the app's logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ui-smoke-logs
-          path: |
-            ${{ runner.temp }}/winhance-ci-smoke/results.txt
-            C:/ProgramData/Winhance/Logs/
+          path: C:/ProgramData/Winhance/Logs/
           if-no-files-found: ignore
           retention-days: 14
 
