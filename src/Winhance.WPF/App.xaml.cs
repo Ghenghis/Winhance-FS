@@ -589,11 +589,15 @@ namespace Winhance.WPF
         {
             try
             {
-                LogStartupMessage("Checking for updates...");
+                // Plan E9: only when Settings → "Check for updates" is on (off by default: nothing is sent).
                 var versionService = _host.Services.GetRequiredService<IVersionService>();
-                var latestVersion = await versionService.CheckForUpdateAsync();
+                var latestVersion = await versionService.CheckForUpdateAtStartAsync();
 
-                if (latestVersion.IsUpdateAvailable)
+                if (latestVersion == null)
+                {
+                    LogStartupMessage("Update check at start is off (Settings > Check for updates)");
+                }
+                else if (latestVersion.IsUpdateAvailable)
                 {
                     LogStartupMessage($"Update available: {latestVersion.Version}");
                     await ShowUpdateDialog(versionService, latestVersion);

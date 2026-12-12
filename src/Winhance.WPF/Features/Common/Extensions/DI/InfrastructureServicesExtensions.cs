@@ -68,7 +68,13 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<ISearchTextCoordinationService, SearchTextCoordinationService>();
 
             // Configuration Services (Singleton - Application-wide configuration)
-            services.AddSingleton<IVersionService, VersionService>();
+            // Plan E9: the check at start follows Settings → "Check for updates" (off by default).
+            services.AddSingleton<IUpdateCheckSetting>(provider => new UpdateCheckSetting(provider.GetService<ILogService>()));
+            services.AddSingleton<IVersionService>(provider => new VersionService(
+                provider.GetRequiredService<ILogService>(),
+                provider.GetRequiredService<System.Net.Http.HttpClient>(),
+                null,
+                provider.GetRequiredService<IUpdateCheckSetting>()));
             services.AddSingleton<ConfigurationApplicationBridgeService>();
 
             // Tooltip Services (Singleton - Application-wide tooltip management)
