@@ -646,7 +646,7 @@ If you have feedback, suggestions, or need help with Winhance-FS, please join th
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE.txt) file for details.
+Winhance-FS is a fork of Winhance by Marco du Plessis and keeps its licence, Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0); see [LICENSE](LICENSE.txt). Third-party components keep their own licences, listed in `THIRD-PARTY-NOTICES.md`.
 
 ---
 

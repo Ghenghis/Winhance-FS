@@ -442,3 +442,7 @@ on the PC).
 2. Decided 2026-12-05: ship unsigned with a note (E1). Releases continue 2.0.0, 2.1.0, final 2.2.0 (2.3.0 if needed).
 3. Whether the app may check for updates (E9) and download OCR or search-by-meaning models (D1, D11).
 4. Test machines for S5: which Windows versions and whether an ARM64 PC is available.
+5. Decided 2026-12-12: Explorer's Windows 11 menu (D7), and the newer Windows text recognition that needs package
+   identity (D1), use a sparse package signed with a self-signed certificate that the installer creates and trusts.
+6. Decided 2026-12-12: every completed item up to 2.3 is verified end to end (UI checks on the real app) before 2.4
+   is even started.
