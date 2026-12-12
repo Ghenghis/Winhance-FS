@@ -392,9 +392,11 @@ self-maintenance, and the four low 2.2.0 display findings fixed. Unit tests: 1,3
 | S4 | `005d863e` | 33/33: missing engine, damaged settings, clock change, sleep and resume (simulated), full disk, no OCR language | None | 2026-12-11 |
 | S1 (changed screens) | `005d863e` | v23 (the Automatic page: rows, a switch off and on, pause and resume) 11/11; c4 6/6; c3 11/11 | None | 2026-12-11 |
 | S1 (full sweep) | `005d863e` | 379/381. Both were the test: the self-check section looked for `nexus_core.dll` beside the single-file portable exe, which carries it inside (fixed in `e2e_v20.py`), and the slide check's first sample came after the slide had ended; rerun on these files, self-check 11/11 and Drive Atlas 13/13 | None | 2026-12-11 |
+| S3 | `005d863e` | Within the full sweep, all passed: delete to the Recycle Bin asks first and Ctrl+Z restores; Replace asks in the transfers panel, the old file goes to the Recycle Bin and Ctrl+Z brings it back; rename, batch rename, organize and "Move to" each undone; a folder pasted into itself and F6 onto the same folder refused; temp clean, duplicate removal and stream removal ask first and name their target; ending a process and Force Stop ask first, and a process Windows needs is refused | None | 2026-12-11 |
+| S2, S5, S7 | - | Not run. S5 needs clean Windows 10 and 11 VMs this PC does not have, and its checks include S2's 14 journeys; S2 and S7 (all MCP tools from Claude Desktop and Claude Code) were not run on their own. The MCP server's protocol is covered by the smoke test in S6. No release of the 2.x line has run them, and the owner has not signed off an exception: they are open for the next release | Not known | 2026-12-12 |
 | S8 (8 h soak) | `005d863e` | 8/8 with Autopilot, health watch and self-maintenance on as shipped: whole C: drive live; private memory 785 MB first hour, 798 MB last hour (peak 1,023 MB in one sample at minute 44, while indexing); handles, GDI and USER objects flat; health watch ran twice and self-maintenance once; the log has no dialog, warning or error; app answers at the end | None | 2026-12-12 |
 
-Not run on this PC: S2, S5 and S7. The tray note of G15 was not built; "Pause for an hour" on the Automatic page covers
+The tray note of G15 was not built; "Pause for an hour" on the Automatic page covers
 the pause. "Run now" on the Automatic page is covered by unit tests, not by the screen check (it would start real work
 on the PC).
 
