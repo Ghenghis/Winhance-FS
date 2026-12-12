@@ -1627,7 +1627,8 @@ struct ContentCheckRequest {
 
 /// The content index self-check (2.0, plan B8, Z4). Removes a file left by a save that never finished, then reads
 /// the index. Reply: `{"ok":true,"state":"fine"|"missing"|"damaged"|"unreadable","files","tempBytesRemoved",
-/// "folders","ocr","movedTo","error"}`. For a damaged file, `folders` and `ocr` are what it was built from (when
+/// "folders","ocr","movedTo","error","upgrade"}`. `upgrade` says a fine index was made by an earlier version
+/// without word positions, which its next update adds (plan E6). For a damaged file, `folders` and `ocr` are what it was built from (when
 /// they can still be read), so the caller can build it again. Does nothing while a content build is running.
 ///
 /// # Safety
@@ -1670,10 +1671,16 @@ pub unsafe extern "C" fn nexus_content_check(request: *const c_char) -> *mut c_c
         let e = match ContentIndex::load(&file) {
             Ok(index) => {
                 let files = index.doc_count();
+                // Made by an earlier version: fine, and its next update adds the word positions.
+                let upgrade = index.needs_upgrade().then_some(content::UPGRADE_NOTE);
                 if let Some(key) = file_key(&file) {
                     *CONTENT_CACHE.lock() = Some((file, key, Arc::new(index)));
                 }
-                return json!({"ok": true, "state": "fine", "files": files, "tempBytesRemoved": temp_bytes});
+                let mut v = json!({"ok": true, "state": "fine", "files": files, "tempBytesRemoved": temp_bytes});
+                if let Some(note) = upgrade {
+                    v["upgrade"] = json!(note);
+                }
+                return v;
             }
             Err(e) => e,
         };
@@ -2047,7 +2054,17 @@ mod tests {
             (Some("fine"), Some(1)),
             "{fine}"
         );
+        assert!(fine.get("upgrade").is_none(), "{fine}");
         let good = std::fs::read(&file).unwrap();
+        // An index made before word positions is fine, and says its next update adds them (plan E6).
+        ContentIndex::load(&file)
+            .unwrap()
+            .save_as(&file, content::VERSION_PACKED)
+            .unwrap();
+        let older = check(true);
+        assert_eq!(older["state"], "fine", "{older}");
+        assert_eq!(older["upgrade"], content::UPGRADE_NOTE);
+        std::fs::write(&file, &good).unwrap();
         let mut bad = good.clone();
         let at = bad.len() - 20;
         bad[at] ^= 0x40;

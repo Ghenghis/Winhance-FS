@@ -211,7 +211,10 @@ public sealed class ContentSearchService : IContentSearchService
                 !r.TryGetProperty("ocr", out var o) || o.ValueKind != JsonValueKind.False,
                 Long(r, "tempBytesRemoved"),
                 Str(r, "movedTo"),
-                Str(r, "error"));
+                Str(r, "error"))
+            {
+                Upgrade = Str(r, "upgrade"),
+            };
         }
         catch (JsonException)
         {
@@ -351,6 +354,7 @@ public sealed class ContentSearchService : IContentSearchService
             {
                 TooLarge = Long(r, "tooLarge"),
                 NoOcrLanguage = Long(r, "noOcrLanguage"),
+                Upgraded = Long(r, "upgraded"),
             };
         }
         catch (JsonException)

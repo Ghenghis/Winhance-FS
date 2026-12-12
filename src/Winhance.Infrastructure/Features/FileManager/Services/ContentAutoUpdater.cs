@@ -203,6 +203,10 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
             if (result.Read > 0 || result.Removed > 0)
             {
                 _log?.Log(LogLevel.Info, $"Content index updated by itself: {result.Read} file(s) read, {result.Removed} removed, {result.Seconds:0.#} s");
+                if (result.Upgraded > 0)
+                {
+                    _log?.Log(LogLevel.Info, $"Content index from an earlier version: {result.Upgraded:N0} file(s) given word positions, so exact phrases are checked in the index.");
+                }
             }
 
             _features?.Report(AutomaticFeatureIds.ContentIndex, $"Updated: {result.Read:N0} changed file(s) read, {result.Removed:N0} removed, {result.Files:N0} files in the index");

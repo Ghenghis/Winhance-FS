@@ -1,12 +1,9 @@
 //! Plan E6: performance budgets, checked in CI on every PR.
 //!
 //! - name search: under 50 ms on 1,000,000 names;
-//! - search inside files: under 300 ms on 100,000 documents, for words;
-//! - an "exact phrase" inside files: under 4 s on the same documents. A phrase is checked against the text of every
-//!   file that has all its words, and the text of a plain-text file is not stored in the index, so each candidate
-//!   file is opened and read again (about 1.2 s for 65,000 candidates on a desktop, 1.8 s in tests/perf/results).
-//!   Meeting 300 ms there needs word positions in the index (a format change); until then this limit only catches
-//!   a phrase search that became slower than it is today.
+//! - search inside files: under 300 ms on 100,000 documents, for words and for "exact phrases". A phrase is checked
+//!   with the word positions in the index (format 5); before them, every file that had all its words was read again
+//!   (1.2 to 2.3 s here).
 //!
 //! Each search is the median of 7 warm runs. The data is made here (a deterministic generator): the name index is a
 //! pretend drive held in memory, the documents are small text files written to a temporary folder and indexed with
@@ -30,7 +27,6 @@ use std::time::Instant;
 
 const NAME_BUDGET_MS: f64 = 50.0;
 const CONTENT_BUDGET_MS: f64 = 300.0;
-const PHRASE_BUDGET_MS: f64 = 4000.0;
 const NAMES: usize = 1_000_000;
 const DOCUMENTS: usize = 100_000;
 const RUNS: usize = 7;
@@ -188,6 +184,7 @@ fn perf_budget_2_content_search_under_300_ms_on_100k_documents() {
         index.doc_count(),
         started.elapsed().as_secs_f64()
     );
+    print_sizes(&index, dir.path());
 
     let mut over = Vec::new();
     for text in [
@@ -203,25 +200,81 @@ fn perf_budget_2_content_search_under_300_ms_on_100k_documents() {
             limit: 50,
             ..Default::default()
         };
-        let budget = if text.starts_with('"') {
-            PHRASE_BUDGET_MS
-        } else {
-            CONTENT_BUDGET_MS
-        };
-        let limit = budget * factor();
+        let limit = CONTENT_BUDGET_MS * factor();
         let (ms, answer) = median_ms(|| index.search(&query));
         println!(
             "inside-files search {text}: {ms:.1} ms, {} found (limit {limit:.0} ms)",
             answer.total
         );
         if ms > limit {
-            over.push(format!("{text} took {ms:.1} ms (budget {budget} ms)"));
+            over.push(format!("{text} took {ms:.1} ms"));
         }
     }
     assert!(
         over.is_empty(),
-        "search inside files over its budget x {}: {}",
+        "search inside files over its budget of {CONTENT_BUDGET_MS} ms x {}: {}",
         factor(),
         over.join(", ")
     );
+}
+
+/// The saved index with word positions and without (format 4, as saved before them), and the word lists in memory.
+fn print_sizes(index: &ContentIndex, dir: &std::path::Path) {
+    let (now, before) = (
+        dir.join("content-index.bin"),
+        dir.join("content-index-v4.bin"),
+    );
+    index.save(&now).unwrap();
+    index
+        .save_as(&before, super::content::VERSION_PACKED)
+        .unwrap();
+    let (now, before) = (
+        std::fs::metadata(&now).unwrap().len(),
+        std::fs::metadata(&before).unwrap().len(),
+    );
+    println!(
+        "content index file: {now} bytes with word positions, {before} without (x{:.2}); word lists in memory: {} bytes",
+        now as f64 / before as f64,
+        index.postings_bytes()
+    );
+}
+
+/// Index size and phrase speed on real files: `NEXUS_PERF_CORPUS` lists folders separated by `;`. Not a budget.
+#[test]
+#[ignore]
+fn perf_index_size_of_a_real_corpus() {
+    let Ok(folders) = std::env::var("NEXUS_PERF_CORPUS") else {
+        return;
+    };
+    let started = Instant::now();
+    let (index, report) = ContentIndex::build(
+        None,
+        &BuildOptions {
+            folders: folders.split(';').map(str::to_owned).collect(),
+            ocr: false,
+            ocr_language: None,
+        },
+        &BuildControl::default(),
+    )
+    .unwrap();
+    println!(
+        "corpus: {} documents, {} words, built in {:.1} s",
+        index.doc_count(),
+        report.words,
+        started.elapsed().as_secs_f64()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    print_sizes(&index, dir.path());
+    for text in std::env::var("NEXUS_PERF_QUERIES")
+        .unwrap_or_else(|_| "\"the result\";\"error handling\";\"for example\";result".into())
+        .split(';')
+    {
+        let query = ContentQuery {
+            query: text.to_string(),
+            limit: 50,
+            ..Default::default()
+        };
+        let (ms, answer) = median_ms(|| index.search(&query));
+        println!("search {text}: {ms:.1} ms, {} found", answer.total);
+    }
 }

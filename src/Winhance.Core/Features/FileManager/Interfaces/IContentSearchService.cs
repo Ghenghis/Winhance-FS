@@ -122,6 +122,11 @@ public sealed record ContentBuildResult(
     /// <summary>Gets how many of <see cref="Failed"/> are pictures and scans not read because Windows has no OCR
     /// language for the user; they are read at a later build once one is added.</summary>
     public long NoOcrLanguage { get; init; }
+
+    /// <summary>Gets the unchanged files of an index made by an earlier version that were given their word positions
+    /// (read again, or for PDFs and pictures taken from their stored text), so exact phrases are checked in the index.
+    /// Those read again are counted in <see cref="Read"/> too.</summary>
+    public long Upgraded { get; init; }
 }
 
 /// <summary>What the content index self-check found (plan B8, Z4).</summary>
@@ -140,6 +145,10 @@ public sealed record ContentIndexCheck(
     string? Error)
 {
     public static ContentIndexCheck Unchecked { get; } = new("unchecked", Array.Empty<string>(), true, 0, null, null);
+
+    /// <summary>Gets, for a fine index made by an earlier version, what its next update adds (word positions for
+    /// exact phrases); null when it is current.</summary>
+    public string? Upgrade { get; init; }
 
     public bool IsDamaged => State == "damaged";
 }
