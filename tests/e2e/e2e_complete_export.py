@@ -8,6 +8,7 @@ dialog's file name box and presses Save or Open.
 Run with `python tests/e2e/e2e.py ce`.
 """
 import gzip
+import subprocess
 import os
 import shutil
 import time
@@ -93,16 +94,40 @@ def install(e2e):
         if not os.path.isfile(CATALOG):
             check('an exported catalog to import (export_catalog_ce runs first)', False, CATALOG)
             return
-        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager')
-        out = ui('tab', Value='Search'); time.sleep(1.5)
+        def to_search():
+            e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager')
+            wait(lambda: 'Forensics' in ui('names', Value='Forensics'), timeout=20, step=0.5)
+            out = ui('tab', Value='Search'); time.sleep(1.5)
+            return out
+
+        out = to_search()
         check('Search tab selectable', 'selected' in out, out)
+        # An earlier run's import stays in the sweep's catalog folder and would show "Catalogued drives" before this
+        # one: remove the catalogs there (the sweep's own folder only, never a folder set from outside or the user's)
+        # with the app closed, so the list the app reads at start is empty and the check below proves this import.
+        # The section's header says how many: "Catalogued drives (0)" is still listed while the section is hidden.
+        if texts(r'^Catalogued drives \([1-9]') != '':
+            folder = os.environ.get('WINHANCE_FS_CATALOGS', '')
+            if os.path.normcase(folder) != os.path.normcase(os.path.join(os.environ.get('TEMP', r'C:\Temp'), 'winhance-e2e', 'catalogs')):
+                check("the sweep's own catalog folder is in use (earlier imports can be removed)", False, folder)
+                return
+            subprocess.run(['powershell', '-NoProfile', '-Command',
+                            "$p=Get-Process Winhance -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '" + e2e.EXE + "' }; "
+                            "foreach ($x in $p) { [void]$x.CloseMainWindow(); [void]$x.WaitForExit(20000) }"], capture_output=True)
+            for name in os.listdir(folder):
+                if os.path.splitext(name)[1].lower() in ('.wfscat', '.json', '.lock'):
+                    os.remove(os.path.join(folder, name))
+            e2e.restart_app()
+            to_search()
+        check('no catalogued drive is listed before the import (an earlier import cannot pass the check below)',
+              texts(r'^Catalogued drives \([1-9]') == '', texts(r'Catalogued drives')[:80])
         e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Import a drive catalog file')
         ok, out = save_as(CATALOG, title='Import a drive catalog', button='Open')
         check('Import catalog asks for the file', ok, out)
         said = wait(lambda: texts(r'^Imported the catalog of') != '', timeout=60, step=1)
         check('Search says the catalog was imported, with its file count', said, texts(r'Imported|Could not')[:200])
-        shown = wait(lambda: texts(r'Catalogued drives') != '', timeout=20, step=1)
-        check('the imported catalog is listed under Catalogued drives', shown, texts(r'Catalogued drives')[:80])
+        shown = wait(lambda: texts(r'^Catalogued drives \(1\)') != '', timeout=20, step=1)
+        check('the imported catalog is listed under Catalogued drives (the only one)', shown, texts(r'Catalogued drives')[:80])
         shot('ce-import-catalog')
 
     return [export_catalog_ce, export_csv_ce, import_catalog_ce]
