@@ -95,7 +95,59 @@ public sealed record StartupBoot(
     DateTime SignInUtc,
     DateTime MeasuredUtc,
     TimeSpan? BootDuration,
-    IReadOnlyDictionary<string, StartupCost> Costs);
+    IReadOnlyDictionary<string, StartupCost> Costs)
+{
+    /// <summary>Plan G11: per item key, whether its program was used after it started on this boot (null before the
+    /// first look, and in boots kept before this was watched).</summary>
+    public IReadOnlyDictionary<string, StartupUse>? Use { get; init; }
+}
+
+/// <summary>Whether a startup item's program was used after it started.</summary>
+public enum StartupUseVerdict
+{
+    /// <summary>Watched too briefly to tell, and nothing seen yet.</summary>
+    NotKnownYet,
+
+    /// <summary>One of its windows was in front: the user worked with it.</summary>
+    Used,
+
+    /// <summary>Never in front, but it showed a window or kept working (CPU) after its first minutes.</summary>
+    BackgroundOnly,
+
+    /// <summary>Watched for <see cref="StartupUse.NotUsedAfter"/> or more: never in front, no window, almost no CPU.</summary>
+    NotUsed,
+}
+
+/// <summary>
+/// What a startup item's program did after its first minutes on one boot (plan G11): how long it was watched, how long
+/// one of its windows was in front, whether it showed a window at all, and the CPU time it used after its start was
+/// measured. "Costs 4 s at boot, never used" is told from this.
+/// </summary>
+/// <param name="Watched">How long its program was watched in this session (looks while Winhance runs).</param>
+/// <param name="ForegroundTime">How long one of its windows was in front, as sampled.</param>
+/// <param name="HadWindow">It showed an app window at some point.</param>
+/// <param name="CpuAfterStart">CPU time it used after the boot measurement (its start-up work is not counted).</param>
+public sealed record StartupUse(TimeSpan Watched, TimeSpan ForegroundTime, bool HadWindow, TimeSpan CpuAfterStart)
+{
+    /// <summary>Watched this long with nothing seen: not used.</summary>
+    public static readonly TimeSpan NotUsedAfter = TimeSpan.FromHours(1);
+
+    /// <summary>CPU time after the start that counts as working in the background.</summary>
+    public static readonly TimeSpan WorkingCpu = TimeSpan.FromSeconds(10);
+
+    /// <summary>The CPU time its processes had used at the first look (what later CPU time is counted from).</summary>
+    public TimeSpan CpuBaseline { get; init; }
+
+    /// <summary>When it was last looked at.</summary>
+    public DateTime LastLookUtc { get; init; }
+
+    public StartupUseVerdict Verdict =>
+        ForegroundTime > TimeSpan.Zero
+            ? StartupUseVerdict.Used
+            : HadWindow || CpuAfterStart >= WorkingCpu
+                ? StartupUseVerdict.BackgroundOnly
+                : Watched >= NotUsedAfter ? StartupUseVerdict.NotUsed : StartupUseVerdict.NotKnownYet;
+}
 
 /// <summary>Whether an item costs more or less than on the boots before.</summary>
 public enum StartupTrend
@@ -122,7 +174,12 @@ public sealed record StartupItemReport(
     bool IsNew,
     StartupCost? LastBoot,
     IReadOnlyList<StartupCost> Boots,
-    StartupTrend Trend);
+    StartupTrend Trend)
+{
+    /// <summary>Plan G11: whether its program was used after it started on the last measured boot; null when not
+    /// watched (not measured, or no look yet).</summary>
+    public StartupUse? LastUse { get; init; }
+}
 
 /// <summary>One turn-off, turn-on or revert, as logged.</summary>
 /// <param name="Id">Identifies the change (for a revert).</param>
@@ -168,7 +225,8 @@ public sealed record StartupChangeResult(bool Succeeded, string Message, Startup
 
 /// <summary>
 /// Startup watch (2.2, plan Z12, G11): lists what starts with Windows, measures what each item cost on each boot (when
-/// its program started after sign-in, its CPU time and peak memory), keeps the last 10 boots, and posts one quiet notice
+/// its program started after sign-in, its CPU time and peak memory) and whether it was used after that (in front, a
+/// window, CPU after its first minutes), keeps the last 10 boots, and posts one quiet notice
 /// the first time a new item appears. Turning an item off or on is the user's action only, done the way Task Manager
 /// does it (<c>Explorer\StartupApproved</c>), logged and reverted in one click. Nothing is ever deleted.
 /// </summary>

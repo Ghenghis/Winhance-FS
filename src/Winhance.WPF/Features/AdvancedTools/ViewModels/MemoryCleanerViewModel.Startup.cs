@@ -53,6 +53,12 @@ public sealed class StartupRow
         _ => string.Empty,
     };
 
+    /// <summary>Plan G11: whether its program was used after it started on the last boot ("never used (3 h watched)").</summary>
+    public string UseText => MemoryCleanerViewModel.UseText(Report.LastUse);
+
+    /// <summary>Costs time at boot (measured) and was never used: worth turning off.</summary>
+    public bool NeverUsed => Report.LastBoot is { State: StartupCostState.Measured } && Report.LastUse is { Verdict: StartupUseVerdict.NotUsed };
+
     /// <summary>Gets the tooltip: command, where it is kept, what it is, and its cost on each kept boot.</summary>
     public string Tip
     {
@@ -74,11 +80,16 @@ public sealed class StartupRow
                     string.Join("; ", boots.Select(b => $"{(b.StartedAfterSignIn is { } t ? MemoryCleanerViewModel.StartupDelay(t) : "?")}, {(b.PeakMemory is { } m ? MemoryCleanerViewModel.Size((ulong)Math.Max(0, m)) : "?")}"))));
             }
 
+            if (Report.LastUse is { } use)
+            {
+                lines.Add(MemoryCleanerViewModel.UseDetail(use));
+            }
+
             return string.Join(Environment.NewLine, lines);
         }
     }
 
-    public override string ToString() => $"{Name}: {StateText}, {CostState}";
+    public override string ToString() => $"{Name}: {StateText}, {CostState}" + (UseText.Length > 0 ? $", {UseText}" : string.Empty);
 }
 
 /// <summary>One logged turn-off, turn-on or revert, with Revert when it can be put back.</summary>
@@ -262,8 +273,48 @@ public partial class MemoryCleanerViewModel
             text += " " + string.Format(CultureInfo.CurrentCulture, StartupText("MemoryCleaner_Startup_WindowsBoot", "Windows took {0} s to boot."), boot.TotalSeconds.ToString("0", CultureInfo.CurrentCulture));
         }
 
+        // Plan G11: "costs 4 s at boot, never used".
+        var unused = report.Items
+            .Where(i => i.Item.Enabled && i.LastBoot is { State: StartupCostState.Measured } && i.LastUse is { Verdict: StartupUseVerdict.NotUsed })
+            .ToList();
+        if (unused.Count > 0)
+        {
+            text += " " + string.Format(
+                CultureInfo.CurrentCulture,
+                StartupText("MemoryCleaner_Startup_NeverUsedSummary", "Started at boot but never used since: {0}."),
+                string.Join(", ", unused.Select(i => i.LastBoot!.CpuTime is { } cpu
+                    ? string.Format(CultureInfo.CurrentCulture, StartupText("MemoryCleaner_Startup_NeverUsedItem", "{0} (costs {1} s CPU at boot)"), i.Item.Name, cpu.TotalSeconds.ToString("0.0", CultureInfo.CurrentCulture))
+                    : i.Item.Name)));
+        }
+
         return text;
     }
+
+    /// <summary>Plan G11: one short verdict for the list.</summary>
+    internal static string UseText(StartupUse? use) => use?.Verdict switch
+    {
+        null => string.Empty,
+        StartupUseVerdict.Used => string.Format(CultureInfo.CurrentCulture, StartupText("MemoryCleaner_Startup_Used", "used: {0} in front"), Minutes(use.ForegroundTime)),
+        StartupUseVerdict.BackgroundOnly => use.HadWindow
+            ? StartupText("MemoryCleaner_Startup_WindowNeverFront", "showed a window, never in front")
+            : string.Format(CultureInfo.CurrentCulture, StartupText("MemoryCleaner_Startup_BackgroundOnly", "worked in the background only ({0} s CPU)"), use.CpuAfterStart.TotalSeconds.ToString("0", CultureInfo.CurrentCulture)),
+        StartupUseVerdict.NotUsed => string.Format(CultureInfo.CurrentCulture, StartupText("MemoryCleaner_Startup_NeverUsed", "never used ({0} watched)"), Minutes(use.Watched)),
+        _ => string.Format(CultureInfo.CurrentCulture, StartupText("MemoryCleaner_Startup_Watching", "watching ({0} so far)"), Minutes(use.Watched)),
+    };
+
+    /// <summary>Plan G11: the figures behind the verdict, for the tooltip.</summary>
+    internal static string UseDetail(StartupUse use) => string.Format(
+        CultureInfo.CurrentCulture,
+        StartupText("MemoryCleaner_Startup_UseDetail", "Since its start on the last boot: watched {0}, in front {1}, {2}, {3} s CPU after its first minutes."),
+        Minutes(use.Watched),
+        Minutes(use.ForegroundTime),
+        use.HadWindow ? StartupText("MemoryCleaner_Startup_HadWindow", "showed a window") : StartupText("MemoryCleaner_Startup_NoWindow", "no window"),
+        use.CpuAfterStart.TotalSeconds.ToString("0", CultureInfo.CurrentCulture));
+
+    /// <summary>"45 min", "3 h 10 min".</summary>
+    internal static string Minutes(TimeSpan t) => t.TotalHours >= 1
+        ? string.Format(CultureInfo.CurrentCulture, "{0} h {1} min", (int)t.TotalHours, t.Minutes)
+        : string.Format(CultureInfo.CurrentCulture, "{0} min", (int)t.TotalMinutes);
 
     internal static string CostStateText(StartupCost? cost) => cost?.State switch
     {

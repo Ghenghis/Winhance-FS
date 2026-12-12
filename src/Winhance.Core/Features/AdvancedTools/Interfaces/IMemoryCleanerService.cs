@@ -63,6 +63,15 @@ public interface IMemoryCleanerService
 
     Task<ProcessActionResult> RestartServiceAsync(string serviceName, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Plan G10: ends a program and starts it again with the same command line, in the same folder and with the same
+    /// rights it had (a program Winhance did not start elevated comes back without administrator rights). Refused
+    /// before anything is ended when that cannot be done exactly (its command line or rights cannot be read, it runs
+    /// in another session, Windows needs it). With <paramref name="createTime"/>, a different process that reused the
+    /// ID is left alone.
+    /// </summary>
+    Task<ProcessActionResult> RestartProcessAsync(int processId, long createTime = 0, CancellationToken cancellationToken = default);
+
     /// <summary>What is worth cleaning now, biggest first: hung or suspended apps, idle background processes holding
     /// a lot of memory, stuck services, a large standby or modified list.</summary>
     IReadOnlyList<MemorySuggestion> Suggest(MemorySnapshot snapshot, IReadOnlyList<ProcessEntry> processes, IReadOnlyList<ServiceEntry> services);
@@ -242,6 +251,13 @@ public sealed record ProcessEntry(
 
     /// <summary>Measured and its CPU time did not grow at all (decided before <see cref="CpuPercent"/> is rounded).</summary>
     public bool NoCpuUsed { get; init; }
+
+    /// <summary>Plan G10: dedicated graphics memory it holds (bytes, all adapters), as Task Manager shows it; 0 when
+    /// none or when the graphics counters cannot be read.</summary>
+    public ulong GpuMemory { get; init; }
+
+    /// <summary>It has app windows and every one of them is minimized.</summary>
+    public bool Minimized { get; init; }
 }
 
 public enum ServiceState

@@ -757,6 +757,139 @@ public sealed class StartupWatchTests : IDisposable
         page.StartupRows.Single(r => r.Name == "Alpha").Enabled.Should().BeTrue();
     }
 
+    // ---- Whether a startup program was used (plan G11) ----
+
+    private readonly FakeUseProbe _use = new();
+
+    private StartupWatchService UseService() =>
+        new(_notices, stateFile: StateFile, locations: _where, probe: _probe, utcNow: () => _now, useProbe: _use);
+
+    private void SetCpu(int id, double seconds)
+    {
+        var i = _probe.Running.FindIndex(p => p.Id == id);
+        _probe.Running[i] = _probe.Running[i] with { CpuTime = TimeSpan.FromSeconds(seconds) };
+    }
+
+    [Fact]
+    public async Task A_Startup_Program_That_Is_Never_In_Front_Is_Shown_As_Costing_Time_At_Boot_But_Never_Used()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        SetRun(_user, Run, "Beta", @"C:\Beta\beta.exe");
+        SetRun(_user, Run, "Gamma", @"C:\Gamma\gamma.exe");
+        _probe.Running.Add(new ProcessReading(1, "alpha.exe", @"C:\Alpha\alpha.exe", SignIn.AddSeconds(20), TimeSpan.FromSeconds(4), 60 * MB));
+        _probe.Running.Add(new ProcessReading(2, "beta.exe", @"C:\Beta\beta.exe", SignIn.AddSeconds(30), TimeSpan.FromSeconds(1), 30 * MB));
+        _probe.Running.Add(new ProcessReading(3, "gamma.exe", @"C:\Gamma\gamma.exe", SignIn.AddSeconds(40), TimeSpan.FromSeconds(2), 20 * MB));
+        var service = UseService();
+        await service.CheckNowAsync();
+
+        for (var minute = 1; minute <= 61; minute++)
+        {
+            _now = _now.AddMinutes(1);
+            _use.Front = minute is 30 or 31 ? 2 : 0;             // Beta is in front for two looks
+            SetCpu(3, 2 + (minute * 0.5));                       // Gamma keeps working in the background
+            if (minute == 45)
+            {
+                // Alpha started again by hand much later: another process, not the one the startup started.
+                _probe.Running.Add(new ProcessReading(9, "alpha.exe", @"C:\Alpha\alpha.exe", SignIn.AddHours(2), TimeSpan.Zero, 10 * MB));
+            }
+
+            _use.Front = minute >= 45 && minute <= 50 ? 9 : _use.Front;
+            await service.LookAtUseAsync();
+        }
+
+        var items = service.Current.Items.ToDictionary(i => i.Item.Name);
+        items["Alpha"].LastUse!.Verdict.Should().Be(StartupUseVerdict.NotUsed);
+        items["Alpha"].LastUse!.Watched.Should().Be(TimeSpan.FromMinutes(61));
+        items["Beta"].LastUse!.Verdict.Should().Be(StartupUseVerdict.Used);
+        items["Beta"].LastUse!.ForegroundTime.Should().Be(TimeSpan.FromMinutes(2));
+        items["Gamma"].LastUse!.Verdict.Should().Be(StartupUseVerdict.BackgroundOnly);
+        items["Gamma"].LastUse!.CpuAfterStart.Should().Be(TimeSpan.FromSeconds(30.5));
+
+        var page = new MemoryCleanerViewModel(null, Path.Combine(_dir, "memory-cleaner.json")) { StartupWatch = service };
+        page.FillStartup();
+        page.StartupRows.Single(r => r.Name == "Alpha").UseText.Should().Be("never used (1 h 1 min watched)");
+        page.StartupRows.Single(r => r.Name == "Alpha").NeverUsed.Should().BeTrue();
+        page.StartupRows.Single(r => r.Name == "Beta").UseText.Should().Be("used: 2 min in front");
+        page.StartupRows.Single(r => r.Name == "Gamma").UseText.Should().Be("worked in the background only (31 s CPU)");
+        page.StartupSummary.Should().Contain("Started at boot but never used since: Alpha (costs 4.0 s CPU at boot).");
+        page.StartupRows.Single(r => r.Name == "Alpha").Tip.Should().Contain("in front 0 min, no window");
+    }
+
+    [Fact]
+    public async Task A_Window_Shown_But_Never_In_Front_Is_Told_Apart_And_What_Was_Seen_Survives_A_Restart()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        _probe.Running.Add(new ProcessReading(1, "alpha.exe", @"C:\Alpha\alpha.exe", SignIn.AddSeconds(20), TimeSpan.FromSeconds(4), 60 * MB));
+        var service = UseService();
+        await service.CheckNowAsync();
+        _use.Windows.Add(1);
+
+        _now = _now.AddMinutes(1);
+        (await service.LookAtUseAsync()).Should().BeTrue("its verdict changed: it showed a window");
+        service.Current.Items.Single().LastUse!.Verdict.Should().Be(StartupUseVerdict.BackgroundOnly);
+        MemoryCleanerViewModel.UseText(service.Current.Items.Single().LastUse).Should().Be("showed a window, never in front");
+
+        // Winhance starts again on the same boot: what was seen is kept and the count goes on.
+        var again = UseService();
+        await again.CheckNowAsync();
+        again.Current.Items.Single().LastUse!.HadWindow.Should().BeTrue();
+        _now = _now.AddHours(5); // a gap (Winhance closed, the PC asleep) counts as one look
+        await again.LookAtUseAsync();
+        again.Current.Items.Single().LastUse!.Watched.Should().Be(TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
+    public async Task Nothing_Is_Watched_Before_The_Boot_Is_Measured_Or_For_Items_That_Were_Not_Running()
+    {
+        SetRun(_user, Run, "Alpha", @"C:\Alpha\alpha.exe");
+        _now = SignIn.AddMinutes(2); // before the boot is measured
+        var service = UseService();
+        await service.CheckNowAsync();
+
+        (await service.LookAtUseAsync()).Should().BeFalse();
+        service.Current.Items.Single().LastUse.Should().BeNull();
+
+        _now = SignIn.AddMinutes(10); // measured now, but Alpha was not running
+        await service.CheckNowAsync();
+        await service.LookAtUseAsync();
+        service.Current.Items.Single().LastBoot!.State.Should().Be(StartupCostState.NotRunning);
+        service.Current.Items.Single().LastUse.Should().BeNull();
+    }
+
+    [Fact]
+    public void Each_Look_Adds_Its_Time_And_CPU_Counts_From_The_Boot_Measurement()
+    {
+        var cost = new StartupCost(StartupCostState.Measured, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(4), 60 * MB, TimeSpan.FromMinutes(5), 1);
+        var minute = TimeSpan.FromMinutes(1);
+
+        var first = StartupWatchService.Step(null, cost, TimeSpan.FromSeconds(5), inFront: false, hasWindow: false, SignIn.AddMinutes(10), minute);
+        first.Watched.Should().Be(minute);
+        first.CpuBaseline.Should().Be(TimeSpan.FromSeconds(4), "CPU time up to the boot measurement is its start-up cost");
+        first.CpuAfterStart.Should().Be(TimeSpan.FromSeconds(1));
+        first.Verdict.Should().Be(StartupUseVerdict.NotKnownYet);
+
+        var second = StartupWatchService.Step(first, cost, TimeSpan.FromSeconds(3), inFront: true, hasWindow: true, SignIn.AddMinutes(10.5), minute);
+        second.Watched.Should().Be(TimeSpan.FromMinutes(1.5));
+        second.ForegroundTime.Should().Be(TimeSpan.FromSeconds(30));
+        second.CpuAfterStart.Should().Be(TimeSpan.FromSeconds(1), "a process that ended takes its CPU time with it; what was seen stays");
+        second.Verdict.Should().Be(StartupUseVerdict.Used);
+
+        var late = StartupWatchService.Step(null, cost with { CpuTime = null }, TimeSpan.FromSeconds(90), false, false, SignIn.AddHours(2), minute);
+        late.CpuBaseline.Should().Be(TimeSpan.FromSeconds(90), "measured late, CPU is counted from the first look");
+        late.CpuAfterStart.Should().Be(TimeSpan.Zero);
+    }
+
+    private sealed class FakeUseProbe : IStartupUseProbe
+    {
+        public int Front { get; set; }
+
+        public HashSet<int> Windows { get; } = new();
+
+        public int ForegroundProcessId() => Front;
+
+        public IReadOnlySet<int> ProcessesWithWindow() => Windows;
+    }
+
     private sealed class FakeProbe : IStartupProbe
     {
         public DateTime SignIn { get; set; } = StartupWatchTests.SignIn;
