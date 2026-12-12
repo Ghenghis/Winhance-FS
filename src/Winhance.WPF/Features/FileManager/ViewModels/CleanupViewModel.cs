@@ -114,7 +114,16 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Status = "Looking for things to clean up…";
             try
             {
-                var report = await _advisor.FindAsync(Options, new Progress<string>(text => Status = text), cts.Token);
+                // A progress report posted just before the end must not overwrite the result (as in the Drive Atlas export).
+                var looking = true;
+                var report = await _advisor.FindAsync(Options, new Progress<string>(text =>
+                {
+                    if (looking)
+                    {
+                        Status = text;
+                    }
+                }), cts.Token);
+                looking = false;
                 foreach (var item in Items)
                 {
                     item.PropertyChanged -= OnItemChanged;
