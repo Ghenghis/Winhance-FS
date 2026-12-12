@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["nexus_core"]
+members = ["nexus_core", "nexus_shell"]
 
 [workspace.package]
 version = "2.3.0"

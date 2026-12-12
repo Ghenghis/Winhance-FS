@@ -36,7 +36,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private CancellationTokenSource? _searchCts;
         private CancellationTokenSource? _buildCts;
         private int _searchGeneration;
-        private bool _loaded;
+        private Task? _loading;
 
         public ContentSearchViewModel()
             : this(null)
@@ -199,17 +199,80 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
         }
 
-        /// <summary>Reads the index status (once, when the panel is first shown).</summary>
-        public async Task LoadAsync(bool force = false)
+        /// <summary>Reads the index status (once, when the panel is first shown). A second call while the first is
+        /// still reading waits for it.</summary>
+        public Task LoadAsync(bool force = false)
         {
-            if (_service == null || (_loaded && !force))
+            if (_service == null)
+            {
+                return Task.CompletedTask;
+            }
+
+            if (_loading != null && !force)
+            {
+                return _loading;
+            }
+
+            return _loading = LoadCoreAsync(_service);
+        }
+
+        private async Task LoadCoreAsync(IContentSearchService service)
+        {
+            var status = await service.GetStatusAsync(checkOcr: true).ConfigureAwait(false);
+            Dispatch(() => ApplyStatus(status, replaceFolders: true));
+        }
+
+        /// <summary>
+        /// Plan D7, "Search inside with Winhance-FS" in Explorer's right-click menu: searches inside
+        /// <paramref name="folder"/>. When the index holds it, the search box gets the folder filter and the words
+        /// typed after it search that folder; otherwise the folder is added to the list, to be read with Build Index.
+        /// The index status is read first, so the list keeps the folders already indexed.
+        /// </summary>
+        public async Task SearchInsideAsync(string folder)
+        {
+            try
+            {
+                await LoadAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // The status could not be read: the folder is still added below, to be read with Build Index.
+            }
+
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dispatch(() =>
+            {
+                try
+                {
+                    ApplySearchInside(folder);
+                }
+                finally
+                {
+                    done.TrySetResult();
+                }
+            });
+            await done.Task.ConfigureAwait(false);
+        }
+
+        internal void ApplySearchInside(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder))
             {
                 return;
             }
 
-            _loaded = true;
-            var status = await _service.GetStatusAsync(checkOcr: true).ConfigureAwait(false);
-            Dispatch(() => ApplyStatus(status, replaceFolders: true));
+            folder = folder.Length > 3 ? folder.TrimEnd('\\', '/') : folder;
+            if (_indexedFolders.Any(f => string.Equals(f.TrimEnd('\\', '/'), folder, StringComparison.OrdinalIgnoreCase) || IsInside(folder, f)))
+            {
+                Query = $"\"folder:{folder}\" ";
+                StatusMessage = $"Searching inside {folder}: type words after the folder filter to find the files there that contain them.";
+                return;
+            }
+
+            NewFolder = folder;
+            AddFolder();
+            NewFolder = string.Empty;
+            StatusMessage = $"{folder} is not in the index yet. Click Build Index to read it, then type words to find the files that contain them.";
         }
 
         private void ApplyStatus(ContentIndexStatus status, bool replaceFolders)
