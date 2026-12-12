@@ -8,6 +8,7 @@ using Microsoft.Win32;
 using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
+using Winhance.Tests.Common;
 using Winhance.WPF.Features.AdvancedTools.ViewModels;
 using Xunit;
 
@@ -18,6 +19,7 @@ namespace Winhance.Tests.AdvancedTools;
 /// HKLM (under <c>HKCU\Software\WinhanceTests</c>, removed afterwards) and temporary folders; the real Run keys,
 /// Startup folders and tasks are never touched.
 /// </summary>
+[Collection(TestRegistryKeys.Collection)]
 public sealed class StartupWatchTests : IDisposable
 {
     private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -27,7 +29,7 @@ public sealed class StartupWatchTests : IDisposable
 
     private static readonly DateTime SignIn = new(2026, 12, 10, 8, 0, 0, DateTimeKind.Utc);
 
-    private readonly string _keyPath = @"Software\WinhanceTests\StartupWatch-" + Guid.NewGuid().ToString("N")[..10];
+    private readonly string _keyPath = TestRegistryKeys.Parent + @"\StartupWatch-" + Guid.NewGuid().ToString("N")[..10];
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "wfs-startup-" + Guid.NewGuid().ToString("N")[..10]);
     private readonly RegistryKey _user;
     private readonly RegistryKey _machine;
@@ -48,7 +50,7 @@ public sealed class StartupWatchTests : IDisposable
     {
         _user.Dispose();
         _machine.Dispose();
-        Registry.CurrentUser.DeleteSubKeyTree(_keyPath, throwOnMissingSubKey: false);
+        TestRegistryKeys.Remove(_keyPath);
         try
         {
             Directory.Delete(_dir, recursive: true);

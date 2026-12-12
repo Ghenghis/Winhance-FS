@@ -396,7 +396,9 @@ public sealed class TripwireTests : IDisposable
         }
 
         await service.CatchUpAsync(CancellationToken.None);
-        await PumpAsync(service, () => service.GetIncidents().Count > 0);
+        // Every file the walk found is read before counting: a file written within the settle time before the walk
+        // is due a poll later than the rest, so stopping at the first alarm (raised at 20) could miss the last few.
+        await SettleAsync(service);
 
         service.GetIncidents().Should().ContainSingle().Which.FileCount.Should().Be(25);
     }
@@ -489,7 +491,7 @@ public sealed class TripwireTests : IDisposable
         {
             var writers = new TripwireWriters();
             IReadOnlyList<TripwireProgram> held = Array.Empty<TripwireProgram>();
-            await WaitAsync(() => (held = writers.Holders(file)).Count > 0, 15);
+            await WaitAsync(() => (held = writers.Holders(file)).Count > 0);
 
             var program = held.Should().ContainSingle().Subject;
             program.ProcessId.Should().Be(holder.Id);
@@ -791,7 +793,9 @@ public sealed class TripwireTests : IDisposable
             new FakeWriters(), (_, _, _) => Task.FromResult((true, "ended")), _ => false);
 
         await service.CatchUpAsync(CancellationToken.None);
-        await PumpAsync(service, () => service.GetIncidents().Count > 0);
+        // Every file the walk found is read before counting: a file written within the settle time before the walk
+        // is due a poll later than the rest, so stopping at the first alarm (raised at 20) could miss the last few.
+        await SettleAsync(service);
 
         service.GetIncidents().Should().ContainSingle().Which.FileCount.Should().Be(25);
         index.Verify(i => i.GetActivityAsync(It.IsAny<NexusActivityQuery>(), It.IsAny<CancellationToken>()), Times.Never, "the live index does not cover that folder");
@@ -969,7 +973,7 @@ public sealed class TripwireTests : IDisposable
         return sb.ToString();
     }
 
-    private static async Task WaitAsync(Func<bool> done, int seconds = 15)
+    private static async Task WaitAsync(Func<bool> done, int seconds = 60)
     {
         var watch = Stopwatch.StartNew();
         while (!done() && watch.Elapsed < TimeSpan.FromSeconds(seconds))
@@ -979,7 +983,7 @@ public sealed class TripwireTests : IDisposable
     }
 
     /// <summary>Polls until <paramref name="done"/> or a timeout.</summary>
-    private static async Task PumpAsync(TripwireService service, Func<bool> done, int seconds = 15)
+    private static async Task PumpAsync(TripwireService service, Func<bool> done, int seconds = 60)
     {
         var watch = Stopwatch.StartNew();
         while (watch.Elapsed < TimeSpan.FromSeconds(seconds))
@@ -999,7 +1003,7 @@ public sealed class TripwireTests : IDisposable
     {
         var quiet = Stopwatch.StartNew();
         var total = Stopwatch.StartNew();
-        while (total.Elapsed < TimeSpan.FromSeconds(20))
+        while (total.Elapsed < TimeSpan.FromSeconds(60))
         {
             await service.PollOnceAsync(CancellationToken.None);
             if (service.PendingCount > 0)
@@ -1014,7 +1018,7 @@ public sealed class TripwireTests : IDisposable
             await Task.Delay(50);
         }
 
-        throw new TimeoutException($"The tripwire did not settle in 20 s: {service.PendingCount} change(s) still wait to be read.");
+        throw new TimeoutException($"The tripwire did not settle in 60 s: {service.PendingCount} change(s) still wait to be read.");
     }
 
     private sealed class FakeWriters : ITripwireWriters

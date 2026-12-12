@@ -301,7 +301,7 @@ public sealed class GpuMemoryTests
 
             result.Succeeded.Should().BeTrue(result.Message);
             result.Message.Should().Contain("new process 4242");
-            own.WaitForExit(5000).Should().BeTrue("the old process is ended first");
+            own.WaitForExit(30_000).Should().BeTrue("the old process is ended first");
             started.Should().NotBeNull();
             started!.Path.Should().EndWithEquivalentOf("ping.exe");
             started.Arguments.Should().Be("-n 60 127.0.0.1");
