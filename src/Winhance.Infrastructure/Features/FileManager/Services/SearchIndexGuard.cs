@@ -22,13 +22,15 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
     private readonly INexusIndexerService _index;
     private readonly IContentSearchService? _content;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly ILogService? _log;
     private readonly TimeSpan _startDelay;
     private readonly CancellationTokenSource _stop = new();
     private Task? _run;
 
-    public SearchIndexGuard(INexusIndexerService index, ILogService? log, TimeSpan? startDelay = null, IContentSearchService? content = null, IBackgroundWork? work = null)
+    public SearchIndexGuard(INexusIndexerService index, ILogService? log, TimeSpan? startDelay = null, IContentSearchService? content = null, IBackgroundWork? work = null, IAutomaticFeatures? features = null)
     {
+        _features = features;
         _work = work;
         _index = index;
         _content = content;
@@ -79,15 +81,23 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
             return;
         }
 
-        await CheckNameIndexAsync(ct).ConfigureAwait(false);
-        await CheckContentIndexAsync(ct).ConfigureAwait(false);
+        if (_features?.IsOn(AutomaticFeatureIds.IndexGuard) == false)
+        {
+            _log?.Log(LogLevel.Info, "Index self-check at start is off on the Automatic page.");
+            return;
+        }
+
+        var name = await CheckNameIndexAsync(ct).ConfigureAwait(false);
+        var content = await CheckContentIndexAsync(ct).ConfigureAwait(false);
+        _features?.Report(AutomaticFeatureIds.IndexGuard, $"File-name index: {name}. Inside-files index: {content}.");
     }
 
-    private async Task CheckContentIndexAsync(CancellationToken ct)
+    /// <summary>Checks the inside-files index and says what it found, in a few words.</summary>
+    private async Task<string> CheckContentIndexAsync(CancellationToken ct)
     {
         if (_content == null)
         {
-            return;
+            return "not used";
         }
 
         try
@@ -100,13 +110,13 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
 
             if (!check.IsDamaged)
             {
-                return;
+                return check.TempBytesRemoved > 0 ? "fine (a half-written copy was removed)" : "fine";
             }
 
             _log?.Log(LogLevel.Warning, $"Content index check at start: {check.Error}. Moved to {check.MovedTo}.");
             if (check.MovedTo == null || check.Folders.Count == 0)
             {
-                return;
+                return "damaged; set aside";
             }
 
             ContentRepair = RebuildContentAsync(check, ct);
@@ -116,13 +126,16 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
                 result.Ok
                     ? $"Content index built again after damage: {result.Files:N0} files, {result.Seconds:0.#} s."
                     : $"Content index could not be built again: {result.Error}");
+            return result.Ok ? "damaged; built again" : "damaged; could not be built again";
         }
         catch (OperationCanceledException)
         {
+            return "check stopped";
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             _log?.Log(LogLevel.Warning, $"Content index check at start failed: {ex.Message}");
+            return "check failed";
         }
     }
 
@@ -146,13 +159,19 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
         }
     }
 
-    private async Task CheckNameIndexAsync(CancellationToken ct)
+    /// <summary>Checks and loads the file-name index and says what it found, in a few words.</summary>
+    private async Task<string> CheckNameIndexAsync(CancellationToken ct)
     {
         try
         {
-            if (!_index.IsAvailable || _index.HasIndex || _index.IsBuilding)
+            if (!_index.IsAvailable)
             {
-                return;
+                return "engine missing";
+            }
+
+            if (_index.HasIndex || _index.IsBuilding)
+            {
+                return "already in use";
             }
 
             // Loading cleans up and repairs even when there is no index file left (only half-written ones).
@@ -160,18 +179,25 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
             if (info != null)
             {
                 _log?.Log(LogLevel.Info, $"Search index checked and loaded at start: {info.Entries:N0} items.");
+                return $"fine, {info.Entries:N0} items";
             }
-            else if (_index.RepairNote is { } note)
+
+            if (_index.RepairNote is { } note)
             {
                 _log?.Log(LogLevel.Warning, note);
+                return "damaged; set aside to be built again";
             }
+
+            return "none built yet";
         }
         catch (OperationCanceledException)
         {
+            return "check stopped";
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             _log?.Log(LogLevel.Warning, $"Search index check at start failed: {ex.Message}");
+            return "check failed";
         }
     }
 }

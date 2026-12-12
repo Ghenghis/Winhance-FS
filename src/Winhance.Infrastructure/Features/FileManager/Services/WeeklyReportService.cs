@@ -42,6 +42,7 @@ public sealed class WeeklyReportService : IWeeklyReportService, IHostedService, 
     private readonly ILogService? _log;
     private readonly WeeklyReportTimings _timings;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly string _file;
     private readonly Func<DateTime> _utcNow;
     private readonly Func<bool> _enabled;
@@ -62,8 +63,10 @@ public sealed class WeeklyReportService : IWeeklyReportService, IHostedService, 
         IBackgroundWork? work = null,
         string? file = null,
         Func<DateTime>? utcNow = null,
-        Func<bool>? enabled = null)
+        Func<bool>? enabled = null,
+        IAutomaticFeatures? features = null)
     {
+        _features = features;
         _sources = (sources ?? throw new ArgumentNullException(nameof(sources))).OrderBy(s => s.Order).ThenBy(s => s.Id, StringComparer.Ordinal).ToList();
         _notices = notices;
         _log = log;
@@ -139,7 +142,10 @@ public sealed class WeeklyReportService : IWeeklyReportService, IHostedService, 
 
                 try
                 {
-                    await BuildIfDueAsync(ct).ConfigureAwait(false);
+                    if (_features?.IsOn(AutomaticFeatureIds.WeeklyReport) != false)
+                    {
+                        await BuildIfDueAsync(ct).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

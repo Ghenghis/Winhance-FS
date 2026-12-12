@@ -55,6 +55,7 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
     private readonly ILogService? _log;
     private readonly IProgramKnowledgeService? _knowledge;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly string _path;
     private readonly Lazy<StartupLocations> _where;
     private readonly StartupWatchTimings _timings;
@@ -75,8 +76,10 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         StartupLocations? locations = null,
         StartupWatchTimings? timings = null,
         IStartupProbe? probe = null,
-        Func<DateTime>? utcNow = null)
+        Func<DateTime>? utcNow = null,
+        IAutomaticFeatures? features = null)
     {
+        _features = features;
         _notices = notices;
         _log = log;
         _knowledge = knowledge;
@@ -138,7 +141,10 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
 
                 try
                 {
-                    await CheckNowAsync(ct).ConfigureAwait(false);
+                    if (_features?.IsOn(AutomaticFeatureIds.StartupWatch) != false)
+                    {
+                        await CheckNowAsync(ct).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

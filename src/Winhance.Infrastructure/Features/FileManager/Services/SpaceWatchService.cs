@@ -49,6 +49,7 @@ public sealed class SpaceWatchService : ISpaceWatchService, IHostedService, IDis
     private readonly ILogService? _log;
     private readonly SpaceWatchTimings _timings;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly string _historyPath;
     private readonly Func<IReadOnlyList<DriveReading>> _readDrives;
     private readonly Func<DateTime> _utcNow;
@@ -67,8 +68,10 @@ public sealed class SpaceWatchService : ISpaceWatchService, IHostedService, IDis
         IBackgroundWork? work = null,
         string? historyPath = null,
         Func<IReadOnlyList<DriveReading>>? readDrives = null,
-        Func<DateTime>? utcNow = null)
+        Func<DateTime>? utcNow = null,
+        IAutomaticFeatures? features = null)
     {
+        _features = features;
         _index = index;
         _notices = notices;
         _log = log;
@@ -126,7 +129,10 @@ public sealed class SpaceWatchService : ISpaceWatchService, IHostedService, IDis
 
                 try
                 {
-                    await CheckNowAsync(ct).ConfigureAwait(false);
+                    if (_features?.IsOn(AutomaticFeatureIds.SpaceWatch) != false)
+                    {
+                        await CheckNowAsync(ct).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -225,6 +231,26 @@ public sealed class SpaceWatchService : ISpaceWatchService, IHostedService, IDis
         }
 
         return new SpaceWatchReport(trends, folders, available, now);
+    }
+
+    /// <summary>One line for the Automatic page: each drive's forecast and the folders that grew fast.</summary>
+    public static string Summary(SpaceWatchReport report)
+    {
+        var drives = string.Join(", ", report.Drives.Select(d => $"{d.Root.TrimEnd('\\')} " + d.State switch
+        {
+            SpaceTrendState.Filling when d.DaysToFull is { } days => $"full in about {Math.Max(1, Math.Round(days))} days",
+            SpaceTrendState.Filling => "filling",
+            SpaceTrendState.Freeing => "freeing space",
+            SpaceTrendState.Steady => "steady",
+            _ => "learning",
+        }));
+        var folders = report.GrewFast.Count switch
+        {
+            0 => "",
+            1 => "; 1 folder grew fast",
+            var n => $"; {n} folders grew fast",
+        };
+        return (drives.Length == 0 ? "No fixed drives" : drives) + folders;
     }
 
     /// <summary>A drive worth a notice: filling, and full within a week at that rate.</summary>

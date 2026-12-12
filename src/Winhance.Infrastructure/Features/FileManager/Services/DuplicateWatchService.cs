@@ -100,6 +100,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
     private readonly INoticeService? _notices;
     private readonly ILogService? _log;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly DuplicateWatchTimings _timings;
     private readonly Func<DateTime> _clock;
     private readonly DuplicateWatchList _list;
@@ -133,8 +134,10 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
         IBackgroundWork? work = null,
         Func<long, CancellationToken, Task<IReadOnlyList<string>>>? candidates = null,
         Func<DateTime>? clock = null,
-        bool? enabled = null)
+        bool? enabled = null,
+        IAutomaticFeatures? features = null)
     {
+        _features = features;
         _finder = finder ?? throw new ArgumentNullException(nameof(finder));
         _candidates = candidates ?? FromIndex(index);
         _notices = notices;
@@ -687,7 +690,7 @@ public sealed class DuplicateWatchService : IDuplicateWatchService, IHostedServi
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(_timings.Poll, ct).ConfigureAwait(false);
-                if (_work?.IsPaused == true)
+                if (_work?.IsPaused == true || _features?.IsOn(AutomaticFeatureIds.DuplicateWatch) == false)
                 {
                     continue;
                 }

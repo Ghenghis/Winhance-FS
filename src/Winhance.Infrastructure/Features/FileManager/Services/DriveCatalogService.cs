@@ -39,6 +39,7 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
     private readonly ILogService? _log;
     private readonly DriveCatalogTimings _timings;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly Func<DateTime> _clock;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _stop = new();
@@ -64,8 +65,10 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
         ILogService? log = null,
         DriveCatalogTimings? timings = null,
         IBackgroundWork? work = null,
-        Func<DateTime>? clock = null)
+        Func<DateTime>? clock = null,
+        IAutomaticFeatures? features = null)
     {
+        _features = features;
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _volumes = volumes ?? throw new ArgumentNullException(nameof(volumes));
         _mainIndex = mainIndex;
@@ -455,6 +458,13 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
 
     private void Enqueue(RemovableVolume volume)
     {
+        // Off on the Automatic page: no catalog is built or refreshed (a drive plugged in meanwhile is catalogued the
+        // next time it is plugged in, or at its next refresh).
+        if (_features?.IsOn(AutomaticFeatureIds.DriveCatalog) == false)
+        {
+            return;
+        }
+
         lock (_gate)
         {
             if (_queue.Any(q => SameSerial(q.Serial, volume.Serial)) || SameSerial(_building, volume.Serial))

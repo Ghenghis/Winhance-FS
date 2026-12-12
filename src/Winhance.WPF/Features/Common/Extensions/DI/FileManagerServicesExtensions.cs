@@ -48,18 +48,50 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.TryAddSingleton<IContentSearchService>(sp => new ContentSearchService(sp.GetService<ILogService>()));
             // Keeps "search inside files" current by itself (no window, no question).
             services.TryAddSingleton<IBackgroundWork>(sp => new BackgroundWork(sp.GetService<ILogService>()));
-            services.AddSingleton<ContentAutoUpdater>(sp => new ContentAutoUpdater(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            // 2.3 (plan Z17): one switch and last result per automatic feature, and a timed pause of all of them. Three
+            // features keep the switch they already had (read when asked, so nothing here is made early).
+            services.AddSingleton<AutomaticFeatures>(sp =>
+            {
+                var features = new AutomaticFeatures(sp.GetService<IBackgroundWork>(), sp.GetService<ILogService>());
+                features.Bind(
+                    AutomaticFeatureIds.ForegroundBoost,
+                    () => sp.GetService<IForegroundBoost>()?.HoldsBackgroundWork ?? true,
+                    on => sp.GetService<IForegroundBoost>()?.SetHoldsBackgroundWork(on));
+                features.Bind(
+                    AutomaticFeatureIds.DeletedWatch,
+                    () => sp.GetService<IDeletedFileWatch>()?.AutoCheck ?? true,
+                    on =>
+                    {
+                        if (sp.GetService<IDeletedFileWatch>() is { } deleted)
+                        {
+                            deleted.AutoCheck = on;
+                        }
+                    });
+                features.Bind(
+                    AutomaticFeatureIds.MemoryHistory,
+                    () => sp.GetService<Winhance.WPF.Features.AdvancedTools.ViewModels.MemoryCleanerViewModel>()?.IsHistoryEnabled ?? true,
+                    on =>
+                    {
+                        if (sp.GetService<Winhance.WPF.Features.AdvancedTools.ViewModels.MemoryCleanerViewModel>() is { } memory)
+                        {
+                            memory.IsHistoryEnabled = on;
+                        }
+                    });
+                return features;
+            });
+            services.AddSingleton<IAutomaticFeatures>(sp => sp.GetRequiredService<AutomaticFeatures>());
+            services.AddSingleton<ContentAutoUpdater>(sp => new ContentAutoUpdater(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddHostedService(sp => sp.GetRequiredService<ContentAutoUpdater>());
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
-            services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddHostedService(sp => sp.GetRequiredService<SearchIndexGuard>());
             // 2.1 (plan Z5): forecasts when drives fill and names folders that grew fast (no window, no question).
-            services.AddSingleton<SpaceWatchService>(sp => new SpaceWatchService(sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<SpaceWatchService>(sp => new SpaceWatchService(sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddSingleton<ISpaceWatchService>(sp => sp.GetRequiredService<SpaceWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<SpaceWatchService>());
 
             // 2.1 (Z6): lists new downloads that are exact copies of files already on the PC (never removes anything).
-            services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(sp.GetRequiredService<IDuplicateFinderService>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(sp.GetRequiredService<IDuplicateFinderService>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddSingleton<IDuplicateWatchService>(sp => sp.GetRequiredService<DuplicateWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<DuplicateWatchService>());
 
@@ -70,7 +102,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
 
             // 2.1 (plan Z7): USB disks, SD cards and external drives are catalogued when plugged in and stay searchable.
             services.TryAddSingleton<IRemovableVolumeSource>(_ => new SystemRemovableVolumeSource());
-            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.TryAddSingleton<IDriveCatalogService>(sp => sp.GetRequiredService<DriveCatalogService>());
             services.AddHostedService(sp => sp.GetRequiredService<DriveCatalogService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));
@@ -79,7 +111,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 kindTable: () => sp.GetRequiredService<INexusIndexerService>().GetKindTable(),
                 notices: sp.GetService<INoticeService>(),
                 log: sp.GetService<ILogService>(),
-                work: sp.GetService<IBackgroundWork>()));
+                work: sp.GetService<IBackgroundWork>(),
+                features: sp.GetService<IAutomaticFeatures>()));
             services.AddSingleton<IDownloadsTidyService>(sp => sp.GetRequiredService<DownloadsTidyService>());
             services.AddHostedService(sp => sp.GetRequiredService<DownloadsTidyService>());
             // 2.2 (Z11): holds the background work above while a game or heavy full-screen program is in front.
@@ -99,7 +132,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<IWeeklyReportSource>(sp => new DownloadsTidyReportSource(sp.GetRequiredService<IDownloadsTidyService>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new CatalogReportSource(sp.GetRequiredService<IDriveCatalogService>()));
             services.AddSingleton<IWeeklyReportSource>(sp => new AutopilotReportSource(sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService>()));
-            services.AddSingleton<WeeklyReportService>(sp => new WeeklyReportService(sp.GetServices<IWeeklyReportSource>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<WeeklyReportService>(sp => new WeeklyReportService(sp.GetServices<IWeeklyReportSource>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddSingleton<IWeeklyReportService>(sp => sp.GetRequiredService<WeeklyReportService>());
             services.AddHostedService(sp => sp.GetRequiredService<WeeklyReportService>());
 
@@ -111,9 +144,24 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 sp.GetService<ILogService>(),
                 sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService>(),
                 sp.GetService<INexusIndexerService>(),
-                work: sp.GetService<IBackgroundWork>()));
+                work: sp.GetService<IBackgroundWork>(),
+                features: sp.GetService<IAutomaticFeatures>()));
             services.TryAddSingleton<IRansomwareTripwire>(sp => sp.GetRequiredService<TripwireService>());
             services.AddHostedService(sp => sp.GetRequiredService<TripwireService>());
+
+            // 2.3 (plan Z17): each feature's last result on the Automatic page, from what it already announces.
+            services.AddHostedService(sp => new AutomaticFeatureReporter(sp.GetRequiredService<IAutomaticFeatures>(), sp.GetService<ILogService>()).Follow(
+                space: sp.GetService<ISpaceWatchService>(),
+                duplicates: sp.GetService<IDuplicateWatchService>(),
+                deleted: sp.GetService<IDeletedFileWatch>(),
+                catalog: sp.GetService<IDriveCatalogService>(),
+                tidy: sp.GetService<IDownloadsTidyService>(),
+                autopilot: sp.GetService<IAutopilotService>(),
+                foreground: sp.GetService<IForegroundState>(),
+                startup: sp.GetService<IStartupWatchService>(),
+                tripwire: sp.GetService<IRansomwareTripwire>(),
+                weekly: sp.GetService<IWeeklyReportService>(),
+                history: sp.GetService<IMemoryHistoryService>()));
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();
