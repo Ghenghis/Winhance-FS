@@ -42,8 +42,7 @@
                     <iconPacks:PackIconMaterial Kind="RobotOutline" Width="20" Height="20" VerticalAlignment="Center"
                                                 Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,12,0"/>
                     <TextBlock Text="{Binding PauseState}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"
-                               Foreground="{DynamicResource PrimaryTextColor}" MaxWidth="560"
-                               AutomationProperties.Name="Automatic work state"/>
+                               Foreground="{DynamicResource PrimaryTextColor}" MaxWidth="560"/>
                 </StackPanel>
                 <WrapPanel Grid.Column="1" VerticalAlignment="Center">
                     <Button Command="{Binding PauseForAnHourCommand}" Style="{StaticResource WizardActionButtonStyle}" Margin="10,2,0,2"
