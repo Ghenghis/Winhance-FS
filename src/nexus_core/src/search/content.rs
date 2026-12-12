@@ -321,6 +321,9 @@ pub struct BuildReport {
 pub struct BuildOptions {
     pub folders: Vec<String>,
     pub ocr: bool,
+    /// The OCR language picked in the app ("de-DE"); None for Windows' default (the user's languages). Pictures
+    /// and scans read with OCR in another language are read again.
+    pub ocr_language: Option<String>,
 }
 
 /// A search result.
@@ -346,7 +349,7 @@ pub struct ContentHit {
 #[serde(rename_all = "camelCase", default)]
 pub struct ContentQuery {
     pub query: String,
-    /// "text", "html", "rtf", "office", "pdf", "image"; empty = all.
+    /// "text", "html", "rtf", "office", "pdf", "image", "mail", "archive", "media"; empty = all.
     pub kinds: Vec<String>,
     /// Only files below this folder.
     pub folder: Option<String>,
@@ -895,6 +898,7 @@ impl ContentIndex {
         let opts = extract::Options {
             ocr: false,
             max_ocr_pages: 0,
+            ocr_language: None,
         };
         extract::extract(path, kind, &opts).ok().map(|e| e.text)
     }
@@ -955,6 +959,26 @@ impl ContentIndex {
             })
             .unwrap_or_default();
         let ocr_was = previous.is_some_and(|p| p.ocr);
+        // The language OCR reads in this time, and the one files read before the language was noted were read in.
+        let ocr_language = if opts.ocr {
+            crate::search::ocr::resolve(opts.ocr_language.as_deref())
+        } else {
+            None
+        };
+        let profile_language = match (&ocr_language, &opts.ocr_language) {
+            (Some(l), None) => Some(l.clone()),
+            (Some(_), Some(_)) => crate::search::ocr::resolve(None),
+            _ => None,
+        };
+        let other_language = |d: &Doc| {
+            let Some(now) = ocr_language.as_deref() else {
+                return false;
+            };
+            let Some(note) = d.note.as_deref().filter(|n| n.contains("with OCR")) else {
+                return false;
+            };
+            extract::ocr_language_of(note).or(profile_language.as_deref()) != Some(now)
+        };
         let mut reuse: Vec<(Doc, usize)> = Vec::new(); // with its number in the previous index
         let mut todo: Vec<usize> = Vec::new();
         for (i, f) in found.iter().enumerate() {
@@ -965,7 +989,8 @@ impl ContentIndex {
                         && d.modified_ns == f.modified_ns
                         && d.kind == f.kind.to_u8()
                         && !matches!(d.state, ReadState::Retry | ReadState::Partial)
-                        && !(opts.ocr && !ocr_was && needs_ocr_retry(d)) =>
+                        && !(opts.ocr && !ocr_was && needs_ocr_retry(d))
+                        && !other_language(d) =>
                 {
                     reuse.push((d.clone(), at))
                 }
@@ -1003,6 +1028,7 @@ impl ContentIndex {
         let ex_opts = extract::Options {
             ocr: opts.ocr,
             max_ocr_pages: 30,
+            ocr_language,
         };
         // Each worker turns its file into word counts at once, so a build never holds all the files' text, and its
         // words into numbers from one shared list of distinct words, so a build holds each word once (plan B9:
@@ -1068,7 +1094,14 @@ impl ContentIndex {
                 note: p.note,
                 text_z: p.text_z,
             };
-            if matches!(doc.state, ReadState::Retry | ReadState::Failed) {
+            // A picture whose details were read but not its text (no OCR language) counts as not read too.
+            let no_language = doc
+                .note
+                .as_deref()
+                .is_some_and(|n| n.contains(crate::search::ocr::NO_LANGUAGE));
+            if matches!(doc.state, ReadState::Retry | ReadState::Failed)
+                || (doc.state == ReadState::Partial && no_language)
+            {
                 report.failed += 1;
                 if doc
                     .note
@@ -2012,6 +2045,7 @@ mod tests {
         let opts = BuildOptions {
             folders: vec![dir.to_string_lossy().into_owned()],
             ocr: false,
+            ocr_language: None,
         };
         ContentIndex::build(prev, &opts, &BuildControl::default()).unwrap()
     }
@@ -2742,6 +2776,7 @@ mod tests {
                 .map(|f| f.to_string_lossy().into_owned())
                 .collect(),
             ocr: false,
+            ocr_language: None,
         };
         let ctrl = BuildControl::default();
         let both = opts(vec![&d.join("home"), &usb]);
@@ -2849,6 +2884,7 @@ mod tests {
         let opts = BuildOptions {
             folders: vec![typed.clone()],
             ocr: false,
+            ocr_language: None,
         };
         let (idx, _) = ContentIndex::build(None, &opts, &ctrl).unwrap();
         assert_eq!(
@@ -2866,5 +2902,145 @@ mod tests {
         let file = d.join("index.bin");
         idx2.save(&file).unwrap();
         assert_eq!(ContentIndex::load(&file).unwrap().roots, idx2.roots);
+    }
+    /// Plan D2: files of the new formats are found by their words, and filtered by their kinds.
+    #[test]
+    fn new_formats_are_indexed_and_found() {
+        use crate::search::{mail, media, ole};
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        fs::write(
+            d.join("old.doc"),
+            ole::tests::word_doc(&[("Quokka ledger\r", true)]),
+        )
+        .unwrap();
+        fs::write(
+            d.join("old.xls"),
+            ole::tests::excel_xls("Wombat", &["Numbat"], "splitacross"),
+        )
+        .unwrap();
+        fs::write(
+            d.join("old.ppt"),
+            ole::tests::powerpoint_ppt("Albatross", "deck"),
+        )
+        .unwrap();
+        fs::write(
+            d.join("mail.msg"),
+            ole::tests::outlook_msg("Platypus", "body"),
+        )
+        .unwrap();
+        fs::write(d.join("mail.eml"), mail::tests::SAMPLE).unwrap();
+        fs::write(d.join("song.mp3"), media::tests::mp3_with_id3()).unwrap();
+        // A photo must be 2 KB or more to be indexed.
+        let mut jpg = media::tests::jpeg_with_exif();
+        let at = jpg.len() - 2;
+        jpg.splice(at..at, vec![0u8; 3000]);
+        fs::write(d.join("photo.jpg"), jpg).unwrap();
+        let mut z = zip::ZipWriter::new(fs::File::create(d.join("backup.zip")).unwrap());
+        z.start_file(
+            "kangaroo/report.txt",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        z.finish().unwrap();
+        let (idx, report) = build(d, None);
+        assert_eq!(report.failed, 0, "{:?}", report.problems);
+        for (word, file) in [
+            ("quokka", "old.doc"),
+            ("numbat", "old.xls"),
+            ("albatross", "old.ppt"),
+            ("platypus", "mail.msg"),
+            ("marmite", "mail.eml"),
+            ("nocturne", "song.mp3"),
+            ("kangaroo", "backup.zip"),
+            ("canon", "photo.jpg"),
+        ] {
+            assert_eq!(names(&idx, word), [file], "{word}");
+        }
+        let only = |kind: &str, q: &str| {
+            idx.search(&ContentQuery {
+                query: q.into(),
+                kinds: vec![kind.into()],
+                ..Default::default()
+            })
+            .hits
+            .len()
+        };
+        assert_eq!(only("mail", "platypus"), 1);
+        assert_eq!(only("media", "nocturne"), 1);
+        assert_eq!(only("archive", "kangaroo"), 1);
+        assert_eq!(only("office", "kangaroo"), 0);
+    }
+
+    #[test]
+    fn the_ocr_language_is_read_from_notes() {
+        assert_eq!(
+            extract::ocr_language_of("read with OCR (de-DE)"),
+            Some("de-DE")
+        );
+        assert_eq!(
+            extract::ocr_language_of(
+                "scanned; read with OCR (fr-FR) up to a page that could not be read (x)"
+            ),
+            Some("fr-FR")
+        );
+        assert_eq!(extract::ocr_language_of("read with OCR"), None);
+        let opts = extract::Options {
+            ocr_language: Some("en-US".into()),
+            ..Default::default()
+        };
+        assert_eq!(opts.ocr_note("read with OCR"), "read with OCR (en-US)");
+    }
+
+    /// Plan D1: pictures read with OCR in another language than the one asked for now are read again; those read
+    /// in it are not. Needs an OCR language installed; passes without checking anything on a PC that has none.
+    #[test]
+    fn pictures_are_read_again_when_the_ocr_language_changes() {
+        let Some(lang) = crate::search::ocr::resolve(None) else {
+            eprintln!("skipped: no OCR language installed");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        // A 64 x 64 white BMP (no text in it).
+        let mut bmp = b"BM".to_vec();
+        let size = 54 + 64 * 64 * 3;
+        bmp.extend((size as u32).to_le_bytes());
+        bmp.extend([0u8; 4]);
+        bmp.extend(54u32.to_le_bytes());
+        bmp.extend(40u32.to_le_bytes());
+        bmp.extend(64i32.to_le_bytes());
+        bmp.extend(64i32.to_le_bytes());
+        bmp.extend(1u16.to_le_bytes());
+        bmp.extend(24u16.to_le_bytes());
+        bmp.extend([0u8; 24]);
+        bmp.resize(size, 0xFF);
+        fs::write(dir.path().join("blank.bmp"), &bmp).unwrap();
+        let opts = |language: Option<&str>| BuildOptions {
+            folders: vec![dir.path().to_string_lossy().into_owned()],
+            ocr: true,
+            ocr_language: language.map(str::to_owned),
+        };
+        let ctrl = BuildControl::default();
+        let (idx, r) = ContentIndex::build(None, &opts(None), &ctrl).unwrap();
+        assert_eq!(r.read, 1);
+        let note = idx.docs[0].note.clone().unwrap();
+        assert_eq!(
+            extract::ocr_language_of(&note),
+            Some(lang.as_str()),
+            "{note}"
+        );
+        // The same language, by default or picked: nothing is read again.
+        let (idx, r) = ContentIndex::build(Some(&idx), &opts(None), &ctrl).unwrap();
+        assert_eq!((r.read, r.reused), (0, 1));
+        let (mut idx, r) = ContentIndex::build(Some(&idx), &opts(Some(&lang)), &ctrl).unwrap();
+        assert_eq!((r.read, r.reused), (0, 1));
+        // Read in another language (or before the language was noted, while the profile had another one).
+        idx.docs[0].note = Some("read with OCR (xx-XX)".into());
+        let (idx, r) = ContentIndex::build(Some(&idx), &opts(Some(&lang)), &ctrl).unwrap();
+        assert_eq!((r.read, r.reused), (1, 0), "read again in {lang}");
+        assert_eq!(
+            extract::ocr_language_of(idx.docs[0].note.as_deref().unwrap()),
+            Some(lang.as_str())
+        );
     }
 }

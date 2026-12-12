@@ -75,6 +75,8 @@
           <Button Content="{loc:Localize FM_ContentSearch_AddFolder}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding AddFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" />
           <Button Content="{loc:Localize FM_ContentSearch_AddMyFolders}" Height="28" Padding="10,0" Margin="0,0,12,0" Command="{Binding AddMyFoldersCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_ContentSearch_DocumentsDesktopDownloadsAndPictures}" />
           <CheckBox Content="{loc:Localize FM_ContentSearch_ReadPicturesAndScansOCR}" IsChecked="{Binding UseOcr}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_ContentSearch_WindowsOwnTextRecognitionOnThis}" />
+          <TextBlock Text="{loc:Localize FM_ContentSearch_OcrLanguage}" VerticalAlignment="Center" Margin="12,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
+          <ComboBox ItemsSource="{Binding OcrLanguages}" SelectedItem="{Binding SelectedOcrLanguage}" DisplayMemberPath="Label" MinWidth="200" Height="28" IsEnabled="{Binding UseOcr}" AutomationProperties.AutomationId="OcrLanguagePicker" AutomationProperties.Name="{loc:Localize FM_ContentSearch_OcrLanguage}" ToolTip="{loc:Localize FM_ContentSearch_OcrLanguageTip}" />
         </WrapPanel>
         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0">
           <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />

@@ -1,12 +1,24 @@
 //! On-device text recognition with the OCR engine built into Windows 10 and 11 (Windows.Media.Ocr): pictures and
-//! scanned PDF pages (rendered with Windows.Data.Pdf). Nothing is sent anywhere. The languages are those of the
-//! user's Windows profile that have OCR installed (Settings > Time & language > Language).
+//! scanned PDF pages (rendered with Windows.Data.Pdf). Nothing is sent anywhere. The language is the one the user
+//! picked in the app (any OCR language installed on the PC, see [`languages`]) or, by default, the first language
+//! of the user's Windows profile that has OCR installed (Settings > Time & language > Language).
+//!
+//! Plan D1, the newer engine: Windows' AI text recognition (`Microsoft.Windows.AI.Imaging.TextRecognizer`, Copilot+
+//! PCs) is not used. It is part of the Windows App SDK, not of Windows: calling it needs the Windows App SDK runtime
+//! installed and loaded through its bootstrapper, an app with package identity that declares the `systemAIModels`
+//! capability, and bindings generated from the SDK's metadata. The app ships as a plain (unpackaged) program and
+//! this engine as a DLL, so none of that holds. [`ENGINE`] names the engine that runs; it is always
+//! Windows.Media.Ocr, on every PC.
 
 /// The text of each PDF page read with OCR, and why reading stopped early (pages read before it are kept).
 pub type PdfPages = (Vec<(u32, String)>, Option<String>);
 
 /// Why OCR cannot run: Windows has no OCR language for the user's languages (also the reason kept for a picture).
 pub const NO_LANGUAGE: &str = "Windows has no OCR language installed for your languages";
+
+/// The OCR engine used (plan D1: the newer Windows AI text recognition is not available to this engine; see the
+/// module notes).
+pub const ENGINE: &str = "Windows OCR (Windows.Media.Ocr)";
 
 /// Resilience tests only (plan S4): `WINHANCE_OCR_LANGUAGES=none` makes the engine behave as on a PC where Windows
 /// has no OCR language for the user, without uninstalling one. Read once per process.
@@ -25,6 +37,7 @@ mod imp {
     use std::path::Path;
     use windows::core::HSTRING;
     use windows::Data::Pdf::{PdfDocument, PdfPageRenderOptions};
+    use windows::Globalization::Language;
     use windows::Graphics::Imaging::{
         BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat,
         BitmapTransform, ColorManagementMode, ExifOrientationMode, SoftwareBitmap,
@@ -32,18 +45,19 @@ mod imp {
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::StorageFile;
     use windows::Storage::Streams::{IRandomAccessStream, InMemoryRandomAccessStream};
+    use windows::Win32::System::Com::CoIncrementMTAUsage;
     use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 
     /// Smallest picture read: icons and thumbnails hold no text worth finding.
     const MIN_SIDE: u32 = 48;
 
     /// This thread's WinRT state: whether it joined the multithreaded apartment (and so must leave it), and its
-    /// OCR engine, released before the thread leaves.
+    /// OCR engine with the language asked for (None = the user's languages), released before the thread leaves.
     #[derive(Default)]
     struct ThreadWinRt {
         tried: bool,
         joined: bool,
-        engine: Option<OcrEngine>,
+        engine: Option<(Option<String>, OcrEngine)>,
     }
 
     impl Drop for ThreadWinRt {
@@ -61,6 +75,14 @@ mod imp {
     }
 
     fn init_thread() {
+        // The multithreaded apartment stays for the life of the process: otherwise the last thread in it that
+        // leaves (a finished worker) tears it down, and WinRT objects the windows crate keeps for every thread
+        // (the OCR engine's factory) point at nothing: the next call crashes.
+        static KEEP_MTA: std::sync::Once = std::sync::Once::new();
+        KEEP_MTA.call_once(|| {
+            // SAFETY: plain call; the cookie is never released on purpose.
+            let _ = unsafe { CoIncrementMTAUsage() };
+        });
         WINRT.with(|w| {
             let mut w = w.borrow_mut();
             if !w.tried {
@@ -72,20 +94,46 @@ mod imp {
         });
     }
 
-    fn engine() -> Result<OcrEngine, String> {
+    /// The OCR engine for `language` ("de-DE"), or for the user's profile languages when None or when that language
+    /// has no OCR installed (any more).
+    fn engine(language: Option<&str>) -> Result<OcrEngine, String> {
         if super::languages_hidden() {
             return Err(super::NO_LANGUAGE.to_string());
         }
         init_thread();
+        let key = language.map(str::to_owned);
         WINRT.with(|w| {
-            if let Some(engine) = w.borrow().engine.as_ref() {
-                return Ok(engine.clone());
+            if let Some((k, engine)) = w.borrow().engine.as_ref() {
+                if *k == key {
+                    return Ok(engine.clone());
+                }
             }
-            let engine = OcrEngine::TryCreateFromUserProfileLanguages()
-                .map_err(|_| super::NO_LANGUAGE.to_string())?;
-            w.borrow_mut().engine = Some(engine.clone());
+            let engine = match language.and_then(by_language) {
+                Some(engine) => engine,
+                None => OcrEngine::TryCreateFromUserProfileLanguages()
+                    .map_err(|_| super::NO_LANGUAGE.to_string())?,
+            };
+            w.borrow_mut().engine = Some((key, engine.clone()));
             Ok(engine)
         })
+    }
+
+    fn by_language(tag: &str) -> Option<OcrEngine> {
+        let language = Language::CreateLanguage(&HSTRING::from(tag)).ok()?;
+        if !OcrEngine::IsLanguageSupported(&language).unwrap_or(false) {
+            return None;
+        }
+        OcrEngine::TryCreateFromLanguage(&language).ok()
+    }
+
+    /// The language the engine reads in for `language` (see [`engine`]), or None when OCR cannot run.
+    pub fn resolve(language: Option<&str>) -> Option<String> {
+        let engine = engine(language).ok()?;
+        engine
+            .RecognizerLanguage()
+            .and_then(|l| l.LanguageTag())
+            .ok()
+            .map(|t| t.to_string_lossy())
     }
 
     fn err(what: &str, e: windows::core::Error) -> String {
@@ -156,8 +204,8 @@ mod imp {
             .map_err(|e| err("the file could not be opened", e))
     }
 
-    pub fn image_text(path: &Path) -> Result<String, String> {
-        let engine = engine()?;
+    pub fn image_text(path: &Path, language: Option<&str>) -> Result<String, String> {
+        let engine = engine(language)?;
         let file = open(path)?;
         let stream: IRandomAccessStream = file
             .OpenReadAsync()
@@ -177,8 +225,9 @@ mod imp {
         path: &Path,
         pages: Option<&[u32]>,
         max_pages: u32,
+        language: Option<&str>,
     ) -> Result<PdfPages, String> {
-        let engine = engine()?;
+        let engine = engine(language)?;
         let file = open(path)?;
         let doc = PdfDocument::LoadFromFileAsync(&file)
             .and_then(|op| op.get())
@@ -237,7 +286,7 @@ mod imp {
         }
     }
 
-    /// The OCR languages Windows has for this user ("en-US", ...), empty when OCR cannot run.
+    /// The OCR languages installed on this PC ("en-US", ...), empty when OCR cannot run.
     pub fn languages() -> Vec<String> {
         if super::languages_hidden() {
             return Vec::new();
@@ -253,19 +302,19 @@ mod imp {
 
     /// Whether OCR can run for this user (a language of the profile has OCR installed).
     pub fn available() -> bool {
-        engine().is_ok()
+        engine(None).is_ok()
     }
 }
 
 #[cfg(windows)]
-pub use imp::{available, image_text, languages, pdf_pages};
+pub use imp::{available, image_text, languages, pdf_pages, resolve};
 
 #[cfg(not(windows))]
 mod imp {
     use super::PdfPages;
     use std::path::Path;
 
-    pub fn image_text(_path: &Path) -> Result<String, String> {
+    pub fn image_text(_path: &Path, _language: Option<&str>) -> Result<String, String> {
         Err("OCR needs Windows".into())
     }
 
@@ -273,8 +322,13 @@ mod imp {
         _path: &Path,
         _pages: Option<&[u32]>,
         _max_pages: u32,
+        _language: Option<&str>,
     ) -> Result<PdfPages, String> {
         Err("OCR needs Windows".into())
+    }
+
+    pub fn resolve(_language: Option<&str>) -> Option<String> {
+        None
     }
 
     pub fn languages() -> Vec<String> {
@@ -287,4 +341,33 @@ mod imp {
 }
 
 #[cfg(not(windows))]
-pub use imp::{available, image_text, languages, pdf_pages};
+pub use imp::{available, image_text, languages, pdf_pages, resolve};
+
+#[cfg(test)]
+mod tests {
+    /// Plan D1: a language picked in the app is the one the engine reads in. Needs an OCR language installed;
+    /// passes without checking anything on a PC that has none.
+    #[test]
+    fn a_chosen_language_is_the_engine_language() {
+        let installed = super::languages();
+        if installed.is_empty() {
+            eprintln!("skipped: no OCR language installed");
+            return;
+        }
+        for tag in &installed {
+            assert_eq!(
+                super::resolve(Some(tag)).as_deref(),
+                Some(tag.as_str()),
+                "the engine reads in the language asked for"
+            );
+        }
+        // No choice: the user's profile language, which is one of the installed ones.
+        let default = super::resolve(None).expect("OCR runs");
+        assert!(installed.contains(&default), "{default} in {installed:?}");
+        // A language with no OCR installed falls back to the default.
+        assert_eq!(
+            super::resolve(Some("x-none")).as_deref(),
+            Some(default.as_str())
+        );
+    }
+}

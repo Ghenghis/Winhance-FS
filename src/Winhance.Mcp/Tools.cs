@@ -1041,8 +1041,10 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
 public sealed class ContentTools(IContentSearchService content)
 {
     [McpServerTool(Name = "search_file_contents", Title = "Search inside files", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Finds files by the words inside them: documents (Word, Excel, PowerPoint, OpenDocument, PDF, RTF, HTML, " +
-                 "EPUB), text, notes and code, and pictures or scanned PDFs read with Windows' on-device OCR. Searches the " +
+    [Description("Finds files by the words inside them: documents (Word, Excel, PowerPoint, old and new, OpenDocument, PDF, " +
+                 "RTF, HTML, EPUB), text, notes and code, mail (.eml, Outlook .msg), the file names inside zip archives, " +
+                 "photo details (camera, date taken, title), music and video tags, and pictures or scanned PDFs read with " +
+                 "Windows' on-device OCR. Searches the " +
                  "folders the user indexed in the Winhance-FS app (File Manager > Search > Inside files); it does not build " +
                  "or change the index. All words must appear (in the file or its name); put \"exact phrases\" in quotes; a word " +
                  "of 3+ letters also matches longer words starting with it. The search_files syntax works here too: " +
@@ -1050,7 +1052,7 @@ public sealed class ContentTools(IContentSearchService content)
                  "snippet around the match.")]
     public async Task<string> SearchFileContents(
         [Description("Words to find, e.g. 'invoice acme' or '\"rental agreement\" 2026'.")] string query,
-        [Description("Only these kinds, comma-separated: text, html, rtf, office, pdf, image (default: all).")] string? kinds = null,
+        [Description("Only these kinds, comma-separated: text, html, rtf, office, pdf, image, mail, archive, media (default: all).")] string? kinds = null,
         [Description("Only files below this folder (optional).")] string? folder = null,
         [Description("Maximum files to list, 1-200 (default 25).")] int limit = 25,
         CancellationToken cancellationToken = default)
@@ -1065,7 +1067,7 @@ public sealed class ContentTools(IContentSearchService content)
         {
             if (!Enum.TryParse<ContentKind>(k, true, out var kind))
             {
-                return Out.Error($"Unknown kind '{k}'.", "Use text, html, rtf, office, pdf or image.");
+                return Out.Error($"Unknown kind '{k}'.", "Use text, html, rtf, office, pdf, image, mail, archive or media.");
             }
 
             wanted.Add(kind);
