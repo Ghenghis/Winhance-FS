@@ -993,14 +993,14 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
     }
 
     [McpServerTool(Name = "deleted_files", Title = "Deleted files still on a drive", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Lists files deleted from an NTFS drive (also emptied from the Recycle Bin or Shift+Deleted) whose entries are " +
-                 "still in the drive's file table, newest first, with their old path, size, date and whether they can be " +
+    [Description("Lists files deleted from an NTFS, FAT32 or exFAT drive (also emptied from the Recycle Bin or Shift+Deleted) " +
+                 "whose entries are still in the drive's file table or folders (or in a FAT32/exFAT disk image file), newest first, with their old path, size, date and whether they can be " +
                  "recovered: 'recoverable', 'partial' (some space reused or blank), 'erased' (an SSD wiped the freed space, " +
                  "common within seconds on SSDs), 'overwritten' or 'unsupported'. Reads the drive directly: needs " +
                  "Administrator rights. Read-only: to recover, use Forensics > Deleted files in Winhance-FS, which saves to " +
                  "another drive.")]
     public async Task<string> DeletedFiles(
-        [Description("Drive to read, e.g. \"C:\\\\\" or \"E:\".")] string drive,
+        [Description("Drive to read, e.g. \"C:\\\\\" or \"E:\", or the full path of a FAT32/exFAT disk image file.")] string drive,
         [Description("Only files whose name or old path contains this text (optional).")] string? filter = null,
         [Description("Also list files whose space was entirely reused (default false).")] bool includeOverwritten = false,
         [Description("Maximum files (default 50).")] int limit = 50,
@@ -1013,7 +1013,7 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
             cancellationToken);
         if (!scan.Success)
         {
-            return Out.Error(scan.Error!, "Reading a drive's file table needs Administrator rights and an NTFS drive.");
+            return Out.Error(scan.Error!, "Reading a drive's file table needs Administrator rights and an NTFS, FAT32 or exFAT drive.");
         }
 
         return Out.Json(new

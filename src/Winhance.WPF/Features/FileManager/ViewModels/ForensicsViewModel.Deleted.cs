@@ -58,6 +58,21 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// </summary>
         public bool IsDeletedNoteJustTheIntro => DeletedNote == DeletedIntro;
 
+        /// <summary>Disk image files opened with Open Disk Image (plan D5): listed with the drives until the app closes.</summary>
+        private readonly List<string> _diskImages = new();
+
+        /// <summary>Disk image chooser; tests replace it.</summary>
+        internal Func<string?> ChooseDiskImage { get; set; } = () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Open a disk image of a memory card or USB stick (FAT32 or exFAT)",
+                Filter = "Disk images (*.img;*.dd;*.raw;*.bin;*.ima)|*.img;*.dd;*.raw;*.bin;*.ima|All files (*.*)|*.*",
+                CheckFileExists = true,
+            };
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        };
+
         /// <summary>Folder chooser; tests replace it.</summary>
         internal Func<string?> ChooseRecoveryFolder { get; set; } = () =>
         {
@@ -92,7 +107,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>Refreshes the drive list in place, keeping the chosen drive while it is still available.</summary>
         internal void LoadDeletedDrives()
         {
-            var drives = (_deletedFiles?.ScannableDrives() ?? Array.Empty<string>()).ToList();
+            var drives = (_deletedFiles?.ScannableDrives() ?? Array.Empty<string>()).Concat(_diskImages).ToList();
             foreach (var gone in DeletedDrives.Where(d => !drives.Contains(d, StringComparer.OrdinalIgnoreCase)).ToList())
             {
                 DeletedDrives.Remove(gone);
@@ -220,6 +235,120 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             finally
             {
                 scanning = false;
+                End(ct);
+            }
+        }
+
+        /// <summary>Plan D5: adds a disk image file (a copy of a card) to the drive list and chooses it.</summary>
+        [RelayCommand]
+        private void OpenDiskImage()
+        {
+            if (_deletedFiles == null)
+            {
+                return;
+            }
+
+            IsDeletedSection = true;
+            var path = ChooseDiskImage();
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return;
+            }
+
+            if (!_diskImages.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                _diskImages.Add(path);
+            }
+
+            LoadDeletedDrives();
+            SelectedDeletedDrive = DeletedDrives.FirstOrDefault(d => string.Equals(d, path, StringComparison.OrdinalIgnoreCase));
+            StatusMessage = $"Opened {Path.GetFileName(path)}. Click Find Deleted Files, or Find By File Type for files whose entries are gone.";
+        }
+
+        /// <summary>
+        /// Plan D6: searches the drive's free space for photos, documents and videos by their signature, for deleted files
+        /// whose entries are gone. Slow on a large drive (every free cluster is read), so it runs at background priority
+        /// and can be cancelled.
+        /// </summary>
+        [RelayCommand]
+        private async Task FindBySignatureAsync()
+        {
+            if (_deletedFiles == null)
+            {
+                return;
+            }
+
+            IsDeletedSection = true;
+            var drive = SelectedDeletedDrive;
+            if (string.IsNullOrWhiteSpace(drive))
+            {
+                StatusMessage = "Choose a drive to search";
+                return;
+            }
+
+            var ct = Begin($"Searching the free space of {drive} for photos, documents and videos...");
+            var searching = true;
+            try
+            {
+                DeletedItems.Clear();
+                _deletedScanDrive = null;
+                SetDeletedSummary(string.Empty);
+                var progress = new Progress<long>(n =>
+                {
+                    if (searching && IsCurrent(ct))
+                    {
+                        StatusMessage = $"Searching the free space of {drive} by file type: {FormatBytes(n)} read...";
+                    }
+                });
+                var scan = await _deletedFiles.FindBySignatureAsync(drive, 2000, progress, ct);
+                searching = false;
+                if (!IsCurrent(ct))
+                {
+                    return;
+                }
+
+                if (!string.Equals(SelectedDeletedDrive, drive, StringComparison.OrdinalIgnoreCase))
+                {
+                    StatusMessage = $"The drive was changed while {drive} was being searched. Click Find By File Type to search {SelectedDeletedDrive}.";
+                    return;
+                }
+
+                if (!scan.Success)
+                {
+                    StatusMessage = $"Could not search {drive}: {scan.Error}";
+                    return;
+                }
+
+                foreach (var file in scan.Files)
+                {
+                    DeletedItems.Add(new DeletedRow(file));
+                }
+
+                _deletedScanDrive = drive;
+                var recoverable = scan.Files.Count(f => f.Verdict == DeletedFileVerdict.Recoverable);
+                SetDeletedSummary($"{Plural(scan.Total, "file")} found by type · {recoverable:N0} recoverable");
+                StatusMessage = scan.Total == 0
+                    ? $"No photos, documents or videos were found in the free space of {scan.Drive} ({FormatBytes(scan.BytesSearched)} searched)."
+                    : $"{scan.Total:N0} file(s) found by type in {FormatBytes(scan.BytesSearched)} of free space{(scan.Truncated ? $", first {scan.Files.Count:N0} shown" : string.Empty)}: " +
+                      $"{recoverable:N0} recoverable. Their names say where they were found. Tick files and click Recover To...";
+            }
+            catch (OperationCanceledException)
+            {
+                if (IsCurrent(ct))
+                {
+                    StatusMessage = "Cancelled";
+                }
+            }
+            catch (Exception ex)
+            {
+                if (IsCurrent(ct))
+                {
+                    StatusMessage = $"Could not search the drive: {ex.Message}";
+                }
+            }
+            finally
+            {
+                searching = false;
                 End(ct);
             }
         }
@@ -496,7 +625,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public string Name => File.Name;
 
-        public string WasIn => File.FolderKnown
+        public string WasIn => File.FoundBySignature
+            ? $"Found in free space by its type ({File.Kind?.ToUpperInvariant() ?? "file"}); its folder and name are gone"
+            : File.FolderKnown
             ? (Path.GetDirectoryName(File.Path) ?? string.Empty) + (File.FolderDeleted ? "  (folder deleted too)" : string.Empty)
             : "Unknown folder (its entry was reused)";
 

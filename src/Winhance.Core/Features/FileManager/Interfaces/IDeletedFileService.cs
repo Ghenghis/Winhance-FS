@@ -24,7 +24,10 @@ public enum DeletedFileVerdict
     Erased,
 }
 
-/// <summary>A deleted file still described in a drive's Master File Table.</summary>
+/// <summary>
+/// A deleted file still described in a drive's Master File Table (NTFS) or folders (FAT32, exFAT), or a file found in
+/// free space by its signature (<see cref="FoundBySignature"/>).
+/// </summary>
 public sealed record DeletedFile(
     long Record,
     string Name,
@@ -49,6 +52,15 @@ public sealed record DeletedFile(
     /// index updates; null when neither knows. Only the automatic check of recently deleted files asks for it.
     /// </summary>
     public DateTime? Deleted { get; init; }
+
+    /// <summary>
+    /// Plan D6: found in free space by its signature (its file-table or folder entry is gone). <see cref="Record"/> is
+    /// then where it starts on the drive (in bytes), the name says where it was found, and there is no folder or time.
+    /// </summary>
+    public bool FoundBySignature { get; init; }
+
+    /// <summary>The kind of a file found by its signature: "jpeg", "png", "pdf", "zip" or "mp4".</summary>
+    public string? Kind { get; init; }
 
     public bool CanRecover => Verdict is DeletedFileVerdict.Recoverable or DeletedFileVerdict.Partial;
 }
@@ -96,6 +108,9 @@ public sealed record DeletedFileScan(
     /// <summary>With <see cref="DeletedFileScanOptions.DeletedSince"/>: how far back the drive's change journal
     /// reaches (local time), or null when it could not be read.</summary>
     public DateTime? JournalFrom { get; init; }
+
+    /// <summary>A search by file signature: the bytes it searched (the free space, or a whole disk image).</summary>
+    public long BytesSearched { get; init; }
 }
 
 public sealed record DeletedFileRecovery(
@@ -116,12 +131,14 @@ public sealed record DeletedFileRecovery(
 }
 
 /// <summary>
-/// Lists files deleted from an NTFS drive whose drive-table records are still there, and copies them back to a folder
-/// on a different drive. Reads the drive directly (needs Administrator rights) and never writes to it.
+/// Lists files deleted from a drive whose entries are still there (NTFS: the Master File Table; FAT32 and exFAT: the
+/// folders), finds files whose entries are gone by their signature in free space, and copies them back to a folder on
+/// a different drive. Reads the drive directly (needs Administrator rights) and never writes to it. A disk image file
+/// of a FAT32 or exFAT volume can be given instead of a drive; it is only read.
 /// </summary>
 public interface IDeletedFileService
 {
-    /// <summary>Ready NTFS drives that can be scanned, e.g. <c>C:\</c>.</summary>
+    /// <summary>Ready NTFS, FAT32 and exFAT drives that can be scanned, e.g. <c>C:\</c>.</summary>
     IReadOnlyList<string> ScannableDrives();
 
     Task<DeletedFileScan> ScanAsync(string drive, DeletedFileScanOptions options, IProgress<long>? recordsRead = null, CancellationToken ct = default);
@@ -131,6 +148,14 @@ public interface IDeletedFileService
     /// drive could overwrite the very space being recovered). An existing file is never replaced.
     /// </summary>
     Task<DeletedFileRecovery> RecoverAsync(string drive, DeletedFile file, string destinationFolder, CancellationToken ct = default);
+
+    /// <summary>
+    /// Plan D6: searches the free space of the drive (or the whole of a disk image without a known file system) for
+    /// JPEG, PNG, PDF, ZIP/DOCX and MP4 files by their signature, for files whose entries are gone. Runs at background
+    /// priority; <paramref name="bytesRead"/> reports the bytes searched so far. The files have
+    /// <see cref="DeletedFile.FoundBySignature"/> set and are recovered with <see cref="RecoverAsync"/>.
+    /// </summary>
+    Task<DeletedFileScan> FindBySignatureAsync(string drive, int limit, IProgress<long>? bytesRead = null, CancellationToken ct = default);
 
     /// <summary>True when the folder is on the given drive (mount points included).</summary>
     bool IsOnDrive(string folder, string drive);

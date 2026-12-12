@@ -1,5 +1,15 @@
 # Notifications for Windsurf Team
 
+## 2026-12-12 — D5/D6: deleted files on FAT32/exFAT cards, files found by type (`IDeletedFileService` changed)
+
+- `IDeletedFileService.FindBySignatureAsync(drive, limit, bytesRead, ct)` is new; `DeletedFile` has `FoundBySignature`
+  and `Kind`; `DeletedFileScan` has `BytesSearched`. `ScannableDrives()` now lists FAT32 and exFAT drives too, and a
+  full path to a disk image file is accepted wherever a drive is.
+- Forensics > Deleted files (owner-authorized WPF edit): "Open Disk Image..." and "Find By File Type" buttons
+  (`OpenDiskImageCommand`, `FindBySignatureCommand` in `ForensicsViewModel.Deleted.cs`); the drive list is wider.
+
+---
+
 ## 2026-11-23 — v1.5.0: Search tab added, INexusIndexerService changed
 
 - New tab **Search** (`FastSearchViewModel`, `FastSearchView`), inserted second in `FileManagerView.xaml`; later

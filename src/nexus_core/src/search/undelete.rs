@@ -10,13 +10,15 @@
 
 use super::activity::is_noise;
 use super::mft_raw::{decode_runs_sparse, filetime_to_unix, u16_at, u32_at, u64_at, MASK};
+use super::name_index::BuildControl;
 use super::usn::UsnChange;
 use crate::{NexusError, Result};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::Write;
 
-const ROOT_RECORD: u64 = 5;
+/// The root folder's record (NTFS record 5); the FAT32 and exFAT scans give their root folder the same number.
+pub(crate) const ROOT_RECORD: u64 = 5;
 const MAX_DEPTH: usize = 512;
 
 /// What a deleted record holds of the file's data.
@@ -397,9 +399,9 @@ fn walk_data(
 
 /// A writer that stops with an error once the control is cancelled (checked before every write, so zero-filled
 /// stretches stop too).
-struct Cancellable<'a> {
-    inner: &'a mut dyn Write,
-    ctrl: &'a crate::search::name_index::BuildControl,
+pub(crate) struct Cancellable<'a> {
+    pub(crate) inner: &'a mut dyn Write,
+    pub(crate) ctrl: &'a BuildControl,
 }
 
 impl Write for Cancellable<'_> {
@@ -527,6 +529,187 @@ pub fn copy_runs(
     }
     stats.bytes = size;
     Ok(stats)
+}
+
+/// Copies a deleted file's data to `out` and checks the copy (shared by NTFS, FAT32 and exFAT). `read(offset, buf)`
+/// reads cluster `offset / bytes_per_cluster` of the run list; `reload` reads the cluster map again once the copy is
+/// done. Clusters other files own are written as zeros, never copied. Refuses a file whose space all belongs to
+/// other files, and a copy during which another file took some of the clusters it read (the caller removes it).
+pub(crate) fn recover_content(
+    content: &Content,
+    bpc: u64,
+    bitmap: &Bitmap,
+    read: &mut dyn FnMut(u64, &mut [u8]) -> Result<()>,
+    reload: &mut dyn FnMut() -> Result<Bitmap>,
+    ctrl: &BuildControl,
+    out: &mut dyn Write,
+) -> Result<RecoverResult> {
+    use std::sync::atomic::Ordering;
+    let cancelled = || NexusError::Index("Cancelled".into());
+    // The walk of a very large file stops at a cancel; nothing has been written yet.
+    let stop = || ctrl.cancel.load(Ordering::Relaxed);
+    let (mut verdict, reused, _) = assess_until(content, bpc, bitmap, &stop);
+    if stop() {
+        return Err(cancelled());
+    }
+    let mut blank_clusters = 0;
+    let bytes = match content {
+        Content::Resident(data) => {
+            // Checked here too: an empty file writes nothing, so the writer would never look.
+            if stop() {
+                return Err(cancelled());
+            }
+            Cancellable { inner: out, ctrl }.write_all(data)?;
+            data.len() as u64
+        }
+        Content::Unsupported(why) => {
+            return Err(NexusError::Index(format!(
+                "cannot recover this file: {why}"
+            )))
+        }
+        Content::Runs { runs, size, valid } => {
+            match verdict {
+                Verdict::Unsupported => {
+                    return Err(NexusError::Index(
+                        "cannot recover this file: its cluster list is incomplete".into(),
+                    ))
+                }
+                Verdict::Overwritten => {
+                    return Err(NexusError::Index(
+                        "cannot recover this file: every part of it now belongs to other files"
+                            .into(),
+                    ))
+                }
+                _ => {}
+            }
+            let stats = copy_runs(
+                &mut |off, buf| {
+                    if stop() {
+                        return Err(cancelled());
+                    }
+                    read(off, buf)
+                },
+                runs,
+                *size,
+                *valid,
+                bpc,
+                &|c| bitmap.used(c),
+                &mut Cancellable { inner: out, ctrl },
+            )?;
+            // The cluster map can change while the copy runs. A cluster the copy read that is taken now may have
+            // been read after another file wrote to it: the copy is discarded (the caller removes the file). A
+            // cluster taken and freed again between the two reads of the map cannot be seen unless the drive was
+            // locked (`drive_locked`); the result says which, per recovery.
+            let after = reload()?;
+            let mut changed = 0u64;
+            for (i, c) in data_clusters(runs, *size, *valid, bpc).enumerate() {
+                changed += (!bitmap.used(c) && after.used(c)) as u64;
+                // A copy that was not checked to the end is not kept (the caller removes the file).
+                if (i + 1).is_multiple_of(1 << 20) && stop() {
+                    return Err(cancelled());
+                }
+            }
+            if changed > 0 {
+                return Err(NexusError::Index(format!(
+                    "the drive was in use: {changed} part(s) of the file were taken by another file during the copy, so the copy is not kept; try again when the drive is idle"
+                )));
+            }
+            // Erased describes free space read back blank; parts known to belong to other files keep Partial.
+            if stats.clusters > 0 && stats.blank == stats.clusters && stats.skipped == 0 {
+                // All of it reads back blank: erased by the drive (TRIM), or a file that really was all zeros. The
+                // copy is kept; the verdict says to check it.
+                verdict = Verdict::Erased;
+            } else if stats.blank > 0 && verdict == Verdict::Recoverable {
+                verdict = Verdict::Partial;
+            }
+            blank_clusters = stats.blank;
+            stats.bytes
+        }
+    };
+    Ok(RecoverResult {
+        path: String::new(),
+        bytes,
+        verdict,
+        reused_clusters: reused,
+        blank_clusters,
+        drive_locked: false,
+    })
+}
+
+/// The folder a recovered file goes to, as an absolute path. With `source_drive` (a drive such as `E:\`), refuses a
+/// folder on that drive: saving there could overwrite the very clusters being recovered. A disk image is only read,
+/// so a copy from it can go anywhere.
+pub(crate) fn destination(
+    dest_dir: &str,
+    source_drive: Option<&str>,
+) -> Result<std::path::PathBuf> {
+    // One absolute path for both the drive check and the file: a relative folder would be checked against one
+    // drive and written on another (the current directory's).
+    let dest = std::path::absolute(dest_dir)
+        .map_err(|e| NexusError::InvalidPath(format!("{dest_dir}: {e}")))?;
+    if !dest.is_dir() {
+        return Err(NexusError::InvalidPath(format!(
+            "{dest_dir}: folder not found"
+        )));
+    }
+    if let Some(drive) = source_drive {
+        if same_volume(drive, &dest.to_string_lossy())? {
+            return Err(NexusError::InvalidPath(
+                "choose a folder on another drive: saving to the same drive could overwrite the file being recovered"
+                    .into(),
+            ));
+        }
+    }
+    Ok(dest)
+}
+
+/// Creates a new file for `name` in `dest` (never overwrites: a name that exists gets " (recovered)" /
+/// " (recovered 2)"...) and lets `write` fill it. A copy that fails or is cancelled is removed; when Windows refuses
+/// (another program has it open), the error says where it is, so a file that should not be used is not left behind
+/// silently.
+pub(crate) fn save_recovered(
+    dest: &std::path::Path,
+    name: &str,
+    write: &mut dyn FnMut(&mut dyn Write) -> Result<RecoverResult>,
+) -> Result<RecoverResult> {
+    let name = safe_name(name);
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 => (&name[..i], &name[i..]),
+        _ => (name.as_str(), ""),
+    };
+    let mut n = 0;
+    let (path, file) = loop {
+        let candidate = match n {
+            0 => dest.join(&name),
+            1 => dest.join(format!("{stem} (recovered){ext}")),
+            _ => dest.join(format!("{stem} (recovered {n}){ext}")),
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(f) => break (candidate, f),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    let mut out = std::io::BufWriter::new(file);
+    let result = write(&mut out).and_then(|r| out.flush().map(|_| r).map_err(Into::into));
+    drop(out);
+    match result {
+        Ok(r) => Ok(RecoverResult {
+            path: path.to_string_lossy().into_owned(),
+            ..r
+        }),
+        Err(e) => match std::fs::remove_file(&path) {
+            Ok(()) => Err(e),
+            Err(rm) => Err(NexusError::Index(format!(
+                "{e}. The incomplete copy could not be removed ({rm}): delete {} yourself",
+                path.display()
+            ))),
+        },
+    }
 }
 
 /// What `copy_runs` read.
@@ -1072,96 +1255,17 @@ mod volume {
         let bitmap = load_bitmap(&mft)?;
         let d = reread(&mft, record, expected_name, expected_seq)?;
         let bpc = mft.geo.bytes_per_cluster;
-        // The walk of a very large file stops at a cancel; nothing has been written yet.
-        let stop = || ctrl.cancel.load(Ordering::Relaxed);
-        let (mut verdict, reused, _) = assess_until(&d.content, bpc, &bitmap, &stop);
-        if stop() {
-            return Err(NexusError::Index("Cancelled".into()));
-        }
-        let mut blank_clusters = 0;
-        let bytes = match &d.content {
-            Content::Resident(data) => {
-                // Checked here too: an empty file writes nothing, so the writer would never look.
-                if ctrl.cancel.load(Ordering::Relaxed) {
-                    return Err(NexusError::Index("Cancelled".into()));
-                }
-                Cancellable { inner: out, ctrl }.write_all(data)?;
-                data.len() as u64
-            }
-            Content::Unsupported(why) => {
-                return Err(NexusError::Index(format!(
-                    "cannot recover this file: {why}"
-                )))
-            }
-            Content::Runs { runs, size, valid } => {
-                match verdict {
-                    Verdict::Unsupported => {
-                        return Err(NexusError::Index(
-                            "cannot recover this file: its cluster list is incomplete".into(),
-                        ))
-                    }
-                    Verdict::Overwritten => {
-                        return Err(NexusError::Index(
-                            "cannot recover this file: every part of it now belongs to other files"
-                                .into(),
-                        ))
-                    }
-                    _ => {}
-                }
-                let file = &mft.file;
-                // Clusters other files own now are written as zeros, never copied.
-                let stats = copy_runs(
-                    &mut |off, buf| {
-                        if ctrl.cancel.load(Ordering::Relaxed) {
-                            return Err(NexusError::Index("Cancelled".into()));
-                        }
-                        read_at(file, buf, off)
-                    },
-                    runs,
-                    *size,
-                    *valid,
-                    bpc,
-                    &|lcn| bitmap.used(lcn),
-                    &mut Cancellable { inner: out, ctrl },
-                )?;
-                // The bitmap can change while the copy runs. A cluster the copy read that is taken now may have
-                // been read after another file wrote to it: the copy is discarded (the caller removes the file).
-                // A cluster taken and freed again between the two bitmap reads cannot be seen unless the drive was
-                // locked (`drive_locked`); the result says which, per recovery.
-                let after = load_bitmap(&mft)?;
-                let mut changed = 0u64;
-                for (i, c) in data_clusters(runs, *size, *valid, bpc).enumerate() {
-                    changed += (!bitmap.used(c) && after.used(c)) as u64;
-                    // A copy that was not checked to the end is not kept (the caller removes the file).
-                    if (i + 1).is_multiple_of(1 << 20) && stop() {
-                        return Err(NexusError::Index("Cancelled".into()));
-                    }
-                }
-                if changed > 0 {
-                    return Err(NexusError::Index(format!(
-                            "the drive was in use: {changed} part(s) of the file were taken by another file during the copy, so the copy is not kept; try again when the drive is idle"
-                        )));
-                }
-                // Erased describes free space read back blank; parts known to belong to other files keep Partial.
-                if stats.clusters > 0 && stats.blank == stats.clusters && stats.skipped == 0 {
-                    // All of it reads back blank: erased by the drive (TRIM), or a file that really was all zeros.
-                    // The copy is kept; the verdict says to check it.
-                    verdict = Verdict::Erased;
-                } else if stats.blank > 0 && verdict == Verdict::Recoverable {
-                    verdict = Verdict::Partial;
-                }
-                blank_clusters = stats.blank;
-                stats.bytes
-            }
-        };
-        Ok(RecoverResult {
-            path: String::new(),
-            bytes,
-            verdict,
-            reused_clusters: reused,
-            blank_clusters,
-            drive_locked: lock.is_some(),
-        })
+        let mut result = recover_content(
+            &d.content,
+            bpc,
+            &bitmap,
+            &mut |off, buf| read_at(&mft.file, buf, off),
+            &mut || load_bitmap(&mft),
+            ctrl,
+            out,
+        )?;
+        result.drive_locked = lock.is_some();
+        Ok(result)
     }
 
     /// A volume locked against every other writer (FSCTL_LOCK_VOLUME), unlocked when dropped.
@@ -1247,67 +1351,23 @@ mod volume {
         ctrl: &BuildControl,
     ) -> Result<RecoverResult> {
         let root = check_root(root)?;
-        // One absolute path for both the drive check and the file: a relative folder would be checked against one
-        // drive and written on another (the current directory's).
-        let dest_buf = std::path::absolute(dest_dir)
-            .map_err(|e| NexusError::InvalidPath(format!("{dest_dir}: {e}")))?;
-        let dest = dest_buf.as_path();
-        let dest_text = dest.to_string_lossy().into_owned();
-        if !dest.is_dir() {
-            return Err(NexusError::InvalidPath(format!(
-                "{dest_dir}: folder not found"
-            )));
-        }
-        if same_volume(&root, &dest_text)? {
-            return Err(NexusError::InvalidPath(
-                "choose a folder on another drive: saving to the same drive could overwrite the file being recovered"
-                    .into(),
-            ));
-        }
-        let name = safe_name(expected_name);
-        let (stem, ext) = match name.rfind('.') {
-            Some(i) if i > 0 => (&name[..i], &name[i..]),
-            _ => (name.as_str(), ""),
-        };
-        let mut n = 0;
-        let (path, file) = loop {
-            let candidate = match n {
-                0 => dest.join(&name),
-                1 => dest.join(format!("{stem} (recovered){ext}")),
-                _ => dest.join(format!("{stem} (recovered {n}){ext}")),
-            };
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&candidate)
-            {
-                Ok(f) => break (candidate, f),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
-                Err(e) => return Err(e.into()),
-            }
-        };
-        let mut out = std::io::BufWriter::new(file);
-        let result = recover_into(&root, record, expected_name, expected_seq, ctrl, &mut out)
-            .and_then(|r| out.flush().map(|_| r).map_err(Into::into));
-        drop(out);
-        match result {
-            Ok(r) => Ok(RecoverResult {
-                path: path.to_string_lossy().into_owned(),
-                ..r
-            }),
-            // The partial or rejected copy is removed; when Windows refuses (another program has it open), the error
-            // says where it is, so a file that should not be used is not left behind silently.
-            Err(e) => match std::fs::remove_file(&path) {
-                Ok(()) => Err(e),
-                Err(rm) => Err(NexusError::Index(format!(
-                    "{e}. The incomplete copy could not be removed ({rm}): delete {} yourself",
-                    path.display()
-                ))),
-            },
-        }
+        let dest = destination(dest_dir, Some(&root))?;
+        save_recovered(&dest, expected_name, &mut |out| {
+            recover_into(&root, record, expected_name, expected_seq, ctrl, out)
+        })
+    }
+
+    /// Plan D6: the cluster map of an NTFS drive (which clusters files use now) and its cluster size, for the search
+    /// of free space by file signature.
+    pub(crate) fn ntfs_free_space(root: &str) -> Result<(Bitmap, u64)> {
+        let root = check_root(root)?;
+        let mft = Mft::open(&root)?;
+        Ok((load_bitmap(&mft)?, mft.geo.bytes_per_cluster))
     }
 }
 
+#[cfg(windows)]
+pub(crate) use volume::{ntfs_free_space, VolumeLock};
 #[cfg(windows)]
 pub use volume::{recover, recover_into, same_volume, scan};
 
@@ -1317,6 +1377,11 @@ pub fn scan(
     _opts: &ScanOptions,
     _ctrl: &super::name_index::BuildControl,
 ) -> Result<ScanReport> {
+    Err(NexusError::Windows("only available on Windows".into()))
+}
+
+#[cfg(not(windows))]
+pub fn same_volume(_a: &str, _b: &str) -> Result<bool> {
     Err(NexusError::Windows("only available on Windows".into()))
 }
 

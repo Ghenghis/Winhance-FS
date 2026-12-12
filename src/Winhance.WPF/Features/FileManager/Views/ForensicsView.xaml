@@ -361,7 +361,8 @@
           </Grid.RowDefinitions>
           <WrapPanel Grid.Row="0" Margin="0,0,0,8">
             <TextBlock Text="{loc:Localize FM_Forensics_Drive}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
-            <ComboBox ItemsSource="{Binding DeletedDrives}" SelectedItem="{Binding SelectedDeletedDrive}" Width="80" Height="28" Margin="0,0,12,0" AutomationProperties.Name="{loc:Localize FM_Forensics_DriveToScanForDeletedFiles}" />
+            <ComboBox ItemsSource="{Binding DeletedDrives}" SelectedItem="{Binding SelectedDeletedDrive}" MinWidth="80" MaxWidth="320" Height="28" Margin="0,0,6,0" AutomationProperties.Name="{loc:Localize FM_Forensics_DriveToScanForDeletedFiles}" ToolTip="{Binding SelectedDeletedDrive}" />
+            <Button Margin="0,0,12,0" Content="{loc:Localize FM_Forensics_OpenDiskImage}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenDiskImageCommand}" ToolTip="{loc:Localize FM_Forensics_OpenDiskImageTip}" />
             <TextBlock Text="{loc:Localize FM_Forensics_NameContains}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource PrimaryTextColor}" />
             <TextBox Text="{Binding DeletedQuery, UpdateSourceTrigger=PropertyChanged}" Width="200" Height="28" VerticalContentAlignment="Center" Margin="0,0,12,0" AutomationProperties.Name="{loc:Localize FM_Forensics_DeletedFileNameContains}">
               <TextBox.InputBindings>
@@ -370,6 +371,7 @@
             </TextBox>
             <CheckBox Content="{loc:Localize FM_Forensics_IncludeOverwritten}" IsChecked="{Binding IncludeOverwritten}" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_Forensics_AlsoListFilesWhoseSpaceNow}" />
             <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_FindDeletedFiles}" Style="{DynamicResource PrimaryButtonStyle}" Width="Auto" MinWidth="150" Height="28" Padding="12,0" Command="{Binding ScanDeletedCommand}" ToolTip="{loc:Localize FM_Forensics_ReadTheDriveSFileTable}" />
+            <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_FindByFileType}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding FindBySignatureCommand}" ToolTip="{loc:Localize FM_Forensics_FindByFileTypeTip}" />
             <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_RecoverTo}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding RecoverDeletedCommand}" ToolTip="{loc:Localize FM_Forensics_CopyTheTickedFilesIntoA}" />
             <Button Margin="0,0,6,0" Content="{loc:Localize FM_Forensics_OpenRecoveryFolder}" Style="{DynamicResource SecondaryButtonStyle}" Height="28" Padding="10,0" Command="{Binding OpenRecoveryFolderCommand}" />
           </WrapPanel>
