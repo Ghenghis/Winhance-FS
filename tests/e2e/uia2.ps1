@@ -99,6 +99,21 @@ switch ($Action) {
     if (-not $l) { "NOT FOUND list '$Name'"; exit 1 }
     foreach ($it in (Rows $l)) { RowText $it }
   }
+  'listall' {
+    # Every row of the list named $Name, also those a virtualizing list has not drawn (scrolled into view one by one
+    # through the ItemContainer pattern): 'name of the item :: cell | cell' per row, at most 500
+    $l = @(All $root $CT::List) + @(All $root $CT::DataGrid) | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+    if (-not $l) { "NOT FOUND list '$Name'"; exit 1 }
+    $icp = Pat $l ([System.Windows.Automation.ItemContainerPattern]::Pattern)
+    if (-not $icp) { foreach ($it in (Rows $l)) { "$($it.Current.Name) :: $(RowText $it)" }; exit 0 }
+    $it = $icp.FindItemByProperty($null, $null, $null); $n = 0
+    while ($it -and $n -lt 500) {
+      $vp = Pat $it ([System.Windows.Automation.VirtualizedItemPattern]::Pattern)
+      if ($vp) { try { $vp.Realize() } catch {} }
+      "$($it.Current.Name) :: $(RowText $it)"
+      $it = $icp.FindItemByProperty($it, $null, $null); $n++
+    }
+  }
   'select' {
     # Select row(s) in list $Index whose first text cell equals $Value; -Add keeps existing selection
     $l = (Lists)[$Index]
@@ -168,7 +183,19 @@ public static class M {
     try { $ec.Collapse() } catch {}
     "combo #$Index = $Value"
   }
-  'combos' { $i = 0; foreach ($c in (All $root $CT::ComboBox)) { $v = Pat $c ([System.Windows.Automation.ValuePattern]::Pattern); "[$i] $($c.Current.Name) = $(if($v){$v.Current.Value})"; $i++ } }
+  'combos' {
+    # A WPF ComboBox that cannot be typed in has no Value pattern: its picked item is read from the Selection pattern.
+    $i = 0
+    foreach ($c in (All $root $CT::ComboBox)) {
+      $v = Pat $c ([System.Windows.Automation.ValuePattern]::Pattern)
+      $text = if ($v) { $v.Current.Value } else { '' }
+      if (-not $text) {
+        $s = Pat $c ([System.Windows.Automation.SelectionPattern]::Pattern)
+        if ($s) { $text = (@($s.Current.GetSelection()) | ForEach-Object { $_.Current.Name }) -join ', ' }
+      }
+      "[$i] $($c.Current.Name) = $text"; $i++
+    }
+  }
   'check' {
     # Set the checkbox whose accessible name is $Name to $Value ('on' or 'off')
     $c = All $root $CT::CheckBox | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1

@@ -217,7 +217,20 @@
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
-          <RowDefinition Height="Auto" />
+          <!-- Plan D4: with both groups shown they share the space. A fixed height for the Inside files group took all
+               of it in a window of usual size and left the names list with none. -->
+          <RowDefinition>
+            <RowDefinition.Style>
+              <Style TargetType="RowDefinition">
+                <Setter Property="Height" Value="Auto" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsBothMode}" Value="True">
+                    <Setter Property="Height" Value="*" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </RowDefinition.Style>
+          </RowDefinition>
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
           <Button Content="{loc:Localize FM_FastSearch_Open}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenItemCommand}" ToolTip="{loc:Localize FM_FastSearch_OpenTheSelectedFileOrFolder}" Style="{DynamicResource SecondaryButtonStyle}" />
@@ -285,8 +298,37 @@
             <TextBlock Text="{loc:Localize FM_FastSearch_InsideFiles}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
             <TextBlock Text="{Binding Summary}" Margin="10,0,0,0" Foreground="{DynamicResource SubTextColor}" />
           </StackPanel>
-          <Grid Height="230">
-            <ListView x:Name="InsideResultsList" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_FastSearch_InsideFilesResults}" controls:FileList.IsEnabled="True">
+          <Grid MinHeight="80">
+            <ListView x:Name="InsideResultsList" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_FastSearch_InsideFilesResults}" controls:FileList.IsEnabled="True">
+              <!-- Its own item look: the table rows' style draws GridView columns, and this list has none, so with it no
+                   file was drawn at all (the group said "6 files" over an empty list). -->
+              <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding Hit.Path}" />
+                  <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListViewItem">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" CornerRadius="4" Padding="8,4" Margin="0,0,0,2">
+                          <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                            <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                          </Trigger>
+                          <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListView.ItemContainerStyle>
               <ListView.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Margin="0,2">
