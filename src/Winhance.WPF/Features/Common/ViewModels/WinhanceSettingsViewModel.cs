@@ -62,6 +62,27 @@ namespace Winhance.WPF.Features.Common.ViewModels
             }
         }
 
+        private readonly IUpdateCheckSetting? _updateCheck;
+
+        /// <summary>Gets whether the update check switch is shown (plan E9).</summary>
+        public bool HasUpdateCheck => _updateCheck != null;
+
+        /// <summary>Gets or sets "Check for updates when Winhance-FS starts" (plan E9; off by default).</summary>
+        [ObservableProperty]
+        private bool _checkForUpdatesAtStart;
+
+        /// <summary>Gets whether the last change of the update check switch could not be saved.</summary>
+        [ObservableProperty]
+        private bool _updateCheckNotSaved;
+
+        partial void OnCheckForUpdatesAtStartChanged(bool value)
+        {
+            if (_updateCheck != null)
+            {
+                UpdateCheckNotSaved = !_updateCheck.SetOn(value);
+            }
+        }
+
         public ICommand ImportConfigCommand { get; }
         public ICommand ExportConfigCommand { get; }
         public ICommand ToggleThemeCommand { get; }
@@ -74,9 +95,12 @@ namespace Winhance.WPF.Features.Common.ViewModels
             IDialogService dialogService,
             INoticeService? notices = null,
             Winhance.WPF.Features.Common.Resources.Theme.IThemeManager? themeManager = null,
-            IForegroundBoost? foregroundBoost = null)
+            IForegroundBoost? foregroundBoost = null,
+            IUpdateCheckSetting? updateCheck = null)
         {
             _themeManager = themeManager;
+            _updateCheck = updateCheck;
+            _checkForUpdatesAtStart = updateCheck?.IsOn ?? false;
             _foregroundBoost = foregroundBoost;
             _holdWhileGameInFront = foregroundBoost?.HoldsBackgroundWork ?? true;
             NoticeSettings = notices == null

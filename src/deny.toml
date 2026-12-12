@@ -1,0 +1,65 @@
+# cargo-deny settings for the search engine (plan E7). Run from src/: `cargo deny check`.
+# CI: .github/workflows/audit.yml, job "cargo deny". What ships is nexus_core.dll for Windows (x64, x86, ARM64)
+# with its default features, so only those targets are checked.
+
+[graph]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "i686-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+# RustSec advisories. Every vulnerability fails; each advisory allowed below says why it is allowed and when it
+# will go. `cargo audit` (same workflow) reads the whole Cargo.lock, so it also warns about crates that are never
+# built for Windows or never shipped:
+# - RUSTSEC-2026-0192 ttf-parser (unmaintained): in Cargo.lock through lopdf, but in no feature nexus_core uses;
+# - RUSTSEC-2026-0486 rustix (unsound xattr calls): Unix only, through tempfile (tests). 1.1.6 has the fix but needs
+#   a newer libc than zip's nix dependency allows; it goes with the next zip release.
+[advisories]
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+ignore = [
+    # chrono is unmaintained (no fixed version). The engine uses it for dates in name queries (dm:), the activity
+    # list and saved timestamps; nothing parses untrusted input with it beyond those dates. Replacing it (with
+    # `time` or std plus a small date parser) is planned work, not a fix waiting upstream.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained, no fix; used for local dates only; replacement planned" },
+]
+
+# Licences of everything compiled into nexus_core.dll. All are permissive; THIRD-PARTY-NOTICES.md lists them
+# (scripts/third_party_notices.py).
+[licenses]
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "0BSD",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+ignore = true
+
+[bans]
+# Several versions of the windows-* crates come through notify and walkdir: listed, not an error.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+# Only crates.io; no git dependencies and no other registries.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

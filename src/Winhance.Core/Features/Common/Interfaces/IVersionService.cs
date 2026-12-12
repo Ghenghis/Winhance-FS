@@ -19,6 +19,13 @@ namespace Winhance.Core.Features.Common.Interfaces
         Task<VersionInfo> CheckForUpdateAsync();
 
         /// <summary>
+        /// Plan E9: the check made when the app starts. Only when Settings → "Check for updates" is on; otherwise
+        /// nothing is sent and the result is null.
+        /// </summary>
+        /// <returns>The latest release (see <see cref="CheckForUpdateAsync"/>), or null when the check is off.</returns>
+        Task<VersionInfo?> CheckForUpdateAtStartAsync();
+
+        /// <summary>
         /// Downloads and launches the installer for the latest version.
         /// </summary>
         /// <returns>A task that completes when the download is initiated.</returns>

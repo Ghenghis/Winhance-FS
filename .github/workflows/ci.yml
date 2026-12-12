@@ -122,6 +122,156 @@ jobs:
       - name: Run Rust tests
         run: cargo test --manifest-path src/Cargo.toml --release
 
+  # Plan E4: ARM64 builds and links on every PR, so a change that breaks ARM64 fails here and not at release time.
+  # The engine is cross-compiled and linked for aarch64-pc-windows-msvc, then the app and the MCP server are
+  # published for win-arm64 with it (RequireNexusCore fails the publish when the ARM64 engine is missing), and both
+  # files are checked to be ARM64 programs.
+  arm64-build:
+    name: ARM64 build & link
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Rust (ARM64 target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-pc-windows-msvc
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src/target/
+          key: ${{ runner.os }}-cargo-arm64-${{ hashFiles('src/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-arm64-
+
+      - name: Build and link nexus_core.dll for ARM64
+        run: cargo build --manifest-path src/Cargo.toml --release --lib --locked --target aarch64-pc-windows-msvc
+
+      - name: Publish the app for win-arm64
+        run: dotnet publish src/Winhance.WPF/Winhance.WPF.csproj -c Release -r win-arm64 --self-contained false -p:RequireNexusCore=true -o publish/arm64/app
+
+      - name: Publish the MCP server for win-arm64
+        run: dotnet publish src/Winhance.Mcp/Winhance.Mcp.csproj -c Release -r win-arm64 --self-contained false -p:RequireNexusCore=true -o publish/arm64/mcp
+
+      - name: Check the files are ARM64 programs
+        shell: pwsh
+        run: |
+          function Machine($file) {
+            $b = [IO.File]::ReadAllBytes($file)
+            $pe = [BitConverter]::ToInt32($b, 0x3C)
+            '{0:X4}' -f [BitConverter]::ToUInt16($b, $pe + 4)
+          }
+          $bad = 0
+          foreach ($f in 'publish/arm64/app/Winhance.exe', 'publish/arm64/app/nexus_core.dll', 'publish/arm64/mcp/Winhance-FS-MCP.exe', 'publish/arm64/mcp/nexus_core.dll') {
+            if (-not (Test-Path $f)) { Write-Host "missing: $f"; $bad++; continue }
+            $m = Machine $f
+            Write-Host "$f machine $m"
+            if ($m -ne 'AA64') { Write-Host "  not ARM64 (AA64)"; $bad++ }
+          }
+          if ($bad) { exit 1 }
+
+  # Plan E6: performance budgets (src/nexus_core/src/search/perf_budgets.rs). Name search under 50 ms on 1,000,000
+  # names, search inside files under 300 ms on 100,000 documents; NEXUS_PERF_FACTOR=2 allows for a shared runner
+  # being about half as fast as the desktop the budgets were set on. The name budget runs first: the second test
+  # writes 100,000 files, which keeps the runner's antivirus busy for a while.
+  perf-budgets:
+    name: Performance budgets
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      NEXUS_PERF_FACTOR: "2"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src/target/
+          key: ${{ runner.os }}-cargo-perf-${{ hashFiles('src/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-perf-
+
+      - name: Name search, 1,000,000 names
+        run: cargo test --manifest-path src/Cargo.toml --release --locked -p nexus_core --features perf-budgets --lib perf_budget_1 -- --nocapture
+
+      - name: Search inside files, 100,000 documents
+        run: cargo test --manifest-path src/Cargo.toml --release --locked -p nexus_core --features perf-budgets --lib perf_budget_2 -- --nocapture
+
+  # Plan E5: the real app on the runner's desktop (GitHub's Windows runners have one, and run as administrator, which
+  # the app's manifest asks for). It starts with its own index and settings in a temporary folder and every automatic
+  # feature off, opens each main page, each File Manager section and Search, and must log no error and close cleanly
+  # (tests/e2e/ci_smoke.py, about two minutes). The timeouts keep a stuck desktop from holding the run.
+  ui-smoke:
+    name: UI smoke (Windows desktop)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src/target/
+          key: ${{ runner.os }}-cargo-dotnet-${{ hashFiles('src/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-dotnet-
+
+      - name: Build nexus_core.dll
+        run: cargo build --manifest-path src/Cargo.toml --release --locked
+
+      - name: Build the app
+        run: dotnet build src/Winhance.WPF/Winhance.WPF.csproj -c Release -p:RequireNexusCore=true
+
+      - name: Start the app and open every page
+        timeout-minutes: 10
+        env:
+          WINHANCE_CI_SMOKE_DIR: ${{ runner.temp }}/winhance-ci-smoke
+        run: python tests/e2e/ci_smoke.py src/Winhance.WPF/bin/Release/net9.0-windows/Winhance.exe
+
+      - name: Upload the smoke results and the app's logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-smoke-logs
+          path: |
+            ${{ runner.temp }}/winhance-ci-smoke/results.txt
+            C:/ProgramData/Winhance/Logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Python Linting and Testing
   python-check:
     name: Python Lint & Test
@@ -159,7 +309,7 @@ jobs:
   # Summary job
   ci-complete:
     name: CI Complete
-    needs: [dotnet-build, rust-build, python-check]
+    needs: [dotnet-build, rust-build, arm64-build, perf-budgets, ui-smoke, python-check]
     runs-on: ubuntu-latest
     if: always()
     steps:
@@ -173,6 +323,11 @@ jobs:
             echo "❌ Rust build failed"
             exit 1
           fi
+          for job in arm64-build:${{ needs.arm64-build.result }} perf-budgets:${{ needs.perf-budgets.result }} ui-smoke:${{ needs.ui-smoke.result }}; do
+            case "${job#*:}" in
+              failure|cancelled) echo "❌ ${job%%:*} ${job#*:}"; exit 1 ;;
+            esac
+          done
           if [ "${{ needs.python-check.result }}" == "failure" ]; then
             echo "❌ Python checks failed"
             exit 1

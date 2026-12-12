@@ -9,9 +9,6 @@ license = "MIT"
 authors = ["Ghenghis"]
 
 [workspace.dependencies]
-# Search
-tantivy = "0.22"
-
 # File System
 walkdir = "2.5"
 notify = "6.1"

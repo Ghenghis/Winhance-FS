@@ -54,7 +54,7 @@ public sealed class DriveCatalogStore
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            _log?.Log(LogLevel.Warning, $"Drive catalogs are off: the search engine is missing or out of date ({ex.Message})");
+            _log?.Log(LogLevel.Warning, $"Drive catalogs are off: {NexusEngineCheck.Describe(ex)} ({ex.Message})");
             return false;
         }
     }
