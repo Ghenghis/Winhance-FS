@@ -61,12 +61,15 @@ Restart the assistant after editing its configuration.
 
 | Tool | What it does | Try asking |
 |------|--------------|------------|
-| `search_files` | Finds files and folders by name on every indexed drive in milliseconds. Words must all appear; `"quoted text"`, `*.iso` / `IMG_????.jpg` wildcards, path terms with `\`, `!exclude`, `ext:pdf;docx`, `file:` / `folder:`, `size:>1gb`, `dm:7d` / `dm:2024-03`, `regex:`. Sort by relevance, size or date. | "Find my 2024 tax return PDF" |
+| `search_files` | Finds files and folders by name on every indexed drive in milliseconds. Words must all appear; `"quoted text"`, `*.iso` / `IMG_????.jpg` wildcards, path terms with `\`, `!exclude`, `ext:pdf;docx`, `file:` / `folder:`, `size:>1gb`, `dm:7d` / `dm:2024-03`, `regex:`, `kind:pictures` (or `video`, `music`, `documents`, `archives`, `code`, `apps`, `disk-images`, `data`, `fonts`, `system`, `other`; also `photos`, `movies`). Sort by relevance, size or date. With `catalogFile`, searches an exported catalog file instead (read-only; see below). | "Find my 2024 tax return PDF" |
 | `search_file_contents` | Finds files by the words inside them (documents, PDFs, text and code, and pictures or scans read with on-device OCR) in the folders indexed in the app (Search → Inside files). All words must match; `"exact phrases"`; kinds `text`, `html`, `rtf`, `office`, `pdf`, `image`; a folder filter. Returns paths with the text around the match. Never builds the index. | "Which PDF mentions the Acme warranty?" |
 | `memory_status` | How memory is used, the programs using the most, hung or suspended programs, stuck services and what the Memory Cleaner suggests (changes nothing). | "Why is my PC slow? What is eating my RAM?" |
 | `recent_changes` | Files created, changed, renamed, moved or deleted recently on drives the app keeps live, newest first (Windows and program churn hidden). | "Where did the PDF I just downloaded go?" |
 | `folder_sizes` | What takes the space in a folder or drive (subfolders and files with totals, largest first), or the largest folders anywhere below it. From the index, no disk scan. | "What is using the space on C:?" |
 | `largest_files` | Largest files on all indexed drives or under one folder, optionally by type. | "What are the 20 biggest videos in my Downloads?" |
+| `file_kinds` | What kinds of file take the space on each indexed drive or in one folder (documents, pictures, video, music, archives, code, apps, disk images, data, fonts, system, other) with size, count and share, and the file types that take the most space with their largest file. From the index, no disk scan. | "What kinds of file use my D: drive?" |
+| `largest_of_kind` | The largest files of one kind (as Drive Atlas counts kinds, from the extension) on all indexed drives or under one folder, largest first. | "What are my largest videos?" |
+| `photos_by_year` | Pictures (or another kind) per year, newest first, with size and the largest one; with a year, that year's pictures with their paths and the folders that hold most of them. The year is the file's modified time (cameras and phones keep it when photos are copied); the photo's EXIF date is not read. | "Where are my photos from 2019?" |
 | `search_index_status` | Which drives and folders are indexed, how many items, when. | "Is my D: drive in the search index?" |
 | `build_search_index` | Builds or rebuilds the index for drives (`C:\`) or folders. Refuses to drop drives or folders the current index covers unless `replace=true`. | "Index C: and D:\Projects" |
 | `find_duplicates` | Files with identical content (SHA-256) in one or more folders, with wasted space. | "Find duplicate photos in Pictures and D:\Backup" |
@@ -91,6 +94,18 @@ by folder, which can take minutes for a whole drive, so give it folders, or run 
 
 To use a separate index, set `WINHANCE_FS_INDEX` to a file path in the server's environment, for example
 `"env": { "WINHANCE_FS_INDEX": "D:\\Indexes\\work.bin" }` in the client configuration.
+
+## Exported catalogs
+
+Drive Atlas in the app can save a drive or folder as one compressed catalog file (**Export catalog…**,
+`.wfscatalog`): every file name with its folder, size and date, about 13 bytes per file (a drive with 6 million
+files makes a file under 100 MB). Take it to another PC: in the app, **Search → Import catalog…** adds it to
+the catalogued drives, so its files are found marked "not connected". The server opens it read-only without
+importing anything: `search_files` with `catalogFile` set to the file's full path, for example
+`{"query": "beach", "catalogFile": "D:\\Exports\\old-laptop.wfscatalog"}`.
+
+Drive Atlas also exports a compact CSV (**Export CSV…**): `path,size,modified,kind`, one line per file, written as
+it goes and gzip-compressed when the name ends in `.gz` (about 19 bytes per file).
 
 ## Troubleshooting
 

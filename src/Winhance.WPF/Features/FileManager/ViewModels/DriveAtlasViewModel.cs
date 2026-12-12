@@ -418,6 +418,102 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Status = $"Copied {Types.Count:N0} file type(s) as CSV.";
         }
 
+        /// <summary>Asks where to save an export (suggested name and dialog filter; the path, or null when cancelled;
+        /// replaced in tests).</summary>
+        internal Func<string, string, string?> PickSaveFile { get; set; } = (suggested, filter) =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = suggested, Filter = filter, AddExtension = true };
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        };
+
+        /// <summary>A file name for an export of <paramref name="path"/>: <c>D-drive</c>, <c>Pictures</c>.</summary>
+        internal static string ExportName(string path)
+        {
+            var trimmed = path.TrimEnd('\\');
+            var name = trimmed.Length == 2 && trimmed[1] == ':'
+                ? $"{trimmed[0]}-drive"
+                : System.IO.Path.GetFileName(trimmed);
+            var clean = new string(name.Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray());
+            return clean.Length == 0 ? "catalog" : clean;
+        }
+
+        /// <summary>
+        /// Plan H8: saves the selected drive (or folder) as one compressed catalog file that Search ("Import catalog")
+        /// and the MCP server can open on this PC or another. About 13 bytes per file; nothing on the drive is read.
+        /// </summary>
+        [RelayCommand]
+        private async Task ExportCatalogAsync()
+        {
+            var drive = SelectedDrive;
+            if (drive == null || _index is not { HasIndex: true })
+            {
+                Status = "Choose a drive first.";
+                return;
+            }
+
+            var file = PickSaveFile(ExportName(drive.Path) + ".wfscatalog", "Winhance-FS catalog (*.wfscatalog)|*.wfscatalog");
+            if (string.IsNullOrWhiteSpace(file))
+            {
+                return;
+            }
+
+            IsBusy = true;
+            try
+            {
+                Status = $"Exporting the catalog of {drive.Path}…";
+                var done = await _index.ExportCatalogAsync(drive.Path, file);
+                Status = $"Exported {done.Catalog.Files:N0} files and {done.Catalog.Folders:N0} folders of {drive.Path} to {done.File} " +
+                         $"({FileItemViewModel.FormatBytes(done.Bytes)}). Import it in Search → Catalogued drives, or give it to the MCP server.";
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                Status = $"The catalog could not be exported: {ex.Message}";
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        /// <summary>
+        /// Plan H8: writes path, size, modified and kind of every file on the selected drive (or folder) to a CSV file,
+        /// streamed; gzip-compressed when the name ends in .gz. Never one row per file in memory or in a web page.
+        /// </summary>
+        [RelayCommand]
+        private async Task ExportCsvAsync()
+        {
+            var drive = SelectedDrive;
+            if (drive == null || _index is not { HasIndex: true })
+            {
+                Status = "Choose a drive first.";
+                return;
+            }
+
+            var file = PickSaveFile(ExportName(drive.Path) + ".csv.gz", "Compressed CSV (*.csv.gz)|*.csv.gz|CSV (*.csv)|*.csv");
+            if (string.IsNullOrWhiteSpace(file))
+            {
+                return;
+            }
+
+            IsBusy = true;
+            try
+            {
+                Status = $"Exporting the files of {drive.Path}…";
+                var gzip = file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+                var progress = new Progress<long>(n => Status = $"Exporting the files of {drive.Path}… {n:N0} entries");
+                var done = await _index.ExportCsvAsync(drive.Path, file, gzip, progress);
+                Status = $"Exported {done.Rows:N0} files of {drive.Path} to {done.File} ({FileItemViewModel.FormatBytes(done.Bytes)}).";
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                Status = $"The list could not be exported: {ex.Message}";
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
         /// <summary>The name search that lists the files of these types: <c>ext:jpg;png</c>, largest first.</summary>
         internal static string? QueryFor(IEnumerable<AtlasType> types)
         {

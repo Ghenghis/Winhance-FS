@@ -176,13 +176,22 @@ public sealed class SearchTools(SearchIndexHolder index, IDriveCatalogService? c
                  "dm:2024-01..2024-06 filter by modified date; regex:^IMG_\\d+\\.jpe?g$ matches the name with a regular " +
                  "expression (!regex: excludes). Results include size and modified date. Results also include files on " +
                  "USB disks, SD cards and external drives the app catalogued when they were plugged in: those carry 'drive' " +
-                 "(its label), and 'notConnected' with 'driveLastSeen' when the drive is unplugged now.")]
+                 "(its label), and 'notConnected' with 'driveLastSeen' when the drive is unplugged now. kind:pictures (or " +
+                 "photos, video, music, documents, archives, code, apps, disk-images, data, fonts, system, other) keeps files of " +
+                 "that kind. With catalogFile, searches an exported catalog file (.wfscatalog, made in Winhance-FS Drive Atlas " +
+                 "on this PC or another) instead, read-only.")]
     public async Task<string> SearchFiles(
         [Description("What to look for, using the rules above. May be empty when sort is 'size' or 'modified'.")] string query,
         [Description("'relevance' (best name match, default), 'size' (largest first) or 'modified' (newest first).")] string sort = "relevance",
         [Description("Maximum results to return, 1-500 (default 50).")] int limit = 50,
+        [Description("Optional: path of an exported catalog file (.wfscatalog) to search instead of the index. It is only read.")] string? catalogFile = null,
         CancellationToken cancellationToken = default)
     {
+        if (!string.IsNullOrWhiteSpace(catalogFile))
+        {
+            return await SearchCatalogFileAsync(catalogFile, query, sort, limit, cancellationToken);
+        }
+
         // Drive catalogs answer even before the main index exists (the main part of the result is then empty).
         if (!await index.EnsureAsync(cancellationToken)
             && !(catalogs is { IsAvailable: true } && (await catalogs.RefreshListAsync(cancellationToken)).Count > 0))
@@ -223,6 +232,53 @@ public sealed class SearchTools(SearchIndexHolder index, IDriveCatalogService? c
             results = result.Results.Select(Entry),
         });
     }
+
+    /// <summary>Plan H8: an exported catalog file searched in place (nothing imported or written).</summary>
+    private async Task<string> SearchCatalogFileAsync(string catalogFile, string? query, string? sort, int limit, CancellationToken cancellationToken)
+    {
+        if (catalogs is not { IsAvailable: true })
+        {
+            return Out.Error("Exported catalogs cannot be read: the search engine (nexus_core.dll) is missing or out of date.");
+        }
+
+        var file = Out.ExistingPath(catalogFile);
+        if (file == null || !File.Exists(file))
+        {
+            return Out.Error($"Catalog file not found: {catalogFile}", "Give the full path of a .wfscatalog file exported from Winhance-FS (Drive Atlas > Export catalog).");
+        }
+
+        var order = SearchSort(sort);
+        try
+        {
+            var (catalog, result) = await catalogs.SearchExportedAsync(file, query ?? string.Empty, Math.Clamp(limit, 1, 500), order, cancellationToken);
+            return Out.Json(new
+            {
+                catalog = new
+                {
+                    drive = catalog.Label.Length > 0 ? catalog.Label : catalog.Serial,
+                    root = catalog.Root,
+                    files = catalog.Files,
+                    folders = catalog.Folders,
+                    lastSeen = catalog.LastSeenUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+                },
+                totalMatches = result.Total,
+                shown = result.Results.Count,
+                milliseconds = result.Milliseconds,
+                results = result.Results.Select(Entry),
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Out.Error(ex.Message, "Check the query rules in this tool's description, and that the file is a .wfscatalog export.");
+        }
+    }
+
+    internal static NexusSort SearchSort(string? sort) => sort?.Trim().ToLowerInvariant() switch
+    {
+        "size" or "largest" => NexusSort.Size,
+        "modified" or "newest" or "date" => NexusSort.Modified,
+        _ => NexusSort.Relevance,
+    };
 
     [McpServerTool(Name = "recent_changes", Title = "What changed recently", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists files created, changed, renamed, moved or deleted recently on the drives the Winhance-FS app keeps " +
@@ -479,6 +535,256 @@ public sealed class SearchTools(SearchIndexHolder index, IDriveCatalogService? c
         {
             return Out.Error(ex.Message);
         }
+    }
+}
+
+/// <summary>Plan H9: questions about what the index holds ("what uses this drive", "largest videos", "photos from 2019").</summary>
+[McpServerToolType]
+public sealed class CatalogTools(SearchIndexHolder index)
+{
+    private static readonly string[] KindNames =
+    {
+        "documents", "pictures", "video", "music", "archives", "code", "apps", "disk images", "data", "fonts", "system", "other",
+    };
+
+    /// <summary>The index's folder for <paramref name="folder"/> as a path term (<c>"D:\Photos\"</c>), or an error.</summary>
+    private string? FolderTerm(string? folder, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return null;
+        }
+
+        var full = SearchIndexHolder.NormalizeRoot(folder);
+        var roots = index.Engine.Current!.Roots;
+        var covered = roots.Any(r =>
+            full.StartsWith(r.Path, StringComparison.OrdinalIgnoreCase) &&
+            (full.Length == r.Path.Length || r.Path.EndsWith('\\') || full[r.Path.Length] == '\\'));
+        if (!covered)
+        {
+            error = Out.Error(
+                $"{full} is not in the search index.",
+                $"Indexed: {string.Join(", ", roots.Select(r => r.Path))}. Add it in Winhance-FS > Search, or call build_search_index.");
+            return null;
+        }
+
+        return $" \"{full.TrimEnd('\\')}\\\"";
+    }
+
+    private static string? KindError(string kind) =>
+        string.IsNullOrWhiteSpace(kind)
+            ? Out.Error("Give a kind of file.", "Use one of: " + string.Join(", ", KindNames) + " (or photos, movies, audio).")
+            : null;
+
+    [McpServerTool(Name = "file_kinds", Title = "What kinds of file use a drive", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Shows what kinds of file take the space on each indexed drive, or in one folder: documents, pictures, video, " +
+                 "music, archives, code, apps, disk images, data, fonts, system and other, with their size, file count and share, " +
+                 "plus the file types (extensions) that take the most space with their largest file. Answers 'what is using my " +
+                 "D: drive?' from the search index in milliseconds, without scanning the disk.")]
+    public async Task<string> FileKinds(
+        [Description("Drive or folder, e.g. D:\\ or C:\\Users\\Me. Empty = every indexed drive and folder.")] string? folder = null,
+        [Description("How many file types to list per drive or folder, 0-100 (default 10).")] int types = 10,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await index.EnsureAsync(cancellationToken))
+        {
+            return index.NoIndex();
+        }
+
+        NexusKindReport report;
+        try
+        {
+            report = await index.Engine.GetKindsAsync(
+                string.IsNullOrWhiteSpace(folder) ? null : SearchIndexHolder.NormalizeRoot(folder),
+                Math.Clamp(types, 1, 100),
+                cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Out.Error(
+                ex.Message,
+                $"Indexed: {string.Join(", ", index.Engine.Current!.Roots.Select(r => r.Path))}. Add it in Winhance-FS > Search, or call build_search_index.");
+        }
+
+        return Out.Json(new
+        {
+            complete = report.Complete ? (bool?)null : false,
+            note = report.Complete ? null : "Some file sizes were not in the index (it was built without reading the file table); totals are low.",
+            places = report.Scopes.Select(s => new
+            {
+                path = s.Path,
+                totalSize = Out.Size(s.Size),
+                totalBytes = s.Size,
+                files = s.Files,
+                kinds = s.Kinds.Where(k => k.Files > 0).OrderByDescending(k => k.Size).Select(k => new
+                {
+                    kind = k.Kind,
+                    size = Out.Size(k.Size),
+                    bytes = k.Size,
+                    files = k.Files,
+                    share = s.Size > 0 ? $"{100.0 * k.Size / s.Size:0.#}%" : null,
+                }),
+                fileTypes = s.TypeCount,
+                topTypes = s.Types.Take(Math.Clamp(types, 0, 100)).Select(t => new
+                {
+                    extension = t.Extension.Length == 0 ? "(none)" : "." + t.Extension,
+                    kind = t.Kind,
+                    size = Out.Size(t.Size),
+                    bytes = t.Size,
+                    files = t.Files,
+                    largest = Out.Size(t.Largest),
+                    largestFile = t.LargestPath,
+                }),
+            }),
+        });
+    }
+
+    [McpServerTool(Name = "largest_of_kind", Title = "Largest files of a kind", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Lists the largest files of one kind (video, pictures, music, documents, archives, code, apps, disk images, data, " +
+                 "fonts, system or other; also photos, movies, audio) on all indexed drives or under one folder, largest first. " +
+                 "The kind comes from the extension, as Drive Atlas in Winhance-FS counts it. Answers 'what are my biggest " +
+                 "videos?' from the search index in milliseconds.")]
+    public async Task<string> LargestOfKind(
+        [Description("The kind, e.g. 'video', 'pictures', 'disk images' or 'archives'.")] string kind,
+        [Description("Folder or drive to look in, e.g. D:\\ or C:\\Users\\Me\\Downloads. Empty = everything indexed.")] string? folder = null,
+        [Description("How many files to return, 1-200 (default 25).")] int count = 25,
+        CancellationToken cancellationToken = default)
+    {
+        if (KindError(kind) is { } bad)
+        {
+            return bad;
+        }
+
+        if (!await index.EnsureAsync(cancellationToken))
+        {
+            return index.NoIndex();
+        }
+
+        var term = FolderTerm(folder, out var error);
+        if (error != null)
+        {
+            return error;
+        }
+
+        var query = $"file: kind:{kind.Trim().Replace(' ', '-')}{term}";
+        NexusSearchResult result;
+        try
+        {
+            result = await index.Engine.SearchAsync(query, Math.Clamp(count, 1, 200), cancellationToken, NexusSort.Size);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Out.Error(ex.Message, "Use one of: " + string.Join(", ", KindNames) + ".");
+        }
+
+        return Out.Json(new
+        {
+            kind = kind.Trim().ToLowerInvariant(),
+            filesOfKind = result.Total,
+            totalOfShown = Out.Size(result.Results.Sum(r => r.Size)),
+            files = result.Results.Select(e => new
+            {
+                path = e.Path,
+                size = Out.Size(e.Size),
+                bytes = e.Size,
+                modified = e.Modified?.ToString("yyyy-MM-dd HH:mm"),
+                missing = e.Missing ? true : (bool?)null,
+            }),
+        });
+    }
+
+    [McpServerTool(Name = "photos_by_year", Title = "Photos by year", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Answers 'where are my photos from 2019?'. Without a year: how many pictures (or another kind) there are per year, " +
+                 "newest year first, with their size and the largest one. With a year: the pictures of that year with their " +
+                 "paths, newest first, and the folders that hold most of them. The year is the file's modified time (cameras and " +
+                 "phones keep it when photos are copied); the photo's own EXIF date is not read. From the search index; no " +
+                 "file is opened.")]
+    public async Task<string> PhotosByYear(
+        [Description("Optional year, e.g. 2019. Empty = a count per year.")] int? year = null,
+        [Description("Folder or drive to look in, e.g. D:\\ or C:\\Users\\Me\\Pictures. Empty = everything indexed.")] string? folder = null,
+        [Description("Kind of file (default 'pictures'; also video, music, documents...).")] string kind = "pictures",
+        [Description("With a year: how many files to list, 1-500 (default 50).")] int count = 50,
+        CancellationToken cancellationToken = default)
+    {
+        if (KindError(kind) is { } bad)
+        {
+            return bad;
+        }
+
+        if (year is < 1970 or > 2200)
+        {
+            return Out.Error($"Not a year: {year}", "Give a year such as 2019, or leave it out for a count per year.");
+        }
+
+        if (!await index.EnsureAsync(cancellationToken))
+        {
+            return index.NoIndex();
+        }
+
+        var term = FolderTerm(folder, out var error);
+        if (error != null)
+        {
+            return error;
+        }
+
+        var kinds = kind.Trim().Replace(' ', '-');
+        NexusYearReport report;
+        try
+        {
+            report = await index.Engine.GetYearsAsync(string.IsNullOrWhiteSpace(folder) ? null : SearchIndexHolder.NormalizeRoot(folder), kinds, cancellationToken);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Out.Error(ex.Message, "Use one of: " + string.Join(", ", KindNames) + ".");
+        }
+
+        if (year == null)
+        {
+            return Out.Json(new
+            {
+                kind = string.Join(", ", report.Kinds),
+                files = report.Files,
+                totalSize = Out.Size(report.Size),
+                undated = report.Undated > 0 ? report.Undated : (long?)null,
+                dateUsed = "modified time",
+                years = report.Years.Select(y => new
+                {
+                    year = y.Year,
+                    files = y.Files,
+                    size = Out.Size(y.Size),
+                    bytes = y.Size,
+                    largestFile = y.LargestPath,
+                }),
+            });
+        }
+
+        var result = await index.Engine.SearchAsync($"file: kind:{kinds} dm:{year}{term}", Math.Clamp(count, 1, 500), cancellationToken, NexusSort.Modified);
+        var summary = report.Years.FirstOrDefault(y => y.Year == year);
+        return Out.Json(new
+        {
+            year,
+            kind = string.Join(", ", report.Kinds),
+            files = result.Total,
+            totalSize = summary == null ? Out.Size(0) : Out.Size(summary.Size),
+            dateUsed = "modified time",
+            note = result.Total == 0
+                ? $"No {string.Join(", ", report.Kinds)} modified in {year}. Years that have some: {string.Join(", ", report.Years.Select(y => y.Year))}."
+                : null,
+            mainFolders = result.Results
+                .GroupBy(e => e.Folder, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count())
+                .Take(10)
+                .Select(g => new { folder = g.Key, shown = g.Count() }),
+            shown = result.Results.Count,
+            photos = result.Results.Select(e => new
+            {
+                path = e.Path,
+                size = Out.Size(e.Size),
+                modified = e.Modified?.ToString("yyyy-MM-dd HH:mm"),
+                missing = e.Missing ? true : (bool?)null,
+            }),
+        });
     }
 }
 

@@ -190,7 +190,7 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
 
     public static string SyntaxHelp =>
         "tax 2024 — all words  ·  \"exact phrase\"  ·  *.iso  IMG_????.jpg — wildcards  ·  projects\\ readme — path contains  ·  " +
-        "!backup — exclude  ·  ext:pdf;docx  ·  file:  folder:  ·  size:>1gb  size:10mb..2gb  ·  " +
+        "!backup — exclude  ·  ext:pdf;docx  ·  kind:photos  ·  file:  folder:  ·  size:>1gb  size:10mb..2gb  ·  " +
         "dm:today  dm:7d  dm:>30d  dm:2024-03  ·  regex:^IMG_\\d+";
 
     /// <summary>Loads the saved index the first time the tab is shown.</summary>
@@ -677,6 +677,53 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         catch (Exception ex)
         {
             StatusMessage = $"Could not forget drive {row.Name}: {ex.Message}";
+        }
+    }
+
+    /// <summary>Asks which exported catalog to import (path, or null when cancelled; replaced in tests).</summary>
+    internal Func<string?> PickCatalogFile { get; set; } = () =>
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Import a drive catalog",
+            Filter = "Winhance-FS catalog (*.wfscatalog)|*.wfscatalog|All files (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    };
+
+    /// <summary>
+    /// Plan H8: imports a catalog exported from Drive Atlas (on this PC or another) so its files are found with the
+    /// catalogued drives, marked "not connected". The exported file is only read.
+    /// </summary>
+    [RelayCommand]
+    private async Task ImportCatalogAsync()
+    {
+        if (_catalogs is not { IsAvailable: true })
+        {
+            StatusMessage = "Catalogs cannot be imported: the search engine (nexus_core.dll) is missing or out of date.";
+            return;
+        }
+
+        var file = PickCatalogFile();
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            return;
+        }
+
+        try
+        {
+            var catalog = await _catalogs.ImportAsync(file);
+            var name = catalog.Label.Length > 0 ? catalog.Label : catalog.Serial;
+            StatusMessage = $"Imported the catalog of {name}: {catalog.Files:N0} files from {catalog.Root}, searchable with the catalogued drives.";
+            if (!string.IsNullOrWhiteSpace(Query))
+            {
+                await RunSearchAsync(Query);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            StatusMessage = $"Could not import {Path.GetFileName(file)}: {ex.Message}";
         }
     }
 

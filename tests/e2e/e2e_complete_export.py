@@ -1,0 +1,94 @@
+"""Completion before 2.4 (plan H8): Drive Atlas exports a drive as a catalog file and as CSV; Search imports it.
+
+Everything stays in the sweep's own places: the index is the sweep's (WINHANCE_FS_INDEX, see e2e.py), the exports go
+to %TEMP%\\winhance-e2e\\exports and the import goes to the sweep's catalog folder (WINHANCE_FS_CATALOGS). Nothing of
+the user's is read or changed. The save and open dialogs are the Windows ones: dlg.ps1 types the full path into the
+dialog's first edit box (its file name) and presses Save or Open.
+
+Not run by the agent that wrote it (it takes over the desktop); run with `python tests/e2e/e2e.py ce`.
+"""
+import gzip
+import os
+import shutil
+import time
+
+EXPORTS = os.path.join(os.environ.get('TEMP', r'C:\Temp'), 'winhance-e2e', 'exports')
+CATALOG = os.path.join(EXPORTS, 'ce-export.wfscatalog')
+CSV = os.path.join(EXPORTS, 'ce-export.csv.gz')
+
+
+def install(e2e):
+    ui, check, shot, wait = e2e.ui, e2e.check, e2e.shot, e2e.wait
+
+    def texts(pattern):
+        return ui('texts', Value=pattern).strip()
+
+    def open_atlas():
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager')
+        wait(lambda: 'Forensics' in ui('names', Value='Forensics'), timeout=20, step=0.5)
+        ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+        ui('radio', Name='Drive Atlas'); time.sleep(1)
+        said = r'read from the index|no search index|search engine|has no drives'
+        wait(lambda: texts(said) != '', timeout=120, step=2)
+        return 'read from the index' in texts(said)
+
+    def save_as(path, title='Save As', button='Save'):
+        out = e2e.ps('dlg.ps1', '-Title', title, '-SetText', path, '-Click', button)
+        return 'clicked' in out, out
+
+    def export_catalog_ce() -> None:
+        shutil.rmtree(EXPORTS, ignore_errors=True)
+        os.makedirs(EXPORTS, exist_ok=True)
+        if not open_atlas():
+            check('Drive Atlas has an indexed drive to export (build the sweep index first: mode v15 or the full sweep)', False,
+                  texts(r'index|engine')[:160])
+            return
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Export this drive as a catalog file')
+        ok, out = save_as(CATALOG)
+        check('Export catalog asks where to save the .wfscatalog file', ok, out)
+        written = wait(lambda: os.path.isfile(CATALOG), timeout=60, step=1)
+        check('the catalog file is written', written, CATALOG)
+        said = wait(lambda: texts(r'^Exported [\d,]+ files and') != '', timeout=30, step=1)
+        check('Drive Atlas says how many files it exported, and where', said, texts(r'Exported|could not')[:200])
+        if written:
+            with open(CATALOG, 'rb') as fh:
+                head = fh.read(8)
+            check('the file is a Winhance-FS catalog', head == b'WFSCATX1', head)
+        shot('ce-export-catalog')
+
+    def export_csv_ce() -> None:
+        if not open_atlas():
+            check('Drive Atlas has an indexed drive to export', False, texts(r'index|engine')[:160])
+            return
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', "Export this drive's files as CSV")
+        ok, out = save_as(CSV)
+        check('Export CSV asks where to save the .csv.gz file', ok, out)
+        written = wait(lambda: os.path.isfile(CSV), timeout=120, step=1)
+        check('the CSV file is written', written, CSV)
+        said = wait(lambda: texts(r'^Exported [\d,]+ files of') != '', timeout=30, step=1)
+        check('Drive Atlas says how many files it listed', said, texts(r'Exported|could not')[:200])
+        if written:
+            with gzip.open(CSV, 'rt', encoding='utf-8') as fh:
+                header = fh.readline().strip()
+                first = fh.readline().strip()
+            check('the CSV is gzip with path, size, modified and kind', header == 'path,size,modified,kind' and first.count(',') >= 3,
+                  [header, first[:120]])
+        shot('ce-export-csv')
+
+    def import_catalog_ce() -> None:
+        if not os.path.isfile(CATALOG):
+            check('an exported catalog to import (export_catalog_ce runs first)', False, CATALOG)
+            return
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager')
+        out = ui('tab', Value='Search'); time.sleep(1.5)
+        check('Search tab selectable', 'selected' in out, out)
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Import a drive catalog file')
+        ok, out = save_as(CATALOG, title='Import a drive catalog', button='Open')
+        check('Import catalog asks for the file', ok, out)
+        said = wait(lambda: texts(r'^Imported the catalog of') != '', timeout=60, step=1)
+        check('Search says the catalog was imported, with its file count', said, texts(r'Imported|Could not')[:200])
+        shown = wait(lambda: texts(r'Catalogued drives') != '', timeout=20, step=1)
+        check('the imported catalog is listed under Catalogued drives', shown, texts(r'Catalogued drives')[:80])
+        shot('ce-import-catalog')
+
+    return [export_catalog_ce, export_csv_ce, import_catalog_ce]
