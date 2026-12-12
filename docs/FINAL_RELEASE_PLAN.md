@@ -379,6 +379,25 @@ Memory Autopilot, Foreground boost, Startup watch, the ransomware tripwire and t
 | S1 (full sweep) | `5c31d7ff` | 370/380. Six were the test: the v21 checks ran after Memory Cleaner without going back to the File Manager (5), and the slide check's first sample came after the slide had ended (1); all pass on their own on these files. Four were the app (low, from 2.0/2.1 screens): Deleted files note and Recently deleted scroll bar cut off at 1280x720 and 1100x660; Downloads tidy open/close button unnamed; light amber warning text 4.2:1 on the pink scheme's selected row | 4 low, in the release notes; fixed on main for 2.3 | 2026-12-11 |
 | S8 (8 h soak) | `5c31d7ff` | 7/8: whole C: drive live; private memory 770 MB first hour, 793 MB last hour (peak 864 MB); handles, GDI and USER objects flat; app answers at the end. The one failure: the update check at start logged "No such host is known (api.github.com)" as an error during a network outage (now a warning, main) | None | 2026-12-11 |
 
+**Sign-off table: 2.3.0 (automatic features Z15 to Z17)**
+
+v2.3.0 is the release built from `005d863e` on `main` (PR #27): 64 files, each checked against its SHA-256. It adds the
+Automatic page (every automatic feature with its last result, a switch, and one pause), health watch and
+self-maintenance, and the four low 2.2.0 display findings fixed. Unit tests: 1,316 (.NET).
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `005d863e` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-11 |
+| S6 | `005d863e` | 51/52: Setup install, repair, uninstall, upgrade over 1.9.0 and 2.0.0 (settings kept); x64 and x86 copies start, close cleanly, find their engine; ARM64 by file; MCP smoke test. The one failure was the old 2.0.0 app installed as the upgrade base: it left its run mark on that close (it passed in the 2.2.0 gate). Every 2.3.0 close was clean, including after that upgrade | None | 2026-12-11 |
+| S4 | `005d863e` | 33/33: missing engine, damaged settings, clock change, sleep and resume (simulated), full disk, no OCR language | None | 2026-12-11 |
+| S1 (changed screens) | `005d863e` | v23 (the Automatic page: rows, a switch off and on, pause and resume) 11/11; c4 6/6; c3 11/11 | None | 2026-12-11 |
+| S1 (full sweep) | `005d863e` | 379/381. Both were the test: the self-check section looked for `nexus_core.dll` beside the single-file portable exe, which carries it inside (fixed in `e2e_v20.py`), and the slide check's first sample came after the slide had ended; rerun on these files, self-check 11/11 and Drive Atlas 13/13 | None | 2026-12-11 |
+| S8 (8 h soak) | `005d863e` | 8/8 with Autopilot, health watch and self-maintenance on as shipped: whole C: drive live; private memory 785 MB first hour, 798 MB last hour (peak 1,023 MB in one sample at minute 44, while indexing); handles, GDI and USER objects flat; health watch ran twice and self-maintenance once; the log has no dialog, warning or error; app answers at the end | None | 2026-12-12 |
+
+Not run on this PC: S2, S5 and S7. The tray note of G15 was not built; "Pause for an hour" on the Automatic page covers
+the pause. "Run now" on the Automatic page is covered by unit tests, not by the screen check (it would start real work
+on the PC).
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |
