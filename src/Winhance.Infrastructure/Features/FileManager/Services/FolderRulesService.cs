@@ -97,7 +97,7 @@ public sealed class FolderRulesService : IFolderRulesService, IHostedService, ID
     public static string DefaultFile =>
         Environment.GetEnvironmentVariable("WINHANCE_FOLDER_RULES_FILE") is { Length: > 0 } f
             ? f
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "folder-rules.json");
+            : Winhance.Core.Features.Common.Helpers.AppDataPaths.InRoot("folder-rules.json");
 
     /// <summary>Gets a value indicating whether the background look runs (<c>WINHANCE_FOLDER_RULES=0</c> stops it).</summary>
     public static bool Enabled => Environment.GetEnvironmentVariable("WINHANCE_FOLDER_RULES") is not "0";

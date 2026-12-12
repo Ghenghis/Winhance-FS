@@ -8,7 +8,7 @@ and "Run now" (it would clear the user's own old Winhance logs) are left alone.
 import re
 import time
 
-FEATURES = 15
+FEATURES = 18
 
 
 def install(e2e):

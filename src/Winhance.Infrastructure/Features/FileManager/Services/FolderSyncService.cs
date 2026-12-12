@@ -37,6 +37,12 @@ public sealed class FolderSyncService : IFolderSyncService
     private readonly SemaphoreSlim _op = new(1, 1);
     private List<FolderSyncRun>? _runs;
 
+    /// <summary>Where syncs are kept for undo (<c>WINHANCE_FOLDER_SYNC_FILE</c> for tests; portable mode honoured).</summary>
+    public static string DefaultFile =>
+        Environment.GetEnvironmentVariable("WINHANCE_FOLDER_SYNC_FILE") is { Length: > 0 } f
+            ? f
+            : Winhance.Core.Features.Common.Helpers.AppDataPaths.InRoot("folder-sync.json");
+
     /// <param name="compare">The folder comparison.</param>
     /// <param name="stateFile">Where syncs are kept for undo; defaults to the per-user Winhance folder.</param>
     /// <param name="log">Optional log.</param>
@@ -44,9 +50,7 @@ public sealed class FolderSyncService : IFolderSyncService
     public FolderSyncService(ICompareService compare, string? stateFile = null, ILogService? log = null, Func<DateTime>? clock = null)
     {
         _compare = compare ?? throw new ArgumentNullException(nameof(compare));
-        _stateFile = stateFile ?? (Environment.GetEnvironmentVariable("WINHANCE_FOLDER_SYNC_FILE") is { Length: > 0 } f
-            ? f
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "folder-sync.json"));
+        _stateFile = stateFile ?? DefaultFile;
         _log = log;
         _clock = clock ?? (() => DateTime.UtcNow);
     }

@@ -28,6 +28,7 @@ public sealed class ChangeProposalWatchService : IHostedService, IDisposable
     private readonly TimeSpan _interval;
     private readonly bool _enabled;
     private readonly CancellationTokenSource _stop = new();
+    private readonly IAutomaticFeatures? _features;
     private readonly SemaphoreSlim _checking = new(1, 1);
     private readonly SemaphoreSlim _wake = new(0, int.MaxValue);
     private readonly HashSet<string> _notified = new(StringComparer.Ordinal);
@@ -41,8 +42,9 @@ public sealed class ChangeProposalWatchService : IHostedService, IDisposable
     /// <param name="log">Optional log.</param>
     /// <param name="interval">Between looks when no file event came (expiry); one minute when null.</param>
     /// <param name="enabled">Whether <see cref="StartAsync"/> starts watching; <see cref="Enabled"/> when null.</param>
-    public ChangeProposalWatchService(ChangeProposalQueue queue, INoticeService? notices = null, ILogService? log = null, TimeSpan? interval = null, bool? enabled = null)
+    public ChangeProposalWatchService(ChangeProposalQueue queue, INoticeService? notices = null, ILogService? log = null, TimeSpan? interval = null, bool? enabled = null, IAutomaticFeatures? features = null)
     {
+        _features = features;
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _notices = notices;
         _log = log;
@@ -185,7 +187,16 @@ public sealed class ChangeProposalWatchService : IHostedService, IDisposable
             {
                 try
                 {
-                    await CheckAsync(ct).ConfigureAwait(false);
+                    // The switch on the Automatic page (plan Z17): off, proposals wait in the queue unannounced.
+                    if (_features?.IsOn(AutomaticFeatureIds.AssistantProposals) != false)
+                    {
+                        var raised = await CheckAsync(ct).ConfigureAwait(false);
+                        if (raised.Count > 0)
+                        {
+                            _features?.Report(AutomaticFeatureIds.AssistantProposals, raised.Count == 1 ? "1 proposal waiting for you" : $"{raised.Count} proposals waiting for you");
+                        }
+                    }
+
                     if (_watcher == null)
                     {
                         StartWatcher(); // the folder did not exist yet

@@ -109,7 +109,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddHostedService(sp => sp.GetRequiredService<DuplicateWatchService>());
 
             // Plan D13: a new file that matches a saved search with its alert on raises one notice (no window, no question).
-            services.AddSingleton<SavedSearchAlertService>(sp => new SavedSearchAlertService(sp.GetRequiredService<ISavedSearchStore>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddSingleton<SavedSearchAlertService>(sp => new SavedSearchAlertService(sp.GetRequiredService<ISavedSearchStore>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddHostedService(sp => sp.GetRequiredService<SavedSearchAlertService>());
 
             // Plan D8: changes an assistant proposes through the MCP server wait in a queue; a quiet watch raises a notice,
@@ -117,7 +117,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<ChangeProposalQueue>(_ => new ChangeProposalQueue());
             services.TryAddSingleton<IChangeProposalQueue>(sp => sp.GetRequiredService<ChangeProposalQueue>());
             services.TryAddSingleton<IChangeProposalRunner>(sp => new ChangeProposalRunner(sp.GetRequiredService<IChangeProposalQueue>(), sp.GetRequiredService<IFileTransferService>(), sp.GetRequiredService<IFileUndoService>(), sp.GetService<ILogService>()));
-            services.AddSingleton<ChangeProposalWatchService>(sp => new ChangeProposalWatchService(sp.GetRequiredService<ChangeProposalQueue>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>()));
+            services.AddSingleton<ChangeProposalWatchService>(sp => new ChangeProposalWatchService(sp.GetRequiredService<ChangeProposalQueue>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddHostedService(sp => sp.GetRequiredService<ChangeProposalWatchService>());
             services.AddSingleton<Winhance.WPF.Features.FileManager.Services.AssistantProposalPresenter>();
 

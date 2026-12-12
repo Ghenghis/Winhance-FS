@@ -122,7 +122,7 @@ public sealed class SemanticSearchService : ISemanticSearchService, IHostedServi
     public static string DefaultModelsFolder() =>
         Environment.GetEnvironmentVariable("WINHANCE_MODELS_DIR") is { Length: > 0 } dir
             ? dir
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "models");
+            : Winhance.Core.Features.Common.Helpers.AppDataPaths.InRoot("models");
 
     public void SetEnabled(bool on)
     {

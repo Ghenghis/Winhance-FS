@@ -43,7 +43,7 @@ public sealed class AutomaticFeaturesTests : IDisposable
     public void Every_Feature_Is_Listed_Once_And_On_Until_Turned_Off()
     {
         using var f = Make();
-        f.All.Select(a => a.Id).Should().OnlyHaveUniqueItems().And.HaveCount(16);
+        f.All.Select(a => a.Id).Should().OnlyHaveUniqueItems().And.HaveCount(18);
         f.All.Should().OnlyContain(a => a.IsOn && a.LastResult == null && a.LastRun == null);
         f.IsOn("not-a-feature").Should().BeTrue();
     }
@@ -228,7 +228,7 @@ public sealed class AutomaticFeaturesTests : IDisposable
         using var f = Make();
         f.Report(AutomaticFeatureIds.SpaceWatch, "C: steady");
         var vm = new AutomaticViewModel(f, new BackgroundWork(), dispatch: a => a(), utcNow: () => _now.AddMinutes(5));
-        vm.Features.Should().HaveCount(16);
+        vm.Features.Should().HaveCount(18);
         var space = vm.Features.Single(r => r.Id == AutomaticFeatureIds.SpaceWatch);
         space.LastResult.Should().Be("C: steady");
         space.LastRun.Should().Be("5 min ago");

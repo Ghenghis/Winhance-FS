@@ -30,7 +30,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             "longer words that start with it. invoice OR receipt finds either; !draft or NOT draft leaves files with it out; " +
             "ext:pdf, folder:C:\\Docs, size:<1mb and dm:7d filter as in the name search. " +
             "Pictures and scanned PDFs are read with Windows' own OCR, on this PC; " +
-            "mail, old Office files, the file names in zip archives, photo details and music tags are found too.";
+            "mail, old Office files, the file names in zip archives, photo details and music tags are found too. " +
+            "With Search by meaning on, files that say the same thing in other words are listed under \"By meaning\".";
 
         private readonly IContentSearchService? _service;
         private CancellationTokenSource? _searchCts;

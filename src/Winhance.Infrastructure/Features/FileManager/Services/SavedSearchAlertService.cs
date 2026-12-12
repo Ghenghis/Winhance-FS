@@ -44,6 +44,7 @@ public sealed class SavedSearchAlertService : IHostedService, IDisposable
     private readonly INoticeService? _notices;
     private readonly ILogService? _log;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly SavedSearchAlertTimings _timings;
     private readonly Func<DateTime> _clock;
     private readonly Func<string, bool> _exists;
@@ -73,8 +74,10 @@ public sealed class SavedSearchAlertService : IHostedService, IDisposable
         IBackgroundWork? work = null,
         Func<DateTime>? clock = null,
         Func<string, bool>? exists = null,
-        bool? enabled = null)
+        bool? enabled = null,
+        IAutomaticFeatures? features = null)
     {
+        _features = features;
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _index = index;
         _notices = notices;
@@ -245,7 +248,15 @@ public sealed class SavedSearchAlertService : IHostedService, IDisposable
             {
                 try
                 {
-                    await CheckAsync(stop).ConfigureAwait(false);
+                    // The switch on the Automatic page (plan Z17): off, no check and no notice.
+                    if (_features?.IsOn(AutomaticFeatureIds.SearchAlerts) != false)
+                    {
+                        var raised = await CheckAsync(stop).ConfigureAwait(false);
+                        if (raised.Count > 0)
+                        {
+                            _features?.Report(AutomaticFeatureIds.SearchAlerts, raised.Count == 1 ? "1 new file matched a saved search" : $"{raised.Count} saved searches had new matching files");
+                        }
+                    }
                 }
                 catch (OperationCanceledException) when (stop.IsCancellationRequested)
                 {

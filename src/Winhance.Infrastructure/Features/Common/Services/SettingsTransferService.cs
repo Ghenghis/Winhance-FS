@@ -52,6 +52,8 @@ public sealed class SettingsTransferService : ISettingsTransferService
         new SettingsItem("notices", "Which notices are shown", NoticeService.DefaultFile),
         new SettingsItem("saved-searches", "Saved searches and their alerts", SavedSearchStore.DefaultFile),
         new SettingsItem("watch-rules", "Watch folder rules", WatchFolderService.DefaultFile),
+        new SettingsItem("folder-rules", "Folder rules (Smart Organizer)", FolderRulesService.DefaultFile),
+        new SettingsItem("search-by-meaning", "Search by meaning switched on or off (not the model)", Path.ChangeExtension(ContentSearchService.DefaultIndexPath(), ".meaning.json")),
         new SettingsItem("autopilot", "Memory Autopilot rules and profiles", AutopilotService.DefaultStateFile()),
         new SettingsItem("content-search", "Search inside files: indexed folders and OCR language", Path.ChangeExtension(ContentSearchService.DefaultIndexPath(), ".settings.json")),
         new SettingsItem("memory-cleaner", "Memory Cleaner settings", AppDataPaths.InFsRoot("memory-cleaner.json")),

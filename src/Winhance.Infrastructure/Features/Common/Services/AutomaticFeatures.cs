@@ -38,6 +38,8 @@ public sealed class AutomaticFeatures : IAutomaticFeatures, IDisposable
         (AutomaticFeatureIds.SelfMaintenance, "Self-maintenance", "While the PC is idle on mains power, once a day: old Winhance logs, its leftover temporary folders and stale index copies are cleared.", "This page"),
         (AutomaticFeatureIds.HealthWatch, "Health watch", "Drive failure warnings, bad blocks and file-system errors raise one note that says what to back up first.", "This page"),
         (AutomaticFeatureIds.FolderRules, "Folder rules", "Your watch-folder rules move, copy or recycle matching files, with undo; each rule only shows what it would do until you accept its dry run.", "Smart Organizer → Folder rules"),
+        (AutomaticFeatureIds.SearchAlerts, "Saved-search alerts", "A new file matching a saved search you asked to be told about raises one quiet notice.", "File Manager → Quick Access"),
+        (AutomaticFeatureIds.AssistantProposals, "Assistant proposals", "Changes an assistant proposes are shown as a notice; nothing runs until you approve it.", "File Manager → notice → Assistant proposal"),
     };
 
     private static readonly TimeSpan SaveResultsEvery = TimeSpan.FromMinutes(5);
