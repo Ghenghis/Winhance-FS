@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="Winhance.app"/>
+
+  <!-- Plans D7 and D1: when the Setup install registered its sparse package (extras/explorer/AppxManifest.xml, Windows
+       11), Winhance.exe runs with that package's identity, which Windows' newer text recognition needs. Without the
+       package (portable copies, Windows 10, or before the setup registered it) Windows ignores this and the app runs
+       as a plain program. Keep in step with ExplorerPackage.cs (ExplorerPackageTests checks it). -->
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
+        publisher="CN=Winhance-FS Explorer Package"
+        packageName="Winhance-FS.Explorer"
+        applicationId="Winhance" />
   
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>

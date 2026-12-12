@@ -535,6 +535,10 @@ if __name__ == '__main__':
         sections += e2e_complete_rules.install(sys.modules[__name__])
         import e2e_complete_meaning
         sections += e2e_complete_meaning.install(sys.modules[__name__])
+        if SWEEP == 'cx':
+            # D7: starts second copies of the exe and restarts the app, so it runs in its own mode only.
+            import e2e_complete_explorer
+            sections += e2e_complete_explorer.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -572,6 +576,9 @@ if __name__ == '__main__':
             'cr': ('deleted_on_card_cr', 'found_by_type_cr'),
             'cw': ('folder_rules_cw', 'folder_sync_cw', 'similar_pictures_cw'),
             'cm': ('meaning_cm',),
+            # D7: Explorer's right-click menu requests (starts the app's exe with each switch; adds nothing to Explorer)
+            'cx': ('explorer_open_cx', 'explorer_drive_cx', 'explorer_search_cx', 'explorer_changes_cx', 'explorer_ignored_cx',
+                   'explorer_first_start_cx', 'explorer_settings_cx'),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

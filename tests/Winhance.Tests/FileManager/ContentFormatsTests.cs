@@ -127,6 +127,44 @@ public sealed class ContentFormatsTests : IDisposable
             """);
         parsed.OcrDefaultLanguage.Should().Be("en-US");
         parsed.OcrEngine.Should().Be("Windows OCR (Windows.Media.Ocr)");
+        parsed.OcrEngineNote.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Plan D1: on a PC or copy without Windows' newer text recognition (this test process has no package identity),
+    /// the engine reports that the classic Windows OCR is used and why the newer one is not; the panel shows both.
+    /// The handwriting check of the newer engine needs a Copilot+ PC with the Setup install (not here).
+    /// </summary>
+    [Fact]
+    public async Task Without_The_Newer_Engine_The_Classic_One_Is_Used_And_The_Reason_Shown()
+    {
+        var dir = Directory.CreateTempSubdirectory("wfs-d1-");
+        try
+        {
+            var status = await new ContentSearchService(indexFilePath: Path.Combine(dir.FullName, "content.bin")).GetStatusAsync(checkOcr: true);
+            if (status.Error != null && status.OcrEngine == null)
+            {
+                return; // no engine DLL in this build
+            }
+
+            status.OcrEngine.Should().Be("Windows OCR (Windows.Media.Ocr)");
+            status.OcrEngineNote.Should().StartWith("Windows AI text recognition not used: ")
+                .And.Match(n => n.Contains("package identity") || n.Contains("32-bit") || n.Contains("turned off"));
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+
+        var parsed = ContentSearchService.ParseStatus("""
+            {"ok":true,"exists":false,"folders":[],"files":0,"ocrAvailable":true,"ocrLanguages":["en-US"],"ocrDefaultLanguage":"en-US","ocrEngine":"Windows OCR (Windows.Media.Ocr)","ocrEngineNote":"Windows AI text recognition not used: not on this PC (it needs a Copilot+ PC)"}
+            """);
+        parsed.OcrEngineNote.Should().Contain("Copilot+");
+        var service = new Mock<IContentSearchService>();
+        service.Setup(s => s.GetStatusAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(parsed);
+        var vm = new ContentSearchViewModel(service.Object);
+        await vm.LoadAsync();
+        vm.OcrInfo.Should().Be("OCR languages on this PC: en-US (Windows OCR (Windows.Media.Ocr)). Windows AI text recognition not used: not on this PC (it needs a Copilot+ PC)");
     }
 
     [Fact]

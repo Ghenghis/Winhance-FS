@@ -3,12 +3,11 @@
 //! picked in the app (any OCR language installed on the PC, see [`languages`]) or, by default, the first language
 //! of the user's Windows profile that has OCR installed (Settings > Time & language > Language).
 //!
-//! Plan D1, the newer engine: Windows' AI text recognition (`Microsoft.Windows.AI.Imaging.TextRecognizer`, Copilot+
-//! PCs) is not used. It is part of the Windows App SDK, not of Windows: calling it needs the Windows App SDK runtime
-//! installed and loaded through its bootstrapper, an app with package identity that declares the `systemAIModels`
-//! capability, and bindings generated from the SDK's metadata. The app ships as a plain (unpackaged) program and
-//! this engine as a DLL, so none of that holds. [`ENGINE`] names the engine that runs; it is always
-//! Windows.Media.Ocr, on every PC.
+//! Plan D1, the newer engine: where this PC and this copy of Winhance-FS have Windows' AI text recognition
+//! (`Microsoft.Windows.AI.Imaging.TextRecognizer`: a Copilot+ PC, the Setup install on Windows 11), pictures and
+//! scanned pages are read with it instead, see [`super::ocr_ai`]; Windows.Media.Ocr is the fallback, also for a picture
+//! the newer engine could not read. [`engine_name`] names the engine in use and [`engine_note`] why the newer one is
+//! not used.
 
 /// The text of each PDF page read with OCR, and why reading stopped early (pages read before it are kept).
 pub type PdfPages = (Vec<(u32, String)>, Option<String>);
@@ -16,9 +15,27 @@ pub type PdfPages = (Vec<(u32, String)>, Option<String>);
 /// Why OCR cannot run: Windows has no OCR language for the user's languages (also the reason kept for a picture).
 pub const NO_LANGUAGE: &str = "Windows has no OCR language installed for your languages";
 
-/// The OCR engine used (plan D1: the newer Windows AI text recognition is not available to this engine; see the
-/// module notes).
+/// The OCR engine built into Windows 10 and 11, used unless the newer one is available (plan D1).
 pub const ENGINE: &str = "Windows OCR (Windows.Media.Ocr)";
+
+/// The newer engine (plan D1), on Copilot+ PCs with the Setup install.
+pub const AI_ENGINE: &str = "Windows AI text recognition (Microsoft.Windows.AI.Imaging)";
+
+/// The engine that reads pictures and scans in this process.
+pub fn engine_name() -> &'static str {
+    if super::ocr_ai::status().is_ok() {
+        AI_ENGINE
+    } else {
+        ENGINE
+    }
+}
+
+/// Why the newer engine is not used (None when it is): "Windows AI text recognition not used: needs ...".
+pub fn engine_note() -> Option<String> {
+    super::ocr_ai::status()
+        .err()
+        .map(|why| format!("Windows AI text recognition not used: {}", why.reason()))
+}
 
 /// Resilience tests only (plan S4): `WINHANCE_OCR_LANGUAGES=none` makes the engine behave as on a PC where Windows
 /// has no OCR language for the user, without uninstalling one. Read once per process.
@@ -74,7 +91,7 @@ mod imp {
         static WINRT: RefCell<ThreadWinRt> = RefCell::new(ThreadWinRt::default());
     }
 
-    fn init_thread() {
+    pub(crate) fn init_thread() {
         // The multithreaded apartment stays for the life of the process: otherwise the last thread in it that
         // leaves (a finished worker) tears it down, and WinRT objects the windows crate keeps for every thread
         // (the OCR engine's factory) point at nothing: the next call crashes.
@@ -138,6 +155,31 @@ mod imp {
 
     fn err(what: &str, e: windows::core::Error) -> String {
         format!("{what}: {}", e.message())
+    }
+
+    /// Reads a picture: with the newer engine when it is there (plan D1), else (or when it fails on this picture)
+    /// with Windows.Media.Ocr. `engine` is None when Windows.Media.Ocr has no language for the user.
+    fn read(engine: Option<&OcrEngine>, bitmap: &SoftwareBitmap) -> Result<String, String> {
+        if super::super::ocr_ai::status().is_ok() {
+            match super::super::ocr_ai::recognize(bitmap) {
+                Ok(text) => return Ok(text),
+                Err(e) if engine.is_none() => return Err(e),
+                Err(_) => {}
+            }
+        }
+        recognize(
+            engine.ok_or_else(|| super::NO_LANGUAGE.to_string())?,
+            bitmap,
+        )
+    }
+
+    /// The classic engine, when the newer one is used without it: None when Windows.Media.Ocr has no language.
+    fn classic(language: Option<&str>) -> Result<Option<OcrEngine>, String> {
+        match engine(language) {
+            Ok(e) => Ok(Some(e)),
+            Err(_) if super::super::ocr_ai::status().is_ok() => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     fn recognize(engine: &OcrEngine, bitmap: &SoftwareBitmap) -> Result<String, String> {
@@ -215,7 +257,7 @@ mod imp {
     }
 
     pub fn image_text(path: &Path, language: Option<&str>) -> Result<String, String> {
-        let engine = engine(language)?;
+        let engine = classic(language)?;
         let file = open(path)?;
         let stream: IRandomAccessStream = file
             .OpenReadAsync()
@@ -223,7 +265,7 @@ mod imp {
             .and_then(|s| windows::core::Interface::cast(&s))
             .map_err(|e| err("the file could not be read", e))?;
         match decode(&stream)? {
-            Some(bitmap) => recognize(&engine, &bitmap),
+            Some(bitmap) => read(engine.as_ref(), &bitmap),
             None => Ok(String::new()),
         }
     }
@@ -237,7 +279,7 @@ mod imp {
         max_pages: u32,
         language: Option<&str>,
     ) -> Result<PdfPages, String> {
-        let engine = engine(language)?;
+        let engine = classic(language)?;
         let file = open(path)?;
         let doc = PdfDocument::LoadFromFileAsync(&file)
             .and_then(|op| op.get())
@@ -261,7 +303,7 @@ mod imp {
         let target = OcrEngine::MaxImageDimension().unwrap_or(2600).min(2400);
         let mut read = Vec::new();
         for i in wanted {
-            match page_text(&engine, &doc, i, target) {
+            match page_text(engine.as_ref(), &doc, i, target) {
                 Ok(text) => read.push((i, text)),
                 Err(e) => return Ok((read, Some(format!("page {}: {e}", i + 1)))),
             }
@@ -270,7 +312,7 @@ mod imp {
     }
 
     fn page_text(
-        engine: &OcrEngine,
+        engine: Option<&OcrEngine>,
         doc: &PdfDocument,
         i: u32,
         target: u32,
@@ -291,7 +333,7 @@ mod imp {
         let stream: IRandomAccessStream =
             windows::core::Interface::cast(&stream).map_err(|e| err("PDF page", e))?;
         match decode(&stream)? {
-            Some(bitmap) => recognize(engine, &bitmap),
+            Some(bitmap) => read(engine, &bitmap),
             None => Ok(String::new()),
         }
     }
@@ -310,9 +352,9 @@ mod imp {
             .collect()
     }
 
-    /// Whether OCR can run for this user (a language of the profile has OCR installed).
+    /// Whether OCR can run for this user (a language of the profile has OCR installed, or the newer engine is there).
     pub fn available() -> bool {
-        engine(None).is_ok()
+        engine(None).is_ok() || super::super::ocr_ai::status().is_ok()
     }
 }
 
@@ -320,6 +362,12 @@ mod imp {
 pub(crate) use imp::open_read;
 #[cfg(windows)]
 pub use imp::{available, image_text, languages, pdf_pages, resolve};
+
+/// Joins this thread to WinRT's multithreaded apartment (once), for the newer engine's calls (plan D1).
+#[cfg(windows)]
+pub(crate) fn init_winrt() {
+    imp::init_thread();
+}
 
 #[cfg(not(windows))]
 mod imp {

@@ -380,6 +380,7 @@ public sealed class ContentSearchService : IContentSearchService
             {
                 OcrDefaultLanguage = Str(r, "ocrDefaultLanguage"),
                 OcrEngine = Str(r, "ocrEngine"),
+                OcrEngineNote = Str(r, "ocrEngineNote"),
             };
         }
         catch (JsonException)
