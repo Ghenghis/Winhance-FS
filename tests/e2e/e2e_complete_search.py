@@ -32,14 +32,22 @@ def install(e2e):
             with open(os.path.join(folder, name), 'w', encoding='utf-8') as fh:
                 fh.write(text)
 
-    def rows(list_name):
-        out = ui('listrows', Name=list_name)
+    def all_rows(list_name):
+        """Every row, also those the list has not drawn: in a window of usual size a group shows a few rows, and the
+        sweep's inside-files index holds other sweeps' files too, which can come first."""
+        out = ui('listall', Name=list_name)
         if out.startswith('NOT FOUND'):
             return []
         return [r for r in out.splitlines() if r.strip()]
 
     def listed(list_name):
-        return {name for name in FILES if any(name in r for r in rows(list_name))}
+        """The sandbox files a list shows: by full path (an inside-files row is named by it) or by name in a row that
+        also shows the sandbox folder, never a same-named file of another folder."""
+        def ours(row, name):
+            low = row.lower()
+            cells = [c.strip() for c in re.split(r' :: | \| ', row)]
+            return os.path.join(folder, name).lower() in low or (name in cells and folder.lower() in low)
+        return {name for name in FILES if any(ours(r, name) for r in all_rows(list_name))}
 
     def build_names() -> bool:
         if 'WINHANCE_FS_INDEX' not in os.environ:
@@ -79,10 +87,10 @@ def install(e2e):
         ui('setnamed', Name='Search files', Value=QUERY)
         names_ok = wait(lambda: listed('Search results') == EXPECTED, timeout=20, step=0.5)
         check(f'D4: one search box; the Names group lists the matching names for "{QUERY}" (D3 syntax)',
-              names_ok, rows('Search results')[:5])
+              names_ok, all_rows('Search results')[:5])
         inside_ok = wait(lambda: listed('Files whose contents match') == EXPECTED, timeout=20, step=0.5)
         check('D4: the Inside files group lists the files whose contents match the same query',
-              inside_ok, rows('Files whose contents match')[:5])
+              inside_ok, all_rows('Files whose contents match')[:8])
         heads = ui('texts', Value=r'^(Names|Inside files)$')
         check('the two groups have headings', 'Names' in heads and 'Inside files' in heads, heads[:120])
         shot('cs-two-groups')

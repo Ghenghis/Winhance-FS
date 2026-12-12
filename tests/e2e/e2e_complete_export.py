@@ -3,9 +3,9 @@
 Everything stays in the sweep's own places: the index is the sweep's (WINHANCE_FS_INDEX, see e2e.py), the exports go
 to %TEMP%\\winhance-e2e\\exports and the import goes to the sweep's catalog folder (WINHANCE_FS_CATALOGS). Nothing of
 the user's is read or changed. The save and open dialogs are the Windows ones: dlg.ps1 types the full path into the
-dialog's first edit box (its file name) and presses Save or Open.
+dialog's file name box and presses Save or Open.
 
-Not run by the agent that wrote it (it takes over the desktop); run with `python tests/e2e/e2e.py ce`.
+Run with `python tests/e2e/e2e.py ce`.
 """
 import gzip
 import os
@@ -33,8 +33,22 @@ def install(e2e):
         return 'read from the index' in texts(said)
 
     def save_as(path, title='Save As', button='Save'):
-        out = e2e.ps('dlg.ps1', '-Title', title, '-SetText', path, '-Click', button)
-        return 'clicked' in out, out
+        """Types the full path into Windows' file dialog and presses Save / Open. When that fails the dialog is closed
+        (Cancel), so a failed step never leaves the app behind a modal dialog."""
+        ok, out = False, ''
+        try:
+            out = e2e.ps('dlg.ps1', '-Title', title, '-SetText', path, '-Click', button, timeout=60)
+            ok = 'clicked' in out
+        except Exception as ex:  # noqa: BLE001  (a time-out: recorded as the step's result)
+            out = repr(ex)
+        finally:
+            if not ok:
+                try:
+                    e2e.ps('dlg.ps1', '-Title', title, '-Close', timeout=30)
+                except Exception:  # noqa: BLE001
+                    pass
+                e2e.close_dialogs()
+        return ok, out
 
     def export_catalog_ce() -> None:
         shutil.rmtree(EXPORTS, ignore_errors=True)

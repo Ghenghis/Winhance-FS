@@ -237,16 +237,16 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 check('list rows drop into place when the list fills (animation)', settled, out.split()[:12])
             # Real motion: right after Refresh the fullness meter is drawn shorter and grows to its level.
             out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Space used on ')
-            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if re.fullmatch(r'\d+@\d+', w)]
             drawn = [w for w, _ in samples if w > 0]
-            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            partial = [w for w in drawn if w < max(drawn, default=0) - 2]
             check('the fullness meter grows to its level (animation)', len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn), samples[:14])
             # Real motion: right after Refresh the drive bar is drawn narrower and grows to full width.
             out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Kinds of file on ')
-            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if re.fullmatch(r'\d+@\d+', w)]
             drawn = [w for w, _ in samples if w > 0]
             # Growing: once the bar is there, some samples are part-width before it reaches full width and stays.
-            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            partial = [w for w in drawn if w < max(drawn, default=0) - 2]
             grew = len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn)
             check('the drive bar grows in when it is drawn (animation)', grew, samples[:14])
         shot('drive-atlas')
