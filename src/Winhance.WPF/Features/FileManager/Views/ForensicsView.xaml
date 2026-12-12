@@ -356,7 +356,7 @@
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
+            <RowDefinition Height="*" MinHeight="96" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
           <WrapPanel Grid.Row="0" Margin="0,0,0,8">
@@ -384,7 +384,20 @@
                 <TextBlock Text="{loc:Localize FM_Forensics_RecentlyDeletedNotCheckedYet}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" Visibility="{Binding IsRecentNeverChecked, Converter={StaticResource BooleanToVisibilityConverter}}" />
               </WrapPanel>
               <StackPanel Visibility="{Binding ShowRecentlyDeleted, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <ListView Margin="0,6,0,0" MaxHeight="150" ItemsSource="{Binding RecentDeletedItems}" SelectedItem="{Binding SelectedRecentDeletedItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_Forensics_RecentlyDeletedFiles}">
+                <!-- ui-verify 2026-12-12: once a scan has results the recent list gives up room, so on a laptop-height
+                     window the scan's own list below is not squeezed to its header (Beach day.jpg could not be seen) -->
+                <Border>
+                  <Border.Style>
+                    <Style TargetType="Border">
+                      <Setter Property="MaxHeight" Value="72" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding DeletedItems.Count}" Value="0">
+                          <Setter Property="MaxHeight" Value="150" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Border.Style>
+                <ListView Margin="0,6,0,0" ItemsSource="{Binding RecentDeletedItems}" SelectedItem="{Binding SelectedRecentDeletedItem}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_Forensics_RecentlyDeletedFiles}">
                   <ListView.View>
                     <GridView>
                       <GridViewColumn Header="" Width="36">
@@ -421,6 +434,7 @@
                     </GridView>
                   </ListView.View>
                 </ListView>
+                </Border>
                 <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Forensics_RecentlyDeletedNone}" Visibility="{Binding IsRecentEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding RecentProblems}" />
               </StackPanel>
