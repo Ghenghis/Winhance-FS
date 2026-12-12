@@ -659,6 +659,59 @@ public sealed class NexusIndexerService : INexusIndexerService
     }
 
     /// <inheritdoc />
+    public async Task<NexusProblemReport> GetProblemsAsync(string? folder, NexusProblemOptions options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        var request = JsonSerializer.Serialize(new
+        {
+            path = folder,
+            now = new DateTimeOffset(DateTime.SpecifyKind(options.NowUtc, DateTimeKind.Utc)).ToUnixTimeSeconds(),
+            limit = options.Limit,
+            longPath = options.LongPath,
+            crowded = options.Crowded,
+        });
+        var reply = await Task.Run(() => Call(Native.nexus_index_problems(request)), cancellationToken).ConfigureAwait(false);
+        return ParseProblems(reply);
+    }
+
+    /// <summary>Reads a <c>nexus_index_problems</c> reply; throws <see cref="InvalidOperationException"/> with the engine's error.</summary>
+    internal static NexusProblemReport ParseProblems(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        static long Num(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+        static string Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
+        static IEnumerable<JsonElement> Items(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : Enumerable.Empty<JsonElement>();
+
+        var root = doc.RootElement;
+        var lists = Items(root, "lists").Select(l => new NexusProblemList(
+            Text(l, "kind"),
+            Num(l, "total"),
+            Items(l, "items").Select(i => new NexusProblemItem(
+                Text(i, "path"),
+                Num(i, "size"),
+                Num(i, "count"),
+                Num(i, "mtime") is var m and > 0 and < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(m).UtcDateTime : null,
+                Items(i, "names").Select(n => n.GetString() ?? string.Empty).ToList())).ToList())).ToList();
+        return new NexusProblemReport(
+            root.TryGetProperty("folder", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null,
+            lists,
+            !root.TryGetProperty("complete", out var c) || c.ValueKind != JsonValueKind.False,
+            Num(root, "ms"));
+    }
+
+    /// <inheritdoc />
     public IReadOnlyDictionary<string, string> GetKindTable()
     {
         if (!IsAvailable)
@@ -910,6 +963,9 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_kinds([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_problems([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_kind_table();

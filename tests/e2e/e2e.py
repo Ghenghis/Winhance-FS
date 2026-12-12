@@ -28,6 +28,10 @@ os.environ['WINHANCE_DELETED_WATCH'] = '0'  # no automatic deleted-file check du
 # saves its drive readings and notice times, and opening the Duplicate Finder prunes (and saves) the list.
 _E2E_DIR = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e')
 os.environ['WINHANCE_SPACE_HISTORY'] = os.path.join(_E2E_DIR, 'space-history.json')
+# The Drive Atlas's all-drives history (H4) and space timeline readings (H7) are the sweep's own too.
+os.environ['WINHANCE_DRIVE_WEEKS'] = os.path.join(_E2E_DIR, 'drive-weeks.json')
+os.environ['WINHANCE_SPACE_TIMELINE_FILE'] = os.path.join(_E2E_DIR, 'space-timeline.json')
+os.environ['WINHANCE_SPACE_TIMELINE'] = '0'  # no daily timeline round during a sweep (the Atlas reads it on demand)
 _dup = os.path.join(_E2E_DIR, 'duplicate-watch')
 os.makedirs(_dup, exist_ok=True)
 _dup_list = os.path.join(_dup, 'list.json')
@@ -492,6 +496,8 @@ if __name__ == '__main__':
         sections += e2e_v22.install(sys.modules[__name__])
         import e2e_v23
         sections += e2e_v23.install(sys.modules[__name__])
+        import e2e_complete_atlas
+        sections += e2e_complete_atlas.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -518,6 +524,7 @@ if __name__ == '__main__':
             'v21': ('space_watch_v21', 'duplicate_watch_v21', 'deleted_watch_v21', 'downloads_tidy_v21', 'drive_catalog_v21'),
             'v22': ('autopilot_v22', 'startup_v22', 'foreground_v22', 'tripwire_v22', 'weekly_report_v22'),
             'v23': ('automatic_v23', 'switch_v23', 'pause_v23'),
+            'ca': ('drives_ca', 'timeline_ca', 'problems_ca', 'pieces_ca'),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

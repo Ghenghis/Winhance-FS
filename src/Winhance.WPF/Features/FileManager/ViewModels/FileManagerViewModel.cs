@@ -160,6 +160,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 Atlas = new DriveAtlasViewModel(_nexusIndexer)
                 {
                     Watch = _serviceProvider?.GetService<ISpaceWatchService>(),
+                    Dashboard = new AtlasDashboardViewModel(_serviceProvider?.GetService<IDriveDashboardService>()),
+                    Timeline = new AtlasTimelineViewModel(_serviceProvider?.GetService<ISpaceTimelineService>()),
+                    Problems = new AtlasProblemsViewModel(
+                        _serviceProvider?.GetService<IProblemFinderService>(),
+                        _serviceProvider?.GetService<IFileTransferService>(),
+                        _serviceProvider?.GetService<IFileUndoService>()),
+                    Pieces = new AtlasPiecesViewModel(_serviceProvider?.GetService<IFileExtentReader>()),
                     ShowInSearch = query =>
                     {
                         if (FastSearchViewModel != null)

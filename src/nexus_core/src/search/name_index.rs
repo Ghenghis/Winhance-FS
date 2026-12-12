@@ -25,6 +25,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+/// Plan H10: problem finders over the index (a child module, so it reads the tables directly).
+#[path = "problems.rs"]
+mod problems;
+pub use problems::{ProblemItem, ProblemList, ProblemOptions, ProblemReport, CROWDED, LONG_PATH};
+
 const NONE: u32 = u32::MAX;
 const FLAG_DIR: u8 = 1;
 const FLAG_HIDDEN: u8 = 2;
