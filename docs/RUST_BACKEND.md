@@ -220,9 +220,9 @@ because an erased file and a file of zeros look the same.
 
 A word index of the folders the user chose. It is the engine's own index, not Tantivy.
 
-Each document keeps its words with their counts (a forward index), so an update only reads files that changed.
-The word-to-documents lists are rebuilt in memory when the index loads. Results are ranked with BM25, with a
-bonus when the file name matches too.
+Each word keeps the documents it is in, with how often and where (word positions), so an update only reads files
+that changed and an exact phrase is checked in the index without reading the files. Results are ranked with BM25,
+with a bonus when the file name matches too.
 
 **Query**: all words must match, in the file or its name. `"Quoted text"` is an exact phrase. A word of three or
 more letters also matches longer words that start with it. Results can be limited to kinds (`text`, `html`,
@@ -233,11 +233,13 @@ more letters also matches longer words that start with it. Results can be limite
 | Part | Content |
 |------|---------|
 | Magic | 8 bytes, `WFSCONT1`. |
-| Version | u32, currently 3. Any other version is refused. |
+| Version | u32, currently 5. Versions 3 and 4 still load (no word positions: their phrases are checked by reading the files, and the next update adds the positions). Any other version is refused. |
 | Header | Build time (i64, unix seconds), OCR on or off (1 byte). |
 | Folders | Count, then each folder as the user listed it, then each folder's real path. |
 | Vocabulary | Count, then the sorted words. A word's ID is its position. |
-| Documents | Count. For each: path, size, modified time (i64, nanoseconds), kind (1 byte), read state (1 byte), word total, optional note, optional stored text (deflate-compressed), then (word ID, count) pairs with delta-coded IDs. |
+| Documents | Count. For each: path, size, modified time (i64, nanoseconds), kind (1 byte), read state (1 byte), positions kept (1 byte), word total, optional note, optional stored text (deflate-compressed). |
+| Word lists | For each word: its document count, then the byte length and bytes of its (document, count) pairs with delta-coded documents, then the byte length and bytes of its positions: for each of those documents that keeps positions, as many delta-coded positions as its count. A position counts every run of letters and digits, one-letter ones too. |
+| Footer | `WFSCEND1` and the xxh3 of everything before it. |
 
 Counts and lengths are variable-length integers (7 bits per byte). Saving writes `content-index.tmp`, syncs it
 to disk and renames it into place.
@@ -245,9 +247,10 @@ to disk and renames it into place.
 **Limits**
 
 - Words are runs of letters and digits, lower-cased, 2 to 40 characters long.
-- At most 200,000 distinct words are kept per document.
+- At most 200,000 distinct words are kept per document. Word positions are kept for documents of up to 200,000
+  words; an exact phrase in a longer one is checked by reading its text.
 - **Stored text cap:** PDFs and OCR'd pictures keep up to 8 MB of their text in the index (compressed), for
-  previews and exact phrases. Other kinds are read again from disk for a preview.
+  previews. Other kinds are read again from disk for a preview.
 - **Online-only cloud files are skipped.** A file with the offline or recall-on-access attributes (OneDrive and
   other cloud placeholders) is counted and never opened, so it is never downloaded.
 - Folders never entered: names that start with `.` or `$`, and `node_modules`, `__pycache__`, `AppData`,
@@ -262,7 +265,7 @@ to disk and renames it into place.
 | Message | Cause |
 |---------|-------|
 | `the content index file is damaged; build it again` | Wrong magic, a truncated file, or an out-of-range value. |
-| `the content index was made by another version; build it again` | The version number is not 3. |
+| `the content index was made by another version; build it again` | The version number is not 3, 4 or 5. |
 | `Folder not found: <folder>` | A new folder in the list does not exist. |
 | `The content index is already being built` | A build is running. |
 

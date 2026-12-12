@@ -2,13 +2,13 @@
 //! on-device OCR, pictures and scans).
 //!
 //! The index is built here, not with Tantivy: Tantivy pulls in C code that breaks the 32-bit and ARM64 builds.
-//! Each document keeps its words with their counts (a forward index), so an update only reads files that changed;
-//! the word-to-documents lists are rebuilt in memory when the index loads. Results are ranked with BM25, with a bonus
-//! when the file name matches too.
+//! Each word keeps the documents it is in with how often, and where in them (word positions), so an update only
+//! reads files that changed and an "exact phrase" is checked in the index, without reading the files (plan E6).
+//! Results are ranked with BM25, with a bonus when the file name matches too.
 //!
-//! The text of PDFs and OCR'd files is stored in the index, compressed, for previews and exact phrases: reading it
-//! again is slow, and the PDF reader can write to the console, which the MCP server uses for its protocol. Other
-//! files are read again (never recalling an online-only cloud file) for the preview of a result.
+//! The text of PDFs and OCR'd files is stored in the index, compressed, for previews: reading it again is slow, and
+//! the PDF reader can write to the console, which the MCP server uses for its protocol. Other files are read again
+//! (never recalling an online-only cloud file) for the preview of a result.
 
 use crate::search::extract::{self, Kind};
 use crate::search::name_index::{self, Query};
@@ -21,9 +21,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Instant, UNIX_EPOCH};
 
 const MAGIC: &[u8; 8] = b"WFSCONT1";
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
+/// Files of this version have no word positions. They still load: their phrases are checked against the text of
+/// the files until the next update adds the positions (see [`ContentIndex::needs_upgrade`]).
+pub(crate) const VERSION_PACKED: u32 = 4;
 /// Files of this version keep each document's words with the document; they still load (plan B14).
 const VERSION_DOC_TERMS: u32 = 3;
+/// What the self-check says about an index made before word positions were kept.
+pub const UPGRADE_NOTE: &str =
+    "made by an earlier version without word positions; its next update adds them (until \
+then exact phrases are checked by reading the files)";
 /// Ends every saved file, followed by the xxh3 of all bytes before it (2.0, plan B8). Files saved before it have
 /// no footer and still load.
 const FOOTER: &[u8; 8] = b"WFSCEND1";
@@ -33,6 +40,9 @@ const DAMAGED: &str = "the content index file is damaged";
 pub const STORED_TEXT: usize = 8 << 20;
 /// Distinct words kept per document (a word list or a dump has no more useful ones).
 const MAX_TERMS_PER_DOC: usize = 200_000;
+/// Word positions are kept for documents of up to this many words (about 1.5 MB of text, and never more distinct
+/// words than [`MAX_TERMS_PER_DOC`]); an exact phrase in a longer one is checked against its text.
+const MAX_POSITIONS: u32 = MAX_TERMS_PER_DOC as u32;
 const MIN_WORD: usize = 2;
 const MAX_WORD: usize = 40;
 /// A modification time that could not be read.
@@ -140,6 +150,9 @@ pub struct Doc {
     pub note: Option<String>,
     /// Stored text of PDFs and pictures, deflate-compressed.
     pub text_z: Option<Vec<u8>>,
+    /// The positions of its words are in the index (exact phrases are checked there, not in its text). False for a
+    /// document of more than [`MAX_POSITIONS`] words and for one from an index made before positions were kept.
+    pub positions: bool,
 }
 
 impl Doc {
@@ -159,6 +172,11 @@ impl Doc {
     /// The stored text (PDFs and pictures).
     pub fn text(&self) -> Option<String> {
         self.text_z.as_deref().and_then(inflate)
+    }
+
+    /// Its word positions are missing only because an earlier version made the index: an update adds them.
+    fn needs_positions(&self) -> bool {
+        !self.positions && self.words > 0 && self.words <= MAX_POSITIONS
     }
 }
 
@@ -196,27 +214,39 @@ pub struct ContentIndex {
     post_at: Vec<u64>,
     /// How many documents contain each word.
     post_df: Vec<u32>,
+    /// Each word's positions in the documents of its list that keep them ([`Doc::positions`]), in list order: for
+    /// each such document, as many positions as its count, as variable-length gaps from the previous one (the first
+    /// from 0), from `pos_at[id]` to `pos_at[id + 1]`. A position counts every run of letters and digits, one-letter
+    /// words too, so the words of a phrase are at consecutive positions.
+    pos_data: Vec<u8>,
+    pos_at: Vec<u64>,
     avg_words: f64,
 }
 
 /// Collects word-to-documents lists while documents are added in order; `finish` packs them into one buffer.
 struct PostingsBuilder {
     lists: Vec<Vec<u8>>,
+    positions: Vec<Vec<u8>>,
     last: Vec<u32>,
     df: Vec<u32>,
 }
+
+/// Packed word lists: (lists, where each starts, documents per word, positions, where each word's start).
+type Packed = (Vec<u8>, Vec<u64>, Vec<u32>, Vec<u8>, Vec<u64>);
 
 impl PostingsBuilder {
     fn new(words: usize) -> Self {
         PostingsBuilder {
             lists: vec![Vec::new(); words],
+            positions: vec![Vec::new(); words],
             last: vec![0; words],
             df: vec![0; words],
         }
     }
 
-    /// Adds `doc` (never lower than the previous document added for this word) to the word's list.
-    fn add(&mut self, word: u32, doc: u32, count: u32) -> bool {
+    /// Adds `doc` (never lower than the previous document added for this word) to the word's list, with the bytes
+    /// of its positions (empty for a document without positions).
+    fn add(&mut self, word: u32, doc: u32, count: u32, positions: &[u8]) -> bool {
         let w = word as usize;
         let Some(list) = self.lists.get_mut(w) else {
             return false;
@@ -228,22 +258,30 @@ impl PostingsBuilder {
         };
         push_uv(list, gap as u64);
         push_uv(list, count as u64);
+        self.positions[w].extend_from_slice(positions);
         self.last[w] = doc;
         self.df[w] += 1;
         true
     }
 
-    fn finish(self) -> (Vec<u8>, Vec<u64>, Vec<u32>) {
-        let total: usize = self.lists.iter().map(Vec::len).sum();
-        let mut data = Vec::with_capacity(total);
-        let mut at = Vec::with_capacity(self.lists.len() + 1);
-        at.push(0);
-        for list in self.lists {
-            data.extend_from_slice(&list);
-            at.push(data.len() as u64);
-        }
-        (data, at, self.df)
+    fn finish(self) -> Packed {
+        let (data, at) = pack(self.lists);
+        let (pos_data, pos_at) = pack(self.positions);
+        (data, at, self.df, pos_data, pos_at)
     }
+}
+
+/// Lists in one buffer, and where each starts (one more: where the last ends).
+fn pack(lists: Vec<Vec<u8>>) -> (Vec<u8>, Vec<u64>) {
+    let total: usize = lists.iter().map(Vec::len).sum();
+    let mut data = Vec::with_capacity(total);
+    let mut at = Vec::with_capacity(lists.len() + 1);
+    at.push(0);
+    for list in lists {
+        data.extend_from_slice(&list);
+        at.push(data.len() as u64);
+    }
+    (data, at)
 }
 
 fn push_uv(out: &mut Vec<u8>, mut v: u64) {
@@ -312,6 +350,10 @@ pub struct BuildReport {
     pub ocr_read: u64,
     /// Files kept as they were because their folder could not be read this time.
     pub kept_unreadable: u64,
+    /// Unchanged files of an index made by an earlier version that were given their word positions (read again,
+    /// or for PDFs and pictures taken from their stored text), so exact phrases are checked in the index. Files
+    /// read again are counted in `read` too.
+    pub upgraded: u64,
     pub words: u64,
     pub seconds: f64,
     /// A few "path: reason" lines for files that could not be read.
@@ -544,7 +586,18 @@ impl ContentIndex {
     /// Takes the word-to-documents lists (unless they were loaded packed) and works out the average length.
     fn finish(&mut self, postings: Option<PostingsBuilder>) {
         if let Some(p) = postings {
-            (self.post_data, self.post_at, self.post_df) = p.finish();
+            (
+                self.post_data,
+                self.post_at,
+                self.post_df,
+                self.pos_data,
+                self.pos_at,
+            ) = p.finish();
+        }
+        if self.pos_at.len() != self.vocab.len() + 1 {
+            // Loaded from a file without positions: every word has none.
+            self.pos_data = Vec::new();
+            self.pos_at = vec![0; self.vocab.len() + 1];
         }
         let total: u64 = self.docs.iter().map(|d| d.words as u64).sum();
         self.avg_words = if self.docs.is_empty() {
@@ -570,9 +623,135 @@ impl ContentIndex {
         }
     }
 
-    /// Bytes held by the word lists (for the memory report).
+    /// [`Self::postings`] with the bytes of each document's positions of the word (empty for a document without
+    /// positions).
+    fn positions(&self, id: u32) -> impl Iterator<Item = (u32, u32, &[u8])> + '_ {
+        let (a, b) = (
+            self.pos_at.get(id as usize).copied().unwrap_or(0) as usize,
+            self.pos_at.get(id as usize + 1).copied().unwrap_or(0) as usize,
+        );
+        let mut r = Reader {
+            b: self.pos_data.get(a..b).unwrap_or(&[]),
+            at: 0,
+        };
+        self.postings(id).map(move |(d, c)| {
+            let start = r.at;
+            if self.docs.get(d as usize).is_some_and(|doc| doc.positions) {
+                r.skip_uvs(c);
+            }
+            let b = r.b;
+            (d, c, &b[start..r.at])
+        })
+    }
+
+    /// Bytes held by the word lists and positions (for the memory report).
     pub fn postings_bytes(&self) -> usize {
-        self.post_data.capacity() + self.post_at.capacity() * 8 + self.post_df.capacity() * 4
+        self.post_data.capacity()
+            + self.post_at.capacity() * 8
+            + self.post_df.capacity() * 4
+            + self.pos_data.capacity()
+            + self.pos_at.capacity() * 8
+    }
+
+    /// Some documents lack the word positions only because an earlier version made the index; the next update
+    /// adds them ([`UPGRADE_NOTE`]).
+    pub fn needs_upgrade(&self) -> bool {
+        self.docs.iter().any(Doc::needs_positions)
+    }
+
+    /// For each document with `want[d]`, whether it contains `phrase` (its words joined by single spaces), as its
+    /// word positions show: `Some(true)` or `Some(false)`, or `None` when they cannot tell and its text must be
+    /// read (a document without positions, or a phrase with a word too short or too long to be indexed, which the
+    /// positions only narrow down). Other documents get `None`.
+    fn phrase_in(&self, phrase: &str, want: &[bool]) -> Vec<Option<bool>> {
+        let mut out = vec![None; self.docs.len()];
+        // The indexed words of the phrase: (place in the phrase, word id).
+        let mut keyed: Vec<(u32, u32)> = Vec::new();
+        let (mut unindexed, mut missing) = (false, false);
+        for (i, t) in phrase.split(' ').enumerate() {
+            let n = t.chars().count();
+            // A dotted capital I lower-cases to two characters, so the length indexed may differ: not used.
+            if !(MIN_WORD..=MAX_WORD).contains(&n) || t.contains('\u{307}') {
+                unindexed = true;
+            } else if let Ok(id) = self.vocab.binary_search_by(|v| v.as_str().cmp(t)) {
+                keyed.push((i as u32, id as u32));
+            } else {
+                missing = true;
+            }
+        }
+        if keyed.is_empty() && !missing {
+            return out;
+        }
+        let mut alive: Vec<u32> = (0..self.docs.len())
+            .filter(|&d| want.get(d).copied().unwrap_or(false) && self.docs[d].positions)
+            .map(|d| d as u32)
+            .collect();
+        for &d in &alive {
+            out[d as usize] = Some(false);
+        }
+        if missing {
+            return out;
+        }
+        // Rarest word first, so the documents still possible shrink fast.
+        keyed.sort_by_key(|&(_, id)| self.post_df[id as usize]);
+        // Where the phrase can still start in each document of `alive`: `starts[at[k]..at[k + 1]]`, ascending.
+        let (mut starts, mut at): (Vec<u32>, Vec<usize>) = (Vec::new(), Vec::new());
+        let mut here: Vec<u32> = Vec::new();
+        for (step, &(offset, id)) in keyed.iter().enumerate() {
+            let (mut next_alive, mut next_starts, mut next_at) = (Vec::new(), Vec::new(), vec![0]);
+            let mut k = 0;
+            for (d, _, pos) in self.positions(id) {
+                while k < alive.len() && alive[k] < d {
+                    k += 1;
+                }
+                if k == alive.len() {
+                    break;
+                }
+                if alive[k] != d {
+                    continue;
+                }
+                here.clear();
+                let mut r = Reader { b: pos, at: 0 };
+                let mut p = 0u64;
+                while let Some(g) = r.uv() {
+                    p += g;
+                    if p >= offset as u64 {
+                        here.push((p - offset as u64) as u32);
+                    }
+                }
+                let before = next_starts.len();
+                if step == 0 {
+                    next_starts.extend_from_slice(&here);
+                } else {
+                    let prev = &starts[at[k]..at[k + 1]];
+                    let (mut i, mut j) = (0, 0);
+                    while i < prev.len() && j < here.len() {
+                        match prev[i].cmp(&here[j]) {
+                            std::cmp::Ordering::Less => i += 1,
+                            std::cmp::Ordering::Greater => j += 1,
+                            std::cmp::Ordering::Equal => {
+                                next_starts.push(prev[i]);
+                                i += 1;
+                                j += 1;
+                            }
+                        }
+                    }
+                }
+                if next_starts.len() > before {
+                    next_alive.push(d);
+                    next_at.push(next_starts.len());
+                }
+                k += 1;
+            }
+            (alive, starts, at) = (next_alive, next_starts, next_at);
+            if alive.is_empty() {
+                break;
+            }
+        }
+        for d in alive {
+            out[d as usize] = if unindexed { None } else { Some(true) };
+        }
+        out
     }
 
     /// Word ids equal to `term` or, for a prefix term, starting with it (all of them).
@@ -763,9 +942,11 @@ impl ContentIndex {
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         let limit = if q.limit == 0 { 100 } else { q.limit.min(5000) };
 
-        // Exact phrases (and NOT phrases): the files that need it are checked against their text, on all cores
-        // (reading the files is where the time goes; plan B9 measured it). Only the short preview of each phrase hit
-        // is kept, never its whole text, and only for the hits that will be returned.
+        // Exact phrases (and NOT phrases): checked with the word positions in the index (plan E6). A file without
+        // positions, or a phrase with a word too short or too long to index, is checked against the file's text, on
+        // all cores (reading files is where the time goes; plan B9 measured it). Only the short preview of each
+        // phrase hit is kept, never its whole text, and only for the hits that will be returned; a hit the index
+        // decided gets its preview below, when it is returned.
         let clause_has = |m: u64, ci: usize| ci < 64 && (m >> ci) & 1 == 1;
         let needs_text = |masks: &[u64]| {
             !parsed.not_phrases.is_empty()
@@ -775,9 +956,34 @@ impl ContentIndex {
                         .any(|(ci, c)| clause_has(m, ci) && c.phrase.is_none())
                 })
         };
-        let mut previews: HashMap<u32, (String, Option<u32>)> = HashMap::new();
+        enum Shown<'p> {
+            /// The preview, made from the text read for the phrase check.
+            Ready(String, Option<u32>),
+            /// Made when the hit is returned, at the first phrase that matched.
+            At(Option<&'p str>),
+        }
+        let mut previews: HashMap<u32, Shown> = HashMap::new();
         if ranked.iter().any(|(_, _, m)| needs_text(m)) {
-            type Checked = Option<Option<(String, Option<u32>)>>;
+            let mut want = vec![false; self.docs.len()];
+            for (d, _, m) in &ranked {
+                want[*d as usize] |= needs_text(m);
+            }
+            let mut decided: HashMap<&str, Vec<Option<bool>>> = HashMap::new();
+            for p in parsed
+                .groups
+                .iter()
+                .flatten()
+                .filter_map(|c| c.phrase.as_deref())
+                .chain(parsed.not_phrases.iter().map(String::as_str))
+            {
+                if stopped() {
+                    return None;
+                }
+                if !decided.contains_key(p) {
+                    decided.insert(p, self.phrase_in(p, &want));
+                }
+            }
+            type Checked<'p> = Option<Option<Shown<'p>>>;
             let checked: Vec<Checked> = ranked
                 .par_iter()
                 .map(|(d, _, masks)| {
@@ -787,9 +993,21 @@ impl ContentIndex {
                     if stopped() {
                         return None;
                     }
-                    let text = self.text_of(*d as usize);
-                    let norm = text.as_deref().map(normalized);
-                    let has = |p: &str| norm.as_deref().is_some_and(|n| contains_words(n, p));
+                    let d = *d as usize;
+                    // The text is read only when the index cannot decide a phrase.
+                    let text: std::cell::OnceCell<Option<String>> = std::cell::OnceCell::new();
+                    let norm: std::cell::OnceCell<Option<String>> = std::cell::OnceCell::new();
+                    let has = |p: &str| match decided.get(p).and_then(|v| v[d]) {
+                        Some(yes) => yes,
+                        None => norm
+                            .get_or_init(|| {
+                                text.get_or_init(|| self.text_of(d))
+                                    .as_deref()
+                                    .map(normalized)
+                            })
+                            .as_deref()
+                            .is_some_and(|n| contains_words(n, p)),
+                    };
                     let mut first: Option<&str> = None;
                     for (g, &m) in parsed.groups.iter().zip(masks) {
                         let ok = g.iter().enumerate().any(|(ci, c)| {
@@ -810,9 +1028,14 @@ impl ContentIndex {
                     if parsed.not_phrases.iter().any(|p| has(p)) {
                         return None;
                     }
-                    Some(text.map(|t| {
-                        snippet_and_page(&t, &parsed, first.and_then(|p| find_phrase(&t, p)))
-                    }))
+                    Some(match text.into_inner() {
+                        Some(t) => t.map(|t| {
+                            let at = first.and_then(|p| find_phrase(&t, p));
+                            let (s, page) = snippet_and_page(&t, &parsed, at);
+                            Shown::Ready(s, page)
+                        }),
+                        None => Some(Shown::At(first)),
+                    })
                 })
                 .collect();
             let mut kept = 0usize;
@@ -840,9 +1063,17 @@ impl ContentIndex {
                     return None;
                 }
                 let doc = &self.docs[d as usize];
-                let (preview, page) = previews.remove(&d).unwrap_or_else(|| {
+                let phrase = match previews.remove(&d) {
+                    Some(Shown::Ready(s, page)) => Ok((s, page)),
+                    Some(Shown::At(p)) => Err(p),
+                    None => Err(None),
+                };
+                let (preview, page) = phrase.unwrap_or_else(|p| {
                     self.text_of(d as usize)
-                        .map(|t| snippet_and_page(&t, &parsed, None))
+                        .map(|t| {
+                            let at = p.and_then(|p| find_phrase(&t, p));
+                            snippet_and_page(&t, &parsed, at)
+                        })
                         .unwrap_or_default()
                 });
                 Some(ContentHit {
@@ -992,7 +1223,14 @@ impl ContentIndex {
                         && !(opts.ocr && !ocr_was && needs_ocr_retry(d))
                         && !other_language(d) =>
                 {
-                    reuse.push((d.clone(), at))
+                    // From an earlier version without word positions: the file is read again to add them, unless
+                    // its text is stored (PDFs and pictures: no PDF reader or OCR again).
+                    if d.needs_positions() && d.text_z.is_none() {
+                        report.upgraded += 1;
+                        todo.push(i);
+                    } else {
+                        reuse.push((d.clone(), at))
+                    }
                 }
                 _ => todo.push(i),
             }
@@ -1034,7 +1272,7 @@ impl ContentIndex {
         // words into numbers from one shared list of distinct words, so a build holds each word once (plan B9:
         // 100,000 documents peaked at about 1 GB while every document kept its own copy of its words).
         let words = Interner::default();
-        let read: Vec<(usize, Processed, WordIds)> = todo
+        let read: Vec<(usize, Processed, WordIds, Vec<u8>)> = todo
             .par_iter()
             .filter_map(|&i| {
                 if ctrl.cancel.load(Ordering::Relaxed) {
@@ -1046,11 +1284,13 @@ impl ContentIndex {
                     .unwrap_or_else(|_| Processed {
                         note: Some("the reader crashed on this file".into()),
                         state: ReadState::Failed,
+                        words: DocWords::NONE,
                         ..Default::default()
                     });
-                let counts = words.intern(std::mem::take(&mut p.counts));
+                let counts = words.intern(std::mem::take(&mut p.words.counts));
+                let pos = std::mem::take(&mut p.words.pos);
                 ctrl.done.fetch_add(1, Ordering::Relaxed);
-                Some((i, p, counts))
+                Some((i, p, counts, pos))
             })
             .collect();
         if ctrl.cancel.load(Ordering::Relaxed) {
@@ -1061,28 +1301,50 @@ impl ContentIndex {
         // build), then renumbered in sorted order.
         let prev_vocab = previous.map(|p| p.vocab.as_slice()).unwrap_or(&[]);
         let mut moved: Vec<Option<u32>> = vec![None; prev_vocab.len()]; // last build's number -> this build's
-        let mut pending: Vec<(Doc, Vec<(u32, u32)>)> = Vec::with_capacity(reuse.len() + read.len());
+        let mut pending: Vec<(Doc, WordIds, Vec<u8>)> =
+            Vec::with_capacity(reuse.len() + read.len());
         if let Some(p) = previous.filter(|_| !reuse.is_empty()) {
-            // One pass over the previous word lists gives every reused document its words.
+            // One pass over the previous word lists gives every reused document its words and their positions.
             let mut slot = vec![u32::MAX; p.docs.len()];
             for (i, (_, at)) in reuse.iter().enumerate() {
                 slot[*at] = i as u32;
             }
-            let mut counts: Vec<Vec<(u32, u32)>> = vec![Vec::new(); reuse.len()];
+            let mut counts: Vec<WordIds> = vec![Vec::new(); reuse.len()];
+            let mut pos: Vec<Vec<u8>> = vec![Vec::new(); reuse.len()];
             for (t, word) in prev_vocab.iter().enumerate() {
-                for (d, c) in p.postings(t as u32) {
+                for (d, c, at) in p.positions(t as u32) {
                     let Some(&i) = slot.get(d as usize).filter(|&&i| i != u32::MAX) else {
                         continue;
                     };
                     let id = *moved[t].get_or_insert_with(|| words.intern_one(word));
-                    counts[i as usize].push((id, c));
+                    counts[i as usize].push((id, c, at.len() as u32));
+                    pos[i as usize].extend_from_slice(at);
                 }
             }
-            for ((d, _), c) in reuse.into_iter().zip(counts) {
-                pending.push((d, c));
-            }
+            let mut docs: Vec<(Doc, WordIds, Vec<u8>)> = reuse
+                .into_iter()
+                .zip(counts.into_iter().zip(pos))
+                .map(|((d, _), (c, p))| (d, c, p))
+                .collect();
+            // From an earlier version without word positions, with stored text: the words and their positions
+            // come from that text (it is what they were counted from).
+            let upgrade = |d: &Doc| d.needs_positions() && d.text_z.is_some();
+            let before = docs.iter().filter(|(d, _, _)| upgrade(d)).count();
+            docs.par_iter_mut()
+                .filter(|(d, _, _)| upgrade(d))
+                .for_each(|(d, counts, pos)| {
+                    if let Some(text) = d.text() {
+                        let mut w = doc_words(&text);
+                        *counts = words.intern(std::mem::take(&mut w.counts));
+                        *pos = w.pos;
+                        d.positions = w.positions;
+                    }
+                });
+            let after = docs.iter().filter(|(d, _, _)| upgrade(d)).count();
+            report.upgraded += (before - after) as u64;
+            pending.extend(docs);
         }
-        for (i, p, counts) in read {
+        for (i, p, counts, pos) in read {
             let f = &found[i];
             let doc = Doc {
                 path: f.path.to_string_lossy().into_owned(),
@@ -1090,9 +1352,10 @@ impl ContentIndex {
                 modified_ns: f.modified_ns,
                 kind: f.kind.to_u8(),
                 state: p.state,
-                words: p.words,
+                words: p.words.words,
                 note: p.note,
                 text_z: p.text_z,
+                positions: p.words.positions,
             };
             // A picture whose details were read but not its text (no OCR language) counts as not read too.
             let no_language = doc
@@ -1122,7 +1385,7 @@ impl ContentIndex {
                 report.ocr_read += 1;
             }
             report.read += 1;
-            pending.push((doc, counts));
+            pending.push((doc, counts, pos));
         }
         if ctrl.cancel.load(Ordering::Relaxed) {
             return Err(cancelled());
@@ -1131,12 +1394,15 @@ impl ContentIndex {
         ctrl.phase.store(2, Ordering::Relaxed);
         let (vocab, renumber) = words.sorted();
         // Documents in path order, then their words into the word lists (document numbers rise as each is added).
-        pending.sort_by_cached_key(|(d, _)| d.path.to_lowercase());
+        pending.sort_by_cached_key(|(d, _, _)| d.path.to_lowercase());
         let mut postings = PostingsBuilder::new(vocab.len());
         let mut docs = Vec::with_capacity(pending.len());
-        for (n, (doc, counts)) in pending.into_iter().enumerate() {
-            for (id, c) in counts {
-                postings.add(renumber[id as usize], n as u32, c);
+        for (n, (doc, counts, pos)) in pending.into_iter().enumerate() {
+            let mut at = 0usize;
+            for (id, c, len) in counts {
+                let end = at + len as usize;
+                postings.add(renumber[id as usize], n as u32, c, &pos[at..end]);
+                at = end;
             }
             report.words += doc.words as u64;
             docs.push(doc);
@@ -1173,8 +1439,8 @@ impl ContentIndex {
         self.save_as(file, VERSION)
     }
 
-    /// Saves in the given format version (tests write the older one to check it still loads).
-    fn save_as(&self, file: &Path, version: u32) -> Result<()> {
+    /// Saves in the given format version (tests write the older ones to check they still load).
+    pub(crate) fn save_as(&self, file: &Path, version: u32) -> Result<()> {
         // The older format keeps each document's words with the document.
         let mut doc_terms: Vec<Vec<(u32, u32)>> = Vec::new();
         if version == VERSION_DOC_TERMS {
@@ -1215,6 +1481,9 @@ impl ContentIndex {
                 put_uv(&mut w, d.size)?;
                 w.write_all(&d.modified_ns.to_le_bytes())?;
                 w.write_all(&[d.kind, d.state.to_u8()])?;
+                if version == VERSION {
+                    w.write_all(&[d.positions as u8])?;
+                }
                 put_uv(&mut w, d.words as u64)?;
                 put_opt(&mut w, d.note.as_deref().map(str::as_bytes))?;
                 put_opt(&mut w, d.text_z.as_deref())?;
@@ -1228,12 +1497,17 @@ impl ContentIndex {
                     }
                 }
             }
-            // Each word's documents, packed as they are held.
-            for id in (0..self.vocab.len()).filter(|_| version == VERSION) {
+            // Each word's documents, packed as they are held, then its positions.
+            for id in (0..self.vocab.len()).filter(|_| version != VERSION_DOC_TERMS) {
                 let (a, b) = (self.post_at[id] as usize, self.post_at[id + 1] as usize);
                 put_uv(&mut w, self.post_df[id] as u64)?;
                 put_uv(&mut w, (b - a) as u64)?;
                 w.write_all(&self.post_data[a..b])?;
+                if version == VERSION {
+                    let (a, b) = (self.pos_at[id] as usize, self.pos_at[id + 1] as usize);
+                    put_uv(&mut w, (b - a) as u64)?;
+                    w.write_all(&self.pos_data[a..b])?;
+                }
             }
             w.flush()?;
             let mut out = w.into_inner().map_err(|e| e.into_error())?;
@@ -1260,7 +1534,7 @@ impl ContentIndex {
             return Err(bad());
         }
         let version = u32::from_le_bytes(r.take(4).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
-        if version != VERSION && version != VERSION_DOC_TERMS {
+        if !matches!(version, VERSION | VERSION_PACKED | VERSION_DOC_TERMS) {
             return Err(NexusError::Index(
                 "the content index was made by another version; build it again".into(),
             ));
@@ -1295,6 +1569,8 @@ impl ContentIndex {
                 i64::from_le_bytes(r.take(8).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
             let kb = r.take(2).ok_or_else(bad)?;
             let (kind, state) = (kb[0], ReadState::from_u8(kb[1]));
+            // Older files have no positions: each document gets them at the next update.
+            let positions = version == VERSION && r.take(1).ok_or_else(bad)?[0] != 0;
             let words = r.uv().ok_or_else(bad)? as u32;
             let note = match r.opt().ok_or_else(bad)? {
                 Some(b) => Some(String::from_utf8(b).map_err(|_| bad())?),
@@ -1307,7 +1583,7 @@ impl ContentIndex {
                 for _ in 0..nt {
                     last += r.uv().ok_or_else(bad)?;
                     let c = r.uv().ok_or_else(bad)? as u32;
-                    if last as usize >= vocab_len || !postings.add(last as u32, d as u32, c) {
+                    if last as usize >= vocab_len || !postings.add(last as u32, d as u32, c, &[]) {
                         return Err(bad());
                     }
                 }
@@ -1321,39 +1597,62 @@ impl ContentIndex {
                 words,
                 note,
                 text_z,
+                positions,
             });
         }
-        if version == VERSION {
-            // The word lists as saved; each is checked (document numbers in range) so damage cannot mislead a search.
+        if version != VERSION_DOC_TERMS {
+            // The word lists (and positions) as saved; each is checked (document numbers in range, as many positions
+            // as each count) so damage cannot mislead a search.
             let mut data = Vec::new();
             let mut at = Vec::with_capacity(vocab_len + 1);
             let mut df = Vec::with_capacity(vocab_len);
+            let mut pos_data = Vec::new();
+            let mut pos_at = Vec::with_capacity(vocab_len + 1);
             at.push(0u64);
+            pos_at.push(0u64);
             for _ in 0..vocab_len {
                 let count = r.uv().ok_or_else(bad)?;
                 let len = r.uv().ok_or_else(bad)? as usize;
                 let list = r.take(len).ok_or_else(bad)?;
+                let pos = if version == VERSION {
+                    let len = r.uv().ok_or_else(bad)? as usize;
+                    r.take(len).ok_or_else(bad)?
+                } else {
+                    &[]
+                };
+                let mut pr = Reader { b: pos, at: 0 };
                 let mut seen = 0u64;
                 let mut last = 0u64;
                 let mut lr = Reader { b: list, at: 0 };
                 while lr.at < list.len() {
                     let gap = lr.uv().ok_or_else(bad)?;
-                    lr.uv().ok_or_else(bad)?;
+                    let c = lr.uv().ok_or_else(bad)?;
                     last = if seen == 0 { gap } else { last + gap };
                     seen += 1;
                     if last >= n as u64 {
                         return Err(bad());
                     }
+                    if index.docs[last as usize].positions
+                        && (c > u32::MAX as u64 || !pr.skip_uvs(c as u32))
+                    {
+                        return Err(bad());
+                    }
                 }
-                if seen != count {
+                if seen != count || pr.at != pos.len() {
                     return Err(bad());
                 }
                 data.extend_from_slice(list);
                 at.push(data.len() as u64);
                 df.push(count as u32);
+                pos_data.extend_from_slice(pos);
+                pos_at.push(pos_data.len() as u64);
             }
             data.shrink_to_fit();
+            pos_data.shrink_to_fit();
             (index.post_data, index.post_at, index.post_df) = (data, at, df);
+            if version == VERSION {
+                (index.pos_data, index.pos_at) = (pos_data, pos_at);
+            }
         }
         if r.at != bytes.len() {
             return Err(NexusError::Index(format!(
@@ -1399,7 +1698,7 @@ pub fn saved_folders(file: &Path) -> Option<(Vec<String>, bool)> {
     if r.take(8)? != MAGIC
         || !matches!(
             u32::from_le_bytes(r.take(4)?.try_into().ok()?),
-            VERSION | VERSION_DOC_TERMS
+            VERSION | VERSION_PACKED | VERSION_DOC_TERMS
         )
     {
         return None;
@@ -1455,9 +1754,80 @@ struct Found {
     kind: Kind,
 }
 
-/// One file turned into what the index keeps.
-/// A document's words as (word number, count).
-type WordIds = Vec<(u32, u32)>;
+/// A document's words as (word number, count, bytes of its positions in the document's position buffer).
+type WordIds = Vec<(u32, u32, u32)>;
+
+/// A document's words: each distinct word with its count and the bytes of its positions, which are in `pos` in the
+/// same order (each as variable-length gaps from the previous one, the first from 0).
+#[derive(Default)]
+struct DocWords {
+    counts: Vec<(String, u32, u32)>,
+    pos: Vec<u8>,
+    /// Words in the document (all of them, not distinct).
+    words: u32,
+    /// The positions are kept (not over [`MAX_POSITIONS`] words).
+    positions: bool,
+}
+
+impl DocWords {
+    /// No words (a file that could not be read): nothing to check a phrase against.
+    const NONE: DocWords = DocWords {
+        counts: Vec::new(),
+        pos: Vec::new(),
+        words: 0,
+        positions: true,
+    };
+}
+
+/// The indexed words of `text` with their counts and positions. A position counts every run of letters and digits
+/// (as [`normalized`] does for phrases), indexed or not.
+fn doc_words(text: &str) -> DocWords {
+    // Per word: (count, last position, positions).
+    let mut map: HashMap<String, (u32, u32, Vec<u8>)> = HashMap::new();
+    let (mut n, mut at) = (0u32, 0u32);
+    let mut keep = true;
+    tokens(text, |w, chars| {
+        if (MIN_WORD..=MAX_WORD).contains(&chars) {
+            n = n.saturating_add(1);
+            if keep && n > MAX_POSITIONS {
+                keep = false;
+                for v in map.values_mut() {
+                    v.2 = Vec::new();
+                }
+            }
+            let room = map.len() < MAX_TERMS_PER_DOC;
+            let e = if map.contains_key(w) {
+                map.get_mut(w)
+            } else if room {
+                Some(map.entry(w.to_owned()).or_insert((0, 0, Vec::new())))
+            } else {
+                None
+            };
+            if let Some(e) = e {
+                e.0 += 1;
+                if keep {
+                    push_uv(&mut e.2, (at - e.1) as u64);
+                    e.1 = at;
+                }
+            }
+        }
+        at = at.saturating_add(1);
+    });
+    let mut pos = Vec::new();
+    let counts = map
+        .into_iter()
+        .map(|(w, (c, _, p))| {
+            pos.extend_from_slice(&p);
+            (w, c, p.len() as u32)
+        })
+        .collect();
+    DocWords {
+        counts,
+        pos,
+        words: n,
+        positions: keep,
+    }
+}
 
 /// The distinct words of one build, numbered in the order they were first seen; shared by the reading workers.
 #[derive(Default)]
@@ -1467,13 +1837,13 @@ struct Interner {
 
 impl Interner {
     /// One document's word counts as numbers (one lock per document).
-    fn intern(&self, counts: Vec<(String, u32)>) -> Vec<(u32, u32)> {
+    fn intern(&self, counts: Vec<(String, u32, u32)>) -> WordIds {
         let mut ids = self.ids.lock().unwrap_or_else(|e| e.into_inner());
         counts
             .into_iter()
-            .map(|(word, c)| {
+            .map(|(word, c, len)| {
                 let next = ids.len() as u32;
-                (*ids.entry(word).or_insert(next), c)
+                (*ids.entry(word).or_insert(next), c, len)
             })
             .collect()
     }
@@ -1510,10 +1880,10 @@ impl Interner {
     }
 }
 
+/// One file turned into what the index keeps.
 #[derive(Default)]
 struct Processed {
-    counts: Vec<(String, u32)>,
-    words: u32,
+    words: DocWords,
     note: Option<String>,
     text_z: Option<Vec<u8>>,
     state: ReadState,
@@ -1534,14 +1904,8 @@ fn process(path: &Path, kind: Kind, opts: &extract::Options) -> Processed {
             } else {
                 e.text.as_str()
             };
-            let mut counts: HashMap<String, u32> = HashMap::new();
-            let mut n = 0u32;
-            words(text, |w| {
-                n = n.saturating_add(1);
-                if counts.len() < MAX_TERMS_PER_DOC || counts.contains_key(w) {
-                    *counts.entry(w.to_owned()).or_insert(0) += 1;
-                }
-            });
+            let words = doc_words(text);
+            let n = words.words;
             let ocr = e.note.as_deref().is_some_and(|n| {
                 n.contains("OCR") && !n.contains("failed") && !n.contains("OCR is off")
             });
@@ -1556,8 +1920,7 @@ fn process(path: &Path, kind: Kind, opts: &extract::Options) -> Processed {
                 .as_deref()
                 .is_some_and(|n| n.contains("could not be read") || n.contains("OCR failed"));
             Processed {
-                counts: counts.into_iter().collect(),
-                words: n,
+                words,
                 note,
                 text_z,
                 state: if partial {
@@ -1577,6 +1940,7 @@ fn process(path: &Path, kind: Kind, opts: &extract::Options) -> Processed {
             Processed {
                 note: Some(why),
                 state,
+                words: DocWords::NONE,
                 ..Default::default()
             }
         }
@@ -1629,32 +1993,28 @@ fn find_phrase(text: &str, phrase: &str) -> Option<usize> {
     let mut window: std::collections::VecDeque<(usize, String)> = std::collections::VecDeque::new();
     let mut buf = String::new();
     let mut start = None;
-    let mut found = None;
-    let mut push =
-        |s: usize, w: String, window: &mut std::collections::VecDeque<(usize, String)>| {
-            window.push_back((s, w));
-            if window.len() > want.len() {
-                window.pop_front();
-            }
-            if found.is_none()
-                && window.len() == want.len()
-                && window.iter().zip(&want).all(|(a, b)| a.1 == *b)
-            {
-                found = Some(window[0].0);
-            }
-        };
+    // Adds a word; the phrase's start once the last words read are the phrase.
+    let mut push = |s: usize, w: String| {
+        window.push_back((s, w));
+        if window.len() > want.len() {
+            window.pop_front();
+        }
+        (window.len() == want.len() && window.iter().zip(&want).all(|(a, b)| a.1 == *b))
+            .then(|| window[0].0)
+    };
+    // Stops at the first match (a long file was read to its end for every preview, and `places` searched it again
+    // from each match).
     for (i, ch) in text.char_indices() {
         if ch.is_alphanumeric() {
             start.get_or_insert(i);
             buf.extend(ch.to_lowercase());
         } else if let Some(s) = start.take() {
-            push(s, std::mem::take(&mut buf), &mut window);
+            if let Some(found) = push(s, std::mem::take(&mut buf)) {
+                return Some(found);
+            }
         }
     }
-    if let Some(s) = start {
-        push(s, buf, &mut window);
-    }
-    found
+    start.and_then(|s| push(s, buf))
 }
 
 /// What separates the pages of a PDF in its text (a form feed: not a word, read as a space).
@@ -1995,6 +2355,20 @@ impl<'a> Reader<'a> {
         let s = self.b.get(self.at..end)?;
         self.at = end;
         Some(s)
+    }
+
+    /// Moves past `n` variable-length numbers; false when the bytes end first.
+    fn skip_uvs(&mut self, mut n: u32) -> bool {
+        while n > 0 {
+            let Some(&byte) = self.b.get(self.at) else {
+                return false;
+            };
+            self.at += 1;
+            if byte & 0x80 == 0 {
+                n -= 1;
+            }
+        }
+        true
     }
 
     fn uv(&mut self) -> Option<u64> {
@@ -2403,10 +2777,10 @@ mod tests {
         assert_eq!(old.post_data, idx.post_data);
         assert_eq!(old.post_df, idx.post_df);
 
-        // An update from it reuses the unchanged files with their words, and saves the current format.
+        // An update from it reads the unchanged files again for their word positions, and saves the current format.
         write(&d, "d.txt", "a new harbour note");
         let (next, r) = build(&d, Some(&old));
-        assert_eq!((r.read, r.reused), (1, 3), "{r:?}");
+        assert_eq!((r.read, r.reused, r.upgraded), (4, 0, 3), "{r:?}");
         assert_eq!(names(&next, "budget"), ["a.txt", "b.txt"]);
         assert_eq!(names(&next, "harbour").len(), 3);
         next.save(&file).unwrap();
@@ -2420,6 +2794,131 @@ mod tests {
         bytes[at] ^= 0x55;
         fs::write(&file, &bytes).unwrap();
         assert!(is_damage(&ContentIndex::load(&file).err().unwrap()));
+    }
+
+    /// Plan E6: exact phrases are checked with the word positions in the index, without reading the files.
+    #[test]
+    fn phrases_are_checked_in_the_index_without_reading_the_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("docs");
+        write(&d, "a.txt", "Red apple, green pear.");
+        write(&d, "b.txt", "green apple; red pear");
+        write(&d, "c.txt", "the plan a now and then; red   APPLE pie");
+        write(&d, "d.txt", "apple red apple red");
+        let (idx, _) = build(&d, None);
+        assert!(idx.docs.iter().all(|doc| doc.positions));
+        assert!(!idx.needs_upgrade());
+        let sorted = |idx: &ContentIndex, q: &str| {
+            let mut v = names(idx, q);
+            v.sort();
+            v
+        };
+        let expect = |idx: &ContentIndex| {
+            assert_eq!(sorted(idx, r#""red apple""#), ["a.txt", "c.txt", "d.txt"]);
+            assert_eq!(sorted(idx, r#""apple red apple""#), ["d.txt"]);
+            assert_eq!(sorted(idx, r#""red apple pie""#), ["c.txt"]);
+            assert_eq!(sorted(idx, r#""green pear""#), ["a.txt"]);
+            assert!(sorted(idx, r#""pear green""#).is_empty());
+            assert!(
+                sorted(idx, r#""red banana""#).is_empty(),
+                "a word not indexed"
+            );
+            assert_eq!(sorted(idx, r#"apple NOT "red apple""#), ["b.txt"]);
+            assert_eq!(
+                sorted(idx, r#""green pear" OR "apple pie""#),
+                ["a.txt", "c.txt"]
+            );
+            assert_eq!(
+                sorted(idx, r#""red apple" ext:txt !pie"#),
+                ["a.txt", "d.txt"]
+            );
+        };
+        expect(&idx);
+        // A one-letter word between indexed ones is checked against the text.
+        assert_eq!(sorted(&idx, r#""plan a now""#), ["c.txt"]);
+        assert!(sorted(&idx, r#""plan b now""#).is_empty());
+
+        let file = dir.path().join("content-index.bin");
+        idx.save(&file).unwrap();
+        let back = ContentIndex::load(&file).unwrap();
+        assert_eq!(back.pos_data, idx.pos_data);
+        expect(&back);
+        // The previews come from the text of the hits returned.
+        let a = back.search(&ContentQuery {
+            query: r#""red apple""#.into(),
+            ..Default::default()
+        });
+        assert!(a
+            .hits
+            .iter()
+            .all(|h| h.snippet.to_lowercase().contains("red")));
+
+        // With the files gone, the index alone still answers (only previews need the text).
+        fs::remove_dir_all(&d).unwrap();
+        expect(&back);
+    }
+
+    #[test]
+    fn a_document_too_long_for_positions_is_checked_against_its_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let long = format!(
+            "{} closing rental agreement",
+            "filler words ".repeat(MAX_POSITIONS as usize / 2 + 10)
+        );
+        write(d, "long.txt", &long);
+        write(d, "short.txt", "rental agreement");
+        let (idx, _) = build(d, None);
+        let long_doc = idx.docs.iter().find(|x| x.name() == "long.txt").unwrap();
+        assert!(!long_doc.positions && !long_doc.needs_positions());
+        assert!(!idx.needs_upgrade());
+        let mut v = names(&idx, r#""rental agreement""#);
+        v.sort();
+        assert_eq!(v, ["long.txt", "short.txt"]);
+        assert!(names(&idx, r#""agreement rental""#).is_empty());
+        let (_, r) = build(d, Some(&idx));
+        assert_eq!((r.read, r.upgraded), (0, 0), "not read again for positions");
+    }
+
+    #[test]
+    fn an_index_without_positions_loads_answers_and_gets_them_at_its_next_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join("docs");
+        write(&d, "a.txt", "quarterly budget for the harbour office");
+        write(&d, "b.txt", "harbour pilots and the budget meeting");
+        pdf(&d.join("p.pdf"), "the harbour pilots report");
+        let (idx, _) = build(&d, None);
+        let file = dir.path().join("content-index.bin");
+        for version in [VERSION_PACKED, VERSION_DOC_TERMS] {
+            idx.save_as(&file, version).unwrap();
+            let old = ContentIndex::load(&file).unwrap();
+            assert!(old.docs.iter().all(|doc| !doc.positions));
+            assert!(old.needs_upgrade());
+            assert!(saved_folders(&file).is_some());
+            // Phrases still work: checked against the files' text.
+            let mut v = names(&old, r#""harbour pilots""#);
+            v.sort();
+            assert_eq!(v, ["b.txt", "p.pdf"], "{version}");
+
+            // The next update adds the positions: text files are read again, the PDF's stored text is used.
+            let (next, r) = build(&d, Some(&old));
+            assert_eq!(
+                (r.read, r.reused, r.upgraded),
+                (2, 1, 3),
+                "{version}: {r:?}"
+            );
+            assert!(next.docs.iter().all(|doc| doc.positions), "{version}");
+            assert!(!next.needs_upgrade());
+            assert_eq!(next.pos_data, idx.pos_data, "{version}");
+            next.save(&file).unwrap();
+            let (_, again) = build(&d, Some(&ContentIndex::load(&file).unwrap()));
+            assert_eq!((again.read, again.upgraded), (0, 0));
+        }
+        fs::remove_dir_all(&d).unwrap();
+        let back = ContentIndex::load(&file).unwrap();
+        let mut v = names(&back, r#""harbour pilots""#);
+        v.sort();
+        assert_eq!(v, ["b.txt", "p.pdf"], "from the index alone");
     }
 
     #[test]
