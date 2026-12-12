@@ -501,8 +501,33 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 Status = $"Exporting the files of {drive.Path}…";
                 var gzip = file.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
-                var progress = new Progress<long>(n => Status = $"Exporting the files of {drive.Path}… {n:N0} entries");
-                var done = await _index.ExportCsvAsync(drive.Path, file, gzip, progress);
+                // Progress reports are posted asynchronously; one queued before the export finished must not
+                // overwrite the final message.
+                var progressGate = new object();
+                var finished = false;
+                var progress = new Progress<long>(n =>
+                {
+                    lock (progressGate)
+                    {
+                        if (!finished)
+                        {
+                            Status = $"Exporting the files of {drive.Path}… {n:N0} entries";
+                        }
+                    }
+                });
+                NexusCsvExport done;
+                try
+                {
+                    done = await _index.ExportCsvAsync(drive.Path, file, gzip, progress);
+                }
+                finally
+                {
+                    lock (progressGate)
+                    {
+                        finished = true;
+                    }
+                }
+
                 Status = $"Exported {done.Rows:N0} files of {drive.Path} to {done.File} ({FileItemViewModel.FormatBytes(done.Bytes)}).";
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException)
