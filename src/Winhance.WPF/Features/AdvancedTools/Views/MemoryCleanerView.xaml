@@ -401,7 +401,7 @@
                 <Button Content="{loc:Localize MemoryCleaner_OptimizerApply}" Style="{StaticResource ToolButton}" Command="{Binding ApplyServiceProposalsCommand}" ToolTip="{loc:Localize MemoryCleaner_OptimizerApplyTip}" />
                 <Button Content="{loc:Localize MemoryCleaner_OptimizerRevertAll}" Style="{StaticResource ToolButton}" Command="{Binding RevertAllServiceChangesCommand}" ToolTip="{loc:Localize MemoryCleaner_OptimizerRevertAllTip}" />
               </WrapPanel>
-              <TextBlock Text="{Binding OptimizerSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerSummary}" />
+              <TextBlock Text="{Binding OptimizerSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerSummary}" AutomationProperties.HelpText="{Binding OptimizerSummary}" />
               <TextBlock Text="{Binding OptimizerChangesText}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,2,0,0"
                          Visibility="{Binding HasOptimizerChanges, Converter={StaticResource BoolToVis}}" />
               <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">

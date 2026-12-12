@@ -67,6 +67,7 @@ public sealed class PortableModeTests : IDisposable
         yield return ("search index", "WINHANCE_FS_INDEX", NexusIndexerService.DefaultIndexPath());
         yield return ("content index", "WINHANCE_CONTENT_INDEX", ContentSearchService.DefaultIndexPath());
         yield return ("drive catalogs", "WINHANCE_FS_CATALOGS", DriveCatalogStore.DefaultFolder());
+        yield return ("assistant proposals", "WINHANCE_FS_PROPOSALS", ChangeProposalQueue.DefaultFolder());
         yield return ("memory history", null, MemoryHistoryStore.DefaultFolder);
         yield return ("automatic features", "WINHANCE_AUTOMATIC_FILE", AutomaticFeatures.DefaultFile);
         yield return ("notices", null, NoticeService.DefaultFile);
