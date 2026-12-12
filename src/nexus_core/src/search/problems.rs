@@ -358,7 +358,7 @@ impl NameIndex {
                 .collect(),
         });
 
-        future.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        future.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
         lists.push(ProblemList {
             kind: "futureDates",
             total: future.len() as u64,
@@ -375,7 +375,7 @@ impl NameIndex {
             items: zero.iter().take(limit).map(|&i| item(i, 0, 0, 0)).collect(),
         });
 
-        crowded.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        crowded.sort_unstable_by_key(|a| std::cmp::Reverse(a.0));
         lists.push(ProblemList {
             kind: "crowded",
             total: crowded.len() as u64,
