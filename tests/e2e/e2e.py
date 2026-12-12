@@ -77,7 +77,10 @@ os.environ['WINHANCE_AUTOMATIC_FILE'] = os.path.join(_E2E_DIR, 'automatic-featur
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
 if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
-    os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
+    # The cs mode rebuilds the index with five files of one kind: in its own file, so the shared one (built by v15,
+    # read by the atlas and ce modes) keeps its kinds (2026-12-12: atlas then had one kind to click and failed).
+    os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e',
+                                                   'search-index-cs.bin' if SWEEP == 'cs' else 'search-index.bin')
 # Drive catalogs (2.1, plan Z7) a sweep makes of plugged-in USB drives go to its own folder, never the user's.
 # v21 seeds a catalog of its own: kept apart, so its file never shows up in another mode's search checks.
 if 'WINHANCE_FS_CATALOGS' not in os.environ:
@@ -300,7 +303,7 @@ def restart_app():
     lines = open(startup, encoding='utf-8', errors='ignore').read().splitlines()[before:]
     errors = [l for l in lines if 'Error' in l]
     check('app starts without startup errors', ok and not errors,
-          ' || '.join(errors[:3])[:300] if errors else f'not started after {time.time() - t0:.0f} s')
+          ' || '.join(errors[:3])[:300] if errors else '' if ok else f'not started after {time.time() - t0:.0f} s')
     time.sleep(2)
 
 

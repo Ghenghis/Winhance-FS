@@ -284,16 +284,30 @@ public static class M {
     $btn = $root.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Name)))
     if (-not $btn) { "NOT FOUND $Name"; break }
     (Pat $btn ([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
-    # $Value names the container (matched as a regex); its child elements are summed. The container is looked up
-    # again each time, because the app rebuilds it.
-    function Width() {
-      $box = $null
+    # $Value names the container (matched as a regex); its child elements are summed. The app rebuilds the
+    # container, so it is looked up again when it is gone or has nothing in it; otherwise the one found is measured
+    # again (a whole-window search took about 300 ms a sample on a busy PC, longer than the 280 ms the bar grows).
+    $script:box = $null
+    function FindBox() {
+      # A list can go away while it is looked at (the app rebuilds it): that one is skipped.
       foreach ($e in $root.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::List)))) {
-        if ($e.Current.Name -match $Value) { $box = $e; break } }
-      if (-not $box) { return 0 }
+        try { if ($e.Current.Name -match $Value) { return $e } } catch {} }
+      return $null
+    }
+    function SumWidths($b) {
       $sum = 0.0
-      foreach ($e in $box.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+      foreach ($e in $b.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
         $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty) { $sum += $r.Width } }
+      return $sum
+    }
+    function Width() {
+      $sum = 0.0
+      if ($script:box) { try { if ($script:box.Current.Name -match $Value) { $sum = SumWidths $script:box } } catch { $sum = 0.0 } }
+      if ($sum -le 0) {
+        $script:box = try { FindBox } catch { $null }
+        if (-not $script:box) { return 0 }
+        try { $sum = SumWidths $script:box } catch { $sum = 0.0; $script:box = $null }
+      }
       return [math]::Round($sum)
     }
     $samples = @()
