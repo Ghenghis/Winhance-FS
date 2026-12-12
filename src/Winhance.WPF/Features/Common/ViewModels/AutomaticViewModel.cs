@@ -37,6 +37,12 @@ public sealed partial class AutomaticViewModel : ObservableObject
     [ObservableProperty]
     private string _detailsTitle = string.Empty;
 
+    /// <summary>Plan G15: "Show tray icon" (on unless turned off).</summary>
+    [ObservableProperty]
+    private bool _showTrayIcon = true;
+
+    private bool _readingTray;
+
     public AutomaticViewModel(
         IAutomaticFeatures features,
         IBackgroundWork? work = null,
@@ -113,7 +119,25 @@ public sealed partial class AutomaticViewModel : ObservableObject
             }
         }
 
+        _readingTray = true;
+        try
+        {
+            ShowTrayIcon = _features.IsOn(AutomaticFeatureIds.TrayIcon);
+        }
+        finally
+        {
+            _readingTray = false;
+        }
+
         RefreshPause();
+    }
+
+    partial void OnShowTrayIconChanged(bool value)
+    {
+        if (!_readingTray)
+        {
+            _features.SetOn(AutomaticFeatureIds.TrayIcon, value);
+        }
     }
 
     internal void SetOn(string id, bool on) => _features.SetOn(id, on);

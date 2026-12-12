@@ -36,6 +36,7 @@ namespace Winhance.WPF
     {
         private IHost? _host;
         private Features.FileManager.Services.QuickSearchHotkey? _quickSearchHotkey;
+        private TrayIcon? _trayIcon;
         private BackupResult? _backupResult;
         private ScriptMigrationResult? _migrationResult;
         private Mutex? _singleInstanceMutex;
@@ -241,6 +242,7 @@ namespace Winhance.WPF
             try
             {
                 _quickSearchHotkey?.Dispose();
+                _trayIcon?.Dispose();
 
                 // Live index updates save what changed since their last save.
                 try
@@ -565,6 +567,10 @@ namespace Winhance.WPF
                         _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.ISavedSearchStore>())),
                 _host.Services.GetService<ILogService>());
 
+            // Plan G15: the tray companion (memory bar, last automatic action, pause in two clicks), unless turned off
+            // on the Automatic page. It never opens a window by itself.
+            StartTrayIcon(mainWindow);
+
             // Automatic memory cleaning (when the user turned it on) runs while the app is open, page or not.
             try
             {
@@ -573,6 +579,37 @@ namespace Winhance.WPF
             catch (Exception ex)
             {
                 LogStartupMessage($"Memory Cleaner background start failed: {ex.Message}");
+            }
+        }
+
+        private void StartTrayIcon(MainWindow mainWindow)
+        {
+            try
+            {
+                if (_host.Services.GetService<IAutomaticFeatures>() is not { } features)
+                {
+                    return;
+                }
+
+                var model = new TrayCompanionViewModel(
+                    features,
+                    openApp: () =>
+                    {
+                        if (mainWindow.WindowState == System.Windows.WindowState.Minimized)
+                        {
+                            mainWindow.WindowState = System.Windows.WindowState.Normal;
+                        }
+
+                        mainWindow.Show();
+                        mainWindow.Activate();
+                    },
+                    exitApp: () => mainWindow.Close(),
+                    work: _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>());
+                _trayIcon = new TrayIcon(model, _host.Services.GetService<ILogService>());
+            }
+            catch (Exception ex)
+            {
+                LogStartupMessage($"Tray icon could not be started: {ex.Message}");
             }
         }
 

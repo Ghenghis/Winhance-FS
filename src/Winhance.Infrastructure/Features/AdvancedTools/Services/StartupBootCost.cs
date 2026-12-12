@@ -72,16 +72,8 @@ public static class StartupBootCost
             return StartupCost.Of(StartupCostState.NoProgram);
         }
 
-        var program = item.ProgramPath!;
-        var from = signInUtc - BeforeSignIn;
-        if (bootUtc is { } boot && boot > from)
-        {
-            from = boot;
-        }
-
-        var until = signInUtc + StartWindow;
-        var mine = processes.Where(p => Matches(program, p)).ToList();
-        var started = mine.Where(p => !p.Denied && p.StartUtc is { } s && s >= from && s <= until).ToList();
+        var mine = processes.Where(p => Matches(item.ProgramPath!, p)).ToList();
+        var started = StartedBy(item, mine, signInUtc, bootUtc);
         if (started.Count == 0)
         {
             return StartupCost.Of(mine.Any(p => p.Denied) ? StartupCostState.NoAccess : StartupCostState.NotRunning);
@@ -95,6 +87,27 @@ public static class StartupBootCost
         long? peak = started.All(p => p.PeakWorkingSet == null) ? null : started.Sum(p => p.PeakWorkingSet ?? 0);
         var over = measuredUtc - first;
         return new StartupCost(StartupCostState.Measured, first - signInUtc, cpu, peak, over < TimeSpan.Zero ? TimeSpan.Zero : over, started.Count);
+    }
+
+    /// <summary>The processes of <paramref name="item"/>'s program that this sign-in started (from shortly before it,
+    /// for boot tasks, to <see cref="StartWindow"/> after it); none when its program cannot be told.</summary>
+    public static IReadOnlyList<ProcessReading> StartedBy(StartupItem item, IReadOnlyList<ProcessReading> processes, DateTime signInUtc, DateTime? bootUtc = null)
+    {
+        if (!StartupList.IsMeasurable(item.ProgramPath))
+        {
+            return Array.Empty<ProcessReading>();
+        }
+
+        var from = signInUtc - BeforeSignIn;
+        if (bootUtc is { } boot && boot > from)
+        {
+            from = boot;
+        }
+
+        var until = signInUtc + StartWindow;
+        return processes
+            .Where(p => !p.Denied && p.StartUtc is { } s && s >= from && s <= until && Matches(item.ProgramPath!, p))
+            .ToList();
     }
 
     /// <summary>Whether a process runs <paramref name="program"/>: the same full path (a short 8.3 path is compared as
@@ -190,6 +203,37 @@ public static class StartupBootCost
 
     private static int Compare(long? last, IEnumerable<long?> before, long least) =>
         Compare((double?)last, before.Select(v => (double?)v), least);
+}
+
+/// <summary>What the startup watch reads to tell whether a startup program was used (plan G11); tests give fixed answers.</summary>
+public interface IStartupUseProbe
+{
+    /// <summary>The process that owns the window in front (0 when none).</summary>
+    int ForegroundProcessId();
+
+    /// <summary>The processes that have an app window now (as Alt+Tab lists them).</summary>
+    IReadOnlySet<int> ProcessesWithWindow();
+}
+
+/// <summary>Reads the window in front and the app windows from this PC (read only, no window of its own).</summary>
+public sealed class SystemStartupUseProbe : IStartupUseProbe
+{
+    public int ForegroundProcessId()
+    {
+        var window = GetForegroundWindow();
+        if (window == IntPtr.Zero)
+        {
+            return 0;
+        }
+
+        MemoryNative.GetWindowThreadProcessId(window, out var pid);
+        return pid;
+    }
+
+    public IReadOnlySet<int> ProcessesWithWindow() => MemoryCleanerService.TopWindows().Keys.ToHashSet();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 }
 
 /// <summary>Reads sign-in time, boot time, processes and Windows' boot event from this PC (read only, no window).</summary>

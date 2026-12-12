@@ -195,6 +195,10 @@ internal static class MemoryNative
     [DllImport("user32.dll")]
     public static extern IntPtr GetWindow(IntPtr window, uint command);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsIconic(IntPtr window);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowTextLength(IntPtr window);
 

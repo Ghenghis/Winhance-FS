@@ -395,6 +395,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
         _background = true;
         UpdateAutoTimer();
         UpdateHistoryRecorder(); // memory history (G3): hidden, on unless switched off
+        UpdateGpuWatch(); // programs holding graphics memory while minimized (G10): with the history
     }
 
     private void UpdateAutoTimer()
@@ -845,6 +846,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
             _processes = (await _service.GetProcessesAsync(null, _pageCts.Token)).ToList();
             ApplyProcessFilter();
             StatusMessage = ProcessSummary;
+            await FindGpuHoldersAsync();
         }
         catch (OperationCanceledException)
         {
@@ -1302,6 +1304,16 @@ public partial class MemoryCleanerViewModel : ObservableObject
             {
                 _isHistoryEnabled = h.GetBoolean();
             }
+
+            if (root.TryGetProperty("gpuMinutes", out var gm) && gm.ValueKind == JsonValueKind.Number && gm.TryGetInt32(out var minutes) && GpuMinuteChoices.Contains(minutes))
+            {
+                _gpuMinutes = minutes;
+            }
+
+            if (root.TryGetProperty("gpuThresholdMb", out var gt) && gt.ValueKind == JsonValueKind.Number && gt.TryGetInt32(out var mb) && GpuThresholdChoices.Contains(mb))
+            {
+                _gpuThresholdMb = mb;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -1324,6 +1336,8 @@ public partial class MemoryCleanerViewModel : ObservableObject
                 autoClean = IsAutoClean,
                 autoThreshold = AutoThreshold,
                 history = IsHistoryEnabled,
+                gpuMinutes = GpuMinutes,
+                gpuThresholdMb = GpuThresholdMb,
                 lastAutoClean = _lastAutoClean == DateTime.MinValue ? null : _lastAutoClean.ToString("o"),
             }));
         }
@@ -1487,11 +1501,15 @@ public sealed class ProcessRow
 
     public string CpuText => Entry.CpuPercent > 0 ? $"{Entry.CpuPercent:0.0}%" : "0";
 
+    /// <summary>Plan G10: dedicated graphics memory, as Task Manager shows it; empty when none.</summary>
+    public string GpuText => Entry.GpuMemory == 0 ? string.Empty : MemoryCleanerViewModel.Size(Entry.GpuMemory);
+
     public string Status => string.Join(", ", new[]
     {
         Entry.NotResponding ? "Not responding" : null,
         Entry.Suspended ? "Suspended" : null,
         Entry.EfficiencyMode ? "Efficiency mode" : null,
+        Entry.Minimized ? "Minimized" : null,
         Entry.Critical ? "Windows needs it" : null,
         Entry.SessionId == 0 && !Entry.Critical ? "System" : null,
     }.Where(s => s != null));
@@ -1499,6 +1517,7 @@ public sealed class ProcessRow
     public string ServicesText => string.Join(", ", Entry.Services);
 
     public string Tooltip => $"{Entry.Path ?? Entry.Name}\nStarted {Entry.Started:g}, {Entry.Threads} threads, {Entry.Handles:N0} handles" +
+        (Entry.GpuMemory > 0 ? $"\nGraphics memory: {GpuText}" + (Entry.Minimized ? " while minimized" : string.Empty) : string.Empty) +
         (Entry.Services.Count > 0 ? $"\nServices: {ServicesText}" : string.Empty) + MemoryCleanerViewModel.KnowledgeText(Knowledge, "Ending it");
 }
 

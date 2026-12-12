@@ -72,7 +72,11 @@ public sealed class StartupWatchState
         // Item keys compare without case everywhere (the file's dictionaries come back case-sensitive).
         state.Boots = (state.Boots ?? new())
             .Where(b => b?.Costs != null)
-            .Select(b => b with { Costs = new Dictionary<string, StartupCost>(b.Costs, StringComparer.OrdinalIgnoreCase) })
+            .Select(b => b with
+            {
+                Costs = new Dictionary<string, StartupCost>(b.Costs, StringComparer.OrdinalIgnoreCase),
+                Use = b.Use == null ? null : new Dictionary<string, StartupUse>(b.Use, StringComparer.OrdinalIgnoreCase),
+            })
             .OrderBy(b => b.SignInUtc)
             .ToList();
         state.Changes ??= new();

@@ -80,6 +80,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             {
                 History = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(),
                 StartupWatch = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IStartupWatchService>(),
+                GpuWatch = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IGpuMemoryWatch>(),
                 Autopilot = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService>(),
             });
             return services;

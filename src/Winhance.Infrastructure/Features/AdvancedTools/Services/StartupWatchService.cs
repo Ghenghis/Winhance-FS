@@ -21,6 +21,12 @@ namespace Winhance.Infrastructure.Features.AdvancedTools.Services;
 /// <param name="Interval">Between checks for new items.</param>
 public sealed record StartupWatchTimings(TimeSpan StartDelay, TimeSpan MeasureAfterSignIn, TimeSpan Interval)
 {
+    /// <summary>Plan G11: between looks at whether the startup programs are used (in front, a window, CPU).</summary>
+    public TimeSpan UseInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>What is learnt about use is written at most this often (and whenever an item's verdict changes).</summary>
+    public TimeSpan UseSaveEvery { get; init; } = TimeSpan.FromMinutes(15);
+
     /// <summary>One minute after the app is shown, the boot once its start window is over, new items every hour.</summary>
     public static StartupWatchTimings Default { get; } = new(TimeSpan.FromMinutes(1), StartupBootCost.StartWindow, TimeSpan.FromHours(1));
 }
@@ -29,7 +35,9 @@ public sealed record StartupWatchTimings(TimeSpan StartDelay, TimeSpan MeasureAf
 /// Startup watch (2.2, plan Z12, G11). Task Manager says "High impact" with no numbers and never says when something
 /// new starts with Windows. This lists every startup item (<see cref="StartupList"/>), and once per sign-in, five
 /// minutes after it, reads each item's program from its own process counters: how long after sign-in it started, its
-/// CPU time and its peak memory (<see cref="StartupBootCost"/>); items it cannot measure say why. The last 10 boots are
+/// CPU time and its peak memory (<see cref="StartupBootCost"/>); items it cannot measure say why. After that, once a
+/// minute, it notes whether each measured program is used (plan G11: one of its windows in front, a window at all, CPU
+/// after its first minutes), so the page can say "costs 4 s at boot, never used". The last 10 boots are
 /// kept (<see cref="StartupWatchState"/>). Every hour it lists the items again; an item that was not there before gets
 /// one quiet notice naming it, its program and its publisher, once (several at once share one notice; the arguments,
 /// which may hold secrets, are shown only on the Startup page, never kept in notices or logs). Turning an item off or on is the user's action
@@ -60,11 +68,14 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
     private readonly Lazy<StartupLocations> _where;
     private readonly StartupWatchTimings _timings;
     private readonly IStartupProbe _probe;
+    private readonly IStartupUseProbe _useProbe;
     private readonly Func<DateTime> _utcNow;
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private StartupWatchState? _state;
     private Task? _loop;
+    private Task? _useLoop;
+    private DateTime _useSaved = DateTime.MinValue;
     private int _disposed;
 
     public StartupWatchService(
@@ -77,8 +88,10 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         StartupWatchTimings? timings = null,
         IStartupProbe? probe = null,
         Func<DateTime>? utcNow = null,
-        IAutomaticFeatures? features = null)
+        IAutomaticFeatures? features = null,
+        IStartupUseProbe? useProbe = null)
     {
+        _useProbe = useProbe ?? new SystemStartupUseProbe();
         _features = features;
         _notices = notices;
         _log = log;
@@ -105,6 +118,7 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         if (Enabled && _loop == null)
         {
             _loop = Task.Run(() => RunAsync(_stop.Token));
+            _useLoop = Task.Run(() => UseLoopAsync(_stop.Token));
         }
 
         return Task.CompletedTask;
@@ -117,7 +131,7 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         {
             try
             {
-                await _loop.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await Task.WhenAll(_loop, _useLoop ?? Task.CompletedTask).WaitAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
             {
@@ -159,6 +173,161 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
         {
             // stopped
         }
+    }
+
+    /// <summary>
+    /// Plan G11: once a minute, whether each measured startup program is used: one of its windows in front, a window
+    /// at all, CPU time after its first minutes. Hidden and silent; skipped while paused or switched off.
+    /// </summary>
+    private async Task UseLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            await BackgroundWork.WhenAppShownAsync(_work, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
+            await Task.Delay(_timings.StartDelay, ct).ConfigureAwait(false);
+            while (!ct.IsCancellationRequested)
+            {
+                if (_work != null)
+                {
+                    await _work.WaitWhilePausedAsync(ct).ConfigureAwait(false);
+                }
+
+                try
+                {
+                    if (_features?.IsOn(AutomaticFeatureIds.StartupWatch) != false)
+                    {
+                        await LookAtUseAsync(ct).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _log?.Log(LogLevel.Warning, $"Startup watch: a look at startup programs in use failed: {ex.Message}");
+                }
+
+                await Task.Delay(_timings.UseInterval, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // stopped
+        }
+    }
+
+    /// <summary>
+    /// One look at whether this boot's startup programs are used (plan G11). True when an item's verdict changed (the
+    /// page is told then). Only the programs this sign-in started are followed: one the user starts later by hand is
+    /// another process. A gap between looks (Winhance closed, the PC asleep) counts as one interval.
+    /// </summary>
+    internal async Task<bool> LookAtUseAsync(CancellationToken cancellationToken = default)
+    {
+        bool changed;
+        await _one.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            changed = await Task.Run(LookAtUse, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _one.Release();
+        }
+
+        if (changed)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        return changed;
+    }
+
+    private bool LookAtUse()
+    {
+        var state = LoadState();
+        var signIn = _probe.SignInUtc();
+        var boot = state.BootAt(signIn);
+        var items = Current.Items.ToDictionary(r => r.Item.Key, r => r.Item, StringComparer.OrdinalIgnoreCase);
+        if (boot == null || items.Count == 0)
+        {
+            return false;
+        }
+
+        var watched = boot.Costs.Where(c => c.Value.State == StartupCostState.Measured && items.ContainsKey(c.Key)).ToList();
+        if (watched.Count == 0)
+        {
+            return false;
+        }
+
+        var now = _utcNow();
+        var names = watched.Select(c => Path.GetFileName(items[c.Key].ProgramPath!)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var processes = _probe.Processes(names);
+        var bootUtc = _probe.BootUtc();
+        var front = _useProbe.ForegroundProcessId();
+        var windows = _useProbe.ProcessesWithWindow();
+        var uses = new Dictionary<string, StartupUse>(boot.Use ?? new Dictionary<string, StartupUse>(), StringComparer.OrdinalIgnoreCase);
+        var verdictChanged = false;
+        foreach (var (key, cost) in watched)
+        {
+            var mine = StartupBootCost.StartedBy(items[key], processes, signIn, bootUtc);
+            var cpuNow = TimeSpan.FromTicks(mine.Sum(p => p.CpuTime?.Ticks ?? 0));
+            var ids = mine.Select(p => p.Id).ToHashSet();
+            uses.TryGetValue(key, out var before);
+            var use = Step(before, cost, cpuNow, ids.Contains(front), ids.Overlaps(windows), now, _timings.UseInterval);
+            uses[key] = use;
+            verdictChanged |= before == null ? use.Verdict != StartupUseVerdict.NotKnownYet : before.Verdict != use.Verdict;
+        }
+
+        var index = state.Boots.IndexOf(boot);
+        state.Boots[index] = boot with { Use = uses };
+        if (verdictChanged || now - _useSaved >= _timings.UseSaveEvery)
+        {
+            if (TrySave(state) is { } problem)
+            {
+                _log?.Log(LogLevel.Warning, $"Startup watch: {problem}");
+            }
+            else
+            {
+                _useSaved = now;
+            }
+        }
+
+        // The page reads the figures from the report; the item list itself did not change.
+        var lastUse = state.Boots[^1].Use;
+        Current = Current with
+        {
+            Items = Current.Items.Select(r => r with { LastUse = lastUse != null && lastUse.TryGetValue(r.Item.Key, out var u) ? u : null }).ToList(),
+            Boots = state.Boots.ToList(),
+        };
+        return verdictChanged;
+    }
+
+    /// <summary>One look at an item's program added to what was seen before.</summary>
+    /// <param name="before">What earlier looks saw; null at the first.</param>
+    /// <param name="cost">Its boot cost (its CPU time then is where "after its start" begins).</param>
+    /// <param name="cpuNow">CPU time its processes used so far.</param>
+    internal static StartupUse Step(StartupUse? before, StartupCost cost, TimeSpan cpuNow, bool inFront, bool hasWindow, DateTime nowUtc, TimeSpan interval)
+    {
+        TimeSpan counted;
+        if (before == null)
+        {
+            counted = interval;
+        }
+        else
+        {
+            var elapsed = nowUtc - before.LastLookUtc;
+            counted = elapsed <= TimeSpan.Zero ? TimeSpan.Zero : elapsed > interval * 3 ? interval : elapsed;
+        }
+
+        var baseline = before?.CpuBaseline ?? cost.CpuTime ?? cpuNow;
+        var after = cpuNow - baseline;
+        var cpuAfter = before == null ? (after > TimeSpan.Zero ? after : TimeSpan.Zero) : (after > before.CpuAfterStart ? after : before.CpuAfterStart);
+        return new StartupUse(
+            (before?.Watched ?? TimeSpan.Zero) + counted,
+            (before?.ForegroundTime ?? TimeSpan.Zero) + (inFront ? counted : TimeSpan.Zero),
+            (before?.HadWindow ?? false) || hasWindow,
+            cpuAfter)
+        {
+            CpuBaseline = baseline,
+            LastLookUtc = nowUtc,
+        };
     }
 
     /// <summary>The interval, or less when this boot is not measured yet and its time comes sooner.</summary>
@@ -368,7 +537,8 @@ public sealed class StartupWatchService : IStartupWatchService, IHostedService, 
             var history = boots.Where(b => b.Costs.ContainsKey(item.Key)).Select(b => b.Costs[item.Key]).ToList();
             var last = boots.Count > 0 && boots[^1].Costs.TryGetValue(item.Key, out var c) ? c : null;
             var isNew = state.FirstLookUtc is { } first && seen.FirstSeenUtc > first && now - seen.FirstSeenUtc < NewFor;
-            return new StartupItemReport(item, seen.FirstSeenUtc, isNew, last, history, StartupBootCost.TrendOf(history));
+            var use = boots.Count > 0 && boots[^1].Use is { } uses && uses.TryGetValue(item.Key, out var u) ? u : null;
+            return new StartupItemReport(item, seen.FirstSeenUtc, isNew, last, history, StartupBootCost.TrendOf(history)) { LastUse = use };
         }).ToList();
         return new StartupWatchReport(reports, boots, state.Changes.Select(Copy).ToList(), now, problems.Count == 0 ? null : string.Join(" ", problems.Distinct()));
     }
