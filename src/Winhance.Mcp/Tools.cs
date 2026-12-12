@@ -170,8 +170,9 @@ public sealed class SearchTools(SearchIndexHolder index, IDriveCatalogService? c
     [Description("Finds files and folders by name on every drive or folder in the Winhance-FS index, in milliseconds. " +
                  "Query rules (case-insensitive): all words must appear in the name ('tax 2024'); \"quoted text\" is one term; " +
                  "* and ? match the whole name ('*.iso', 'IMG_????.jpg'); a term containing \\ matches the full path " +
-                 "('projects\\ readme', 'C:\\Users\\Me\\Documents\\ report'); !word excludes; ext:pdf;docx keeps those types; " +
-                 "file: or folder: keeps only files or folders; size:>1gb, size:<10kb, size:10mb..2gb filter by size " +
+                 "('projects\\ readme', 'C:\\Users\\Me\\Documents\\ report'); !word or NOT word excludes; 'invoice OR receipt' needs one " +
+                 "of the words; ext:pdf;docx keeps those types; file: or folder: keeps only files or folders; " +
+                 "folder:C:\\Projects keeps only items below that folder; size:>1gb, size:<10kb, size:10mb..2gb filter by size " +
                  "(folders by their total size); dm:today, dm:7d (last 7 days), dm:>30d (older than 30 days), dm:2024-03, " +
                  "dm:2024-01..2024-06 filter by modified date; regex:^IMG_\\d+\\.jpe?g$ matches the name with a regular " +
                  "expression (!regex: excludes). Results include size and modified date. Results also include files on " +
@@ -738,7 +739,9 @@ public sealed class ContentTools(IContentSearchService content)
                  "EPUB), text, notes and code, and pictures or scanned PDFs read with Windows' on-device OCR. Searches the " +
                  "folders the user indexed in the Winhance-FS app (File Manager > Search > Inside files); it does not build " +
                  "or change the index. All words must appear (in the file or its name); put \"exact phrases\" in quotes; a word " +
-                 "of 3+ letters also matches longer words starting with it. Returns paths with a snippet around the match.")]
+                 "of 3+ letters also matches longer words starting with it. The search_files syntax works here too: " +
+                 "'invoice OR receipt', !word or NOT word, ext:pdf, folder:C:\\Docs, size:<1mb, dm:7d. Returns paths with a " +
+                 "snippet around the match.")]
     public async Task<string> SearchFileContents(
         [Description("Words to find, e.g. 'invoice acme' or '\"rental agreement\" 2026'.")] string query,
         [Description("Only these kinds, comma-separated: text, html, rtf, office, pdf, image (default: all).")] string? kinds = null,

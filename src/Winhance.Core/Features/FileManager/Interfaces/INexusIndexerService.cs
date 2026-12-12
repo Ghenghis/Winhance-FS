@@ -91,6 +91,14 @@ public interface INexusIndexerService
     Task<NexusSearchResult> SearchAsync(string query, int limit = 200, CancellationToken cancellationToken = default, NexusSort sort = NexusSort.Relevance);
 
     /// <summary>
+    /// Which of <paramref name="items"/> the file-name query <paramref name="query"/> matches (the same rules as
+    /// <see cref="SearchAsync"/>), without an index: the positions of those that match. Saved-search alerts check new
+    /// files with it (plan D13). Throws <see cref="InvalidOperationException"/> when the query is not understood or the
+    /// engine is not available.
+    /// </summary>
+    Task<IReadOnlyList<int>> MatchAsync(string query, IReadOnlyList<NexusMatchItem> items, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Folder sizes from the index, without scanning the disk. With <paramref name="largest"/> false: what is
     /// directly inside <paramref name="folder"/> (files and subfolders, largest first), or the indexed drives
     /// and folders when <paramref name="folder"/> is null. With <paramref name="largest"/> true: the largest
@@ -281,6 +289,10 @@ public sealed record NexusActivityReport(IReadOnlyList<NexusActivity> Events, in
 {
     public static NexusActivityReport Empty { get; } = new(Array.Empty<NexusActivity>(), 0, null, false);
 }
+
+/// <summary>A file or folder to check against a query with <see cref="INexusIndexerService.MatchAsync"/>.</summary>
+/// <param name="Modified">When it last changed (local time), or null when unknown.</param>
+public sealed record NexusMatchItem(string Path, bool IsFolder, long Size, DateTime? Modified);
 
 /// <summary>Search results; <see cref="Total"/> counts every match, <see cref="Results"/> the best ones.</summary>
 public sealed record NexusSearchResult(long Total, long Milliseconds, IReadOnlyList<NexusFileEntry> Results);

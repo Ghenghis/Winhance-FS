@@ -271,6 +271,62 @@ pub unsafe extern "C" fn nexus_index_search(request: *const c_char) -> *mut c_ch
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MatchItem {
+    path: String,
+    #[serde(default)]
+    is_dir: bool,
+    #[serde(default)]
+    size: u64,
+    /// Unix seconds; absent when unknown.
+    #[serde(default)]
+    modified: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct MatchRequest {
+    query: String,
+    #[serde(default)]
+    items: Vec<MatchItem>,
+}
+
+/// Which of the given files and folders a file-name query matches, without an index (plan D13: new files checked
+/// against saved searches). Request: `{"query":"invoice ext:pdf","items":[{"path":"C:\\a.pdf","isDir":false,
+/// "size":10,"modified":1700000000}]}`. Reply: `{"ok":true,"matches":[0]}` (the positions of the items that match),
+/// or `{"ok":false,"error":..}` when the query is not understood.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_query_match(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: MatchRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let query = Query::parse(&req.query);
+        if let Some(error) = query.error {
+            return failure(error);
+        }
+        if query.is_empty() {
+            return json!({ "ok": true, "matches": [] });
+        }
+        let matches: Vec<usize> = req
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| query.matches_item(&i.path, i.is_dir, i.size, i.modified))
+            .map(|(n, _)| n)
+            .collect();
+        json!({ "ok": true, "matches": matches })
+    })
+}
+
+#[derive(Deserialize)]
 struct FoldersRequest {
     /// Folder to report on; absent or empty for all indexed roots.
     #[serde(default)]
@@ -1283,6 +1339,10 @@ pub unsafe extern "C" fn nexus_content_search(request: *const c_char) -> *mut c_
         } else {
             Arc::new(AtomicBool::new(false))
         };
+        // A filter that is not understood (a bad regex, size or date) is said, as the file-name search does.
+        if let Some(error) = content::parse_query(&req.query.query).filters.error {
+            return failure(error);
+        }
         let Some(answer) = index.search_until(&req.query, &stop) else {
             return json!({"ok": false, "cancelled": true, "error": "cancelled"});
         };

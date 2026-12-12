@@ -95,6 +95,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<IDuplicateWatchService>(sp => sp.GetRequiredService<DuplicateWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<DuplicateWatchService>());
 
+            // Plan D13: a new file that matches a saved search with its alert on raises one notice (no window, no question).
+            services.AddSingleton<SavedSearchAlertService>(sp => new SavedSearchAlertService(sp.GetRequiredService<ISavedSearchStore>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
+            services.AddHostedService(sp => sp.GetRequiredService<SavedSearchAlertService>());
+
             // Z8: lists the files deleted in the last days by itself, every few hours while the PC is idle (no window, no question).
             services.AddSingleton<DeletedFileWatchService>(sp => new DeletedFileWatchService(sp.GetRequiredService<IDeletedFileService>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
             services.TryAddSingleton<IDeletedFileWatch>(sp => sp.GetRequiredService<DeletedFileWatchService>());
