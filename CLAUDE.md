@@ -1,7 +1,11 @@
 # Claude Code Rules for Winhance-FS
 
-## PROJECT STATUS (2026-12-11, v2.2.0 published)
+## PROJECT STATUS (2026-12-12, v2.3.0 published)
 
+- **2.3.0 is released** (tag `v2.3.0` at `005d863e`, from `main`, 2026-12-12): the Automatic page (Z17: every
+  automatic feature with its last result, a switch and one pause), health watch (Z16) and self-maintenance (Z15).
+  UI check `e2e.py v23`. 2.3.0 is the last release of the plan's release map; the open Phase D and H items in
+  `docs/FINAL_RELEASE_PLAN.md` have no release assigned.
 - **2.2.0 is released** (tag `v2.2.0` at `5c31d7ff`, from `main`, 2026-12-11): automatic features Z10-Z14 (Memory
   Autopilot, Foreground boost, Startup watch, ransomware tripwire, weekly report). UI check `e2e.py v22`. Next: 2.3.0
   per `docs/FINAL_RELEASE_PLAN.md` (Z15-Z17, plus the Phase D and H items moved out of 2.1).
