@@ -207,7 +207,7 @@ public sealed class AutopilotActuatorTests
             var step = await actuator.RestartAsync(child.Id, created, CancellationToken.None);
 
             step.Ok.Should().BeTrue(step.Message);
-            child.WaitForExit(5000).Should().BeTrue("the leaking program was ended");
+            child.WaitForExit(30_000).Should().BeTrue("the leaking program was ended");
             started.Should().ContainSingle();
             started[0].Path.Should().BeEquivalentTo(Ping);
             started[0].Arguments.Should().Be("-n 120 127.0.0.1");

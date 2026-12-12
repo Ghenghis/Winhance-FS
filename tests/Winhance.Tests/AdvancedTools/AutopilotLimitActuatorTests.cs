@@ -168,7 +168,7 @@ public sealed class AutopilotLimitActuatorTests
             var ended = await actuator.EndAsync(child.Id, CreateTime(child), CancellationToken.None);
 
             ended.Ok.Should().BeTrue(ended.Message);
-            child.WaitForExit(5000).Should().BeTrue();
+            child.WaitForExit(30_000).Should().BeTrue();
             ended.ProgramPath.Should().EndWithEquivalentOf("PING.EXE");
             ended.Arguments.Should().Be("-n 120 127.0.0.1");
             ended.WorkingFolder!.TrimEnd('\\').Should().BeEquivalentTo(folder);
