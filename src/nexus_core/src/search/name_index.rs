@@ -3509,6 +3509,45 @@ fn mft_records(_root: &str, _ctrl: &BuildControl) -> Result<Vec<Raw>> {
     Err(NexusError::Windows("only available on Windows".into()))
 }
 
+/// Plan E6: a pretend drive `Q:\` holding `names` file names, `per_folder` to a folder, for the performance
+/// budgets (no file exists; nothing is read from a disk).
+#[cfg(all(test, feature = "perf-budgets"))]
+impl NameIndex {
+    pub(crate) fn synthetic(names: &[String], per_folder: usize) -> NameIndex {
+        let mut index = NameIndex::default();
+        let mut raw = Vec::with_capacity(names.len() + names.len() / per_folder.max(1) + 1);
+        let mut key = 16u64;
+        let mut folder = 5u64;
+        for (i, name) in names.iter().enumerate() {
+            if i % per_folder.max(1) == 0 {
+                key += 1;
+                folder = key;
+                raw.push(Raw {
+                    key,
+                    parent: 5,
+                    name: format!("set{:05}", i / per_folder.max(1)),
+                    attrs: ATTR_DIRECTORY,
+                    size: 0,
+                    mtime: 0,
+                    stat: true,
+                });
+            }
+            key += 1;
+            raw.push(Raw {
+                key,
+                parent: folder,
+                name: name.clone(),
+                attrs: 0,
+                size: (i as u64 % 5000) * 37,
+                mtime: 1_700_000_000 + i as i64,
+                stat: true,
+            });
+        }
+        index.add_tree(r"Q:\", raw, 5);
+        index
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

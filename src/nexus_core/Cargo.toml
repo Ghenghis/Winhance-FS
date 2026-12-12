@@ -11,9 +11,6 @@ name = "nexus_core"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# Search
-tantivy = { workspace = true, optional = true }
-
 # File System
 walkdir.workspace = true
 notify.workspace = true
@@ -54,9 +51,8 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 
 [features]
-# Tantivy full-text engine (search::SearchEngine). Off by default: the app uses the name index, and Tantivy
-# pulls in C code (zstd) that complicates cross-compiling for ARM64.
-fulltext = ["dep:tantivy"]
+# Plan E6: the performance budgets (search/perf_budgets.rs), run by a CI step of their own.
+perf-budgets = []
 
 [dev-dependencies]
 tempfile = "3.10"

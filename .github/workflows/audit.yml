@@ -54,3 +54,17 @@ jobs:
       - name: Audit src/Cargo.lock
         working-directory: src
         run: cargo audit
+
+  cargo-deny:
+    name: cargo deny (advisories, licences, bans, sources)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Settings and the reason for each allowed advisory: src/deny.toml (plan E7). The graph is the engine as it
+      # ships: nexus_core for the three Windows targets, default features.
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: src/Cargo.toml
+          command: check
+          arguments: --locked

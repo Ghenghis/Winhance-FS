@@ -1,4 +1,4 @@
-//! Search: the instant file-name index (`name_index`) and a Tantivy full-text engine.
+//! Search: the instant file-name index (`name_index`) and search inside files (`content`).
 
 pub mod activity;
 pub mod catalog;
@@ -10,11 +10,9 @@ pub mod kinds;
 pub(crate) mod mft_raw;
 pub mod name_index;
 pub mod ocr;
-#[cfg(feature = "fulltext")]
-mod tantivy_engine;
+#[cfg(all(test, feature = "perf-budgets"))]
+mod perf_budgets;
 pub mod undelete;
 pub mod usn;
 
 pub use name_index::{NameIndex, Query as NameQuery};
-#[cfg(feature = "fulltext")]
-pub use tantivy_engine::{SearchEngine, SearchQuery, SearchResult};
