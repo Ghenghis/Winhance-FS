@@ -72,11 +72,15 @@ def install(e2e):
         os.makedirs(path, exist_ok=True)
         return path
 
+    # Every file of one age gets the very same write time: the "same" files on both sides of the sync must be the same
+    # by size and date, as a real copy is (each its own time.time() made them differ by a millisecond: "different").
+    base = time.time()
+
     def put(path, text, age=HOUR):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8') as fh:
             fh.write(text)
-        when = time.time() - age
+        when = base - age
         os.utime(path, (when, when))
 
     def to_organizer():
@@ -169,9 +173,10 @@ def install(e2e):
         ui('setnamed', Name='Folder to add', Value=root)
         ui('btnname', Value='Add')
         ui('btnname', Value='Find Duplicates')
-        grouped = wait(lambda: texts(r'Set 1: 6 similar pictures, largest 1200 × 800') != '', timeout=60, step=1)
-        check('the six copies form one set of similar pictures, the largest first (D10)', grouped, texts(r'similar pictures|Compared')[:200])
-        check('the unrelated pictures are in no set', texts(r'^Set 2:') == '')
+        # A set's header is its list group's name (the group's header text is not a Text element of its own).
+        grouped = wait(lambda: names(r'^Set 1: 6 similar pictures, largest 1200 × 800') != [], timeout=60, step=1)
+        check('the six copies form one set of similar pictures, the largest first (D10)', grouped, names(r'^Set \d|similar pictures|Compared')[:4])
+        check('the unrelated pictures are in no set', grouped and names(r'^Set 2:') == [], names(r'^Set \d')[:4])
         ui('btnname', Value='Mark the Others'); time.sleep(0.5)
         check('Keep the largest picture marks the five smaller copies', texts(r'^5 marked') != '', texts(r'marked')[:80])
         shot('cw-similar-pictures')
