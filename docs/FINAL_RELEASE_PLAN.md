@@ -108,7 +108,13 @@ still missing once it is worked on; it is marked Done only when its acceptance c
 **Status 2026-12-12 (branch `claude/v2.3-complete`, PR #29):** every row of Phases D, E, G and H is built and merged.
 Each new screen has an on-screen check that passes on the real app (`e2e.py` cs 9/9, cf 15/15, ca 10/10, ce 16/16,
 cg 10/10, cq 9/9, cr 13/13, cp 15/15, cw 19/19, cm 7/7, cd 12/12, cx 14/14, v23 11/11), and the checks of the areas
-they touched were run again (memory 31/31, atlas 13/13, v15 25/25, c12 8/8, selfcheck 11/11, v18 46/46). Still
+they touched were run again (memory 31/31, atlas 13/13, v15 25/25, c12 8/8, selfcheck 11/11, v18 46/46). The full
+sweep (S1) on the merged branch: 448/480; its 32 failures were a whole-drive catalog an earlier ce run left in the
+sweep's folder (17 search and list checks), sections that assumed the page the one before left open (cs, the four
+new Drive Atlas pages), and four real defects, all fixed (6c7dc5ee): faded search rows below 4.5:1, unnamed rule
+and sync expander buttons, Smart Organizer and Deleted files cut off on short windows. Each failed mode passes on
+its own after the fixes: v15 25/25, c13 10/10, c3 11/11, c4 6/6, c1 8/8, cs 9/9, ca 10/10, ce 16/16, cr 13/13,
+cw 19/19, atlas 13/13; MCP protocol check (`mcp_smoke.py`) passes. Still
 open: E2 and E3 until the release gate installs a build; the D1 handwriting check needs a Copilot+ PC; the D7
 Windows 11 menu is checked by installing the Setup build; G8 needs three weeks of watching on a PC.
 
@@ -453,3 +459,6 @@ on the PC).
    identity (D1), use a sparse package signed with a self-signed certificate that the installer creates and trusts.
 6. Decided 2026-12-12: every completed item up to 2.3 is verified end to end (UI checks on the real app) before 2.4
    is even started.
+7. Decided 2026-12-12: keep the newer Windows text recognition (D1), whose bindings were generated from the
+   Microsoft.WindowsAppSDK.AI metadata (a package that asks for its licence to be accepted). Windows.Media.Ocr stays
+   the fallback.

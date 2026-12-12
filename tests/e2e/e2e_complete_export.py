@@ -31,6 +31,27 @@ def install(e2e):
         ui('radio', Name='Drive Atlas'); time.sleep(1)
         said = r'read from the index|no search index|search engine|has no drives'
         wait(lambda: texts(said) != '', timeout=120, step=2)
+        if 'read from the index' in texts(said):
+            return True
+        # Run on its own, no earlier section left the sweep's index built: index the sandbox folder only (every
+        # drive unticked first, as c1 does), then open the Atlas again.
+        os.makedirs(e2e.SB, exist_ok=True)
+        with open(os.path.join(e2e.SB, 'ce-sample.txt'), 'w', encoding='utf-8') as fh:
+            fh.write('ce export sample')
+        ui('tab', Value='Search'); time.sleep(1.5)
+        ui('radio', Name='Search file names'); time.sleep(0.5)
+        wait(lambda: any(l.startswith('Index drive ') for l in ui('checks').splitlines()), timeout=30, step=1)
+        for line in [l for l in ui('checks').splitlines() if l.startswith('Index drive ') and not l.endswith('= Off')]:
+            ui('check', Name=line.split(' = ')[0], Value='off')
+        if any(l.startswith('Index drive ') and not l.endswith('= Off') for l in ui('checks').splitlines()):
+            return False  # never index a real drive
+        ui('setnamed', Name='Folder to index', Value=e2e.SB)
+        ui('btnname', Value='Add Folder'); time.sleep(1)
+        ui('btnname', Value='Build Index')
+        wait(lambda: bool(texts(r'^Indexed ')), timeout=120, step=1)
+        ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+        ui('radio', Name='Drive Atlas'); time.sleep(1)
+        wait(lambda: texts(said) != '', timeout=120, step=2)
         return 'read from the index' in texts(said)
 
     def save_as(path, title='Save As', button='Save'):
