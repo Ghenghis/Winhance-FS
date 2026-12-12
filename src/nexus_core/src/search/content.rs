@@ -2197,7 +2197,7 @@ fn matches_at(hay: &str, needle: &str) -> bool {
 // ----- walking folders -----
 
 /// The folder's real path (actual letter case, no `\\?\` prefix), or the path as given when it cannot be resolved.
-fn canonical(path: &Path) -> PathBuf {
+pub(crate) fn canonical(path: &Path) -> PathBuf {
     match std::fs::canonicalize(path) {
         Ok(p) => {
             let s = p.to_string_lossy();
