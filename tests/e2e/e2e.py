@@ -101,9 +101,13 @@ if 'WINHANCE_FS_CATALOGS' not in os.environ:
 # An earlier v21 run (before it had its own folder) left its test catalog in the sweeps' default shared folder: drop
 # just that catalog (serial E2E0-0001, made by seed_drive_catalog), and only there, never in a folder set from outside.
 _shared = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'catalogs')
+# Every other sweep starts with that shared folder empty: a catalog left there (the ce import, 2026-12-12: a whole
+# drive) shows its files as extra "(not connected)" rows in every later search check. Only this folder, never one set
+# from outside or the user's.
 if SWEEP != 'v21' and os.path.normcase(os.environ['WINHANCE_FS_CATALOGS']) == os.path.normcase(_shared):
-    for _old in glob.glob(os.path.join(_shared, 'E2E0-0001.*')):
-        os.remove(_old)
+    for _old in glob.glob(os.path.join(_shared, '*')):
+        if os.path.splitext(_old)[1].lower() in ('.wfscat', '.json', '.lock'):
+            os.remove(_old)
 
 
 def seed_drive_catalog():

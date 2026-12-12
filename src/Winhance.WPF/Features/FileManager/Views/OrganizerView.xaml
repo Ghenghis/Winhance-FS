@@ -13,23 +13,21 @@
   <Grid>
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
-      <RowDefinition Height="Auto" />
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <!-- 2.1 (Z9): Downloads tidy; plan D9: folder rules and folder compare / sync; above the folder organizer -->
-    <ScrollViewer Grid.Row="0" MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <!-- 2.1 (Z9): Downloads tidy; plan D9: folder rules and folder compare / sync; above the folder organizer.
+         One scroll area with the source and destination cards too: its height leaves the preview and the buttons their
+         room (code-behind), so on a short window the setup scrolls instead of being cut off (plan C4). -->
+    <ScrollViewer x:Name="SetupScroll" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel>
         <views:DownloadsTidyView DataContext="{Binding DownloadsTidy}" />
         <views:FolderRulesView DataContext="{Binding FolderRules}" />
         <views:FolderSyncView DataContext="{Binding FolderSync}" />
-      </StackPanel>
-    </ScrollViewer>
 
     <!-- Source Selection -->
-    <Border Grid.Row="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15" Margin="0,0,0,10">
+    <Border Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15" Margin="0,0,0,10">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
@@ -63,7 +61,7 @@
     </Border>
 
     <!-- Destination -->
-    <Border Grid.Row="2" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15" Margin="0,0,0,10">
+    <Border Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15" Margin="0,0,0,10">
       <StackPanel Orientation="Horizontal">
         <TextBlock Text="{loc:Localize FM_Organizer_Destination}" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Width="80" />
         <RadioButton Content="{loc:Localize FM_Organizer_SameFolderWithSubfolders}" IsChecked="{Binding MoveToSameFolder}" Margin="0,0,20,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
@@ -72,8 +70,11 @@
       </StackPanel>
     </Border>
 
+      </StackPanel>
+    </ScrollViewer>
+
     <!-- Preview Section -->
-    <Border Grid.Row="3" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15">
+    <Border Grid.Row="1" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="15">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
@@ -117,7 +118,7 @@
     </Border>
 
     <!-- Action Buttons -->
-    <Border Grid.Row="4" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8" Padding="15" Margin="0,10,0,0">
+    <Border x:Name="ActionBar" Grid.Row="2" Background="{DynamicResource MainContainerBorderBrush}" CornerRadius="8" Padding="15" Margin="0,10,0,0">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />

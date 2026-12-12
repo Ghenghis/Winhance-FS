@@ -254,8 +254,9 @@
               <GridViewColumn Header="{loc:Localize FM_FastSearch_Name}" Width="330" controls:FileList.SortBy="Name">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <StackPanel Orientation="Horizontal" Opacity="{Binding Opacity}">
-                      <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center">
+                    <!-- Plan C1: only the icon fades for a deleted file or an unplugged drive; faded text read below 4.5:1 -->
+                    <StackPanel Orientation="Horizontal">
+                      <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" Opacity="{Binding Opacity}">
                         <!-- 2.0: in its kind's colour, as in Drive Atlas -->
                         <iconPacks:PackIconMaterial.Style>
                           <Style TargetType="iconPacks:PackIconMaterial">
@@ -269,7 +270,17 @@
                           </Style>
                         </iconPacks:PackIconMaterial.Style>
                       </iconPacks:PackIconMaterial>
-                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.Path}" />
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.Path}">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                <Setter Property="FontStyle" Value="Italic" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
                     </StackPanel>
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
@@ -277,7 +288,7 @@
               <GridViewColumn Header="{loc:Localize FM_FastSearch_Folder}" Width="560" controls:FileList.SortBy="Folder">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <DockPanel Opacity="{Binding Opacity}">
+                    <DockPanel>
                       <!-- 2.1 (plan Z7): "on drive Backup-2 (not connected), last seen ..." -->
                       <TextBlock DockPanel.Dock="Left" Text="{Binding DriveNote}" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding HasDriveNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
                       <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" />

@@ -903,7 +903,11 @@ public sealed class FastSearchRow : IListedFile
 
     public string ModifiedText => Entry.Missing ? "deleted or moved" : Entry.Modified?.ToString("yyyy-MM-dd HH:mm") ?? string.Empty;
 
+    /// <summary>The icon's opacity: faded for a deleted file or one on an unplugged drive (the text stays readable).</summary>
     public double Opacity => Entry.Missing ? 0.5 : Entry.NotConnected ? 0.7 : 1.0;
+
+    /// <summary>Whether the row's text is set in italics (a deleted file, or one on an unplugged drive).</summary>
+    public bool IsDimmed => Entry.Missing || Entry.NotConnected;
 }
 
 /// <summary>One catalogued drive in the Search tab's list (2.1, plan Z7).</summary>

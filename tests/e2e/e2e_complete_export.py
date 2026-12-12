@@ -94,6 +94,18 @@ def install(e2e):
         if not os.path.isfile(CATALOG):
             check('an exported catalog to import (export_catalog_ce runs first)', False, CATALOG)
             return
+        def empty_catalogs(folder):
+            """Closes the app, removes the catalogs in the sweep's own folder (only there) and starts the app again."""
+            if os.path.normcase(folder) != os.path.normcase(os.path.join(os.environ.get('TEMP', r'C:\Temp'), 'winhance-e2e', 'catalogs')):
+                return
+            subprocess.run(['powershell', '-NoProfile', '-Command',
+                            "$p=Get-Process Winhance -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '" + e2e.EXE + "' }; "
+                            "foreach ($x in $p) { [void]$x.CloseMainWindow(); [void]$x.WaitForExit(20000) }"], capture_output=True)
+            for name in os.listdir(folder):
+                if os.path.splitext(name)[1].lower() in ('.wfscat', '.json', '.lock'):
+                    os.remove(os.path.join(folder, name))
+            e2e.restart_app()
+
         def to_search():
             e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager')
             wait(lambda: 'Forensics' in ui('names', Value='Forensics'), timeout=20, step=0.5)
@@ -111,13 +123,7 @@ def install(e2e):
             if os.path.normcase(folder) != os.path.normcase(os.path.join(os.environ.get('TEMP', r'C:\Temp'), 'winhance-e2e', 'catalogs')):
                 check("the sweep's own catalog folder is in use (earlier imports can be removed)", False, folder)
                 return
-            subprocess.run(['powershell', '-NoProfile', '-Command',
-                            "$p=Get-Process Winhance -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '" + e2e.EXE + "' }; "
-                            "foreach ($x in $p) { [void]$x.CloseMainWindow(); [void]$x.WaitForExit(20000) }"], capture_output=True)
-            for name in os.listdir(folder):
-                if os.path.splitext(name)[1].lower() in ('.wfscat', '.json', '.lock'):
-                    os.remove(os.path.join(folder, name))
-            e2e.restart_app()
+            empty_catalogs(folder)
             to_search()
         check('no catalogued drive is listed before the import (an earlier import cannot pass the check below)',
               texts(r'^Catalogued drives \([1-9]') == '', texts(r'Catalogued drives')[:80])
@@ -129,5 +135,9 @@ def install(e2e):
         shown = wait(lambda: texts(r'^Catalogued drives \(1\)') != '', timeout=20, step=1)
         check('the imported catalog is listed under Catalogued drives (the only one)', shown, texts(r'Catalogued drives')[:80])
         shot('ce-import-catalog')
+        # Leave no catalog behind: in a full sweep the sections after this one search too, and the imported files
+        # would show there as extra "(not connected)" rows.
+        empty_catalogs(os.environ.get('WINHANCE_FS_CATALOGS', ''))
+        to_search()
 
     return [export_catalog_ce, export_csv_ce, import_catalog_ce]

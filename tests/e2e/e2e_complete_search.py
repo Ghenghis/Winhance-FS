@@ -78,6 +78,8 @@ def install(e2e):
 
     def combined_cs() -> None:
         make_folder()
+        # In the full sweep the section before may have left another page open (the Automatic page).
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2)
         out = ui('tab', Value='Search'); time.sleep(1.5)
         check('Search tab selectable', 'selected' in out, out)
         check('the name index of the sandbox folder is built', build_names(), ui('texts', Value='Indexed|failed')[:200])

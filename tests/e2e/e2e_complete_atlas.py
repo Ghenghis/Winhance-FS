@@ -21,6 +21,8 @@ def install(e2e):
         return [n for n in ui('names', Value='').splitlines() if re.search(pattern, n)]
 
     def open_atlas(page):
+        # In the full sweep the section before may have left another page open (Memory Cleaner, Automatic page).
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2)
         ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
         ui('radio', Name='Drive Atlas'); time.sleep(1)
         ui('radio', Name=page); time.sleep(1)
