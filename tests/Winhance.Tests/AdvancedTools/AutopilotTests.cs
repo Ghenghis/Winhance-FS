@@ -525,11 +525,11 @@ public sealed class AutopilotTests : IDisposable
             .Should().NotBeNull("infinity cannot be saved");
         AutopilotRules.Problem(rule with { Conditions = new[] { new AutopilotCondition(AutopilotConditionKind.InBackgroundFor, double.PositiveInfinity) } })
             .Should().NotBeNull();
-        AutopilotRules.Problem(rule with { Action = (AutopilotActionKind)7 }).Should().Contain("does not know");
+        AutopilotRules.Problem(rule with { Action = (AutopilotActionKind)99 }).Should().Contain("does not know");
     }
 
     [Theory]
-    [InlineData("Action", "7")]
+    [InlineData("Action", "99")]
     [InlineData("Minutes", "1000000000000")]
     public async Task A_Rule_In_The_File_That_Cannot_Be_Checked_Is_Switched_Off_And_Never_Acts(string what, string value)
     {
@@ -821,7 +821,7 @@ public sealed class AutopilotTests : IDisposable
     /// <summary>Moves every program's samples so the newest is now.</summary>
     private void Refresh() => _history.Now = _now;
 
-    private sealed class FakeHistory : IMemoryHistoryService
+    internal sealed class FakeHistory : IMemoryHistoryService
     {
         public List<(HistoryProcess Process, double Cpu, ulong Private)> Processes { get; } = new();
 
@@ -906,6 +906,70 @@ public sealed class AutopilotTests : IDisposable
 
         public Task<AutopilotStepResult> RestartAsync(int pid, long createTime, CancellationToken ct) =>
             Task.FromResult(Act($"restart {pid}", new AutopilotStepResult(true, "Restarted")));
+
+        /// <summary>Running copies of a program by name (the five-minute check reads them).</summary>
+        public Dictionary<string, List<AutopilotRunning>> Copies { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task<AutopilotStepResult> EndAsync(int pid, long createTime, CancellationToken ct)
+        {
+            Looks.Remove(pid);
+            foreach (var list in Copies.Values)
+            {
+                list.RemoveAll(p => p.Id == pid);
+            }
+
+            return Task.FromResult(Act($"end {pid}", new AutopilotStepResult(true, "Ended")
+            {
+                MemoryBefore = 100 * MB,
+                ProgramPath = $@"C:\Programs\p{pid}.exe",
+                Arguments = "--tray",
+                WorkingFolder = @"C:\Programs",
+            }));
+        }
+
+        public AutopilotStepResult Start(string path, string? arguments, string? folder)
+        {
+            Calls.Add($"start {path} {arguments} {folder}");
+            return new AutopilotStepResult(true, "Started again (new process 9999)");
+        }
+
+        public AutopilotStepResult Limit(int pid, long createTime, AutopilotActionKind kind, double value) =>
+            Act($"limit {pid} {kind} {value}", new AutopilotStepResult(true, "Limited") { MemoryBefore = 100 * MB, MemoryAfter = 100 * MB });
+
+        public AutopilotStepResult? UnlimitResult { get; set; }
+
+        public AutopilotStepResult Unlimit(int pid, long createTime, AutopilotActionKind kind)
+        {
+            Calls.Add($"unlimit {pid} {kind}");
+            return UnlimitResult ?? new AutopilotStepResult(true, "Lifted");
+        }
+
+        public AutopilotStepResult Balance(int pid, long createTime)
+        {
+            var before = Look(pid, createTime)!;
+            Looks[pid] = before with { Priority = AutopilotActuator.BelowNormalPriorityClass };
+            return Act($"balance {pid}", new AutopilotStepResult(true, "Lowered: CPU priority Below normal, disk priority Low, memory priority Low")
+            {
+                PriorityBefore = before.Priority,
+                PriorityAfter = AutopilotActuator.BelowNormalPriorityClass,
+                IoPriorityBefore = 2,
+                MemoryPriorityBefore = 5,
+            });
+        }
+
+        public AutopilotStepResult RestoreBalance(int pid, long createTime, uint priorityBefore, int ioPriorityBefore, uint memoryPriorityBefore)
+        {
+            Calls.Add($"putback {pid} {priorityBefore} {ioPriorityBefore} {memoryPriorityBefore}");
+            if (Looks.TryGetValue(pid, out var look))
+            {
+                Looks[pid] = look with { Priority = priorityBefore };
+            }
+
+            return new AutopilotStepResult(true, "Put back: Normal priority, disk priority, memory priority");
+        }
+
+        public IReadOnlyList<AutopilotRunning> Running(string name) =>
+            Copies.TryGetValue(name, out var list) ? list.ToList() : Array.Empty<AutopilotRunning>();
 
         private AutopilotStepResult Act(string call, AutopilotStepResult result)
         {
