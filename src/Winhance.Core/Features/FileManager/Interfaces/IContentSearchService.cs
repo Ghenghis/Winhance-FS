@@ -14,7 +14,18 @@ public enum ContentKind
     Rtf,
     Office,
     Pdf,
+
+    /// <summary>Pictures: the text in them (OCR) and their details (camera, date taken, title).</summary>
     Image,
+
+    /// <summary>Mail saved as .eml or Outlook .msg.</summary>
+    Mail,
+
+    /// <summary>Zip archives: the names of the files inside.</summary>
+    Archive,
+
+    /// <summary>Music and videos: their tags (title, artist, album).</summary>
+    Media,
 }
 
 /// <summary>A file whose contents match.</summary>
@@ -76,6 +87,13 @@ public sealed record ContentIndexStatus(
     IReadOnlyList<string> OcrLanguages,
     string? Error)
 {
+    /// <summary>Gets the OCR language used when none is picked: the user's first Windows language that has OCR
+    /// (asked with <c>checkOcr</c>; null when OCR cannot run).</summary>
+    public string? OcrDefaultLanguage { get; init; }
+
+    /// <summary>Gets the OCR engine that reads pictures and scans (asked with <c>checkOcr</c>).</summary>
+    public string? OcrEngine { get; init; }
+
     public static ContentIndexStatus None(string? error = null) =>
         new(false, Array.Empty<string>(), 0, null, true, 0, 0, 0, null, Array.Empty<string>(), error);
 }
@@ -137,6 +155,21 @@ public interface IContentSearchService
     string IndexFilePath { get; }
 
     bool IsBuilding { get; }
+
+    /// <summary>
+    /// Gets the OCR language picked for pictures and scans (a tag from <see cref="ContentIndexStatus.OcrLanguages"/>
+    /// such as "de-DE"), or null for Windows' default (the user's languages). Every build uses it.
+    /// </summary>
+    string? OcrLanguage => null;
+
+    /// <summary>
+    /// Picks the OCR language for later builds (null for Windows' default) and saves it beside the index. Pictures and
+    /// scans read in another language are read again at the next build; a language no longer installed falls back
+    /// to Windows' default.
+    /// </summary>
+    void SetOcrLanguage(string? language)
+    {
+    }
 
     /// <param name="checkOcr">Also ask Windows whether OCR can run and in which languages (slower).</param>
     Task<ContentIndexStatus> GetStatusAsync(bool checkOcr = false, CancellationToken ct = default);

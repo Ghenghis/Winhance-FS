@@ -7,9 +7,12 @@ pub mod extract;
 #[cfg(test)]
 mod fuzz_readers;
 pub mod kinds;
+pub mod mail;
+pub mod media;
 pub(crate) mod mft_raw;
 pub mod name_index;
 pub mod ocr;
+pub mod ole;
 #[cfg(feature = "fulltext")]
 mod tantivy_engine;
 pub mod undelete;

@@ -1,5 +1,7 @@
-//! Text from files for the content index: plain text and code, HTML, RTF, Office (Word, Excel, PowerPoint,
-//! OpenDocument, EPUB), PDF, and images or scanned PDFs through Windows' on-device OCR.
+//! Text from files for the content index: plain text and code, HTML, RTF, Office (Word, Excel, PowerPoint, old
+//! and new, OpenDocument, EPUB), PDF, mail (`.eml`, Outlook `.msg`), the file names inside `.zip` archives, the
+//! details of photos (EXIF) and the tags of music and videos, and images or scanned PDFs through Windows' on-device
+//! OCR.
 //!
 //! Every extractor reads the file only. Nothing here writes, and cloud placeholders are skipped by the caller so a
 //! search index never downloads online-only files.
@@ -16,6 +18,12 @@ pub enum Kind {
     Office,
     Pdf,
     Image,
+    /// `.eml` and Outlook `.msg`.
+    Mail,
+    /// The names of the files inside a `.zip`.
+    Archive,
+    /// Tags of music and videos.
+    Media,
 }
 
 impl Kind {
@@ -27,6 +35,9 @@ impl Kind {
             Kind::Office => "office",
             Kind::Pdf => "pdf",
             Kind::Image => "image",
+            Kind::Mail => "mail",
+            Kind::Archive => "archive",
+            Kind::Media => "media",
         }
     }
 
@@ -37,6 +48,9 @@ impl Kind {
             3 => Kind::Office,
             4 => Kind::Pdf,
             5 => Kind::Image,
+            6 => Kind::Mail,
+            7 => Kind::Archive,
+            8 => Kind::Media,
             _ => Kind::Text,
         }
     }
@@ -49,6 +63,9 @@ impl Kind {
             Kind::Office => 3,
             Kind::Pdf => 4,
             Kind::Image => 5,
+            Kind::Mail => 6,
+            Kind::Archive => 7,
+            Kind::Media => 8,
         }
     }
 
@@ -59,6 +76,11 @@ impl Kind {
             Kind::Office => 200 << 20,
             Kind::Pdf => 200 << 20,
             Kind::Image => 60 << 20,
+            // An Outlook .msg is read by seeking to its text (its attachments are skipped); of an .eml, the first
+            // `EML_READ` bytes (the body comes before the attachments).
+            Kind::Mail => 4 << 30,
+            // Only the list of names (archives) or the headers (music, videos) are read.
+            Kind::Archive | Kind::Media => 1 << 42,
         }
     }
 
@@ -92,7 +114,6 @@ const TEXT_EXTENSIONS: &[&str] = &[
     "tex",
     "srt",
     "vtt",
-    "eml",
     "nfo",
     "org",
     "adoc",
@@ -183,8 +204,10 @@ const TEXT_EXTENSIONS: &[&str] = &[
 ];
 const HTML_EXTENSIONS: &[&str] = &["html", "htm", "xhtml", "mht", "mhtml"];
 const OFFICE_EXTENSIONS: &[&str] = &[
-    "docx", "docm", "dotx", "xlsx", "xlsm", "pptx", "pptm", "odt", "ods", "odp", "epub",
+    "docx", "docm", "dotx", "xlsx", "xlsm", "pptx", "pptm", "odt", "ods", "odp", "epub", "doc",
+    "dot", "xls", "xlt", "ppt", "pps", "pot",
 ];
+const MAIL_EXTENSIONS: &[&str] = &["eml", "msg"];
 const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff", "jfif", "webp", "heic",
 ];
@@ -211,6 +234,12 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
         Some(Kind::Pdf)
     } else if IMAGE_EXTENSIONS.contains(&e) {
         Some(Kind::Image)
+    } else if MAIL_EXTENSIONS.contains(&e) {
+        Some(Kind::Mail)
+    } else if e == "zip" {
+        Some(Kind::Archive)
+    } else if crate::search::media::MEDIA_EXTENSIONS.contains(&e) {
+        Some(Kind::Media)
     } else {
         None
     }
@@ -228,6 +257,8 @@ pub struct Options {
     pub ocr: bool,
     /// Pages of a scanned PDF read with OCR.
     pub max_ocr_pages: u32,
+    /// The OCR language ("de-DE"), as resolved by [`crate::search::ocr::resolve`]; None for Windows' default.
+    pub ocr_language: Option<String>,
 }
 
 impl Default for Options {
@@ -235,8 +266,26 @@ impl Default for Options {
         Options {
             ocr: true,
             max_ocr_pages: 30,
+            ocr_language: None,
         }
     }
+}
+
+impl Options {
+    /// "read with OCR (de-DE)": how a file read with OCR is noted, with the language when known.
+    pub fn ocr_note(&self, what: &str) -> String {
+        match &self.ocr_language {
+            Some(l) => format!("{what} ({l})"),
+            None => what.to_string(),
+        }
+    }
+}
+
+/// The OCR language a note says a file was read in: "read with OCR (de-DE)" gives "de-DE".
+pub fn ocr_language_of(note: &str) -> Option<&str> {
+    let at = note.find("with OCR (")? + "with OCR (".len();
+    let len = note[at..].find(')')?;
+    Some(&note[at..at + len])
 }
 
 /// Text of one file. Never panics (the PDF reader is guarded).
@@ -255,21 +304,139 @@ pub fn extract(path: &Path, kind: Kind, opts: &Options) -> Result<Extracted, Str
             note: None,
         }),
         Kind::Office => Ok(Extracted {
-            text: office_text(path)?,
+            text: any_office_text(path)?,
             note: None,
         }),
         Kind::Pdf => pdf_text(path, opts),
-        Kind::Image => {
-            if !opts.ocr {
-                return Err("OCR is off".into());
-            }
-            let text = crate::search::ocr::image_text(path)?;
-            Ok(Extracted {
-                note: Some("read with OCR".into()),
-                text,
-            })
-        }
+        Kind::Image => image_text(path, opts),
+        Kind::Mail => Ok(Extracted {
+            text: mail_text(path)?,
+            note: None,
+        }),
+        Kind::Archive => Ok(Extracted {
+            text: zip_listing(path)?,
+            note: None,
+        }),
+        Kind::Media => Ok(Extracted {
+            text: crate::search::media::media_details(path)?,
+            note: None,
+        }),
     }
+}
+
+/// A picture: its details (camera, date taken, title, ...) and, with OCR on, the text in it.
+fn image_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
+    let details = crate::search::media::image_details(path);
+    if !opts.ocr {
+        if details.is_empty() {
+            return Err("OCR is off".into());
+        }
+        // Read again once OCR is turned on (the note says so).
+        return Ok(Extracted {
+            text: details,
+            note: Some("OCR is off: only the photo details were read".into()),
+        });
+    }
+    match crate::search::ocr::image_text(path, opts.ocr_language.as_deref()) {
+        Ok(text) => Ok(Extracted {
+            text: if details.is_empty() {
+                text
+            } else {
+                format!("{details}\n{text}")
+            },
+            note: Some(opts.ocr_note("read with OCR")),
+        }),
+        // The details are kept; the picture is read again at the next build (Partial).
+        Err(e) if !details.is_empty() => Ok(Extracted {
+            text: details,
+            note: Some(format!("OCR failed: {e}")),
+        }),
+        Err(e) => Err(e),
+    }
+}
+
+/// The first bytes of a file.
+fn head(path: &Path, n: usize) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::with_capacity(n);
+    open_local(path)?
+        .take(n as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    Ok(buf)
+}
+
+fn extension(path: &Path) -> String {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.trim_end_matches(['.', ' ']))
+        .and_then(|n| {
+            Path::new(n)
+                .extension()?
+                .to_str()
+                .map(str::to_ascii_lowercase)
+        })
+        .unwrap_or_default()
+}
+
+/// Text of an Office file, old (`.doc`, `.xls`, `.ppt`: OLE compound files) or new (zip archives of XML). A file
+/// with an old extension that is something else (an RTF or web page saved as `.doc`, a text file named `.pot` or
+/// `.dot`) is read as what it is.
+pub fn any_office_text(path: &Path) -> Result<String, String> {
+    let program = crate::search::ole::program_of(&extension(path));
+    let Some(program) = program else {
+        return office_text(path);
+    };
+    let start = head(path, 8)?;
+    if crate::search::ole::is_ole(&start) {
+        let file = std::io::BufReader::new(open_local(path)?);
+        return crate::search::ole::office_text(file, Some(program));
+    }
+    if start.starts_with(b"PK") {
+        return office_text(path);
+    }
+    let text = read_text(path).map_err(|_| "not a valid Office file".to_string())?;
+    let t = text.trim_start();
+    if t.starts_with("{\\rtf") {
+        Ok(rtf_to_text(&text))
+    } else if t.starts_with('<') {
+        Ok(html_to_text(&text))
+    } else {
+        Ok(text)
+    }
+}
+
+/// Most bytes of an `.eml` read.
+const EML_READ: u64 = 64 << 20;
+
+/// Text of a mail: `.eml` (MIME) or Outlook `.msg`. A `.msg` that is not an Outlook message (Tcl and installer
+/// message catalogs use the extension too) is read as text.
+pub fn mail_text(path: &Path) -> Result<String, String> {
+    let start = head(path, 8)?;
+    if crate::search::ole::is_ole(&start) {
+        let file = std::io::BufReader::new(open_local(path)?);
+        return crate::search::ole::msg_text(file);
+    }
+    let bytes = read_local(path, EML_READ)?;
+    if extension(path) == "msg" {
+        return decode_text(&bytes).ok_or_else(|| "not a valid Outlook message".to_string());
+    }
+    Ok(crate::search::mail::eml_text(&bytes))
+}
+
+/// Most names listed from one archive.
+const MAX_ZIP_NAMES: usize = 50_000;
+
+/// The names of the files and folders inside a `.zip` (from its directory: nothing is unpacked).
+pub fn zip_listing(path: &Path) -> Result<String, String> {
+    let file = open_local(path)?;
+    let zip = zip::ZipArchive::new(std::io::BufReader::new(file))
+        .map_err(|_| "not a valid zip file".to_string())?;
+    let mut out = String::new();
+    for name in zip.file_names().take(MAX_ZIP_NAMES).filter_map(Result::ok) {
+        out.push_str(&name);
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 /// Reads a text file: UTF-8 or UTF-16 with a byte-order mark, UTF-8, or else Windows-1252. Files with NUL bytes
@@ -358,6 +525,11 @@ pub fn decode_text(bytes: &[u8]) -> Option<String> {
         }
         Err(_) => Some(bytes.iter().map(|&b| cp1252(b)).collect()),
     }
+}
+
+/// Windows-1252 text.
+pub(crate) fn cp1252_text(b: &[u8]) -> String {
+    b.iter().map(|&c| cp1252(c)).collect()
 }
 
 fn cp1252(b: u8) -> char {
@@ -802,7 +974,12 @@ pub fn pdf_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
         });
     }
     let typed = pages.iter().map(|t| letters(t)).sum::<usize>();
-    match crate::search::ocr::pdf_pages(path, scanned.as_deref(), opts.max_ocr_pages) {
+    match crate::search::ocr::pdf_pages(
+        path,
+        scanned.as_deref(),
+        opts.max_ocr_pages,
+        opts.ocr_language.as_deref(),
+    ) {
         Ok((read, problem)) => {
             let got = read.iter().any(|(_, t)| letters(t) > 0);
             for (page, text) in read {
@@ -814,16 +991,14 @@ pub fn pdf_text(path: &Path, opts: &Options) -> Result<Extracted, String> {
                 pages[i].push_str(&text);
             }
             let note = match (got, problem) {
-                (true, None) => Some(
-                    if typed > 0 {
-                        "scanned pages read with OCR"
-                    } else {
-                        "scanned; read with OCR"
-                    }
-                    .to_string(),
-                ),
+                (true, None) => Some(opts.ocr_note(if typed > 0 {
+                    "scanned pages read with OCR"
+                } else {
+                    "scanned; read with OCR"
+                })),
                 (true, Some(e)) => Some(format!(
-                    "scanned; read with OCR up to a page that could not be read ({e})"
+                    "{} up to a page that could not be read ({e})",
+                    opts.ocr_note("scanned; read with OCR")
                 )),
                 (false, Some(e)) if typed == 0 => return Err(e),
                 (false, Some(e)) => Some(format!("OCR failed: {e}")),
@@ -894,6 +1069,15 @@ mod tests {
         assert_eq!(kind_of(Path::new("a.htm")), Some(Kind::Html));
         assert_eq!(kind_of(Path::new("a.exe")), None);
         assert_eq!(kind_of(Path::new("Makefile")), None);
+        assert_eq!(kind_of(Path::new("a.eml")), Some(Kind::Mail));
+        assert_eq!(kind_of(Path::new("a.MSG")), Some(Kind::Mail));
+        assert_eq!(kind_of(Path::new("a.doc")), Some(Kind::Office));
+        assert_eq!(kind_of(Path::new("a.xls")), Some(Kind::Office));
+        assert_eq!(kind_of(Path::new("a.ppt")), Some(Kind::Office));
+        assert_eq!(kind_of(Path::new("a.zip")), Some(Kind::Archive));
+        assert_eq!(kind_of(Path::new("a.mp3")), Some(Kind::Media));
+        assert_eq!(kind_of(Path::new("a.flac")), Some(Kind::Media));
+        assert_eq!(kind_of(Path::new("a.m4a")), Some(Kind::Media));
         for k in [
             Kind::Text,
             Kind::Html,
@@ -901,6 +1085,9 @@ mod tests {
             Kind::Office,
             Kind::Pdf,
             Kind::Image,
+            Kind::Mail,
+            Kind::Archive,
+            Kind::Media,
         ] {
             assert_eq!(Kind::from_u8(k.to_u8()), k);
         }
@@ -1039,5 +1226,176 @@ mod tests {
             out.split_whitespace().collect::<Vec<_>>(),
             ["Zephyr", "Calc"]
         );
+    }
+    /// Plan D2: one sample file of every new format, read through `extract` from a file on disk as the index does.
+    #[test]
+    fn sample_files_of_every_new_format() {
+        use crate::search::{mail, media, ole};
+        let dir = tempfile::tempdir().unwrap();
+        let no_ocr = Options {
+            ocr: false,
+            ..Options::default()
+        };
+        let read = |name: &str, bytes: &[u8]| -> String {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            let kind = kind_of(&path).unwrap_or_else(|| panic!("{name} has a kind"));
+            extract(&path, kind, &no_ocr)
+                .unwrap_or_else(|e| panic!("{name}: {e}"))
+                .text
+        };
+        let has = |text: &str, words: &[&str]| {
+            for w in words {
+                assert!(text.contains(w), "{w:?} in {text:?}");
+            }
+        };
+        has(
+            &read(
+                "report.doc",
+                &ole::tests::word_doc(&[("Harbour ledger caf\u{e9}\r", true)]),
+            ),
+            &["Harbour ledger café"],
+        );
+        has(
+            &read(
+                "budget.xls",
+                &ole::tests::excel_xls("Costs", &["Zephyr turbine"], "splitacross"),
+            ),
+            &["Costs", "Zephyr turbine", "splitacross"],
+        );
+        has(
+            &read(
+                "deck.ppt",
+                &ole::tests::powerpoint_ppt("Pelican roadmap", "notes"),
+            ),
+            &["Pelican roadmap", "notes"],
+        );
+        has(
+            &read(
+                "plans.msg",
+                &ole::tests::outlook_msg("Engine plans", "Review the gears"),
+            ),
+            &[
+                "Subject: Engine plans",
+                "Review the gears",
+                "engine-plans.pdf",
+            ],
+        );
+        has(
+            &read("meeting.eml", mail::tests::SAMPLE.as_bytes()),
+            &[
+                "Subject: Réunion du lundi",
+                "le café et la marmite",
+                "résumé.pdf",
+            ],
+        );
+        let zip = {
+            let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let o = zip::write::SimpleFileOptions::default();
+            for name in ["photos/2021/beach.jpg", "contracts/tenancy.pdf"] {
+                z.start_file(name, o).unwrap();
+                std::io::Write::write_all(&mut z, b"contents never read").unwrap();
+            }
+            z.finish().unwrap().into_inner()
+        };
+        let listing = read("backup.zip", &zip);
+        has(
+            &listing,
+            &["photos/2021/beach.jpg", "contracts/tenancy.pdf"],
+        );
+        assert!(!listing.contains("never read"));
+        has(
+            &read("IMG_0001.jpg", &media::tests::jpeg_with_exif()),
+            &[
+                "Camera: Canon EOS 80D",
+                "Date taken: 2021-06-14",
+                "Title: Harbour at dusk",
+            ],
+        );
+        has(
+            &read("song.mp3", &media::tests::mp3_with_id3()),
+            &["Title: Café Nocturne", "Artist: Ada Quartet"],
+        );
+        has(
+            &read("tune.m4a", &media::tests::m4a_with_tags()),
+            &["Title: Tidal Atlas", "Album: Northern Charts"],
+        );
+        has(
+            &read("track.flac", &media::tests::flac_with_comments()),
+            &["Title: Glacier Song", "Artist: Ödön Trio"],
+        );
+        // A photo read with OCR off keeps its details and is read again once OCR is on.
+        let path = dir.path().join("IMG_0001.jpg");
+        let e = extract(&path, Kind::Image, &no_ocr).unwrap();
+        assert!(e.note.as_deref().unwrap().contains("OCR is off"));
+        // Old extensions holding something else are read as what they are.
+        has(
+            &read("catalog.msg", b"::msgcat::mcset de Hello Hallo\n"),
+            &["mcset de Hello Hallo"],
+        );
+        has(
+            &read("graph.dot", b"digraph { pelican -> harbour }"),
+            &["pelican -> harbour"],
+        );
+        has(
+            &read("letter.doc", br"{\rtf1\ansi Dear \b Ada\b0}"),
+            &["Dear", "Ada"],
+        );
+        assert!(extract(&dir.path().join("x.zip"), Kind::Archive, &no_ocr).is_err());
+    }
+
+    /// The same old Office and Outlook samples written by Windows' own compound-file code (StgCreateDocfile and
+    /// IStorage::CopyTo of the test writer's files): the reader follows Windows' layout (a balanced directory tree,
+    /// its own sector order), not only the test writer's.
+    #[test]
+    fn compound_files_written_by_windows() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/d2");
+        let read = |name: &str| {
+            let path = dir.join(name);
+            extract(&path, kind_of(&path).unwrap(), &Options::default())
+                .unwrap_or_else(|e| panic!("{name}: {e}"))
+                .text
+        };
+        let words = |t: String| t.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(
+            words(read("windows-written.doc")),
+            [
+                "Quarterly",
+                "harbour",
+                "ledger",
+                "Café",
+                "naïve",
+                "日本",
+                "the",
+                "link",
+                "end"
+            ]
+        );
+        assert_eq!(
+            words(read("windows-written.xls")),
+            [
+                "Budget",
+                "2026",
+                "Zephyr",
+                "turbine",
+                "Ünïcode",
+                "splitacross",
+                "Formula"
+            ]
+        );
+        assert_eq!(
+            words(read("windows-written.ppt")),
+            ["Pelican", "roadmap", "Second", "line", "Café", "notes"]
+        );
+        let msg = read("windows-written.msg");
+        for w in [
+            "Subject: Engine plans",
+            "Ada Lovelace <ada@example.org>",
+            "charles@example.org",
+            "Please review the gears.",
+            "Attachments: engine-plans.pdf",
+        ] {
+            assert!(msg.contains(w), "{w:?} in {msg:?}");
+        }
     }
 }

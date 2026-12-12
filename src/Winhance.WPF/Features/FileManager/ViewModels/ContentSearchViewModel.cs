@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -21,11 +22,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public static readonly string[] KindFilters =
         {
             "All kinds", "Documents (Office, PDF, RTF)", "PDF", "Pictures and scans (OCR)", "Text and code", "Web pages",
+            "Mail (.eml, .msg)", "Music and videos (tags)", "Zip archives (file names)",
         };
 
         public const string Help =
             "All words must appear (in the file or its name). \"Quotes\" find an exact phrase. A word of 3+ letters also finds " +
-            "longer words that start with it. Pictures and scanned PDFs are read with Windows' own OCR, on this PC.";
+            "longer words that start with it. Pictures and scanned PDFs are read with Windows' own OCR, on this PC; " +
+            "mail, old Office files, the file names in zip archives, photo details and music tags are found too.";
 
         private readonly IContentSearchService? _service;
         private CancellationTokenSource? _searchCts;
@@ -94,6 +97,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private bool _useOcr = true;
 
+        /// <summary>Gets the OCR languages to pick from: Windows' default, then every OCR language installed (plan D1).</summary>
+        public ObservableCollection<OcrLanguageChoice> OcrLanguages { get; } = new();
+
+        [ObservableProperty]
+        private OcrLanguageChoice? _selectedOcrLanguage;
+
+        private bool _showingOcrLanguages;
+
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(BuildCommand), nameof(CancelBuildCommand))]
         private bool _isBuilding;
@@ -122,6 +133,69 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         partial void OnQueryChanged(string value) => _ = SearchSoonAsync();
 
         partial void OnKindFilterChanged(string value) => _ = SearchSoonAsync(immediately: true);
+
+        partial void OnSelectedOcrLanguageChanged(OcrLanguageChoice? value)
+        {
+            if (_showingOcrLanguages || value == null || _service == null
+                || string.Equals(value.Tag, _service.OcrLanguage, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _service.SetOcrLanguage(value.Tag);
+            StatusMessage = $"OCR language: {value.Label}. Click Build Index to read pictures and scans again in it.";
+        }
+
+        /// <summary>The picker's choices: Windows' default (named), the installed OCR languages, and a picked language
+        /// that is no longer installed (Windows' default is then used).</summary>
+        internal static IReadOnlyList<OcrLanguageChoice> OcrChoices(IReadOnlyList<string> installed, string? defaultLanguage, string? picked)
+        {
+            var choices = new List<OcrLanguageChoice>
+            {
+                new(null, defaultLanguage is { Length: > 0 } d ? $"Windows default: {LanguageName(d)}" : "Windows default (your languages)"),
+            };
+            choices.AddRange(installed.Select(tag => new OcrLanguageChoice(tag, LanguageName(tag))));
+            if (picked != null && !installed.Contains(picked, StringComparer.OrdinalIgnoreCase))
+            {
+                choices.Add(new OcrLanguageChoice(picked, $"{LanguageName(picked)}: not installed, Windows default is used"));
+            }
+
+            return choices;
+        }
+
+        internal static string LanguageName(string tag)
+        {
+            try
+            {
+                var culture = CultureInfo.GetCultureInfo(tag);
+                return string.Equals(culture.DisplayName, tag, StringComparison.OrdinalIgnoreCase) ? tag : $"{culture.DisplayName} ({tag})";
+            }
+            catch (CultureNotFoundException)
+            {
+                return tag;
+            }
+        }
+
+        private void ShowOcrLanguages(ContentIndexStatus status)
+        {
+            var picked = _service?.OcrLanguage;
+            _showingOcrLanguages = true;
+            try
+            {
+                OcrLanguages.Clear();
+                foreach (var choice in OcrChoices(status.OcrLanguages, status.OcrDefaultLanguage, picked))
+                {
+                    OcrLanguages.Add(choice);
+                }
+
+                SelectedOcrLanguage = OcrLanguages.FirstOrDefault(c => string.Equals(c.Tag, picked, StringComparison.OrdinalIgnoreCase))
+                    ?? OcrLanguages.FirstOrDefault();
+            }
+            finally
+            {
+                _showingOcrLanguages = false;
+            }
+        }
 
         /// <summary>Reads the index status (once, when the panel is first shown).</summary>
         public async Task LoadAsync(bool force = false)
@@ -164,8 +238,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (status.OcrAvailable is { } ocr)
             {
                 OcrInfo = ocr
-                    ? $"OCR languages on this PC: {string.Join(", ", status.OcrLanguages)}"
+                    ? $"OCR languages on this PC: {string.Join(", ", status.OcrLanguages)}" +
+                      (status.OcrEngine is { Length: > 0 } engine ? $" ({engine})" : string.Empty)
                     : "Windows has no OCR language for your languages: pictures are skipped (Settings > Time & language > Language > add a language with OCR).";
+                ShowOcrLanguages(status);
             }
 
             if (replaceFolders && status.Exists && Results.Count == 0 && string.IsNullOrWhiteSpace(Query))
@@ -512,6 +588,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             3 => new[] { ContentKind.Image },
             4 => new[] { ContentKind.Text },
             5 => new[] { ContentKind.Html },
+            6 => new[] { ContentKind.Mail },
+            7 => new[] { ContentKind.Media },
+            8 => new[] { ContentKind.Archive },
             _ => Array.Empty<ContentKind>(),
         };
 
@@ -554,6 +633,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         }
     }
 
+    /// <summary>An OCR language to pick: its tag ("de-DE"), or null for Windows' default.</summary>
+    public sealed record OcrLanguageChoice(string? Tag, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     /// <summary>A file in the results.</summary>
     public sealed class ContentRow(ContentHit hit, IReadOnlyList<string>? words = null) : IListedFile
     {
@@ -592,6 +677,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             ContentKind.Image => "Picture",
             ContentKind.Html => "Web page",
             ContentKind.Rtf => "RTF",
+            ContentKind.Mail => "Mail",
+            ContentKind.Archive => "Zip",
+            ContentKind.Media => Path.GetExtension(Hit.Name).ToLowerInvariant() is ".mp4" or ".m4v" or ".mov" or ".3gp" ? "Video" : "Music",
             _ => "Text",
         };
 

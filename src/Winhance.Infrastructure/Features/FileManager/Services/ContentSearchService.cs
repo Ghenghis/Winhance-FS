@@ -24,8 +24,11 @@ public sealed class ContentSearchService : IContentSearchService
     /// request that is not the newest when its turn comes is dropped. Other requests (MCP tools) always run.</summary>
     private static long _latestSearch;
     private readonly ILogService? _log;
+    private readonly object _settingsLock = new();
     private volatile bool _building;
     private volatile string? _repairNote;
+    private bool _settingsRead;
+    private string? _ocrLanguage;
 
     public ContentSearchService(ILogService? log = null, string? indexFilePath = null)
     {
@@ -36,6 +39,75 @@ public sealed class ContentSearchService : IContentSearchService
     public string IndexFilePath { get; }
 
     public bool IsBuilding => _building;
+
+    /// <summary>Gets where the settings of the index are kept: beside it (content-index.settings.json), so a test or
+    /// UI check with its own index never shares the user's settings.</summary>
+    public string SettingsFilePath => Path.ChangeExtension(IndexFilePath, ".settings.json");
+
+    /// <inheritdoc />
+    public string? OcrLanguage
+    {
+        get
+        {
+            lock (_settingsLock)
+            {
+                if (!_settingsRead)
+                {
+                    _settingsRead = true;
+                    _ocrLanguage = ReadOcrLanguage();
+                }
+
+                return _ocrLanguage;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void SetOcrLanguage(string? language)
+    {
+        var value = string.IsNullOrWhiteSpace(language) ? null : language.Trim();
+        lock (_settingsLock)
+        {
+            _settingsRead = true;
+            _ocrLanguage = value;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsFilePath) ?? ".");
+            var temp = SettingsFilePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(new { ocrLanguage = value }));
+            File.Move(temp, SettingsFilePath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The choice still holds for this session.
+            _log?.Log(LogLevel.Warning, $"The OCR language could not be saved to {SettingsFilePath}: {ex.Message}");
+        }
+    }
+
+    private string? ReadOcrLanguage()
+    {
+        try
+        {
+            if (!File.Exists(SettingsFilePath))
+            {
+                return null;
+            }
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(SettingsFilePath));
+            return Str(doc.RootElement, "ocrLanguage") is { Length: > 0 } language ? language.Trim() : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log?.Log(LogLevel.Warning, $"The content search settings could not be read from {SettingsFilePath}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>The engine's build request (plan D1: with the OCR language picked, when there is one).</summary>
+    internal static string BuildRequest(string indexFile, IReadOnlyList<string> folders, bool ocr, string? ocrLanguage) =>
+        JsonSerializer.Serialize(new { indexFile, folders, ocr, ocrLanguage, begun = true });
 
     /// <summary>%LOCALAPPDATA%\Winhance-FS\content-index.bin, or WINHANCE_CONTENT_INDEX (UI tests use their own index).</summary>
     public static string DefaultIndexPath() =>
@@ -62,7 +134,7 @@ public sealed class ContentSearchService : IContentSearchService
     public async Task<ContentBuildResult> BuildAsync(IReadOnlyList<string> folders, bool ocr, IProgress<ContentBuildProgress>? progress = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(folders);
-        var request = JsonSerializer.Serialize(new { indexFile = IndexFilePath, folders, ocr, begun = true });
+        var request = BuildRequest(IndexFilePath, folders, ocr, OcrLanguage);
         await OneBuild.WaitAsync(ct).ConfigureAwait(false);
         _building = true;
         try
@@ -245,7 +317,11 @@ public sealed class ContentSearchService : IContentSearchService
                 Long(r, "bytes"),
                 ocrAvailable,
                 Strings(r, "ocrLanguages"),
-                Str(r, "damaged") is { } damaged ? damaged : null);
+                Str(r, "damaged") is { } damaged ? damaged : null)
+            {
+                OcrDefaultLanguage = Str(r, "ocrDefaultLanguage"),
+                OcrEngine = Str(r, "ocrEngine"),
+            };
         }
         catch (JsonException)
         {

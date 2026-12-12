@@ -1528,6 +1528,8 @@
   "FM_ContentSearch_AddMyFolders": "Add My Folders",
   "FM_ContentSearch_DocumentsDesktopDownloadsAndPictures": "Documents, Desktop, Downloads and Pictures",
   "FM_ContentSearch_ReadPicturesAndScansOCR": "Read pictures and scans (OCR)",
+  "FM_ContentSearch_OcrLanguage": "OCR language",
+  "FM_ContentSearch_OcrLanguageTip": "The language pictures and scans are read in: Windows' default (your first language with OCR) or any OCR language installed on this PC. Pictures read in another language are read again at the next build.",
   "FM_ContentSearch_WindowsOwnTextRecognitionOnThis": "Windows\u0027 own text recognition, on this PC. Slower: about a tenth of a second per picture.",
   "FM_ContentSearch_TheFolderListChangedClickBuild": "The folder list changed: click Build Index to read it.",
   "FM_ContentSearch_BuildIndex": "Build Index",

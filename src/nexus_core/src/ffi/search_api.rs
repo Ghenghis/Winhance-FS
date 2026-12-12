@@ -1105,6 +1105,9 @@ struct ContentBuildRequest {
     folders: Vec<String>,
     #[serde(default = "yes")]
     ocr: bool,
+    /// The OCR language picked in the app ("de-DE"); missing or empty for Windows' default (plan D1).
+    #[serde(default)]
+    ocr_language: Option<String>,
 }
 
 fn yes() -> bool {
@@ -1113,7 +1116,8 @@ fn yes() -> bool {
 
 /// Builds or updates the content index of the given folders and saves it. Files that did not change since the
 /// last build keep their words, so an update reads only new and changed files.
-/// Request: `{"indexFile":"...\\content-index.bin","folders":["C:\\Users\\Me\\Documents"],"ocr":true}`.
+/// Request: `{"indexFile":"...\\content-index.bin","folders":["C:\\Users\\Me\\Documents"],"ocr":true,
+/// "ocrLanguage":"de-DE"}` (`ocrLanguage` optional: Windows' default).
 ///
 /// # Safety
 /// `request` must be a valid NUL-terminated UTF-8 string or null.
@@ -1170,6 +1174,10 @@ pub unsafe extern "C" fn nexus_content_build(request: *const c_char) -> *mut c_c
         let opts = content::BuildOptions {
             folders,
             ocr: req.ocr,
+            ocr_language: req
+                .ocr_language
+                .map(|l| l.trim().to_owned())
+                .filter(|l| !l.is_empty()),
         };
         let (index, report) = match ContentIndex::build(previous.as_deref(), &opts, &ctrl) {
             Ok(r) => r,
@@ -1353,7 +1361,9 @@ struct ContentStatusRequest {
 }
 
 /// What the content index holds: `{"exists","folders","files","built","ocr","readWithOcr","unreadable","bytes",
-/// "ocrAvailable","ocrLanguages"}` (the OCR fields only with `"checkOcr":true`).
+/// "ocrAvailable","ocrLanguages","ocrDefaultLanguage","ocrEngine"}` (the OCR fields only with `"checkOcr":true`).
+/// `ocrLanguages` are the OCR languages installed on the PC (the choices of the app's picker); `ocrDefaultLanguage`
+/// is the one used when none is picked (the user's first Windows language that has OCR).
 ///
 /// # Safety
 /// `request` must be a valid NUL-terminated UTF-8 string or null.
@@ -1408,6 +1418,8 @@ pub unsafe extern "C" fn nexus_content_status(request: *const c_char) -> *mut c_
         if req.check_ocr {
             v["ocrLanguages"] = json!(ocr::languages());
             v["ocrAvailable"] = json!(ocr::available());
+            v["ocrDefaultLanguage"] = json!(ocr::resolve(None));
+            v["ocrEngine"] = json!(ocr::ENGINE);
         }
         v
     })

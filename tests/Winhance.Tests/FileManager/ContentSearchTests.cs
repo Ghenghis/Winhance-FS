@@ -176,7 +176,8 @@ public sealed class ContentSearchTests : IDisposable
         var receipt = (await service.SearchAsync(new ContentSearchQuery("contoso hardware"))).Hits.Single();
         receipt.Name.Should().Be("receipt.png");
         receipt.Kind.Should().Be(ContentKind.Image);
-        receipt.Note.Should().Be("read with OCR");
+        // Plan D1: the note names the language the picture was read in.
+        receipt.Note.Should().Be(ocr.OcrDefaultLanguage is { } language ? $"read with OCR ({language})" : "read with OCR");
         receipt.Snippet.Should().Contain("Contoso Hardware");
 
         var scan = (await service.SearchAsync(new ContentSearchQuery("fabrikam toaster"))).Hits.Single();
