@@ -11,6 +11,7 @@
 //! files are read again (never recalling an online-only cloud file) for the preview of a result.
 
 use crate::search::extract::{self, Kind};
+use crate::search::name_index::{self, Query};
 use crate::{NexusError, Result};
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -361,40 +362,141 @@ pub struct ContentAnswer {
     pub words: Vec<String>,
 }
 
-/// A parsed query: words (the last may be a word being typed, so words of 3+ letters also match longer words)
-/// and "exact phrases".
+/// A parsed query (plan D3: the same syntax as the file-name search). Words must all appear (in the file or its
+/// name; the last may be a word being typed, so words of 3+ letters also match longer words); "exact phrases" must
+/// appear in that order; `a OR b` needs one of them; `!word` / `NOT word` (and `!"a phrase"`) leave out files that
+/// have it; `ext:`, `folder:`, `size:`, `dm:` and `regex:` filter as they do for file names.
 #[derive(Debug, Default, PartialEq)]
 pub struct ParsedQuery {
+    /// Every word searched for (for highlighting), OR alternatives included, NOT words left out.
     pub terms: Vec<(String, bool)>,
     /// Each phrase as its words (every word, even one letter long) joined by single spaces.
     pub phrases: Vec<String>,
+    /// What a file must have: each group needs one of its clauses (one clause unless `OR` joined them).
+    pub groups: Vec<Vec<Clause>>,
+    /// Words a file must not have (in its text or its name).
+    pub not_words: Vec<String>,
+    /// Phrases a file must not have.
+    pub not_phrases: Vec<String>,
+    /// The filters (`ext:`, `folder:`, `size:`, `dm:`, `regex:`), parsed by the file-name search; a filter it does
+    /// not understand sets its `error`.
+    pub filters: Query,
+}
+
+/// One thing a file can have: all of `words` and, for a quoted phrase, the phrase itself.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Clause {
+    pub words: Vec<(String, bool)>,
+    pub phrase: Option<String>,
+}
+
+impl ParsedQuery {
+    /// Whether nothing is searched for (filters and NOT words alone find nothing inside files).
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+}
+
+/// Splits a query at spaces outside quotes: (text without the quotes, had quotes).
+fn query_tokens(q: &str) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut raw = String::new();
+    let mut quoted = false;
+    let mut push = |current: &mut String, raw: &mut String| {
+        if !raw.is_empty() {
+            out.push((std::mem::take(current), raw.contains('"')));
+            raw.clear();
+        }
+    };
+    for c in q.chars() {
+        if c.is_whitespace() && !quoted {
+            push(&mut current, &mut raw);
+            continue;
+        }
+        raw.push(c);
+        if c == '"' {
+            quoted = !quoted;
+        } else {
+            current.push(c);
+        }
+    }
+    push(&mut current, &mut raw);
+    out
 }
 
 pub fn parse_query(q: &str) -> ParsedQuery {
     let mut out = ParsedQuery::default();
-    let mut rest = q;
-    while !rest.is_empty() {
-        if let Some(start) = rest.find('"') {
-            add_terms(&rest[..start], true, &mut out);
-            let after = &rest[start + 1..];
-            let end = after.find('"').unwrap_or(after.len());
-            let phrase = &after[..end];
-            add_terms(phrase, false, &mut out);
-            // A phrase of two or more words, counted in the quotes themselves (not by which words are new).
-            let mut all = Vec::new();
-            tokens(phrase, |w, _| all.push(w.to_owned()));
-            if all.len() > 1 {
-                out.phrases.push(all.join(" "));
-            }
-            rest = if end < after.len() {
-                &after[end + 1..]
-            } else {
-                ""
-            };
-        } else {
-            add_terms(rest, true, &mut out);
-            break;
+    let mut chain: Vec<Clause> = Vec::new();
+    let (mut or_next, mut not_next) = (false, false);
+    for (raw, quoted) in query_tokens(q) {
+        if raw.is_empty() {
+            continue;
         }
+        if !quoted && (raw == "OR" || raw == "|" || raw == "||") {
+            or_next = !chain.is_empty();
+            continue;
+        }
+        if !quoted && raw == "NOT" {
+            not_next = true;
+            continue;
+        }
+        let mut negate = std::mem::take(&mut not_next);
+        let mut body = raw.as_str();
+        if let Some(rest) = body.strip_prefix('!').filter(|r| !r.is_empty()) {
+            negate = true;
+            body = rest;
+        }
+        // Filters, quoted or not, as in the file-name search (`"folder:C:\My Docs"`).
+        let token = if negate && body.to_ascii_lowercase().starts_with("regex:") {
+            format!("!{body}")
+        } else {
+            body.to_owned()
+        };
+        if name_index::apply_filter(&mut Query::default(), &token) {
+            if negate && !token.starts_with('!') {
+                out.filters.error = Some(format!("NOT works before a word, not before {body}"));
+            } else {
+                name_index::apply_filter(&mut out.filters, &token);
+            }
+            continue;
+        }
+        // The words, and the phrase when the token was quoted and has two or more words.
+        let mut all = Vec::new();
+        tokens(body, |w, _| all.push(w.to_owned()));
+        let phrase = (quoted && all.len() > 1).then(|| all.join(" "));
+        let mut words: Vec<(String, bool)> = Vec::new();
+        self::words(body, |w| {
+            if !words.iter().any(|(t, _)| t == w) {
+                words.push((w.to_owned(), !quoted && w.chars().count() >= 3));
+            }
+        });
+        if negate {
+            match phrase {
+                Some(p) => out.not_phrases.push(p),
+                None => out.not_words.extend(words.into_iter().map(|(w, _)| w)),
+            }
+            continue;
+        }
+        if words.is_empty() && phrase.is_none() {
+            continue;
+        }
+        add_terms(body, !quoted, &mut out);
+        if let Some(p) = &phrase {
+            out.phrases.push(p.clone());
+        }
+        let clause = Clause { words, phrase };
+        if std::mem::take(&mut or_next) {
+            chain.push(clause);
+        } else {
+            if !chain.is_empty() {
+                out.groups.push(std::mem::take(&mut chain));
+            }
+            chain.push(clause);
+        }
+    }
+    if !chain.is_empty() {
+        out.groups.push(chain);
     }
     out
 }
@@ -486,6 +588,31 @@ impl ContentIndex {
         out
     }
 
+    /// The files containing `term` (or, for a prefix term, a word starting with it) with their scores; a file whose
+    /// name contains it scores more.
+    fn word_scores(&self, term: &str, prefix: bool, n: f64) -> HashMap<u32, f64> {
+        let mut this: HashMap<u32, f64> = HashMap::new();
+        for (id, weight) in self.matching_terms(term, prefix) {
+            let df = self.post_df[id as usize] as f64;
+            let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
+            for (d, tf) in self.postings(id) {
+                let len = self.docs[d as usize].words.max(1) as f64;
+                let tf = tf as f64;
+                let s = weight * idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len / self.avg_words));
+                let e = this.entry(d).or_insert(0.0);
+                if s > *e {
+                    *e = s;
+                }
+            }
+        }
+        for (d, doc) in self.docs.iter().enumerate() {
+            if doc.name().to_lowercase().contains(term) {
+                *this.entry(d as u32).or_insert(0.0) += 2.0;
+            }
+        }
+        this
+    }
+
     pub fn search(&self, q: &ContentQuery) -> ContentAnswer {
         self.search_until(q, &AtomicBool::new(false))
             .unwrap_or_default()
@@ -497,7 +624,7 @@ impl ContentIndex {
         let stopped = || stop.load(Ordering::Relaxed);
         let parsed = parse_query(&q.query);
         let words_searched: Vec<String> = parsed.terms.iter().map(|(t, _)| t.clone()).collect();
-        if (parsed.terms.is_empty() && parsed.phrases.is_empty()) || self.docs.is_empty() {
+        if parsed.is_empty() || self.docs.is_empty() || parsed.filters.folders_only {
             return Some(ContentAnswer {
                 words: words_searched,
                 ..Default::default()
@@ -517,6 +644,18 @@ impl ContentIndex {
             .as_deref()
             .map(folder_key)
             .filter(|f| !f.is_empty());
+        // `folder:` as stored too (real path), however it was typed.
+        let mut filters = parsed.filters.clone();
+        if let Some(dir) = filters.under.take() {
+            let dir = if dir.ends_with(':') {
+                format!("{dir}\\")
+            } else {
+                dir
+            };
+            let real = canonical(Path::new(&dir)).to_string_lossy().into_owned();
+            filters.under = Some(folder_key(&real)).filter(|k| !k.is_empty());
+        }
+        let filters = &filters;
         let allowed = |d: usize| {
             let doc = &self.docs[d];
             (kinds.is_empty() || kinds.contains(&doc.kind().as_str()))
@@ -524,91 +663,167 @@ impl ContentIndex {
                     let p = doc.path.replace('/', "\\").to_lowercase();
                     p.starts_with(f.as_str()) && p[f.len()..].starts_with('\\')
                 })
+                && filters.matches_item(&doc.path, false, doc.size, doc.modified())
         };
 
-        // Every word must be in the file or its name.
-        let mut scores: Option<HashMap<u32, f64>> = None;
-        for (term, prefix) in &parsed.terms {
-            if stopped() {
-                return None;
-            }
-            let mut this: HashMap<u32, f64> = HashMap::new();
-            for (id, weight) in self.matching_terms(term, *prefix) {
-                let df = self.post_df[id as usize] as f64;
-                let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
-                for (d, tf) in self.postings(id) {
-                    let len = self.docs[d as usize].words.max(1) as f64;
-                    let tf = tf as f64;
-                    let s =
-                        weight * idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len / self.avg_words));
-                    let e = this.entry(d).or_insert(0.0);
-                    if s > *e {
-                        *e = s;
+        // Every group must match; a group matches when one of its clauses does (all the clause's words in the file
+        // or its name). Each file keeps, per group, which clauses matched: those with a phrase are checked against
+        // the text below. Groups with a clause of no indexed words (a phrase such as "a b") match every file, so
+        // they come last.
+        let gcount = parsed.groups.len();
+        let mut order: Vec<usize> = (0..gcount).collect();
+        order.sort_by_key(|&g| parsed.groups[g].iter().any(|c| c.words.is_empty()));
+        let mut found: Option<HashMap<u32, (f64, Vec<u64>)>> = None;
+        for &g in &order {
+            let group = &parsed.groups[g];
+            let mut this: HashMap<u32, (f64, u64)> = HashMap::new();
+            let mut every: u64 = 0;
+            for (ci, clause) in group.iter().enumerate().take(64) {
+                if clause.words.is_empty() {
+                    every |= 1 << ci;
+                    continue;
+                }
+                let mut matched: Option<HashMap<u32, f64>> = None;
+                for (term, prefix) in &clause.words {
+                    if stopped() {
+                        return None;
+                    }
+                    let scores = self.word_scores(term, *prefix, n);
+                    matched = Some(match matched {
+                        None => scores,
+                        Some(prev) => prev
+                            .into_iter()
+                            .filter_map(|(d, s)| scores.get(&d).map(|t| (d, s + t)))
+                            .collect(),
+                    });
+                    if matched.as_ref().is_some_and(|m| m.is_empty()) {
+                        break;
                     }
                 }
-            }
-            for (d, doc) in self.docs.iter().enumerate() {
-                if doc.name().to_lowercase().contains(term.as_str()) {
-                    *this.entry(d as u32).or_insert(0.0) += 2.0;
+                for (d, s) in matched.unwrap_or_default() {
+                    let e = this.entry(d).or_insert((0.0, 0));
+                    e.0 = e.0.max(s);
+                    e.1 |= 1 << ci;
                 }
             }
-            scores = Some(match scores {
-                None => this,
+            let fresh = |d: u32, s: f64, m: u64| {
+                let mut masks = vec![0u64; gcount];
+                masks[g] = m;
+                (d, (s, masks))
+            };
+            found = Some(match found {
+                None if every != 0 => (0..self.docs.len() as u32)
+                    .map(|d| {
+                        let (s, m) = this.get(&d).copied().unwrap_or((0.0, 0));
+                        fresh(d, s, m | every)
+                    })
+                    .collect(),
+                None => this.into_iter().map(|(d, (s, m))| fresh(d, s, m)).collect(),
                 Some(prev) => prev
                     .into_iter()
-                    .filter_map(|(d, s)| this.get(&d).map(|t| (d, s + t)))
+                    .filter_map(|(d, (s, mut masks))| {
+                        let (t, m) = this.get(&d).copied().unwrap_or((0.0, 0));
+                        let m = m | every;
+                        (m != 0).then(|| {
+                            masks[g] = m;
+                            (d, (s + t, masks))
+                        })
+                    })
                     .collect(),
             });
-            if scores.as_ref().is_some_and(|s| s.is_empty()) {
+            if found.as_ref().is_some_and(|f| f.is_empty()) {
                 break;
             }
         }
-        // A query of phrases only (their words too short to be indexed, such as "a b") checks every eligible file.
-        let candidates: HashMap<u32, f64> = if parsed.terms.is_empty() {
-            (0..self.docs.len() as u32).map(|d| (d, 0.0)).collect()
-        } else {
-            scores.unwrap_or_default()
-        };
-        let mut ranked: Vec<(u32, f64)> = candidates
+        let mut found = found.unwrap_or_default();
+
+        // NOT words: in the file (as a whole word) or in its name.
+        for w in &parsed.not_words {
+            for (id, _) in self.matching_terms(w, false) {
+                for (d, _) in self.postings(id) {
+                    found.remove(&d);
+                }
+            }
+        }
+        if !parsed.not_words.is_empty() {
+            found.retain(|d, _| {
+                let name = self.docs[*d as usize].name().to_lowercase();
+                !parsed.not_words.iter().any(|w| name.contains(w.as_str()))
+            });
+        }
+
+        let mut ranked: Vec<(u32, f64, Vec<u64>)> = found
             .into_iter()
             .filter(|(d, _)| allowed(*d as usize))
+            .map(|(d, (s, m))| (d, s, m))
             .collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         let limit = if q.limit == 0 { 100 } else { q.limit.min(5000) };
 
-        // Exact phrases: every candidate is checked against its text, on all cores (reading the files is where the
-        // time goes; plan B9 measured it). Only the short preview of each phrase hit is kept, never its whole text,
-        // and only for the hits that will be returned.
+        // Exact phrases (and NOT phrases): the files that need it are checked against their text, on all cores
+        // (reading the files is where the time goes; plan B9 measured it). Only the short preview of each phrase hit
+        // is kept, never its whole text, and only for the hits that will be returned.
+        let clause_has = |m: u64, ci: usize| ci < 64 && (m >> ci) & 1 == 1;
+        let needs_text = |masks: &[u64]| {
+            !parsed.not_phrases.is_empty()
+                || parsed.groups.iter().zip(masks).any(|(g, &m)| {
+                    !g.iter()
+                        .enumerate()
+                        .any(|(ci, c)| clause_has(m, ci) && c.phrase.is_none())
+                })
+        };
         let mut previews: HashMap<u32, (String, Option<u32>)> = HashMap::new();
-        if !parsed.phrases.is_empty() {
-            let checked: Vec<Option<(String, Option<u32>)>> = ranked
+        if ranked.iter().any(|(_, _, m)| needs_text(m)) {
+            type Checked = Option<Option<(String, Option<u32>)>>;
+            let checked: Vec<Checked> = ranked
                 .par_iter()
-                .map(|(d, _)| {
+                .map(|(d, _, masks)| {
+                    if !needs_text(masks) {
+                        return Some(None);
+                    }
                     if stopped() {
                         return None;
                     }
-                    let text = self.text_of(*d as usize)?;
-                    let norm = normalized(&text);
-                    parsed
-                        .phrases
-                        .iter()
-                        .all(|p| contains_words(&norm, p))
-                        .then(|| {
-                            snippet_and_page(&text, &parsed, find_phrase(&text, &parsed.phrases[0]))
-                        })
+                    let text = self.text_of(*d as usize);
+                    let norm = text.as_deref().map(normalized);
+                    let has = |p: &str| norm.as_deref().is_some_and(|n| contains_words(n, p));
+                    let mut first: Option<&str> = None;
+                    for (g, &m) in parsed.groups.iter().zip(masks) {
+                        let ok = g.iter().enumerate().any(|(ci, c)| {
+                            clause_has(m, ci)
+                                && match &c.phrase {
+                                    None => true,
+                                    Some(p) if has(p) => {
+                                        first.get_or_insert(p.as_str());
+                                        true
+                                    }
+                                    Some(_) => false,
+                                }
+                        });
+                        if !ok {
+                            return None;
+                        }
+                    }
+                    if parsed.not_phrases.iter().any(|p| has(p)) {
+                        return None;
+                    }
+                    Some(text.map(|t| {
+                        snippet_and_page(&t, &parsed, first.and_then(|p| find_phrase(&t, p)))
+                    }))
                 })
                 .collect();
             let mut kept = 0usize;
             ranked = ranked
                 .into_iter()
                 .zip(checked)
-                .filter_map(|((d, score), preview)| {
-                    let preview = preview?;
-                    if kept < limit {
-                        kept += 1;
-                        previews.insert(d, preview);
+                .filter_map(|((d, score, masks), preview)| {
+                    if let Some(p) = preview? {
+                        if kept < limit {
+                            kept += 1;
+                            previews.insert(d, p);
+                        }
                     }
-                    Some((d, score))
+                    Some((d, score, masks))
                 })
                 .collect();
         }
@@ -617,7 +832,7 @@ impl ContentIndex {
         let hits: Vec<ContentHit> = ranked
             .into_iter()
             .take(limit)
-            .map_while(|(d, score)| {
+            .map_while(|(d, score, _)| {
                 if stopped() {
                     return None;
                 }
@@ -2292,6 +2507,79 @@ mod tests {
         let (idx, _) = build(d, None);
         assert_eq!(names(&idx, r#"red "red apple""#), ["two.txt"]);
         assert_eq!(names(&idx, r#""red x apple""#), ["one.txt"]);
+    }
+
+    /// Plan D3: the file-name syntax works inside files too, with OR and NOT.
+    #[test]
+    fn the_name_search_syntax_works_inside_files() {
+        let q =
+            parse_query(r#"invoice OR receipt NOT draft !"old copy" ext:pdf;txt size:<1mb "OR""#);
+        assert_eq!(q.groups.len(), 2, "{q:?}");
+        assert_eq!(q.groups[0].len(), 2);
+        assert_eq!(q.not_words, ["draft"]);
+        assert_eq!(q.not_phrases, ["old copy"]);
+        assert_eq!(q.filters.extensions, ["pdf", "txt"]);
+        assert!(q.filters.size.is_some());
+        assert!(q.filters.error.is_none());
+        assert_eq!(
+            q.groups[1][0].words,
+            [("or".into(), false)],
+            "a quoted OR is a word"
+        );
+        assert!(parse_query("tax regex:(").filters.error.is_some());
+        assert!(parse_query("tax NOT ext:pdf").filters.error.is_some());
+        assert!(
+            parse_query("ext:pdf").is_empty(),
+            "filters alone search for nothing inside files"
+        );
+        assert!(
+            parse_query(r#""ext:pdf""#).is_empty(),
+            "quoted too, as for file names"
+        );
+        let quoted = parse_query(r#"tax "folder:C:\My Docs""#);
+        assert_eq!(quoted.filters.under.as_deref(), Some(r"c:\my docs"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let d = canonical(dir.path());
+        write(&d, "a.txt", "the invoice for march");
+        write(&d, "b.txt", "a receipt for april");
+        write(&d, "c.md", "an invoice draft");
+        write(&d, "Sub/d.txt", "invoice, old copy");
+        write(&d, "e.txt", "nothing here");
+        let (idx, _) = build(&d, None);
+        let sorted = |q: &str| {
+            let mut v = names(&idx, q);
+            v.sort();
+            v
+        };
+        assert_eq!(
+            sorted("invoice OR receipt"),
+            ["a.txt", "b.txt", "c.md", "d.txt"]
+        );
+        assert_eq!(sorted("invoice | receipt"), sorted("invoice OR receipt"));
+        assert_eq!(sorted("invoice !draft"), ["a.txt", "d.txt"]);
+        assert_eq!(sorted("invoice NOT draft"), ["a.txt", "d.txt"]);
+        assert_eq!(sorted(r#"invoice NOT "old copy""#), ["a.txt", "c.md"]);
+        assert_eq!(sorted("invoice ext:txt"), ["a.txt", "d.txt"]);
+        assert_eq!(sorted("invoice ext:md"), ["c.md"]);
+        let sub = format!(r#"invoice "folder:{}""#, d.join("Sub").display());
+        assert_eq!(sorted(&sub), ["d.txt"]);
+        assert_eq!(
+            sorted("invoice size:<1kb dm:today"),
+            ["a.txt", "c.md", "d.txt"]
+        );
+        assert!(sorted("invoice size:>1mb").is_empty());
+        assert!(sorted("invoice dm:2001").is_empty());
+        assert!(sorted("invoice folder:").is_empty(), "folders have no text");
+        assert_eq!(sorted("invoice file:"), ["a.txt", "c.md", "d.txt"]);
+        assert_eq!(sorted(r#""old copy" OR april"#), ["b.txt", "d.txt"]);
+        assert_eq!(sorted("march OR april NOT receipt"), ["a.txt"]);
+        // Highlighting covers every word of an OR, none of a NOT.
+        let a = idx.search(&ContentQuery {
+            query: "march OR april !draft".into(),
+            ..Default::default()
+        });
+        assert_eq!(a.words, ["march", "april"]);
     }
 
     #[test]

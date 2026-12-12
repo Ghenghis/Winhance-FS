@@ -25,7 +25,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         public const string Help =
             "All words must appear (in the file or its name). \"Quotes\" find an exact phrase. A word of 3+ letters also finds " +
-            "longer words that start with it. Pictures and scanned PDFs are read with Windows' own OCR, on this PC.";
+            "longer words that start with it. invoice OR receipt finds either; !draft or NOT draft leaves files with it out; " +
+            "ext:pdf, folder:C:\\Docs, size:<1mb and dm:7d filter as in the name search. " +
+            "Pictures and scanned PDFs are read with Windows' own OCR, on this PC.";
 
         private readonly IContentSearchService? _service;
         private CancellationTokenSource? _searchCts;
@@ -498,8 +500,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 Summary = result.Total == 0 ? "No files" : result.Total > Results.Count
                     ? $"{Results.Count} of {result.Total:N0} files"
                     : $"{result.Total:N0} file{(result.Total == 1 ? string.Empty : "s")}";
-                StatusMessage = result.Total == 0
-                    ? $"No indexed file contains {string.Join(" and ", result.Words.Select(w => $"\"{w}\""))}. " +
+                StatusMessage = result.Total == 0 && result.Words.Count == 0
+                    ? "Type words to search inside files; filters such as ext: or dm: only narrow them down."
+                    : result.Total == 0
+                    ? $"No indexed file matches \"{text}\". " +
                       (FoldersChanged ? "The folder list changed: Build Index to read the new folders." : "Files changed since the last build? Click Build Index to update.")
                     : "Double-click a file to open it.";
             });

@@ -129,6 +129,44 @@ public sealed class SavedSearchStore : ISavedSearchStore
         return true;
     }
 
+    /// <inheritdoc />
+    public bool SetAlert(string query, bool alert)
+    {
+        var key = Key(query);
+        lock (_lock)
+        {
+            var list = Loaded();
+            if (_readFailed)
+            {
+                return false;
+            }
+
+            var at = list.FindIndex(s => Key(s.Query) == key);
+            if (at < 0)
+            {
+                return false;
+            }
+
+            if (list[at].Alert == alert)
+            {
+                return true;
+            }
+
+            var candidate = new List<SavedSearch>(list);
+            candidate[at] = candidate[at] with { Alert = alert };
+            if (!Persist(candidate))
+            {
+                return false;
+            }
+
+            _searches = candidate;
+        }
+
+        _log?.Log(LogLevel.Info, alert ? "Saved search alert turned on" : "Saved search alert turned off");
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     private static string Key(string? query) => (query ?? string.Empty).Trim().ToUpperInvariant();
 
     /// <summary>
@@ -152,7 +190,7 @@ public sealed class SavedSearchStore : ISavedSearchStore
                 {
                     if (loaded.Count < MaxSearches && !loaded.Any(s => Key(s.Query) == Key(search.Query)))
                     {
-                        loaded.Add(new SavedSearch(string.IsNullOrWhiteSpace(search.Name) ? search.Query.Trim() : search.Name, search.Query.Trim()));
+                        loaded.Add(new SavedSearch(string.IsNullOrWhiteSpace(search.Name) ? search.Query.Trim() : search.Name, search.Query.Trim()) { Alert = search.Alert });
                     }
                 }
             }

@@ -598,6 +598,42 @@ public sealed class NexusIndexerService : INexusIndexerService
         return new NexusSearchResult(root.GetProperty("total").GetInt64(), root.GetProperty("ms").GetInt64(), results);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> MatchAsync(string query, IReadOnlyList<NexusMatchItem> items, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        EnsureAvailable();
+        if (string.IsNullOrWhiteSpace(query) || items.Count == 0)
+        {
+            return Array.Empty<int>();
+        }
+
+        var request = JsonSerializer.Serialize(new
+        {
+            query,
+            items = items.Select(i => new
+            {
+                path = i.Path,
+                isDir = i.IsFolder,
+                size = Math.Max(0, i.Size),
+                modified = i.Modified is { } m ? new DateTimeOffset(m.ToUniversalTime()).ToUnixTimeSeconds() : (long?)null,
+            }),
+        });
+        var reply = await Task.Run(() => Call(Native.nexus_query_match(request)), cancellationToken).ConfigureAwait(false);
+        return ParseMatches(reply);
+    }
+
+    internal static IReadOnlyList<int> ParseMatches(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        return doc.RootElement.GetProperty("matches").EnumerateArray().Select(m => m.GetInt32()).ToList();
+    }
+
     public async Task<NexusFolderReport> GetFolderSizesAsync(string? folder, bool largest = false, int limit = 100, CancellationToken cancellationToken = default)
     {
         EnsureAvailable();
@@ -928,6 +964,9 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_activity([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_query_match([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);

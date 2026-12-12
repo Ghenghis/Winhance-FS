@@ -124,9 +124,14 @@ impl SortBy {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Query {
     pub terms: Vec<Term>,
+    /// Terms joined by `OR`: each group needs one of its terms (`invoice OR receipt`). Groups are ANDed with each
+    /// other and with [`Self::terms`].
+    pub any_of: Vec<Vec<Term>>,
     pub extensions: Vec<String>,
     pub files_only: bool,
     pub folders_only: bool,
+    /// Only items below this folder (`folder:C:\Projects`): lower case, `\` separators, no trailing `\`.
+    pub under: Option<String>,
     /// Inclusive size range in bytes (`size:`). Folders use the total size of everything inside.
     pub size: Option<(u64, u64)>,
     /// Modified time range in Unix seconds, `[start, end)` (`dm:`).
@@ -173,77 +178,49 @@ impl Query {
     /// - `"quoted text"` is one term, spaces included;
     /// - `*` and `?` match the whole name: `*.iso`, `IMG_????.jpg`;
     /// - a term with `\` or `/` matches the full path: `projects\ readme`;
-    /// - `!word` excludes names containing word;
+    /// - `!word` or `NOT word` excludes names containing word;
+    /// - `invoice OR receipt` (or `invoice | receipt`) needs one of the words;
     /// - `ext:pdf;docx` keeps only those extensions; `file:` / `folder:` keep only files or folders;
+    ///   `folder:C:\Projects` keeps only items below that folder;
     /// - `size:>1gb`, `size:<=500kb`, `size:10mb..2gb`, `size:empty` filter by size (folders: total size);
     /// - `dm:today`, `dm:yesterday`, `dm:thisweek`, `dm:7d` (last 7 days; also `h`, `w`, `m`, `y`),
     ///   `dm:2024`, `dm:2024-03`, `dm:>2024-01-15`, `dm:2024-01..2024-06` filter by modified date
     ///   (`dm:>30d` means older than 30 days);
     /// - `regex:^IMG_\d+\.jpe?g$` matches the name with a regular expression (`!regex:` excludes).
+    ///
+    /// `OR` and `NOT` are operators only in capitals and outside quotes (`"OR"` and `or` are words).
     pub fn parse(text: &str) -> Query {
         let mut query = Query::default();
-        for raw in tokenize(text) {
-            let lower = raw.to_lowercase();
-            if let Some(body) = lower.strip_prefix("size:") {
-                match parse_size_filter(body) {
-                    Some(r) => query.size = Some(intersect(query.size, r)),
-                    None => query.error = Some(format!("Size not understood: {raw}")),
-                }
+        // The terms joined by OR so far: one term is an ordinary term, more become a group.
+        let mut chain: Vec<Term> = Vec::new();
+        let mut or_next = false;
+        let mut not_next = false;
+        for (raw, quoted) in tokenize_marked(text) {
+            if !quoted && (raw == "OR" || raw == "|" || raw == "||") {
+                or_next = !chain.is_empty();
                 continue;
             }
-            if let Some(body) = lower
-                .strip_prefix("dm:")
-                .or_else(|| lower.strip_prefix("modified:"))
+            if !quoted && raw == "NOT" {
+                not_next = true;
+                continue;
+            }
+            let negated = std::mem::take(&mut not_next);
+            if negated
+                && !raw.to_ascii_lowercase().starts_with("regex:")
+                && apply_filter(&mut Query::default(), &raw)
             {
-                match parse_date_filter(body, chrono::Local::now()) {
-                    Some(r) => query.modified = Some(intersect(query.modified, r)),
-                    None => query.error = Some(format!("Date not understood: {raw}")),
-                }
+                query.error = Some(format!("NOT works before a word, not before {raw}"));
                 continue;
             }
-            let (re_negate, re_body) = match raw.strip_prefix('!') {
-                Some(rest) => (true, rest),
-                None => (false, raw.as_str()),
+            let raw = if negated && !raw.starts_with('!') {
+                format!("!{raw}")
+            } else {
+                raw
             };
-            if re_body.len() > 6
-                && re_body
-                    .get(..6)
-                    .is_some_and(|p| p.eq_ignore_ascii_case("regex:"))
-            {
-                match regex::RegexBuilder::new(&re_body[6..])
-                    .case_insensitive(true)
-                    .size_limit(1 << 20)
-                    .build()
-                {
-                    Ok(regex) => query.patterns.push(Pattern {
-                        regex,
-                        negate: re_negate,
-                    }),
-                    Err(e) => query.error = Some(format!("Regular expression not valid: {e}")),
-                }
+            if apply_filter(&mut query, &raw) {
                 continue;
             }
-            if lower == "file:" || lower == "files:" {
-                query.files_only = true;
-                continue;
-            }
-            if lower == "folder:" || lower == "folders:" {
-                query.folders_only = true;
-                continue;
-            }
-            if let Some(list) = lower.strip_prefix("ext:") {
-                query.extensions.extend(
-                    list.split([';', ',', '|'])
-                        .map(|e| {
-                            e.trim()
-                                .trim_start_matches("*.")
-                                .trim_start_matches('.')
-                                .to_string()
-                        })
-                        .filter(|e| !e.is_empty()),
-                );
-                continue;
-            }
+            let lower = raw.to_lowercase();
             let (negate, body) = match lower.strip_prefix('!') {
                 Some(rest) if !rest.is_empty() => (true, rest.to_string()),
                 _ => (false, lower),
@@ -263,20 +240,207 @@ impl Query {
             } else {
                 body
             };
-            query.terms.push(Term { text, kind, negate });
+            let term = Term { text, kind, negate };
+            if std::mem::take(&mut or_next) {
+                chain.push(term);
+            } else {
+                query.end_chain(&mut chain);
+                chain.push(term);
+            }
         }
+        query.end_chain(&mut chain);
         query
+    }
+
+    /// Files away the terms joined by OR: one term as an ordinary term, two or more as a group.
+    fn end_chain(&mut self, chain: &mut Vec<Term>) {
+        match chain.len() {
+            0 => {}
+            1 => self.terms.append(chain),
+            _ => self.any_of.push(std::mem::take(chain)),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
         self.terms.iter().all(|t| t.negate)
+            && self.any_of.iter().all(|g| g.iter().all(|t| t.negate))
             && self.extensions.is_empty()
             && !self.files_only
             && !self.folders_only
+            && self.under.is_none()
             && self.size.is_none()
             && self.modified.is_none()
             && self.patterns.iter().all(|p| p.negate)
     }
+
+    /// Whether an item passes the checks on its name and path (everything but size and date). `terms` are
+    /// [`Self::terms`] in the order to try them; `lower_path` (the full path in lower case) is called at most once.
+    pub(crate) fn name_matches(
+        &self,
+        terms: &[&Term],
+        name: &str,
+        is_dir: bool,
+        mut lower_path: impl FnMut() -> String,
+    ) -> bool {
+        if (self.files_only && is_dir) || (self.folders_only && !is_dir) {
+            return false;
+        }
+        if !self.extensions.is_empty() {
+            if is_dir {
+                return false;
+            }
+            let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+            if !self
+                .extensions
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e) || ext.to_lowercase() == *e)
+            {
+                return false;
+            }
+        }
+        let mut path: Option<String> = None;
+        let mut hit = |t: &Term, path: &mut Option<String>| match t.kind {
+            TermKind::Contains => contains_ci(name, &t.text),
+            TermKind::Wildcard => wildcard_match(&t.text, name),
+            TermKind::Path => path
+                .get_or_insert_with(&mut lower_path)
+                .contains(t.text.as_str()),
+        };
+        for t in terms {
+            if hit(t, &mut path) == t.negate {
+                return false;
+            }
+        }
+        for group in &self.any_of {
+            if !group.iter().any(|t| hit(t, &mut path) != t.negate) {
+                return false;
+            }
+        }
+        for p in &self.patterns {
+            if p.regex.is_match(name) == p.negate {
+                return false;
+            }
+        }
+        if let Some(dir) = &self.under {
+            let p = path.get_or_insert_with(&mut lower_path);
+            if !below(p, dir) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether one file or folder matches, from what is known of it (plan D13: a new file checked against a
+    /// saved search). `path` is its full path; `modified` is in Unix seconds, None when unknown.
+    pub fn matches_item(&self, path: &str, is_dir: bool, size: u64, modified: Option<i64>) -> bool {
+        let path = path.replace('/', "\\");
+        let trimmed = if path.len() > 3 {
+            path.trim_end_matches('\\')
+        } else {
+            path.as_str()
+        };
+        let name = trimmed.rsplit('\\').next().unwrap_or(trimmed);
+        let mut terms: Vec<&Term> = self.terms.iter().collect();
+        terms.sort_by_key(|t| t.kind as u8);
+        if !self.name_matches(&terms, name, is_dir, || trimmed.to_lowercase()) {
+            return false;
+        }
+        if let Some((lo, hi)) = self.size {
+            if size < lo || size > hi {
+                return false;
+            }
+        }
+        if let Some((from, to)) = self.modified {
+            match modified {
+                Some(m) if m >= from && m < to => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+}
+
+/// Whether lower-case `path` is below folder `dir` (lower case, no trailing `\`).
+fn below(path: &str, dir: &str) -> bool {
+    path.len() > dir.len() && path.starts_with(dir) && path[dir.len()..].starts_with('\\')
+}
+
+/// Applies one filter token to `query`: `ext:`, `file:`, `folder:` (with or without a folder), `size:`, `dm:`
+/// (`modified:`) or `regex:` (`!regex:`). False when `raw` is not a filter. Shared with search inside files
+/// (plan D3), so one query string means the same in both.
+pub(crate) fn apply_filter(query: &mut Query, raw: &str) -> bool {
+    let lower = raw.to_lowercase();
+    if let Some(body) = lower.strip_prefix("size:") {
+        match parse_size_filter(body) {
+            Some(r) => query.size = Some(intersect(query.size, r)),
+            None => query.error = Some(format!("Size not understood: {raw}")),
+        }
+        return true;
+    }
+    if let Some(body) = lower
+        .strip_prefix("dm:")
+        .or_else(|| lower.strip_prefix("modified:"))
+    {
+        match parse_date_filter(body, chrono::Local::now()) {
+            Some(r) => query.modified = Some(intersect(query.modified, r)),
+            None => query.error = Some(format!("Date not understood: {raw}")),
+        }
+        return true;
+    }
+    let (re_negate, re_body) = match raw.strip_prefix('!') {
+        Some(rest) => (true, rest),
+        None => (false, raw),
+    };
+    if re_body.len() > 6
+        && re_body
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("regex:"))
+    {
+        match regex::RegexBuilder::new(&re_body[6..])
+            .case_insensitive(true)
+            .size_limit(1 << 20)
+            .build()
+        {
+            Ok(regex) => query.patterns.push(Pattern {
+                regex,
+                negate: re_negate,
+            }),
+            Err(e) => query.error = Some(format!("Regular expression not valid: {e}")),
+        }
+        return true;
+    }
+    if lower == "file:" || lower == "files:" {
+        query.files_only = true;
+        return true;
+    }
+    if lower == "folder:" || lower == "folders:" {
+        query.folders_only = true;
+        return true;
+    }
+    if let Some(dir) = lower.strip_prefix("folder:") {
+        let dir = dir.replace('/', "\\");
+        let dir = dir.trim_end_matches('\\');
+        if dir.is_empty() {
+            query.error = Some(format!("Folder not understood: {raw}"));
+        } else {
+            query.under = Some(dir.to_owned());
+        }
+        return true;
+    }
+    if let Some(list) = lower.strip_prefix("ext:") {
+        query.extensions.extend(
+            list.split([';', ',', '|'])
+                .map(|e| {
+                    e.trim()
+                        .trim_start_matches("*.")
+                        .trim_start_matches('.')
+                        .to_string()
+                })
+                .filter(|e| !e.is_empty()),
+        );
+        return true;
+    }
+    false
 }
 
 fn intersect<T: Ord + Copy>(current: Option<(T, T)>, new: (T, T)) -> (T, T) {
@@ -445,23 +609,29 @@ fn parse_date_filter(s: &str, now: chrono::DateTime<chrono::Local>) -> Option<(i
     })
 }
 
-fn tokenize(text: &str) -> Vec<String> {
+/// Splits a query at spaces outside quotes; each token says whether it had quotes (then it is never an operator).
+fn tokenize_marked(text: &str) -> Vec<(String, bool)> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut quoted = false;
+    let mut had_quotes = false;
     for c in text.chars() {
         match c {
-            '"' => quoted = !quoted,
+            '"' => {
+                quoted = !quoted;
+                had_quotes = true;
+            }
             c if c.is_whitespace() && !quoted => {
                 if !current.is_empty() {
-                    tokens.push(std::mem::take(&mut current));
+                    tokens.push((std::mem::take(&mut current), had_quotes));
                 }
+                had_quotes = false;
             }
             c => current.push(c),
         }
     }
     if !current.is_empty() {
-        tokens.push(current);
+        tokens.push((current, had_quotes));
     }
     tokens
 }
@@ -1622,15 +1792,12 @@ impl NameIndex {
         let first = query
             .terms
             .iter()
+            .chain(query.any_of.iter().flatten())
             .find(|t| !t.negate && t.kind == TermKind::Contains)
             .map(|t| t.text.as_str());
         // Cheap checks first: building a full path is the expensive part.
         let mut terms: Vec<&Term> = query.terms.iter().collect();
-        terms.sort_by_key(|t| match t.kind {
-            TermKind::Contains => 0,
-            TermKind::Wildcard => 1,
-            TermKind::Path => 2,
-        });
+        terms.sort_by_key(|t| t.kind as u8);
         let mut matches: Vec<(u64, u32)> = (0..self.len() as u32)
             .into_par_iter()
             .filter_map(|i| {
@@ -1639,41 +1806,9 @@ impl NameIndex {
                     return None;
                 }
                 let is_dir = flags & FLAG_DIR != 0;
-                if (query.files_only && is_dir) || (query.folders_only && !is_dir) {
-                    return None;
-                }
                 let name = self.name(i);
-                if !query.extensions.is_empty() {
-                    if is_dir {
-                        return None;
-                    }
-                    let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
-                    if !query
-                        .extensions
-                        .iter()
-                        .any(|e| ext.eq_ignore_ascii_case(e) || ext.to_lowercase() == *e)
-                    {
-                        return None;
-                    }
-                }
-                let mut path_cache: Option<String> = None;
-                for term in &terms {
-                    let hit = match term.kind {
-                        TermKind::Contains => contains_ci(name, &term.text),
-                        TermKind::Wildcard => wildcard_match(&term.text, name),
-                        TermKind::Path => {
-                            let p = path_cache.get_or_insert_with(|| self.lower_path(i));
-                            p.contains(term.text.as_str())
-                        }
-                    };
-                    if hit == term.negate {
-                        return None;
-                    }
-                }
-                for p in &query.patterns {
-                    if p.regex.is_match(name) == p.negate {
-                        return None;
-                    }
+                if !query.name_matches(&terms, name, is_dir, || self.lower_path(i)) {
+                    return None;
                 }
                 // Size and date last: for some indexes they are read from disk.
                 let mut size = None;
@@ -4447,6 +4582,71 @@ mod tests {
         assert_eq!(q.terms[3].kind, TermKind::Wildcard);
         assert_eq!(q.terms[4].kind, TermKind::Path);
         assert!(q.folders_only);
+    }
+
+    /// Plan D3: OR, NOT and folder:<path> in the file-name search.
+    #[test]
+    fn or_not_and_folder_path() {
+        let q = Query::parse(r#"a OR b c "OR" NOT d x | y"#);
+        assert_eq!(q.any_of.len(), 2);
+        assert_eq!(
+            q.any_of[0]
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        assert_eq!(
+            q.any_of[1]
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            ["x", "y"]
+        );
+        assert_eq!(
+            q.terms.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+            ["c", "or", "d"]
+        );
+        assert!(q.terms[2].negate);
+        assert!(Query::parse("tax NOT ext:pdf").error.is_some());
+        assert!(Query::parse("tax NOT regex:^a").patterns[0].negate);
+        assert_eq!(
+            Query::parse("OR tax OR").terms.len(),
+            1,
+            "a dangling OR is ignored"
+        );
+
+        let dir = sandbox();
+        let index = build(dir.path());
+        let mut both = names(&index, "readme OR main.rs");
+        both.sort();
+        assert_eq!(both, ["README.md", "main.rs", "notes readme.txt"]);
+        assert_eq!(names(&index, "readme NOT notes"), ["README.md"]);
+        assert_eq!(names(&index, "img_0001 | img_0002 ext:jpg").len(), 2);
+        assert!(
+            names(&index, "readme or").is_empty(),
+            "lower-case or is a word"
+        );
+        let under = format!(r"readme folder:{}\Projects\winhance\", dir.path().display());
+        assert_eq!(names(&index, &under), ["README.md"]);
+        let quoted = format!(
+            r#"readme "folder:{}\Projects\winhance""#,
+            dir.path().display()
+        );
+        assert_eq!(names(&index, &quoted), ["README.md"]);
+
+        // One item at a time (saved-search alerts, plan D13).
+        let q = Query::parse(
+            r"invoice OR receipt ext:pdf !draft folder:C:\Users\me\Downloads size:<1mb",
+        );
+        assert!(q.matches_item(r"C:\Users\Me\Downloads\Receipt 12.PDF", false, 500, Some(0)));
+        assert!(!q.matches_item(r"C:\Users\Me\Downloads\Receipt draft.pdf", false, 500, None));
+        assert!(!q.matches_item(r"C:\Users\Me\Desktop\Receipt.pdf", false, 500, None));
+        assert!(!q.matches_item(r"C:\Users\Me\Downloads\Receipt.pdf", false, 5 << 20, None));
+        assert!(!q.matches_item(r"C:\Users\Me\Downloads\Receipt.pdf", true, 0, None));
+        let now = chrono::Local::now().timestamp();
+        assert!(Query::parse("dm:today").matches_item(r"C:\a.txt", false, 1, Some(now)));
+        assert!(!Query::parse("dm:today").matches_item(r"C:\a.txt", false, 1, None));
     }
 
     #[test]
