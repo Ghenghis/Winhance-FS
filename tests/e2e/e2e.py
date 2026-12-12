@@ -241,8 +241,48 @@ def build_fixture():
 
 
 # ---------------------------------------------------------------- app lifecycle
+# Every visible window of Winhance but its main one (a Save As, a rename or a confirmation dialog) gets WM_CLOSE, which
+# is Cancel for a dialog. A section that fails with a dialog open must not leave it: the app could not close then, and
+# the next mode's start found "Another instance of Winhance is already running" (2026-12-12).
+_CLOSE_DIALOGS = r'''
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class E2eDlg {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static int CloseOthers(int pid, IntPtr main) {
+    int n = 0;
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && h != main && IsWindowVisible(h)) { PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); n++; }
+      return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+}
+"@
+foreach ($p in @(Get-Process Winhance -ErrorAction SilentlyContinue)) { "closed $([E2eDlg]::CloseOthers($p.Id, $p.MainWindowHandle)) window(s) of $($p.Id)" }
+'''
+
+
+def close_dialogs():
+    """Closes any dialog Winhance has open (see _CLOSE_DIALOGS)."""
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', _CLOSE_DIALOGS], capture_output=True, text=True, timeout=60)
+        out = r.stdout.strip()
+        if out and not re.fullmatch(r'(closed 0 window\(s\) of \d+\s*)+', out):
+            print(f'  (left-over dialogs closed: {out})', flush=True)
+        time.sleep(1)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def restart_app():
     mark('app (re)start')
+    close_dialogs()  # a dialog left open stops the window from closing
     subprocess.run(['powershell', '-NoProfile', '-Command',
                     "$p=Get-Process Winhance -ErrorAction SilentlyContinue; if($p){[void]$p.CloseMainWindow(); [void]$p.WaitForExit(15000)}"],
                    capture_output=True)
@@ -253,9 +293,14 @@ def restart_app():
     def started():
         lines = open(startup, encoding='utf-8', errors='ignore').read().splitlines()[before:]
         return any('OnStartup method completed' in l or 'Error during startup' in l for l in lines)
-    ok = wait(started, timeout=120, step=1)
+    # 240 s: on a busy PC the start has taken over two minutes with no error (Software & Apps reading what is
+    # installed took 84 s on 2026-12-12); the check is about errors, the time is reported.
+    t0 = time.time()
+    ok = wait(started, timeout=240, step=1)
     lines = open(startup, encoding='utf-8', errors='ignore').read().splitlines()[before:]
-    check('app starts without startup errors', ok and not any('Error' in l for l in lines))
+    errors = [l for l in lines if 'Error' in l]
+    check('app starts without startup errors', ok and not errors,
+          ' || '.join(errors[:3])[:300] if errors else f'not started after {time.time() - t0:.0f} s')
     time.sleep(2)
 
 
@@ -553,6 +598,7 @@ if __name__ == '__main__':
             section()
         except Exception as ex:  # keep sweeping; record the crash as a failure
             check(f'{section.__name__} section ran to completion', False, repr(ex))
+            close_dialogs()  # never leave a dialog of a failed step open for the next section
     log_check(base)
     freeze_report()
     passed = sum(1 for _, ok, _ in results if ok)

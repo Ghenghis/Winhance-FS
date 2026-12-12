@@ -41,9 +41,16 @@ def install(e2e):
         said = r'drive.*: .* free of .*Fullest'
         shown = wait(lambda: texts(said) != '', timeout=30, step=1)
         check('All drives lists every drive with what is free, fullest first (H4)', shown, texts(r'Fullest|drive')[:160])
-        rows = names(r' used of .*%\)')
-        check('each drive shows a meter, used and free space, and its growth or that growth needs an earlier day', len(rows) > 0
-              and all(('since' in r) or ('earlier day' in r) for r in rows), rows[:3])
+        # One row per drive: "G: Google Drive (fixed): 1.29 TB used of 1.86 TB (69%) · 587.99 GB free; +37.23 GB since
+        # Thu 10 Dec; ...". The same text is the name of more than one element of a row, and the meter's used part is
+        # named by its "used of" text alone (no growth): count each drive's row once and leave the meter out.
+        rows = list(dict.fromkeys(names(r'^\S+.* \((fixed|removable)\): .* used of .*%\)')))
+        summary = re.search(r'(\d+) drives?:', texts(r'drives?: '))
+        count = int(summary.group(1)) if summary else -1
+        meters = names(r'^[\d.,]+ \w?B used of .*%\) · ')
+        check('each drive shows a meter, used and free space, and its growth or that growth needs an earlier day',
+              len(rows) == count and len(meters) > 0 and all(('since' in r) or ('earlier day' in r) for r in rows),
+              [f'{count} drives in the summary'] + rows[:4] + meters[:1])
         shares = [int(m.group(1)) for r in rows for m in [re.search(r'\((\d+)\s?%\)', r)] if m]
         check('fullest first', shares == sorted(shares, reverse=True), shares)
         shot('ca-all-drives')
