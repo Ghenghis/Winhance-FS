@@ -93,21 +93,55 @@ public sealed class FileUndoService : IFileUndoService
     }
 
     /// <inheritdoc />
-    public async Task<UndoResult?> UndoAsync(CancellationToken cancellationToken = default)
-    {
-        await _running.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            UndoEntry entry;
-            lock (_lock)
+    public Task<UndoResult?> UndoAsync(CancellationToken cancellationToken = default) =>
+        ReverseAsync(
+            () =>
             {
                 if (_entries.Count == 0)
                 {
                     return null;
                 }
 
-                entry = _entries[^1];
+                var last = _entries[^1];
                 _entries.RemoveAt(_entries.Count - 1);
+                return last;
+            },
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<UndoResult?> UndoEntryAsync(UndoEntry entry, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return ReverseAsync(
+            () =>
+            {
+                var index = _entries.FindLastIndex(e => ReferenceEquals(e, entry));
+                if (index < 0)
+                {
+                    return null;
+                }
+
+                _entries.RemoveAt(index);
+                return entry;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Takes an entry out of the history (under the lock) and reverses its steps, newest first.</summary>
+    private async Task<UndoResult?> ReverseAsync(Func<UndoEntry?> take, CancellationToken cancellationToken)
+    {
+        await _running.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            UndoEntry? entry;
+            lock (_lock)
+            {
+                entry = take();
+            }
+
+            if (entry == null)
+            {
+                return null;
             }
 
             Changed?.Invoke(this, EventArgs.Empty);

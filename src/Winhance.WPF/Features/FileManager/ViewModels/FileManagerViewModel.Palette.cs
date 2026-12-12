@@ -70,6 +70,18 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }, keywords: "recent changes modified new"));
             }
 
+            // Plan D8: what assistants proposed (moves, renames, deletes) waits here for approval.
+            if (_serviceProvider?.GetService(typeof(Winhance.WPF.Features.FileManager.Services.AssistantProposalPresenter)) is Winhance.WPF.Features.FileManager.Services.AssistantProposalPresenter proposals)
+            {
+                list.Add(new PaletteCommand("Assistant", "Assistant proposals", () =>
+                {
+                    if (!proposals.OpenLatest())
+                    {
+                        StatusMessage = "No assistant has proposed changes yet (the Winhance-FS MCP server's propose_ tools add them).";
+                    }
+                }, keywords: "ai mcp claude approve proposal proposed changes move rename delete review"));
+            }
+
             var b = BrowserViewModel;
             if (b == null)
             {

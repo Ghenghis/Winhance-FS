@@ -32,12 +32,14 @@ if (args.Any(a => a is "--help" or "-h" or "/?" or "--config") || !Console.IsInp
 
         A read-only Model Context Protocol server that lets AI assistants (Claude Desktop, Claude Code, VS Code,
         Windsurf, Cursor...) search your drives instantly and inspect files with Winhance-FS's tools. It never
-        changes, moves or deletes your files.
+        changes, moves or deletes your files. An assistant can only PROPOSE moves, renames and deletes to the
+        Recycle Bin: you approve or reject them in the Winhance-FS app, which can undo what it ran.
 
         Tools: search_files, search_file_contents, recent_changes, largest_files, folder_sizes,
                file_kinds, largest_of_kind, photos_by_year,
                search_index_status, build_search_index, find_duplicates, hidden_streams, check_file_contents,
-               previous_versions, recycle_bin, deleted_files, memory_status
+               previous_versions, recycle_bin, deleted_files, memory_status,
+               propose_moves, propose_renames, propose_recycle, proposal_status
 
         Add it to your client's MCP configuration (for Claude Desktop: Settings > Developer > Edit Config):
 
@@ -66,6 +68,8 @@ builder.Services.AddSingleton<SearchIndexHolder>();
 // Drive catalogs (plan Z7): searched, never built here (the app catalogues drives when they are plugged in).
 builder.Services.AddSingleton<IDriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), new SystemRemovableVolumeSource(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>()));
 builder.Services.AddSingleton<IMemoryCleanerService, MemoryCleanerService>();
+// Plan D8: the proposal queue (WINHANCE_FS_PROPOSALS, else %LOCALAPPDATA%\Winhance\proposals). Only proposals are written.
+builder.Services.AddSingleton<IChangeProposalQueue>(_ => new ChangeProposalQueue());
 
 builder.Services
     .AddMcpServer(o =>
@@ -73,7 +77,8 @@ builder.Services
         o.ServerInfo = new Implementation { Name = "winhance-fs", Title = "Winhance-FS", Version = Version };
         o.ServerInstructions =
             "Winhance-FS tools for the user's Windows PC. No tool changes, moves or deletes the user's files. All tools are " +
-            "read-only except build_search_index, which rewrites the search index file shared with the Winhance-FS app. " +
+            "read-only except build_search_index, which rewrites the search index file shared with the Winhance-FS app, and the " +
+            "propose_ tools, which only add a proposal to the queue the app reads. " +
             "Results can include file names, paths, hashes, original paths of deleted items and download source URLs " +
             "(from Zone.Identifier markers). " +
             "Use search_files to find files or folders by name on whole drives in milliseconds (it uses the index built by the " +
@@ -88,6 +93,9 @@ builder.Services
             "deleted files still in a drive's file table. " +
             "memory_status shows how memory is used, the programs using the most, hung or suspended programs, stuck services and " +
             "what the Memory Cleaner in Winhance-FS suggests cleaning (it changes nothing; the user cleans in the app). " +
+            "To move, rename or delete files to the Recycle Bin, use propose_moves, propose_renames or propose_recycle: they " +
+            "change nothing, they write a proposal the user approves or rejects in the Winhance-FS app (only the items the user " +
+            "ticks run, with undo); proposal_status reports the outcome. Proposals expire after 24 hours. " +
             "Paths are Windows paths such as C:\\Users\\Name\\Documents.";
     })
     .WithStdioServerTransport()
@@ -95,7 +103,8 @@ builder.Services
     .WithTools<CatalogTools>()
     .WithTools<InspectionTools>()
     .WithTools<ContentTools>()
-    .WithTools<SystemTools>();
+    .WithTools<SystemTools>()
+    .WithTools<ProposalTools>();
 
 await builder.Build().RunAsync();
 return 0;

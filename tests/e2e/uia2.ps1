@@ -3,7 +3,9 @@
   [int]$Index = 0,
   [string]$Value = '',
   [string]$Name = '',
-  [switch]$Add
+  [switch]$Add,
+  # Work in another top-level window of the app named $Window (e.g. an assistant proposal) instead of the main one.
+  [string]$Window = ''
 )
 # UI Automation driver for Winhance File Manager smoke tests (sandbox folders only).
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -13,6 +15,14 @@ $TS = [System.Windows.Automation.TreeScope]
 $p = Get-Process Winhance -ErrorAction Stop | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 # 'whenpress' looks the window up itself (the app may still be starting).
 $root = if ($p) { $AE::FromHandle($p.MainWindowHandle) } elseif ($Action -ne 'whenpress') { "NO WINDOW"; exit 1 }
+if ($Window -and $p) {
+  $wc = New-Object System.Windows.Automation.AndCondition(
+    (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Window)),
+    (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))
+  $w = $AE::RootElement.FindFirst($TS::Children, $wc)
+  if (-not $w) { "NO WINDOW '$Window'"; exit 1 }
+  $root = $w
+}
 
 function All($scope, $type) {
   $c = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $type)

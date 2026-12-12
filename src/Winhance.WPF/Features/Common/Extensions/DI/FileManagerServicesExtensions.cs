@@ -108,6 +108,15 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<SavedSearchAlertService>(sp => new SavedSearchAlertService(sp.GetRequiredService<ISavedSearchStore>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
             services.AddHostedService(sp => sp.GetRequiredService<SavedSearchAlertService>());
 
+            // Plan D8: changes an assistant proposes through the MCP server wait in a queue; a quiet watch raises a notice,
+            // and only what the user ticks and approves runs (File Browser moves and Recycle Bin, one undo entry).
+            services.AddSingleton<ChangeProposalQueue>(_ => new ChangeProposalQueue());
+            services.TryAddSingleton<IChangeProposalQueue>(sp => sp.GetRequiredService<ChangeProposalQueue>());
+            services.TryAddSingleton<IChangeProposalRunner>(sp => new ChangeProposalRunner(sp.GetRequiredService<IChangeProposalQueue>(), sp.GetRequiredService<IFileTransferService>(), sp.GetRequiredService<IFileUndoService>(), sp.GetService<ILogService>()));
+            services.AddSingleton<ChangeProposalWatchService>(sp => new ChangeProposalWatchService(sp.GetRequiredService<ChangeProposalQueue>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>()));
+            services.AddHostedService(sp => sp.GetRequiredService<ChangeProposalWatchService>());
+            services.AddSingleton<Winhance.WPF.Features.FileManager.Services.AssistantProposalPresenter>();
+
             // Z8: lists the files deleted in the last days by itself, every few hours while the PC is idle (no window, no question).
             services.AddSingleton<DeletedFileWatchService>(sp => new DeletedFileWatchService(sp.GetRequiredService<IDeletedFileService>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
             services.TryAddSingleton<IDeletedFileWatch>(sp => sp.GetRequiredService<DeletedFileWatchService>());
