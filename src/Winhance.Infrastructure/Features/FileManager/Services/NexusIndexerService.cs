@@ -41,8 +41,9 @@ public sealed class NexusIndexerService : INexusIndexerService
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            UnavailableReason = "The search engine (nexus_core.dll) is missing or does not match this version of Winhance-FS.";
-            _log?.Log(LogLevel.Warning, $"nexus_core unavailable: {ex.Message}");
+            // Plan E10: an engine built for another processor names both (read from the DLL's header).
+            UnavailableReason = NexusEngineCheck.Describe(ex);
+            _log?.Log(LogLevel.Warning, $"nexus_core unavailable: {UnavailableReason} ({ex.Message})");
         }
     }
 
