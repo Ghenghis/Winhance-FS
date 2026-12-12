@@ -66,6 +66,14 @@ public partial class MemoryCleanerViewModel
 
     public ObservableCollection<GpuHolderRow> GpuHolders { get; } = new();
 
+    /// <summary>Restarts the graphics driver (Win+Ctrl+Shift+B; set by the app, a fake in tests).</summary>
+    public IGraphicsDriverRestarter? GraphicsDriver { get; init; }
+
+    /// <summary>Gets whether "Restart the graphics driver" is offered: programs hold graphics memory while minimized
+    /// (closing or restarting them is offered first; a driver restart also frees what the driver itself kept).</summary>
+    [ObservableProperty]
+    private bool _isGraphicsDriverRestartOffered;
+
     partial void OnGpuMinutesChanged(int value)
     {
         SaveSettings();
@@ -81,6 +89,7 @@ public partial class MemoryCleanerViewModel
     /// <summary>Starts or stops the watch with the memory history switch (the same kind of quiet look, once a minute).</summary>
     private void UpdateGpuWatch()
     {
+        UpdateServiceWatch(); // the service optimizer's hourly look (G8) runs with the history too
         if (GpuWatch == null || !_background)
         {
             return;
@@ -135,6 +144,7 @@ public partial class MemoryCleanerViewModel
             GpuHolders.Add(new GpuHolderRow(h, now));
         }
 
+        IsGraphicsDriverRestartOffered = GraphicsDriver != null && found.Count > 0;
         GpuHolderSummary = !GpuWatch.Available
             ? "Graphics memory cannot be read on this PC (no graphics driver with these counters)."
             : !GpuWatch.IsWatching
@@ -210,5 +220,38 @@ public partial class MemoryCleanerViewModel
         }
 
         await RefreshProcessesQuietlyAsync();
+    }
+
+    /// <summary>Plan G10: restarts the graphics driver, after asking and saying the screen will flash.</summary>
+    [RelayCommand]
+    public async Task RestartGraphicsDriverAsync()
+    {
+        if (GraphicsDriver == null || IsBusy)
+        {
+            return;
+        }
+
+        if (!ClaimAndConfirm("Restart the graphics driver", "Restart the graphics driver? This is what Win+Ctrl+Shift+B does.\n\n" +
+                "The screen goes black for a moment and flashes, then comes back in a few seconds. Programs keep running and " +
+                "nothing is closed, but a game or video in full screen may stutter or need a click to show its picture again.\n\n" +
+                "It gives back graphics memory the driver still holds."))
+        {
+            return;
+        }
+
+        try
+        {
+            var r = await GraphicsDriver.RestartAsync();
+            GpuHolderSummary = r.Message;
+            StatusMessage = r.Message;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            StatusMessage = $"The graphics driver could not be restarted: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 }

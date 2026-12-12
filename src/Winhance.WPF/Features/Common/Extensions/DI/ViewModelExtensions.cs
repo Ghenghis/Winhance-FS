@@ -81,6 +81,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 History = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(),
                 StartupWatch = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IStartupWatchService>(),
                 GpuWatch = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IGpuMemoryWatch>(),
+                GraphicsDriver = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IGraphicsDriverRestarter>(),
+                ServiceOptimizer = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IServiceOptimizer>(),
                 Autopilot = sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService>(),
             });
             return services;

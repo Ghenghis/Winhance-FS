@@ -286,6 +286,12 @@
                 <Button Content="{loc:Localize MemoryCleaner_GpuFind}" Style="{StaticResource ToolButton}" Command="{Binding FindGpuHoldersCommand}" />
               </WrapPanel>
               <TextBlock Text="{Binding GpuHolderSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
+              <!-- Plan G10: restart the graphics driver (Win+Ctrl+Shift+B), offered when minimized programs hold graphics memory; asks first -->
+              <WrapPanel Visibility="{Binding IsGraphicsDriverRestartOffered, Converter={StaticResource BoolToVis}}" Margin="0,2,0,2">
+                <TextBlock Text="{loc:Localize MemoryCleaner_GpuDriverHint}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource SubTextColor}" />
+                <Button Content="{loc:Localize MemoryCleaner_GpuDriverRestart}" Style="{StaticResource ToolButton}" Command="{Binding RestartGraphicsDriverCommand}"
+                        ToolTip="{loc:Localize MemoryCleaner_GpuDriverRestartTip}" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuDriverRestart}" />
+              </WrapPanel>
               <ItemsControl ItemsSource="{Binding GpuHolders}" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuHoldersTitle}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
@@ -374,6 +380,7 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
+          <StackPanel>
           <WrapPanel>
             <ComboBox ItemsSource="{Binding ServiceFilterChoices}" SelectedItem="{Binding ServiceFilter}" Width="200" Height="30" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize MemoryCleaner_ServiceFilter}" />
             <TextBox Text="{Binding ServiceSearch, UpdateSourceTrigger=PropertyChanged, Delay=250}" Width="200" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize MemoryCleaner_FindService}" />
@@ -382,6 +389,37 @@
             <Button Content="{loc:Localize MemoryCleaner_ForceStop}" Style="{StaticResource ToolButton}" Command="{Binding ForceStopSelectedServicesCommand}" ToolTip="{loc:Localize MemoryCleaner_StopAndEndItsProcessIf}" />
             <Button Content="{loc:Localize MemoryCleaner_Restart}" Style="{StaticResource ToolButton}" Command="{Binding RestartSelectedServicesCommand}" />
           </WrapPanel>
+          <!-- Plan G8: services idle for weeks start only when needed (never disabled); restore point first; Revert all -->
+          <Expander Visibility="{Binding HasServiceOptimizer, Converter={StaticResource BoolToVis}}" IsExpanded="{Binding IsOptimizerOpen}" Header="{loc:Localize MemoryCleaner_OptimizerTitle}"
+                    Margin="0,0,0,6" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerTitle}">
+            <StackPanel Margin="4,4,0,0">
+              <WrapPanel>
+                <TextBlock Text="{loc:Localize MemoryCleaner_OptimizerIdleFor}" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{DynamicResource SubTextColor}" />
+                <ComboBox ItemsSource="{Binding IdleWeekOptions}" SelectedItem="{Binding IdleWeeks}" Width="60" Height="26" Margin="0,0,6,4" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerWeeksSetting}" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_OptimizerWeeks}" VerticalAlignment="Center" Margin="0,0,8,4" Foreground="{DynamicResource SubTextColor}" />
+                <Button Content="{loc:Localize MemoryCleaner_OptimizerFind}" Style="{StaticResource ToolButton}" Command="{Binding FindIdleServicesCommand}" />
+                <Button Content="{loc:Localize MemoryCleaner_OptimizerApply}" Style="{StaticResource ToolButton}" Command="{Binding ApplyServiceProposalsCommand}" ToolTip="{loc:Localize MemoryCleaner_OptimizerApplyTip}" />
+                <Button Content="{loc:Localize MemoryCleaner_OptimizerRevertAll}" Style="{StaticResource ToolButton}" Command="{Binding RevertAllServiceChangesCommand}" ToolTip="{loc:Localize MemoryCleaner_OptimizerRevertAllTip}" />
+              </WrapPanel>
+              <TextBlock Text="{Binding OptimizerSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerSummary}" />
+              <TextBlock Text="{Binding OptimizerChangesText}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,2,0,0"
+                         Visibility="{Binding HasOptimizerChanges, Converter={StaticResource BoolToVis}}" />
+              <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                <ItemsControl ItemsSource="{Binding ServiceProposals}" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerList}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,2">
+                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChosen}" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.Name="{Binding DisplayName}" />
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding SafeText}" Foreground="{Binding SafeBrush}" FontWeight="SemiBold" Width="120" VerticalAlignment="Center" FontSize="12" />
+                        <TextBlock Text="{Binding Text}" ToolTip="{Binding Explanation}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Expander>
+          </StackPanel>
           <ListView x:Name="ServiceList" Grid.Row="1" ItemsSource="{Binding Services}" SelectionMode="Extended" SelectionChanged="ServiceList_SelectionChanged" Background="Transparent" BorderThickness="0"
                     Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{StaticResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize MemoryCleaner_ServiceList}">
             <ListView.View>
