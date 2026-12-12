@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -55,7 +56,7 @@ public sealed class DriveDashboardService : IDriveDashboardService
     public static string DefaultPath =>
         Environment.GetEnvironmentVariable("WINHANCE_DRIVE_WEEKS") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "drive-weeks.json");
+            : Path.Combine(AppDataPaths.Root, "drive-weeks.json");
 
     /// <summary>The growth is measured over this period.</summary>
     public static readonly TimeSpan Week = TimeSpan.FromDays(7);

@@ -239,11 +239,7 @@ public class MoreMenuViewModel : ObservableObject
     {
         try
         {
-            string logsFolder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "Winhance",
-                "Logs"
-            );
+            string logsFolder = Winhance.Core.Features.Common.Helpers.AppDataPaths.MainLogs;
 
             if (!Directory.Exists(logsFolder))
             {

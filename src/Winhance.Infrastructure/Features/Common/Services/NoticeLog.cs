@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -44,7 +45,7 @@ public sealed class NoticeLog
     public static string DefaultPath =>
         Environment.GetEnvironmentVariable("WINHANCE_NOTICE_LOG") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "notice-log.json");
+            : Path.Combine(AppDataPaths.Root, "notice-log.json");
 
     /// <summary>Adds a notice and saves the log. A failed save is logged; the entry stays for the next save. When the
     /// file cannot be read (locked), the entry waits in memory and the file is left as it is until it can be.</summary>

@@ -770,12 +770,7 @@ namespace Winhance.WPF
 
             try
             {
-                string logPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                    "Winhance",
-                    "Logs",
-                    "WinhanceStartupLog.txt"
-                );
+                string logPath = Path.Combine(Winhance.Core.Features.Common.Helpers.AppDataPaths.MainLogs, "WinhanceStartupLog.txt");
 
                 var logDir = Path.GetDirectoryName(logPath);
                 if (!string.IsNullOrEmpty(logDir))

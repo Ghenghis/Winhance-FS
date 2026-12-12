@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -104,7 +105,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         _features = features;
         Folder = Path.GetFullPath(folder ?? DefaultDownloadsFolder());
         _stateFile = stateFile ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "downloads-tidy.json");
+            AppDataPaths.Root, "downloads-tidy.json");
         _kindTable = kindTable ?? (() => new Dictionary<string, string>());
         _notices = notices;
         _log = log;

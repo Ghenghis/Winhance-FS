@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,12 +31,15 @@ public sealed class SavedSearchStore : ISavedSearchStore
     private List<SavedSearch>? _searches;
     private bool _readFailed;
 
+    /// <summary>Gets <c>saved-searches.json</c> in the app's data folder (saved searches and their alerts).</summary>
+    public static string DefaultFile => Path.Combine(AppDataPaths.Root, "saved-searches.json");
+
     /// <summary>Initializes a new instance of the <see cref="SavedSearchStore"/> class.</summary>
     /// <param name="path">The file; defaults to the per-user Winhance folder.</param>
     /// <param name="log">Optional log.</param>
     public SavedSearchStore(string? path = null, ILogService? log = null)
     {
-        _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "saved-searches.json");
+        _path = path ?? DefaultFile;
         _log = log;
     }
 

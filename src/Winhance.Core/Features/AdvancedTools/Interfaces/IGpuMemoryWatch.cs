@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Winhance.Core.Features.AdvancedTools.Interfaces;
 
@@ -41,4 +43,15 @@ public interface IGpuMemoryWatch
     /// <summary>Programs minimized for at least <paramref name="minimizedFor"/> that hold at least
     /// <paramref name="atLeastBytes"/> of graphics memory, most memory first.</summary>
     IReadOnlyList<MinimizedGpuHolder> FindMinimizedHolders(TimeSpan minimizedFor, ulong atLeastBytes);
+}
+
+/// <summary>
+/// Plan G10: restarts the graphics driver, as Win+Ctrl+Shift+B does. The screen goes black for a moment and flashes;
+/// programs keep running and windows stay where they are. It frees graphics memory a driver keeps after programs have
+/// let go of it. The Memory Cleaner always asks first. Tests use a fake.
+/// </summary>
+public interface IGraphicsDriverRestarter
+{
+    /// <summary>Sends the restart. The result says whether Windows took the key combination.</summary>
+    Task<ProcessActionResult> RestartAsync(CancellationToken cancellationToken = default);
 }

@@ -345,5 +345,12 @@ public static class TW { [DllImport("user32.dll")] public static extern bool Set
       "$($f.Current.ControlType.ProgrammaticName -replace 'ControlType.','') | $($f.Current.Name)"
     }
   }
+  'expand' {
+    # Expand the expander (or any element with Expand/Collapse) whose accessible name is $Name (plan G8: the optimizer)
+    $c = New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $Name)
+    $e = @($root.FindAll($TS::Descendants, $c)) | Where-Object { Pat $_ ([System.Windows.Automation.ExpandCollapsePattern]::Pattern) } | Select-Object -First 1
+    if (-not $e) { "NOT FOUND expander '$Name'"; exit 1 }
+    (Pat $e ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)).Expand(); "expanded '$Name'"
+  }
   default { "unknown action $Action"; exit 9 }
 }

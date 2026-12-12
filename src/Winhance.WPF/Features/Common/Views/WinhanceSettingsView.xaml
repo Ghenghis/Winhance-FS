@@ -323,6 +323,48 @@
                 </Grid>
             </Border>
 
+            <!-- Plan D14: Winhance-FS settings export and import (not the indexes); import shows what changes and asks -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,10" Padding="15,10"
+                    Visibility="{Binding HasSettingsTransfer, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal">
+                        <iconPacks:PackIconMaterial Kind="FileSwap" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center" MaxWidth="640">
+                            <TextBlock Text="{loc:Localize Settings_FsSettings_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_FsSettings_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <TextBlock Text="{Binding DataFolderText}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" Margin="0,4,0,0"/>
+                            <TextBlock Text="{Binding SettingsTransferStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,4,0,0"
+                                       AutomationProperties.Name="{loc:Localize Settings_FsSettings_Status}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Command="{Binding ImportFsSettingsCommand}" Style="{StaticResource WizardActionButtonStyle}" Margin="0,0,10,0"
+                                AutomationProperties.Name="{loc:Localize Settings_FsSettings_Import}">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconMaterial Kind="FolderOpen" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{loc:Localize Settings_FsSettings_Import}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding ExportFsSettingsCommand}" Style="{StaticResource WizardActionButtonStyle}"
+                                AutomationProperties.Name="{loc:Localize Settings_FsSettings_Export}">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconMaterial Kind="ContentSave" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{loc:Localize Settings_FsSettings_Export}"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
         </StackPanel>
         </ScrollViewer>
     </Grid>

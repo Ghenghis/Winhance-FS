@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -20,7 +21,7 @@ public static class MemoryHistoryStore
     private const byte SampleRecord = 2;
 
     public static string DefaultFolder => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "memory-history");
+        AppDataPaths.FsRoot, "memory-history");
 
     public static string FileFor(string folder, DateTime day) => Path.Combine(folder, $"memory-history-{day:yyyyMMdd}.bin");
 

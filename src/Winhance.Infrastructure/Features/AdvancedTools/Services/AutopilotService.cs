@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -153,7 +154,7 @@ public sealed partial class AutopilotService : IAutopilotService, IHostedService
     public static string DefaultStateFile() =>
         Environment.GetEnvironmentVariable("WINHANCE_AUTOPILOT_FILE") is { Length: > 0 } file
             ? file
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "autopilot.json");
+            : Path.Combine(AppDataPaths.Root, "autopilot.json");
 
     /// <summary>Gets the background loop, once started (tests).</summary>
     internal Task? Loop => _loop;

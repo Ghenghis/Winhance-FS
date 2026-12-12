@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -32,8 +33,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         public ColumnService()
         {
             _preferencesPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "Winhance", "ColumnPreferences.json");
+                AppDataPaths.RoamingRoot, "ColumnPreferences.json");
 
             _availableColumns = CreateDefaultColumns();
             _currentColumns = _availableColumns.Where(c => c.IsVisible).ToList();

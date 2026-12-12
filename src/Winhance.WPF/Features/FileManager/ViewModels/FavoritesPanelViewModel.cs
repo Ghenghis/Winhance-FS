@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -59,8 +60,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public FavoritesPanelViewModel()
         {
             _favoritesFilePath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "Winhance",
+                AppDataPaths.RoamingRoot,
                 "favorites.json");
 
             InitializeDefaultFavorites();

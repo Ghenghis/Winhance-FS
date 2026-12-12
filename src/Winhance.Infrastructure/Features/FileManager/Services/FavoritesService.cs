@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -32,8 +33,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _logService = logService ?? throw new ArgumentNullException(nameof(logService));
             
             var appDataPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance");
+                AppDataPaths.Root);
             
             _favoritesPath = Path.Combine(appDataPath, FavoritesFile);
             _historyPath = Path.Combine(appDataPath, HistoryFile);

@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -208,7 +209,7 @@ public sealed class SpaceTimelineService : ISpaceTimelineService, IHostedService
     public static string DefaultPath =>
         Environment.GetEnvironmentVariable("WINHANCE_SPACE_TIMELINE_FILE") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "space-timeline.json");
+            : Path.Combine(AppDataPaths.Root, "space-timeline.json");
 
     public static bool Enabled => Environment.GetEnvironmentVariable("WINHANCE_SPACE_TIMELINE") is not "0";
 

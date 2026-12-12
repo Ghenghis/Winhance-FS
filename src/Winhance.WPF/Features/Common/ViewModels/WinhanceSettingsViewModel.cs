@@ -83,6 +83,92 @@ namespace Winhance.WPF.Features.Common.ViewModels
             }
         }
 
+        // ---- Plan D14: Winhance-FS settings export and import ----
+
+        private readonly ISettingsTransferService? _settingsTransfer;
+
+        /// <summary>Gets whether the Winhance-FS settings export and import card is shown.</summary>
+        public bool HasSettingsTransfer => _settingsTransfer != null;
+
+        /// <summary>Gets where Winhance-FS keeps its data now, and whether it runs portable.</summary>
+        public string DataFolderText => Winhance.Core.Features.Common.Helpers.AppDataPaths.IsPortable
+            ? $"Portable: everything is kept beside the program in {Winhance.Core.Features.Common.Helpers.AppDataPaths.LocalBase}"
+            : $"Data folder: {Winhance.Core.Features.Common.Helpers.AppDataPaths.LocalBase}";
+
+        /// <summary>Gets the result of the last export or import.</summary>
+        [ObservableProperty]
+        private string _settingsTransferStatus = string.Empty;
+
+        /// <summary>Asks where to save the export (null: cancelled). Tests replace it.</summary>
+        public System.Func<string?> PickExportFile { get; set; } = () =>
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Winhance-FS settings",
+                FileName = $"Winhance-FS settings {System.DateTime.Now:yyyy-MM-dd}{ISettingsTransferService.Extension}",
+                Filter = $"Winhance-FS settings (*{ISettingsTransferService.Extension})|*{ISettingsTransferService.Extension}",
+                DefaultExt = ISettingsTransferService.Extension,
+            };
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        };
+
+        /// <summary>Asks which export file to import (null: cancelled). Tests replace it.</summary>
+        public System.Func<string?> PickImportFile { get; set; } = () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import Winhance-FS settings",
+                Filter = $"Winhance-FS settings (*{ISettingsTransferService.Extension})|*{ISettingsTransferService.Extension}",
+            };
+            return dialog.ShowDialog() == true ? dialog.FileName : null;
+        };
+
+        /// <summary>Shows what an import will change and asks (title, message) → go ahead. Tests replace it.</summary>
+        public System.Func<string, string, bool> ConfirmImport { get; set; } = (title, message) =>
+            System.Windows.MessageBox.Show(message, title, System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question) == System.Windows.MessageBoxResult.Yes;
+
+        [RelayCommand]
+        public async System.Threading.Tasks.Task ExportFsSettingsAsync()
+        {
+            if (_settingsTransfer == null || PickExportFile() is not { Length: > 0 } file)
+            {
+                return;
+            }
+
+            SettingsTransferStatus = (await _settingsTransfer.ExportAsync(file)).Message;
+        }
+
+        [RelayCommand]
+        public async System.Threading.Tasks.Task ImportFsSettingsAsync()
+        {
+            if (_settingsTransfer == null || PickImportFile() is not { Length: > 0 } file)
+            {
+                return;
+            }
+
+            var plan = await _settingsTransfer.PreviewImportAsync(file);
+            if (plan.Error != null)
+            {
+                SettingsTransferStatus = plan.Error;
+                return;
+            }
+
+            if (!plan.HasChanges)
+            {
+                SettingsTransferStatus = "Nothing to import: the file's settings are the same as this PC's.";
+                return;
+            }
+
+            var from = plan.ExportedUtc is { } when ? $" (exported {when.ToLocalTime():g}" + (plan.ExportedByVersion is { } v ? $" by Winhance-FS {v})" : ")") : string.Empty;
+            if (!ConfirmImport("Import Winhance-FS settings", $"Import these settings{from}?\n\n{plan.Describe()}\n\nEach replaced file is kept as a .before-import copy. Restart Winhance-FS afterwards to use them."))
+            {
+                SettingsTransferStatus = "Import cancelled: nothing was changed.";
+                return;
+            }
+
+            SettingsTransferStatus = (await _settingsTransfer.ImportAsync(plan)).Message;
+        }
+
         public ICommand ImportConfigCommand { get; }
         public ICommand ExportConfigCommand { get; }
         public ICommand ToggleThemeCommand { get; }
@@ -96,8 +182,10 @@ namespace Winhance.WPF.Features.Common.ViewModels
             INoticeService? notices = null,
             Winhance.WPF.Features.Common.Resources.Theme.IThemeManager? themeManager = null,
             IForegroundBoost? foregroundBoost = null,
-            IUpdateCheckSetting? updateCheck = null)
+            IUpdateCheckSetting? updateCheck = null,
+            ISettingsTransferService? settingsTransfer = null)
         {
+            _settingsTransfer = settingsTransfer;
             _themeManager = themeManager;
             _updateCheck = updateCheck;
             _checkForUpdatesAtStart = updateCheck?.IsOn ?? false;

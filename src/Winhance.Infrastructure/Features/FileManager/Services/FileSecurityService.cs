@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -31,8 +32,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _logService = logService ?? throw new ArgumentNullException(nameof(logService));
             
             _auditLogPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "Security", "audit.log");
+                AppDataPaths.Root, "Security", "audit.log");
             
             Directory.CreateDirectory(Path.GetDirectoryName(_auditLogPath)!);
             

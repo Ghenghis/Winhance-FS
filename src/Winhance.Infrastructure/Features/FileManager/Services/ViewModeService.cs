@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -65,8 +66,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         public ViewModeService()
         {
             _preferencesPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "FileManager", "viewmode-preferences.json");
+                AppDataPaths.Root, "FileManager", "viewmode-preferences.json");
 
             _availableViewModes = new List<ViewModeInfo>
             {

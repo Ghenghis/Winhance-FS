@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -39,8 +40,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _logService = logService;
 
             var appDataPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "FileManager");
+                AppDataPaths.Root, "FileManager");
 
             _transactionLogPath = Path.Combine(appDataPath, "organize-transactions");
             _rulesPath = Path.Combine(appDataPath, "organize-rules");

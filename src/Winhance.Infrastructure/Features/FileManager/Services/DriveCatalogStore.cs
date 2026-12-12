@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -38,7 +39,7 @@ public sealed class DriveCatalogStore
     public static string DefaultFolder() =>
         Environment.GetEnvironmentVariable("WINHANCE_FS_CATALOGS") is { Length: > 0 } custom
             ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(custom))
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "catalogs");
+            : Path.Combine(AppDataPaths.FsRoot, "catalogs");
 
     /// <summary>Gets a value indicating whether the engine has the catalog calls (checked once).</summary>
     public bool IsAvailable => _available ??= Probe();

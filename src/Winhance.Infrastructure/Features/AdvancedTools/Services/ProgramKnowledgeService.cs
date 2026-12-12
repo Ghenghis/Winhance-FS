@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
@@ -121,7 +122,7 @@ public sealed partial class ProgramKnowledgeService : IProgramKnowledgeService
     };
 
     private static string DefaultFolder() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "Knowledge");
+        Path.Combine(AppDataPaths.Root, "Knowledge");
 
     /// <summary>Reads the shipped file, then a newer file from the update folder over it. Returns the version in use.</summary>
     private static int Load(string file, string property, int columns, Dictionary<string, Row> into, string? updateFolder)

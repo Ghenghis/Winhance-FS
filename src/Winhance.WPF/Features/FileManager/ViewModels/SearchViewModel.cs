@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -365,8 +366,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             try
             {
                 var historyPath = System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Winhance-FS",
+                    AppDataPaths.RoamingFsRoot,
                     "SearchHistory.json");
 
                 if (System.IO.File.Exists(historyPath))
@@ -415,8 +415,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             try
             {
                 var historyPath = System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Winhance-FS",
+                    AppDataPaths.RoamingFsRoot,
                     "SearchHistory.json");
 
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(historyPath)!);

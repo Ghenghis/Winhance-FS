@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -35,8 +36,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _watchers = new Dictionary<string, FileSystemWatcher>();
             
             _workflowsPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "Workflows");
+                AppDataPaths.Root, "Workflows");
             
             Directory.CreateDirectory(_workflowsPath);
         }

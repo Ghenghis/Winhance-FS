@@ -52,8 +52,7 @@ namespace Winhance.WPF.Features.Common.Utilities
         /// <returns>The full path to the log file</returns>
         public static string GetLogFilePath()
         {
-            string appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string winhancePath = Path.Combine(appDataPath, "Winhance");
+            string winhancePath = Winhance.Core.Features.Common.Helpers.AppDataPaths.Root;
             string logFolderPath = Path.Combine(winhancePath, LOG_FOLDER);
             // Using a placeholder filename since logging is disabled
             return Path.Combine(logFolderPath, "diagnostics.log");

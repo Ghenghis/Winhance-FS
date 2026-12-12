@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -74,7 +75,7 @@ public sealed class AutomaticFeatures : IAutomaticFeatures, IDisposable
     public static string DefaultFile =>
         Environment.GetEnvironmentVariable("WINHANCE_AUTOMATIC_FILE") is { Length: > 0 } f
             ? f
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "automatic-features.json");
+            : Path.Combine(AppDataPaths.Root, "automatic-features.json");
 
     public event EventHandler? Changed;
 

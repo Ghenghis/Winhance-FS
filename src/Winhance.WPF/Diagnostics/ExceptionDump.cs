@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.IO;
 using System.Text;
@@ -47,8 +48,7 @@ internal static class ExceptionDump
     public static string WriteToKnownPath(Exception ex, string filePrefix)
     {
         var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Winhance",
+            AppDataPaths.Root,
             "CrashLogs");
 
         Directory.CreateDirectory(dir);

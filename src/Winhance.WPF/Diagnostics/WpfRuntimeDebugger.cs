@@ -323,7 +323,7 @@ namespace Winhance.WPF.Diagnostics
         {
             var appName = _appNameOverride ?? Assembly.GetEntryAssembly()?.GetName().Name ?? "Winhance";
             return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Winhance.Core.Features.Common.Helpers.AppDataPaths.LocalBase,
                 appName, "diagnostics");
         }
 

@@ -176,6 +176,26 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 new Winhance.Infrastructure.Features.AdvancedTools.Services.GpuMemoryWatch(
                     sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>(),
                     sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
+            // Plan G10: restart the graphics driver (Win+Ctrl+Shift+B), offered when minimized programs hold graphics memory.
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IGraphicsDriverRestarter>(_ =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.GraphicsDriverRestarter());
+            // Plan G8: service optimizer (services idle for weeks start only when needed; restore point first; revert all).
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IServiceStartController>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.WindowsServiceStartController(
+                    sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService>()));
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IRestorePointMaker>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.PowerShellRestorePointMaker(
+                    sp.GetRequiredService<IPowerShellExecutionService>()));
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IServiceOptimizer>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.ServiceOptimizer(
+                    sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IServiceStartController>(),
+                    sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IRestorePointMaker>(),
+                    sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IProgramKnowledgeService>(),
+                    sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
+            // Plan D14: export and import of Winhance-FS's settings (one .winhance-fs-settings file).
+            services.AddSingleton<Winhance.Core.Features.Common.Interfaces.ISettingsTransferService>(sp =>
+                new Winhance.Infrastructure.Features.Common.Services.SettingsTransferService(
+                    null, sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
             // 2.2 (plan Z12, G11): what each startup item cost on each boot, and a notice when a new one appears (no window, no question).
             services.AddSingleton<Winhance.Infrastructure.Features.AdvancedTools.Services.StartupWatchService>(sp =>
                 new Winhance.Infrastructure.Features.AdvancedTools.Services.StartupWatchService(

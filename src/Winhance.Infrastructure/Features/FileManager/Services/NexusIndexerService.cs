@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -370,7 +371,7 @@ public sealed class NexusIndexerService : INexusIndexerService
     public static string DefaultIndexPath() =>
         Environment.GetEnvironmentVariable("WINHANCE_FS_INDEX") is { Length: > 0 } custom
             ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(custom))
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "search-index.bin");
+            : Path.Combine(AppDataPaths.FsRoot, "search-index.bin");
 
     public Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default)
     {

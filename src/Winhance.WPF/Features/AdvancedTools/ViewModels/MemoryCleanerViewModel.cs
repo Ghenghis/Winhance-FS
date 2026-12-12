@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -69,7 +70,7 @@ public partial class MemoryCleanerViewModel : ObservableObject
     }
 
     public static string DefaultSettingsFile => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "memory-cleaner.json");
+        AppDataPaths.FsRoot, "memory-cleaner.json");
 
     // ---- Hooks (replaced by tests) ----
 

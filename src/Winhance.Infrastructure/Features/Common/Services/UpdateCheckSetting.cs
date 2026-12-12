@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.IO;
 using System.Text.Json;
@@ -29,7 +30,7 @@ public sealed class UpdateCheckSetting : IUpdateCheckSetting
     public static string DefaultFile =>
         Environment.GetEnvironmentVariable("WINHANCE_UPDATE_CHECK_FILE") is { Length: > 0 } f
             ? f
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "update-check.json");
+            : Path.Combine(AppDataPaths.Root, "update-check.json");
 
     public bool IsOn
     {
