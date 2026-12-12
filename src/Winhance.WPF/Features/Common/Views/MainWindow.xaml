@@ -191,6 +191,11 @@
                                                                                 <iconPacks:PackIconMaterial Kind="FolderMultiple" Width="22" Height="22"/>
                                                                         </Button.Tag>
                                                                 </Button>
+                                                                <Button x:Name="AutomaticButton" Style="{StaticResource NavigationButton}" Command="{Binding NavigationService.NavigateCommand}" CommandParameter="Automatic" Content="Automatic" Margin="0,0,0,10" AutomationProperties.Name="Automatic" utilities:NavigationButtonProperties.IsSelected="{Binding SelectedNavigationItem, Converter={StaticResource StringEqualityConverter}, ConverterParameter=Automatic}" utilities:NavigationButtonProperties.IsLoading="{Binding LoadingRoute, Converter={StaticResource StringEqualityConverter}, ConverterParameter=Automatic}">
+                                                                        <Button.Tag>
+                                                                                <iconPacks:PackIconMaterial Kind="RobotOutline" Width="22" Height="22"/>
+                                                                        </Button.Tag>
+                                                                </Button>
                                                         </StackPanel>
 
                                                         <!-- Bottom Navigation Buttons (Extra space in Advanced Tools is intentional) -->

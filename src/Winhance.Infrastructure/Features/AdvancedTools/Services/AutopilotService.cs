@@ -77,6 +77,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     private readonly AutopilotTimings _timings;
     private readonly Func<DateTime> _clock;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly Func<bool> _onBattery;
 
     // Foreground boost (Z11): whether a game or heavy full-screen program is in front, for the GameInFront condition.
@@ -115,8 +116,10 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         Func<DateTime>? clock = null,
         IBackgroundWork? work = null,
         Func<bool>? onBattery = null,
-        Func<bool>? gameInFront = null)
+        Func<bool>? gameInFront = null,
+        IAutomaticFeatures? features = null)
     {
+        _features = features;
         _history = history;
         _stateFile = stateFile ?? DefaultStateFile();
         _knowledge = knowledge ?? ProgramKnowledgeService.Shared;
@@ -1039,6 +1042,18 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
                     }
 
                     // What was in front during the pause is unknown: background time counts again from now.
+                    WatchingSinceUtc = Now();
+                }
+
+                // Off on the Automatic page: no rule watches or acts until it is on again.
+                if (_features?.IsOn(AutomaticFeatureIds.Autopilot) == false)
+                {
+                    SetStatus("Off on the Automatic page.");
+                    while (_features.IsOn(AutomaticFeatureIds.Autopilot) == false)
+                    {
+                        await Task.Delay(_timings.ForegroundPoll, ct).ConfigureAwait(false);
+                    }
+
                     WatchingSinceUtc = Now();
                 }
 

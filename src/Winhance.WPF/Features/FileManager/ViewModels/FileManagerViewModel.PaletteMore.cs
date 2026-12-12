@@ -93,6 +93,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 list.Add(new PaletteCommand("Winhance", title, () => GoToPage(view), keywords: keywords));
 
             Page("Memory Cleaner", "MemoryCleaner", "ram memory free clean standby leak advanced tools");
+            Page("Automatic Features", "Automatic", "automatic background pause switch self maintenance health drive smart watch");
             Page("Winhance Settings", "WinhanceSettings", "settings options preferences theme dark light");
             Page("Optimize Windows", "Optimize", "optimize performance privacy tweaks");
             Page("Customize Windows", "Customize", "customize appearance taskbar start explorer");

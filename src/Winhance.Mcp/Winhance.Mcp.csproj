@@ -10,9 +10,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Winhance-FS-MCP</AssemblyName>
     <RootNamespace>Winhance.Mcp</RootNamespace>
-    <Version>2.2.0</Version>
-    <FileVersion>2.2.0.0</FileVersion>
-    <AssemblyVersion>2.2.0.0</AssemblyVersion>
+    <Version>2.3.0</Version>
+    <FileVersion>2.3.0.0</FileVersion>
+    <AssemblyVersion>2.3.0.0</AssemblyVersion>
     <Company>Ghenghis</Company>
     <Product>Winhance-FS MCP Server</Product>
     <Copyright>Copyright © 2026 Ghenghis</Copyright>
@@ -37,6 +37,7 @@
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DeletedFileGate.cs" Link="Linked\DeletedFileGate.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ContentSearchService.cs" Link="Linked\ContentSearchService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDriveCatalogService.cs" Link="Linked\IDriveCatalogService.cs" />
+    <Compile Include="..\Winhance.Core\Features\Common\Interfaces\IAutomaticFeatures.cs" Link="Linked\IAutomaticFeatures.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DriveCatalog*.cs" Link="Linked\%(Filename)%(Extension)" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\SystemRemovableVolumeSource.cs" Link="Linked\SystemRemovableVolumeSource.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\BackgroundWork.cs" Link="Linked\BackgroundWork.cs" />

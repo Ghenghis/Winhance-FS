@@ -39,6 +39,7 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
     private readonly ContentAutoUpdateTimings _timings;
     private readonly Func<bool> _onBattery;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly object _gate = new();
     private readonly List<FileSystemWatcher> _watchers = new();
     private readonly CancellationTokenSource _stop = new();
@@ -48,8 +49,9 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
     private DateTime _lastBuild = DateTime.UtcNow;
     private Task? _loop;
 
-    public ContentAutoUpdater(IContentSearchService content, ILogService? log = null, ContentAutoUpdateTimings? timings = null, Func<bool>? onBattery = null, IBackgroundWork? work = null)
+    public ContentAutoUpdater(IContentSearchService content, ILogService? log = null, ContentAutoUpdateTimings? timings = null, Func<bool>? onBattery = null, IBackgroundWork? work = null, IAutomaticFeatures? features = null)
     {
+        _features = features;
         _work = work;
         _content = content ?? throw new ArgumentNullException(nameof(content));
         _log = log;
@@ -140,7 +142,8 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
                     (dirtySince, lastChange) = (_dirtySince, _lastChange);
                 }
 
-                if (_work?.IsPaused == true || !Due(DateTime.UtcNow, dirtySince, lastChange, _lastBuild, _onBattery(), _content.IsBuilding, _timings))
+                // Off on the Automatic page: changes are still noted, so the update runs as soon as it is on again.
+                if (_work?.IsPaused == true || _features?.IsOn(AutomaticFeatureIds.ContentIndex) == false || !Due(DateTime.UtcNow, dirtySince, lastChange, _lastBuild, _onBattery(), _content.IsBuilding, _timings))
                 {
                     continue;
                 }
@@ -201,10 +204,13 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
             {
                 _log?.Log(LogLevel.Info, $"Content index updated by itself: {result.Read} file(s) read, {result.Removed} removed, {result.Seconds:0.#} s");
             }
+
+            _features?.Report(AutomaticFeatureIds.ContentIndex, $"Updated: {result.Read:N0} changed file(s) read, {result.Removed:N0} removed, {result.Files:N0} files in the index");
         }
         else if (!result.Cancelled)
         {
             _log?.Log(LogLevel.Warning, $"Automatic content index update failed: {result.Error}");
+            _features?.Report(AutomaticFeatureIds.ContentIndex, $"Update failed: {result.Error}");
         }
     }
 

@@ -70,6 +70,7 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
     private readonly DownloadsTidyTimings _timings;
     private readonly Func<DateTime> _clock;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _op = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
@@ -97,8 +98,10 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
         ILogService? log = null,
         DownloadsTidyTimings? timings = null,
         Func<DateTime>? clock = null,
-        IBackgroundWork? work = null)
+        IBackgroundWork? work = null,
+        IAutomaticFeatures? features = null)
     {
+        _features = features;
         Folder = Path.GetFullPath(folder ?? DefaultDownloadsFolder());
         _stateFile = stateFile ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "downloads-tidy.json");
@@ -527,7 +530,11 @@ public sealed class DownloadsTidyService : IDownloadsTidyService, IHostedService
 
                 try
                 {
-                    await ScanOnceAsync(ct).ConfigureAwait(false);
+                    // Off on the Automatic page: nothing is moved and the dry run notes nothing.
+                    if (_features?.IsOn(AutomaticFeatureIds.DownloadsTidy) != false)
+                    {
+                        await ScanOnceAsync(ct).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {

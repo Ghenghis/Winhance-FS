@@ -45,6 +45,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             // Loading Window (Transient - Created per startup)
             services.AddTransient<LoadingWindow>();
             services.AddTransient<WinhanceSettingsView>();
+            services.AddTransient<AutomaticView>(); // 2.3 (plan Z17)
 
             return services;
         }

@@ -27,6 +27,12 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<MainViewModel>();
             services.AddSingleton<MoreMenuViewModel>();
             services.AddSingleton<WinhanceSettingsViewModel>();
+            // 2.3 (plan Z17): the Automatic page
+            services.AddSingleton<AutomaticViewModel>(sp => new AutomaticViewModel(
+                sp.GetRequiredService<Winhance.Core.Features.Common.Interfaces.IAutomaticFeatures>(),
+                sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>(),
+                sp.GetService<Winhance.Core.Features.Common.Interfaces.ISelfMaintenanceService>(),
+                sp.GetService<Winhance.Core.Features.Common.Interfaces.IDriveHealthService>()));
             services.AddTransient<LoadingWindowViewModel>();
             return services;
         }

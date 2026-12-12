@@ -75,6 +75,7 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
     private readonly INoticeService? _notices;
     private readonly ILogService? _log;
     private readonly IBackgroundWork? _work;
+    private readonly IAutomaticFeatures? _features;
     private readonly INexusIndexerService? _index;
     private readonly ITripwireWriters _writers;
     private readonly Func<int, long, CancellationToken, Task<(bool Ok, string Message)>>? _end;
@@ -122,9 +123,11 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
         TripwireTimings? timings = null,
         IBackgroundWork? work = null,
         Func<DateTime>? clock = null,
-        bool? enabled = null)
+        bool? enabled = null,
+        IAutomaticFeatures? features = null)
         : this(notices, log, index, folders, logFile, thresholds, timings, work, clock, enabled, null, EnderFor(memory), null)
     {
+        _features = features;
     }
 
     internal TripwireService(
@@ -1073,13 +1076,29 @@ public sealed class TripwireService : IRansomwareTripwire, IHostedService, IDisp
         {
             await BackgroundWork.WhenAppShownAsync(_work, TimeSpan.FromMinutes(2), ct).ConfigureAwait(false);
             await Task.Delay(_timings.StartDelay, ct).ConfigureAwait(false);
-            StartWatching();
             // Not paused by the status strip's Pause: reading a few KB of a changed file costs nothing, and a pause
-            // must not open a gap ransomware could use.
+            // must not open a gap ransomware could use. Only its switch on the Automatic page stops it.
+            var started = false;
             while (!ct.IsCancellationRequested)
             {
+                var on = _features?.IsOn(AutomaticFeatureIds.Tripwire) != false;
+                if (on && !started)
+                {
+                    StartWatching();
+                    started = true;
+                }
+                else if (!on && started)
+                {
+                    StopWatching();
+                    _log?.Log(LogLevel.Info, "Ransomware tripwire turned off on the Automatic page");
+                    started = false;
+                }
+
                 await Task.Delay(_timings.Poll, ct).ConfigureAwait(false);
-                await PollOnceAsync(ct).ConfigureAwait(false);
+                if (started)
+                {
+                    await PollOnceAsync(ct).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException)
