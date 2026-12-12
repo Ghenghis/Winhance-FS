@@ -166,6 +166,7 @@ apply to the app and to the MCP server.
 | `%LOCALAPPDATA%\Winhance-FS\memory-cleaner.json` | Memory Cleaner settings. |
 | `%LOCALAPPDATA%\Winhance\browser-session.json` | Open File Browser tabs. |
 | `%LOCALAPPDATA%\Winhance\saved-searches.json` | Saved searches. |
+| `%LOCALAPPDATA%\Winhance\proposals\<id>.json` | Assistant proposals (plan D8): written by the MCP tools `propose_moves`, `propose_renames`, `propose_recycle`; the app writes the user's decision and the result back (`WINHANCE_FS_PROPOSALS` sets another folder). Decided ones are removed after 30 days. |
 | `%LOCALAPPDATA%\Winhance\FileManager\rename-transactions\` | Batch Rename undo records. |
 | `%LOCALAPPDATA%\Winhance\FileManager\organize-transactions\` | Smart Organizer undo records. |
 | `%LOCALAPPDATA%\Winhance\EnvironmentBackups\` | Environment Doctor backups. |

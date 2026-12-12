@@ -1,8 +1,9 @@
 """Talks to Winhance-FS-MCP.exe over stdio exactly like an MCP client and checks every tool.
 
 usage: python mcp_smoke.py [path-to-Winhance-FS-MCP.exe]
-Works only in C:/Temp/fmtest/mcp, a temporary index file (WINHANCE_FS_INDEX) and a temporary drive catalog folder
-(WINHANCE_FS_CATALOGS); the user's real index and catalogs are untouched.
+Works only in C:/Temp/fmtest/mcp, a temporary index file (WINHANCE_FS_INDEX), a temporary drive catalog folder
+(WINHANCE_FS_CATALOGS) and a temporary proposal queue (WINHANCE_FS_PROPOSALS); the user's real index, catalogs and
+proposals are untouched.
 """
 import ctypes
 import json
@@ -126,11 +127,96 @@ class Client:
             return {'text': text, 'isError': r['result'].get('isError')}
 
 
+def snapshot(root):
+    """Every item below root with its size and modified time (folders: just there)."""
+    out = {}
+    for folder, dirs, files in os.walk(root):
+        for d in dirs:
+            out[os.path.join(folder, d)] = 'dir'
+        for f in files:
+            st = os.stat(os.path.join(folder, f))
+            out[os.path.join(folder, f)] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+def proposals_section(c, queue):
+    """Plan D8: the propose_ tools check requests and write proposals; they never change a file. The app's decision
+    (written into the proposal file) is what proposal_status reports; here the decision is written by hand."""
+    before = snapshot(SB)
+    user_queue = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance', 'proposals')
+    user_before = sorted(os.listdir(user_queue)) if os.path.isdir(user_queue) else []
+    notes = os.path.join(SB, r'Documents\notes.txt')
+    thesis = os.path.join(SB, r'Documents\thesis.docx')
+    backup = os.path.join(SB, 'Backup')
+
+    r = c.tool('propose_moves', paths=[notes, os.path.join(SB, 'Pictures'), os.path.join(SB, 'Backup'), os.path.join(SB, 'nope.txt')],
+               destinationFolder=backup, reason='Keep the notes with the backup')
+    reasons = {os.path.basename(x['path']): x['reason'] for x in r.get('refused', [])}
+    check('propose_moves queues the valid move and says nothing was changed',
+          r.get('status') == 'pending' and r.get('proposed') == 1 and r['items'][0]['to'] == os.path.join(backup, 'notes.txt')
+          and 'Nothing was changed' in r.get('note', ''), r)
+    check('propose_moves reports a name conflict, a folder into itself and a missing item',
+          reasons.get('Pictures', '').startswith('name conflict') and 'into itself' in reasons.get('Backup', '')
+          and reasons.get('nope.txt') == 'it does not exist', reasons)
+    move_id = r.get('proposalId')
+
+    r = c.tool('propose_renames', paths=[thesis, notes], newNames=['Thesis final.docx', 'bad:name.txt'], reason='Clearer names')
+    check('propose_renames queues the valid rename and refuses an invalid name',
+          r.get('proposed') == 1 and r['items'][0]['to'].endswith('Thesis final.docx')
+          and 'not a valid name' in r.get('refused', [{}])[0].get('reason', ''), r)
+    r = c.tool('propose_renames', paths=[thesis], newNames=['a', 'b'], reason='x')
+    check('propose_renames wants one new name per path', 'one new name per path' in r.get('error', ''), r)
+
+    windows = os.environ.get('SystemRoot', r'C:\Windows')
+    r = c.tool('propose_recycle', paths=[os.path.join(SB, r'Videos\holiday.mp4'), windows, 'C:\\'], reason='Free space')
+    check('propose_recycle queues the video and refuses Windows and a whole drive',
+          r.get('proposed') == 1 and len(r.get('refused', [])) == 2
+          and all(x['reason'].startswith('protected') for x in r['refused']), r)
+    recycle_id = r.get('proposalId')
+    r = c.tool('propose_recycle', paths=[windows], reason='nothing valid')
+    check('a request with nothing valid writes no proposal', 'Nothing to propose' in r.get('error', '') and 'proposalId' not in r, r)
+
+    check('no propose_ tool changed, moved or deleted a file', snapshot(SB) == before)
+    files = sorted(f for f in os.listdir(queue) if f.endswith('.json')) if os.path.isdir(queue) else []
+    check('three proposals were written to the WINHANCE_FS_PROPOSALS queue only',
+          len(files) == 3 and (sorted(os.listdir(user_queue)) if os.path.isdir(user_queue) else []) == user_before, files)
+
+    r = c.tool('proposal_status', id=move_id)
+    check('proposal_status: a new proposal is pending with its items',
+          r.get('status') == 'pending' and r.get('kind') == 'move' and len(r.get('changes', [])) == 1 and r.get('refused'), r)
+    r = c.tool('proposal_status')
+    check('proposal_status without an id lists the proposals', len(r.get('proposals', [])) == 3, r)
+    r = c.tool('proposal_status', id='..\\..\\secret')
+    check('proposal_status refuses an id that is not one', 'No proposal' in r.get('error', ''), r)
+
+    # The app writes the decision into the proposal file; proposal_status reports it. Expired is reported by time.
+    path = os.path.join(queue, recycle_id + '.json')
+    with open(path, encoding='utf-8-sig') as fh:
+        data = json.load(fh)
+    data['state'] = 'Rejected'
+    data['summary'] = 'Rejected; nothing was changed.'
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump(data, fh)
+    r = c.tool('proposal_status', id=recycle_id)
+    check('proposal_status reports a rejected proposal', r.get('status') == 'rejected' and 'nothing was changed' in (r.get('summary') or ''), r)
+    path = os.path.join(queue, move_id + '.json')
+    with open(path, encoding='utf-8-sig') as fh:
+        data = json.load(fh)
+    data['expiresUtc'] = '2020-01-01T00:00:00Z'
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump(data, fh)
+    r = c.tool('proposal_status', id=move_id)
+    check('proposal_status reports a proposal past its time as expired', r.get('status') == 'expired', r)
+    check('the files are still unchanged after every proposal tool', snapshot(SB) == before)
+
+
 def main():
     fixture()
     tmp = tempfile.mkdtemp(prefix='wfs-mcp-')
     catalogs = os.path.join(tmp, 'catalogs')
-    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'), WINHANCE_FS_CATALOGS=catalogs)
+    proposals = os.path.join(tmp, 'proposals')
+    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'), WINHANCE_FS_CATALOGS=catalogs,
+               WINHANCE_FS_PROPOSALS=proposals)
 
     if os.environ.get('WINHANCE_EXPECTED_VERSION'):
         check(f'src/Cargo.toml version {ENGINE_VERSION} matches the release {APP_VERSION}', ENGINE_VERSION == APP_VERSION)
@@ -150,10 +236,12 @@ def main():
     expected = {'search_files', 'largest_files', 'search_index_status', 'build_search_index', 'find_duplicates',
                 'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin', 'folder_sizes',
                 'deleted_files', 'recent_changes', 'search_file_contents', 'memory_status',
-                'file_kinds', 'largest_of_kind', 'photos_by_year'}
+                'file_kinds', 'largest_of_kind', 'photos_by_year',
+                'propose_moves', 'propose_renames', 'propose_recycle', 'proposal_status'}
     check(f'tools/list has all {len(expected)} tools', set(tools) == expected, sorted(tools))
-    ro = [n for n, t in tools.items() if n != 'build_search_index' and not t.get('annotations', {}).get('readOnlyHint')]
-    check('every tool except build_search_index is marked read-only', not ro, ro)
+    writers = {'build_search_index', 'propose_moves', 'propose_renames', 'propose_recycle'}
+    ro = [n for n, t in tools.items() if n not in writers and not t.get('annotations', {}).get('readOnlyHint')]
+    check('every tool except build_search_index and the propose_ tools is marked read-only', not ro, ro)
     check('no tool is marked destructive', not any(t.get('annotations', {}).get('destructiveHint') for t in tools.values()))
     check('search_files documents the query rules', 'ext:pdf' in tools['search_files']['description'])
 
@@ -319,6 +407,8 @@ def main():
     check('deleted_files wants a drive, not a folder', 'drive such as' in r.get('error', ''), r)
     r = c.tool('hidden_streams', path=r'C:\no\such\folder')
     check('bad paths give a clear error', r.get('error', '').startswith('Not found'), r)
+
+    proposals_section(c, proposals)
 
     # 1.6.0: build_search_index must not silently narrow the shared index.
     narrower = os.path.join(SB, 'Documents')

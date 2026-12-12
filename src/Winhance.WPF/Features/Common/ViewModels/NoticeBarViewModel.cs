@@ -22,6 +22,7 @@ public sealed partial class NoticeBarViewModel : ObservableObject
 
     private readonly INoticeService _notices;
     private readonly Action<Action> _dispatch;
+    private readonly Action<string>? _openInApp;
     private int _shown;
 
     [ObservableProperty]
@@ -38,12 +39,16 @@ public sealed partial class NoticeBarViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasOpenTarget))]
     private Notice? _current;
 
-    /// <summary>Gets a value indicating whether the notice has something to open (a recovery folder).</summary>
-    public bool HasOpenTarget => Current?.OpenPath != null;
+    /// <summary>Gets a value indicating whether the notice has something to open (a recovery folder, a proposal).</summary>
+    public bool HasOpenTarget => CanOpen();
 
-    public NoticeBarViewModel(INoticeService notices, Action<Action>? dispatch = null)
+    /// <param name="notices">The notices.</param>
+    /// <param name="dispatch">Runs an action on the UI thread (tests run it at once).</param>
+    /// <param name="openInApp">Opens what a notice names in the app (<see cref="Notice.OpenInApp"/>: an assistant proposal).</param>
+    public NoticeBarViewModel(INoticeService notices, Action<Action>? dispatch = null, Action<string>? openInApp = null)
     {
         _notices = notices ?? throw new ArgumentNullException(nameof(notices));
+        _openInApp = openInApp;
         _dispatch = dispatch ?? (a =>
         {
             var d = Application.Current?.Dispatcher;
@@ -115,7 +120,7 @@ public sealed partial class NoticeBarViewModel : ObservableObject
         });
     }
 
-    private bool CanOpen() => Current?.OpenPath != null;
+    private bool CanOpen() => Current?.OpenPath != null || (Current?.OpenInApp != null && _openInApp != null);
 
     private bool HasNotice() => Current != null;
 
@@ -124,7 +129,14 @@ public sealed partial class NoticeBarViewModel : ObservableObject
     {
         try
         {
-            OpenTarget(Current!.OpenPath!);
+            if (Current!.OpenInApp is { } key && _openInApp != null)
+            {
+                _openInApp(key);
+                Dismiss();
+                return;
+            }
+
+            OpenTarget(Current.OpenPath!);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {

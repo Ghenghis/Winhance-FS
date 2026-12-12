@@ -6,8 +6,9 @@ files with the same tools as the Winhance-FS app.
 
 - **One file, nothing to install.** A self-contained exe with the Rust search engine inside. No Python, no
   .NET install needed.
-- **Read-only.** It never changes, moves or deletes your files. The only thing it writes is the search index
-  (`build_search_index`).
+- **Read-only.** It never changes, moves or deletes your files. It writes only the search index
+  (`build_search_index`) and change proposals (`propose_moves`, `propose_renames`, `propose_recycle`).
+  A proposal changes nothing until you approve it in the Winhance-FS app (see below).
 - **Local.** It talks to your assistant over stdio on your PC and makes no network connections.
 
 ## Download
@@ -79,8 +80,38 @@ Restart the assistant after editing its configuration.
 | `recycle_bin` | Deleted items on every drive with original location, date and size. | "What did I delete yesterday?" |
 | `deleted_files` | Files deleted for good (Shift+Delete, emptied bin) still in an NTFS drive's file table, with their old path and whether they can be recovered (`recoverable`, `partial`, `erased` by an SSD, `overwritten`, `unsupported`). Needs Administrator rights. | "Can I still get back the report I Shift+Deleted from E: this morning?" |
 
+| `propose_moves` | Proposes moving files or folders into a folder. **Changes nothing**: writes a proposal you approve or reject in the app. | "Put these 2019 photos into D:\Photos\2019" |
+| `propose_renames` | Proposes new names (same folder). **Changes nothing** until you approve. | "Rename the scans to 'Invoice <date>.pdf'" |
+| `propose_recycle` | Proposes sending files or folders to the Recycle Bin (never a permanent delete). **Changes nothing** until you approve. | "Delete the installers I already installed" |
+| `proposal_status` | What happened to a proposal: `pending`, `done` (with each item's outcome: `done`, `skipped`, `failed`, `notTicked`), `rejected`, `expired` or `undone`. Without an id, the latest proposals. | "Did I approve the clean-up?" |
+
 To delete duplicates, remove hidden streams, restore or recover files, use the Winhance-FS app (Duplicates and
 Forensics tabs). It previews, asks first and uses the Recycle Bin.
+
+## Proposing changes (you approve in the app)
+
+The server stays read-only for your files: no tool moves, renames or deletes anything. An assistant that wants
+to tidy up can only **propose** it:
+
+1. `propose_moves`, `propose_renames` or `propose_recycle` checks the request first. Each item must exist; drives,
+   Windows, installed programs (Program Files, ProgramData), program settings (AppData, except the temporary folder),
+   items marked as system and your main folders themselves (your user folder, Desktop, Documents, Downloads,
+   Pictures, Music, Videos) are refused; a folder never goes into itself; a name already taken, or given twice, is
+   refused as a name conflict; deletes only go to a drive's Recycle Bin (not USB sticks, memory cards or network
+   drives). Refused items come back with the reason. The valid ones are written as one proposal, a JSON file in
+   `%LOCALAPPDATA%\Winhance\proposals` (`WINHANCE_FS_PROPOSALS` sets another folder, as tests do).
+2. The Winhance-FS app watches that folder quietly (no window) and shows a notice, **"An assistant proposes N
+   changes"**. **Open** shows the plan as a list (from → to, or → Recycle Bin), every item ticked; untick what you
+   do not want, then **Approve** or **Reject**. The command palette (Ctrl+K) → **Assistant proposals** opens the
+   newest one too. The app must be running to show the notice; it shows waiting proposals when it starts.
+3. **Approve** runs only the ticked items, each checked again first (an item that is gone, or whose new name was
+   taken since, is skipped; nothing is overwritten). Moves and deletes go through the File Browser's own
+   operations, and everything done is one step in its undo history: **Undo** in the proposal window, or Ctrl+Z in
+   the File Browser, puts it back (moved items return, deleted items come back from the Recycle Bin).
+4. The result is written back into the proposal; `proposal_status` reports it to the assistant.
+
+A proposal expires after 24 hours: it can no longer be approved and nothing of it runs. Rejected and expired
+proposals change nothing. Decided proposals are removed from the queue after 30 days.
 
 ## The search index
 

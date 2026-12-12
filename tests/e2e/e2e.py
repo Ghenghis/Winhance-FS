@@ -73,6 +73,8 @@ os.environ['WINHANCE_AUTOPILOT_FILE'] = os.path.join(_E2E_DIR, 'autopilot.json')
 os.environ['WINHANCE_SELF_MAINTENANCE'] = '0'  # the app's own logs and leftovers are not cleared during a sweep (Z15)
 os.environ['WINHANCE_HEALTH_WATCH'] = '0'  # no drive health check (or its note) during a sweep (Z16)
 os.environ['WINHANCE_AUTOMATIC_FILE'] = os.path.join(_E2E_DIR, 'automatic-features.json')  # the sweep's switches (Z17)
+# Assistant proposals (plan D8): the app watches the sweep's own queue, never the user's.
+os.environ['WINHANCE_FS_PROPOSALS'] = os.path.join(_E2E_DIR, 'proposals')
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
@@ -511,6 +513,8 @@ if __name__ == '__main__':
         sections += e2e_complete_export.install(sys.modules[__name__])
         import e2e_complete_formats
         sections += e2e_complete_formats.install(sys.modules[__name__])
+        import e2e_complete_proposals
+        sections += e2e_complete_proposals.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -543,6 +547,7 @@ if __name__ == '__main__':
             'ca': ('drives_ca', 'timeline_ca', 'problems_ca', 'pieces_ca'),
             'ce': ('export_catalog_ce', 'export_csv_ce', 'import_catalog_ce'),
             'cf': ('formats_cf', 'ocr_language_cf'),
+            'cp': ('proposals_cp',),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

@@ -2548,5 +2548,17 @@
   "FM_Timeline_ThisMonth": "This month",
   "FM_Timeline_ThreeMonths": "Last 3 months",
   "FM_Timeline_NoService": "The timeline is not available.",
-  "FM_Timeline_Between": "Compared {0} with {1} ({2} readings kept)."
+  "FM_Timeline_Between": "Compared {0} with {1} ({2} readings kept).",
+  "FM_AssistantProposal_WindowTitle": "Assistant proposal - Winhance-FS",
+  "FM_AssistantProposal_State": "Proposal state",
+  "FM_AssistantProposal_TickAll": "Tick all",
+  "FM_AssistantProposal_TickNone": "Tick none",
+  "FM_AssistantProposal_Undo": "Undo",
+  "FM_AssistantProposal_UndoTip": "Put back what this approval changed (moved items go back, deleted items come back from the Recycle Bin)",
+  "FM_AssistantProposal_Reject": "Reject",
+  "FM_AssistantProposal_RejectTip": "Change nothing; the assistant is told the proposal was rejected",
+  "FM_AssistantProposal_Approve": "Approve",
+  "FM_AssistantProposal_ApproveTip": "Run only the ticked changes (deletes go to the Recycle Bin; Undo puts everything back)",
+  "FM_AssistantProposal_Close": "Close",
+  "FM_AssistantProposal_List": "Proposed changes"
 }
