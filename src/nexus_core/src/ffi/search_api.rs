@@ -9,6 +9,7 @@ use crate::search::name_index::{self, BuildControl, NameIndex, Query, SortBy};
 use crate::search::ocr;
 use crate::search::undelete;
 use crate::search::usn;
+use crate::search::{carve, fat};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use serde::Deserialize;
@@ -1125,7 +1126,8 @@ struct UndeleteScanRequest {
     my_files_only: bool,
 }
 
-/// Lists deleted files still described in a drive's MFT. Needs Administrator rights.
+/// Lists deleted files still described in a drive's MFT (NTFS) or folders (FAT32, exFAT). Needs Administrator
+/// rights. `root` can also be a disk image file of a FAT32 or exFAT volume.
 /// Request: `{"root":"D:\\","query":"report","limit":500,"includeOverwritten":false}`; add `"since":<unix seconds>`
 /// for files deleted since then, newest first, with their deletion times (`"deleted"`) from the change journal,
 /// and `"myFilesOnly":true` to leave out the churn of Windows and programs.
@@ -1151,7 +1153,8 @@ pub unsafe extern "C" fn nexus_undelete_scan(request: *const c_char) -> *mut c_c
             since: req.since,
             my_files_only: req.my_files_only,
         };
-        match undelete::scan(&req.root, &opts, &ctrl) {
+        // Plan D5: FAT32 and exFAT drives and disk images too.
+        match fat::scan_any(&req.root, &opts, &ctrl) {
             Ok(report) => {
                 let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
                 out["ok"] = json!(true);
@@ -1227,7 +1230,7 @@ pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut 
         };
         // nexus_undelete_cancel stops the copy between clusters (the partial file is removed).
         let ctrl = undelete_control(req.begun);
-        match undelete::recover(
+        match fat::recover_any(
             &req.root,
             req.record,
             &req.name,
@@ -1241,6 +1244,102 @@ pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut 
                 out
             }
             // The error text is kept (it can name an incomplete copy to delete); `cancelled` says why it stopped.
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+// ----- files found by their signature (plan D6) -----
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CarveScanRequest {
+    /// `nexus_undelete_begin` was called for this operation.
+    #[serde(default)]
+    begun: bool,
+    root: String,
+    #[serde(default)]
+    limit: usize,
+}
+
+/// Searches the free space of a drive (NTFS, FAT32, exFAT) or a disk image for JPEG, PNG, PDF, ZIP/DOCX and MP4 files
+/// by their signature. Shares the deleted-file controls: `nexus_undelete_cancel` stops it and
+/// `nexus_undelete_progress` counts the bytes read. Request: `{"root":"E:\\","limit":2000}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_carve_scan(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: CarveScanRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let ctrl = undelete_control(req.begun);
+        match carve::scan(&req.root, req.limit, &ctrl) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CarveRecoverRequest {
+    #[serde(default)]
+    begun: bool,
+    root: String,
+    /// `record` of the found file (its byte offset).
+    offset: u64,
+    size: u64,
+    name: String,
+    destination: String,
+}
+
+/// Recovers a file found by `nexus_carve_scan` into a folder on another drive (any folder for a disk image).
+/// Request: `{"root":"E:\\","offset":1048576,"size":20480,"name":"found_0000100000.jpg","destination":"D:\\Out"}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_carve_recover(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: CarveRecoverRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let ctrl = undelete_control(req.begun);
+        match carve::recover(
+            &req.root,
+            req.offset,
+            req.size,
+            &req.name,
+            &req.destination,
+            &ctrl,
+        ) {
+            Ok(result) => {
+                let mut out = serde_json::to_value(result).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
             Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
                 json!({ "ok": false, "cancelled": true, "error": e.to_string() })
             }
@@ -1986,6 +2085,73 @@ mod tests {
         nexus_undelete_cancel();
         let own = call(nexus_undelete_scan, &scan(false));
         assert_ne!(own["cancelled"], true, "{own}");
+    }
+
+    /// Plan D5 and D6 through the JSON entry points: a FAT32 card image with a deleted photo, and a photo in its free
+    /// space with no entry at all, are listed and recovered byte-identical.
+    #[test]
+    fn deleted_and_found_files_of_a_card_image_are_listed_and_recovered() {
+        use crate::search::fat::testimg::{jpeg, Fat32};
+        let _one = UNDELETE_TESTS.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Fat32::new();
+        let photo = jpeg(2500, 3);
+        let (entry, first) = v.add_file(2, "IMG_1234.JPG", b"IMG_1234JPG", &photo);
+        v.delete(entry, 1, first, (photo.len() as u64).div_ceil(512));
+        let wiped = jpeg(1800, 4);
+        let c = v.skip(10) + 2;
+        let at = v.cluster_at(c);
+        v.write(at, &wiped);
+        let image = dir.path().join("card.img");
+        std::fs::write(&image, &v.img).unwrap();
+        let out = dir.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        let root = image.to_string_lossy().into_owned();
+
+        let scan = call(nexus_undelete_scan, &json!({ "root": root }).to_string());
+        assert_eq!(scan["ok"], true, "{scan}");
+        let f = &scan["files"][0];
+        assert_eq!(f["name"], "IMG_1234.JPG", "{scan}");
+        assert_eq!(f["verdict"], "recoverable");
+        let saved = call(
+            nexus_undelete_recover,
+            &json!({ "root": root, "record": f["record"], "seq": f["seq"], "name": f["name"], "destination": out })
+                .to_string(),
+        );
+        assert_eq!(saved["ok"], true, "{saved}");
+        assert_eq!(
+            std::fs::read(saved["path"].as_str().unwrap()).unwrap(),
+            photo
+        );
+
+        let found = call(nexus_carve_scan, &json!({ "root": root }).to_string());
+        assert_eq!(found["ok"], true, "{found}");
+        // the deleted photo's clusters are free too: both are found by their signature
+        let files = found["files"].as_array().unwrap();
+        let g = files
+            .iter()
+            .find(|g| g["record"] == at as u64)
+            .expect("the wiped photo");
+        assert_eq!(g["foundBySignature"], true);
+        assert_eq!(g["kind"], "jpeg");
+        let saved = call(
+            nexus_carve_recover,
+            &json!({ "root": root, "offset": g["record"], "size": g["size"], "name": g["name"], "destination": out })
+                .to_string(),
+        );
+        assert_eq!(saved["ok"], true, "{saved}");
+        assert_eq!(
+            std::fs::read(saved["path"].as_str().unwrap()).unwrap(),
+            wiped
+        );
+        assert_eq!(call(nexus_carve_scan, "nope")["ok"], false);
+        assert_eq!(
+            call(
+                nexus_carve_scan,
+                &json!({ "root": dir.path().join("none.img") }).to_string()
+            )["ok"],
+            false
+        );
     }
 
     #[test]
