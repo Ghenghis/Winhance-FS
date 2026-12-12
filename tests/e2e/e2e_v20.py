@@ -274,7 +274,11 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         """Builds a content index of `folder` into `file` with the engine the app uses, and returns its bytes."""
         import ctypes
         import json
-        dll = ctypes.CDLL(os.path.join(os.path.dirname(e2e.EXE), 'nexus_core.dll'))
+        # A single-file portable build carries the engine inside the exe: then the one built from this source tree.
+        path = os.path.join(os.path.dirname(e2e.EXE), 'nexus_core.dll')
+        if not os.path.exists(path):
+            path = os.path.join(e2e.REPO, 'src', 'target', 'release', 'nexus_core.dll')
+        dll = ctypes.CDLL(path)
         dll.nexus_content_build.restype = ctypes.c_void_p
         dll.nexus_content_build.argtypes = [ctypes.c_char_p]
         dll.nexus_free_string.argtypes = [ctypes.c_void_p]
