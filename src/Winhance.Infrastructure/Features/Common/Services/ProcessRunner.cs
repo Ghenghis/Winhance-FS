@@ -67,14 +67,29 @@ internal static class ProcessRunner
     /// <param name="timeout">Wall-clock limit. <see cref="Timeout.InfiniteTimeSpan"/> or a non-positive value disables it.</param>
     /// <param name="cancellationToken">Stops the run when cancelled. The result then reports
     /// <see cref="ProcessTermination.Cancelled"/>; callers decide whether to throw.</param>
-    public static async Task<ProcessRunResult> RunAsync(
+    public static Task<ProcessRunResult> RunAsync(
         ProcessStartInfo startInfo,
         TimeSpan timeout,
         CancellationToken cancellationToken = default,
         Action<string>? onOutputLine = null,
         Action<string>? onErrorLine = null,
+        ILogService? logService = null) =>
+        RunAsync(startInfo, timeout, TimeProvider.System, cancellationToken, onOutputLine, onErrorLine, logService);
+
+    /// <summary>
+    /// Runs <paramref name="startInfo"/> to completion, with the time limit on <paramref name="clock"/> (tests use a
+    /// clock they advance themselves).
+    /// </summary>
+    public static async Task<ProcessRunResult> RunAsync(
+        ProcessStartInfo startInfo,
+        TimeSpan timeout,
+        TimeProvider clock,
+        CancellationToken cancellationToken = default,
+        Action<string>? onOutputLine = null,
+        Action<string>? onErrorLine = null,
         ILogService? logService = null)
     {
+        ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(startInfo);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -86,7 +101,7 @@ internal static class ProcessRunner
         var stderr = new StringBuilder();
         var hasTimeout = timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan;
 
-        using var timeoutCts = hasTimeout ? new CancellationTokenSource(timeout) : new CancellationTokenSource();
+        using var timeoutCts = hasTimeout ? new CancellationTokenSource(timeout, clock) : new CancellationTokenSource();
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
         using var process = new Process { StartInfo = startInfo };
 

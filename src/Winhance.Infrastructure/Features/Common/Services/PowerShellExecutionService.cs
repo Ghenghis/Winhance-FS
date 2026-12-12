@@ -18,6 +18,9 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
     // so the default limit is generous: it only stops a run that is genuinely stuck. Callers can pass a tighter one.
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(2);
 
+    /// <summary>Gets the clock the time limit runs on (tests set one they advance themselves).</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     // Runs powershell.exe hidden. Cancellation stops it and everything it started and throws OperationCanceledException;
     // exceeding the time limit kills it and throws TimeoutException; a non-zero exit with stderr throws
     // InvalidOperationException. Output collected before a kill is kept in the log and the exception.
@@ -47,6 +50,7 @@ public class PowerShellExecutionService(ILogService logService) : IPowerShellExe
         var result = await ProcessRunner.RunAsync(
             startInfo,
             limit,
+            Clock,
             cancellationToken,
             onOutputLine: line => Append(outputBuilder, line, onOutputLine),
             onErrorLine: line => Append(errorBuilder, line, onErrorLine),

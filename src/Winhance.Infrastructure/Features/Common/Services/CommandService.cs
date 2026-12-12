@@ -17,6 +17,9 @@ public class CommandService(ILogService logService) : ICommandService
     // any of them; it only exists so a wedged command cannot hang a settings apply forever.
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(10);
 
+    /// <summary>Gets the clock the time limit runs on (tests set one they advance themselves).</summary>
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     public async Task<(bool Success, string Output, string Error)> ExecuteCommandAsync(
         string command,
         bool requiresElevation = true,
@@ -41,7 +44,7 @@ public class CommandService(ILogService logService) : ICommandService
                 StandardErrorEncoding = Encoding.UTF8,
             };
 
-            var result = await ProcessRunner.RunAsync(startInfo, limit, cancellationToken, logService: logService);
+            var result = await ProcessRunner.RunAsync(startInfo, limit, Clock, cancellationToken, logService: logService);
 
             var output = result.StandardOutput.TrimEnd();
             var error = result.StandardError.TrimEnd();
