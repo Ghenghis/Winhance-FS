@@ -22,6 +22,13 @@ os.makedirs(SHOTS, exist_ok=True)
 # The app under test keeps its own content index (Search > Inside files), never the user's.
 os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.bin')
 os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
+# Plan D11: a search-by-meaning model is looked for (and could only be downloaded) in the sweep's own folder, never
+# the user's %LOCALAPPDATA%\Winhance\models. The cm mode begins with the switch as a new user has it (off).
+os.environ['WINHANCE_MODELS_DIR'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'models')
+if SWEEP == 'cm':
+    _switch = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.meaning.json')
+    if os.path.exists(_switch):
+        os.remove(_switch)
 os.environ['WINHANCE_DUPLICATE_WATCH'] = '0'  # no Downloads watching (or notices) during a sweep
 os.environ['WINHANCE_DELETED_WATCH'] = '0'  # no automatic deleted-file check during a sweep (Z8)
 os.environ['WINHANCE_SEARCH_ALERTS'] = '0'  # no saved-search notices during a sweep (D13)
@@ -526,6 +533,8 @@ if __name__ == '__main__':
         sections += e2e_complete_recovery.install(sys.modules[__name__])
         import e2e_complete_rules
         sections += e2e_complete_rules.install(sys.modules[__name__])
+        import e2e_complete_meaning
+        sections += e2e_complete_meaning.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -562,6 +571,7 @@ if __name__ == '__main__':
             'cd': ('portable_cd', 'services_cd'),
             'cr': ('deleted_on_card_cr', 'found_by_type_cr'),
             'cw': ('folder_rules_cw', 'folder_sync_cw', 'similar_pictures_cw'),
+            'cm': ('meaning_cm',),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

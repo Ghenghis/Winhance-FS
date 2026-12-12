@@ -18,6 +18,7 @@ pub mod ole;
 #[cfg(all(test, feature = "perf-budgets"))]
 mod perf_budgets;
 pub mod picture;
+pub mod semantic;
 pub mod undelete;
 pub mod usn;
 

@@ -51,6 +51,9 @@ encoding_rs = "0.8"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Plan H6: the compact index file compresses its columns (pure Rust, so every target builds).
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
+# Plan D11: the BERT tokenizer of search by meaning (accents, punctuation); both already in the DLL (pdf-extract).
+unicode-normalization = "0.1"
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 
 [features]
 # Plan E6: the performance budgets (search/perf_budgets.rs), run by a CI step of their own.

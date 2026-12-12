@@ -73,6 +73,22 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 rows.Add(new ContentRow(hit, _words) { FolderHeader = first ? hit.Folder : null });
             }
 
+            // Plan D11: files found by meaning only, after the others, under one heading (best match first unless
+            // another order is chosen).
+            IEnumerable<ContentHit> meaning = SortBy switch
+            {
+                "Newest" => _meaningHits.OrderByDescending(h => h.Modified),
+                "Name" => _meaningHits.OrderBy(h => h.Name, StringComparer.CurrentCultureIgnoreCase),
+                "Largest" => _meaningHits.OrderByDescending(h => h.Size),
+                _ => _meaningHits,
+            };
+            var firstMeaning = true;
+            foreach (var hit in meaning)
+            {
+                rows.Add(new ContentRow(hit) { GroupHeader = firstMeaning ? ByMeaningHeader : null, IsByMeaning = true });
+                firstMeaning = false;
+            }
+
             Results.ReplaceAll(rows); // one update for the list, not one per file (plan C14)
 
             Selected = (keep == null ? null : Results.FirstOrDefault(r => r.Hit == keep)) ?? Results.FirstOrDefault();

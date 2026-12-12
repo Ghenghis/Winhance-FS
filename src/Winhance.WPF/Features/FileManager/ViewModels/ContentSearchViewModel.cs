@@ -43,9 +43,15 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         {
         }
 
-        public ContentSearchViewModel(IContentSearchService? service)
+        public ContentSearchViewModel(IContentSearchService? service, ISemanticSearchService? meaning = null)
         {
             _service = service;
+            _meaning = meaning;
+            if (meaning != null)
+            {
+                // The model arrived or went, the switch changed, or vectors were updated in the background.
+                meaning.Changed += (_, _) => _ = LoadMeaningAsync();
+            }
         }
 
         public BulkObservableCollection<ContentRow> Results { get; } = new();
@@ -210,6 +216,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             _loaded = true;
             var status = await _service.GetStatusAsync(checkOcr: true).ConfigureAwait(false);
             Dispatch(() => ApplyStatus(status, replaceFolders: true));
+            await LoadMeaningAsync().ConfigureAwait(false);
         }
 
         private void ApplyStatus(ContentIndexStatus status, bool replaceFolders)
@@ -402,6 +409,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     StatusMessage = Describe(result);
                     if (result.Ok)
                     {
+                        // Plan D11: new and changed files get their search-by-meaning vectors (when it is on).
+                        _meaning?.RequestUpdate();
                         ApplyStatus(status, replaceFolders: false);
                         Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
                             Winhance.Core.Features.Common.Interfaces.NoticeKind.ContentIndexBuilt,
@@ -542,6 +551,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     }
 
                     KeepResults(Array.Empty<ContentHit>(), Array.Empty<string>());
+                    _meaningHits = Array.Empty<ContentHit>();
                     Results.Clear();
                     Summary = string.Empty;
                 });
@@ -549,6 +559,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var result = await _service.SearchAsync(new ContentSearchQuery(text) { Kinds = kinds, Limit = 200, ReplacesPending = replacesPending }, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var byMeaning = result.Error == null && result.HasIndex
+                ? await SearchMeaningAsync(text, kinds, result.Hits, ct).ConfigureAwait(false)
+                : Array.Empty<ContentHit>();
             ct.ThrowIfCancellationRequested();
             Dispatch(() =>
             {
@@ -558,6 +572,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
 
                 KeepResults(Array.Empty<ContentHit>(), Array.Empty<string>());
+                _meaningHits = Array.Empty<ContentHit>();
                 Results.Clear();
                 if (!result.HasIndex && !result.EngineUnavailable)
                 {
@@ -574,11 +589,16 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
 
                 KeepResults(result.Hits, result.Words);
+                _meaningHits = byMeaning;
                 ShowResults();
-                Summary = result.Total == 0 ? "No files" : result.Total > Results.Count
-                    ? $"{Results.Count} of {result.Total:N0} files"
-                    : $"{result.Total:N0} file{(result.Total == 1 ? string.Empty : "s")}";
-                StatusMessage = result.Total == 0 && result.Words.Count == 0
+                var wordRows = result.Hits.Count;
+                Summary = (result.Total == 0 ? "No files" : result.Total > wordRows
+                    ? $"{wordRows} of {result.Total:N0} files"
+                    : $"{result.Total:N0} file{(result.Total == 1 ? string.Empty : "s")}") +
+                    (byMeaning.Count > 0 ? $", {byMeaning.Count:N0} more by meaning" : string.Empty);
+                StatusMessage = result.Total == 0 && byMeaning.Count > 0
+                    ? $"No indexed file has these words; {byMeaning.Count:N0} file{(byMeaning.Count == 1 ? " is" : "s are")} about the same thing (By meaning)."
+                    : result.Total == 0 && result.Words.Count == 0
                     ? "Type words to search inside files; filters such as ext: or dm: only narrow them down."
                     : result.Total == 0
                     ? $"No indexed file matches \"{text}\". " +
@@ -658,6 +678,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public string? FolderHeader { get; init; }
 
         public bool HasFolderHeader => FolderHeader != null;
+
+        /// <summary>Gets the heading above the first file found by meaning only (plan D11), or null.</summary>
+        public string? GroupHeader { get; init; }
+
+        public bool HasGroupHeader => GroupHeader != null;
+
+        /// <summary>Gets whether this file was found by meaning, not by its words.</summary>
+        public bool IsByMeaning { get; init; }
+
+        /// <summary>Gets "  ·  72 % alike" for a file found by meaning, or nothing.</summary>
+        public string MeaningSuffix => IsByMeaning ? $"  ·  {Hit.Score:P0} alike" : string.Empty;
 
         /// <summary>Gets the snippet with the searched words marked.</summary>
         public IReadOnlyList<TextPart> SnippetParts => _parts ??= ContentSearchViewModel.Highlight(Hit.Snippet, words ?? Array.Empty<string>());

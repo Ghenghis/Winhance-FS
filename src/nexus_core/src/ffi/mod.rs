@@ -8,6 +8,7 @@
 
 pub mod catalog_api;
 pub mod search_api;
+pub mod semantic_api;
 
 use crate::indexer::ContentHasher;
 use crate::{FileEntry, IndexConfig};
