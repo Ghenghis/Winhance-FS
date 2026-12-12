@@ -90,6 +90,15 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<ISpaceWatchService>(sp => sp.GetRequiredService<SpaceWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<SpaceWatchService>());
 
+            // Plan H4, H7, H10, H12 (Drive Atlas): all drives side by side with the week's growth, where space went
+            // (a small daily reading of the index, no window), problem finders and the physical view of a file.
+            services.AddSingleton<IDriveDashboardService>(sp => new DriveDashboardService(sp.GetService<ILogService>(), spaceWatchHistory: sp.GetRequiredService<SpaceWatchService>().ReadHistoryAsync));
+            services.AddSingleton<SpaceTimelineService>(sp => new SpaceTimelineService(sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), drives: sp.GetService<IDriveDashboardService>(), features: sp.GetService<IAutomaticFeatures>()));
+            services.AddSingleton<ISpaceTimelineService>(sp => sp.GetRequiredService<SpaceTimelineService>());
+            services.AddHostedService(sp => sp.GetRequiredService<SpaceTimelineService>());
+            services.AddSingleton<IProblemFinderService>(sp => new ProblemFinderService(sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>()));
+            services.AddSingleton<IFileExtentReader, FileExtentReader>();
+
             // 2.1 (Z6): lists new downloads that are exact copies of files already on the PC (never removes anything).
             services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(sp.GetRequiredService<IDuplicateFinderService>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddSingleton<IDuplicateWatchService>(sp => sp.GetRequiredService<DuplicateWatchService>());

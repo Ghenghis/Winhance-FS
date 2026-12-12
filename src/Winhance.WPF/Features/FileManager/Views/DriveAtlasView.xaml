@@ -6,6 +6,7 @@
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
+  xmlns:views="clr-namespace:Winhance.WPF.Features.FileManager.Views"
   xmlns:fmconverters="clr-namespace:Winhance.WPF.Features.FileManager.Converters"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
   d:DataContext="{d:DesignInstance Type=viewModels:DriveAtlasViewModel}" mc:Ignorable="d">
@@ -49,9 +50,28 @@
     </ResourceDictionary>
   </UserControl.Resources>
 
+  <!-- Plan H4, H7, H10, H12: the Atlas's pages; "Kinds of file" (2.0) stays the first. -->
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <WrapPanel Grid.Row="0" Margin="0,0,0,10">
+      <RadioButton Content="{loc:Localize FM_AtlasPage_Kinds}" GroupName="AtlasPage" IsChecked="{Binding ShowKinds, Mode=TwoWay}" Margin="0,0,16,4" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_AtlasPage_Kinds}" />
+      <RadioButton Content="{loc:Localize FM_AtlasPage_AllDrives}" GroupName="AtlasPage" IsChecked="{Binding ShowAllDrives, Mode=TwoWay}" Margin="0,0,16,4" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_AtlasPage_AllDrives}" />
+      <RadioButton Content="{loc:Localize FM_AtlasPage_Timeline}" GroupName="AtlasPage" IsChecked="{Binding ShowTimeline, Mode=TwoWay}" Margin="0,0,16,4" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_AtlasPage_Timeline}" />
+      <RadioButton Content="{loc:Localize FM_AtlasPage_Problems}" GroupName="AtlasPage" IsChecked="{Binding ShowProblems, Mode=TwoWay}" Margin="0,0,16,4" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_AtlasPage_Problems}" />
+      <RadioButton Content="{loc:Localize FM_AtlasPage_Pieces}" GroupName="AtlasPage" IsChecked="{Binding ShowPieces, Mode=TwoWay}" Margin="0,0,16,4" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_AtlasPage_Pieces}" />
+    </WrapPanel>
+
+    <views:AtlasDrivesView Grid.Row="1" DataContext="{Binding Dashboard}" Visibility="{Binding DataContext.ShowAllDrives, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:AtlasTimelineView Grid.Row="1" DataContext="{Binding Timeline}" Visibility="{Binding DataContext.ShowTimeline, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:AtlasProblemsView Grid.Row="1" DataContext="{Binding Problems}" Visibility="{Binding DataContext.ShowProblems, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+    <views:AtlasPiecesView Grid.Row="1" DataContext="{Binding Pieces}" Visibility="{Binding DataContext.ShowPieces, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
   <!-- The two panels above the type list take a share of the page's height (at most 220 and 330), so the list keeps
        room in a small window when both are full. -->
-  <Grid x:Name="AtlasRoot">
+  <Grid x:Name="AtlasRoot" Grid.Row="1" Visibility="{Binding ShowKinds, Converter={StaticResource BooleanToVisibilityConverter}}">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
       <RowDefinition Height="Auto" />
@@ -231,6 +251,7 @@
         <ContextMenu>
           <MenuItem Header="{loc:Localize FM_DriveAtlas_ListFilesInSearch}" Command="{Binding PlacementTarget.DataContext.SearchFilesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
           <MenuItem Header="{loc:Localize FM_DriveAtlas_ShowLargestInExplorer}" Command="{Binding PlacementTarget.DataContext.ShowLargestCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+          <MenuItem Header="{loc:Localize FM_DriveAtlas_ShowLargestPieces}" Command="{Binding PlacementTarget.DataContext.ShowPiecesOfCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding PlacementTarget.SelectedItem, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
         </ContextMenu>
       </ListView.ContextMenu>
       <ListView.View>
@@ -258,5 +279,6 @@
     <controls:ListState Grid.Row="4" Count="{Binding Types.Count}" Icon="ChartDonut" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_DriveAtlas_ReadingTheDrive}" EmptyText="{loc:Localize FM_DriveAtlas_PickADriveToSeeWhat}" NoneFoundText="{loc:Localize FM_DriveAtlas_NoFilesOfThisKindOn}" />
 
     <TextBlock Grid.Row="5" x:Name="AtlasStatus" Margin="0,8,0,0" Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
+  </Grid>
   </Grid>
 </UserControl>

@@ -77,17 +77,12 @@ public sealed class SpaceReportSource : IWeeklyReportSource
         foreach (var (root, samples) in history.OrderBy(d => d.Key, StringComparer.OrdinalIgnoreCase))
         {
             // The reading nearest the start (the last one before it, else the first in the week) and the last one.
-            var start = samples.LastOrDefault(s => s.Time <= fromUtc);
-            if (start == default)
-            {
-                start = samples.FirstOrDefault(s => ReportText.In(s.Time, fromUtc, toUtc));
-            }
-
-            var end = samples.LastOrDefault(s => s.Time <= toUtc);
-            if (start == default || end == default || end.Time <= start.Time || end.Time < fromUtc)
+            if (ReadingWindow.Pick(samples, s => s.Time, fromUtc, toUtc) is not { } pick)
             {
                 continue;
             }
+
+            var (start, end) = pick;
 
             var drive = root.TrimEnd('\\');
             var change = end.Free - start.Free;

@@ -135,7 +135,37 @@ public interface INexusIndexerService
     /// index; empty when the engine is not available.
     /// </summary>
     IReadOnlyDictionary<string, string> GetKindTable();
+
+    /// <summary>
+    /// Plan H10: problems Windows does not point out, from the index in one pass (no disk scan): paths too long, names
+    /// that differ only by case, empty folder trees, shortcuts (to check on disk), future dates, zero-byte files and
+    /// folders with very many files. Under <paramref name="folder"/>, or the whole index when null. Throws
+    /// <see cref="InvalidOperationException"/> when there is no index or the folder is not in it.
+    /// </summary>
+    Task<NexusProblemReport> GetProblemsAsync(string? folder, NexusProblemOptions options, CancellationToken cancellationToken = default);
 }
+
+/// <summary>What the problem finders look for (plan H10).</summary>
+/// <param name="NowUtc">Dates later than a day after this are "in the future".</param>
+/// <param name="Limit">Most items per list.</param>
+/// <param name="LongPath">Paths this long (characters) or longer are listed.</param>
+/// <param name="Crowded">Folders with more files than this directly inside are listed.</param>
+public sealed record NexusProblemOptions(DateTime NowUtc, int Limit = 500, int LongPath = 260, long Crowded = 100_000);
+
+/// <summary>One finding of the engine's problem finders.</summary>
+/// <param name="Size">Bytes; for long paths the path's length in characters.</param>
+/// <param name="Count">Long paths: entries at or under the path; empty trees: folders in the tree; crowded folders:
+/// files directly inside; case clashes: how many names clash.</param>
+/// <param name="ModifiedUtc">Future dates: the modified time.</param>
+/// <param name="Names">Case clashes: the names that differ only by case.</param>
+public sealed record NexusProblemItem(string Path, long Size, long Count, DateTime? ModifiedUtc, IReadOnlyList<string> Names);
+
+/// <summary>The findings of one kind: <c>longPaths</c>, <c>caseClashes</c>, <c>emptyFolders</c>, <c>shortcuts</c>,
+/// <c>futureDates</c>, <c>zeroByte</c>, <c>crowded</c>. <paramref name="Total"/> is how many there are.</summary>
+public sealed record NexusProblemList(string Kind, long Total, IReadOnlyList<NexusProblemItem> Items);
+
+/// <param name="Complete">False when some sizes or dates are not in the index.</param>
+public sealed record NexusProblemReport(string? Folder, IReadOnlyList<NexusProblemList> Lists, bool Complete, long Milliseconds);
 
 /// <summary>Size and number of files of one kind ("documents", "pictures", ...).</summary>
 public sealed record NexusKindTotal(string Kind, long Size, long Files);

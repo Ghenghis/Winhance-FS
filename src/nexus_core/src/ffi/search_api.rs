@@ -488,6 +488,72 @@ pub unsafe extern "C" fn nexus_index_kinds(request: *const c_char) -> *mut c_cha
     })
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ProblemsRequest {
+    #[serde(default)]
+    path: Option<String>,
+    /// Unix seconds; 0: the clock now.
+    #[serde(default)]
+    now: i64,
+    #[serde(default)]
+    limit: usize,
+    #[serde(default)]
+    long_path: usize,
+    #[serde(default)]
+    crowded: u64,
+}
+
+/// Plan H10: problems Windows does not point out, from the loaded index in one pass: paths too long, names that
+/// differ only by case, empty folder trees, shortcuts (the app checks their targets), future dates, zero-byte files
+/// and crowded folders.
+/// Request: `{"path":"D:\\Data","now":1765500000,"limit":500,"longPath":260,"crowded":100000}` (all optional).
+/// Reply: `{"ok":true,"folder":..,"lists":[{kind,total,items:[{path,size,count,mtime?,names?}]}],"complete":true,"ms":..}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_problems(request: *const c_char) -> *mut c_char {
+    let text = if request.is_null() {
+        "{}".to_owned()
+    } else {
+        match input(request) {
+            Ok(t) => t.to_owned(),
+            Err(e) => return reply(e),
+        }
+    };
+    guarded(move || {
+        let req: ProblemsRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(index) = INDEX.read().clone() else {
+            return failure("No index yet");
+        };
+        let mut opts = name_index::ProblemOptions::default();
+        if req.now > 0 {
+            opts.now = req.now;
+        }
+        if req.limit > 0 {
+            opts.limit = req.limit;
+        }
+        if req.long_path > 0 {
+            opts.long_path = req.long_path;
+        }
+        if req.crowded > 0 {
+            opts.crowded = req.crowded;
+        }
+        match index.problems(req.path.as_deref(), opts) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
 /// The kind of every listed extension, so the app colours single files the way Drive Atlas counts them.
 /// Reply: `{"ok":true,"kinds":["documents",..],"extensions":{"pdf":"documents",..}}`. Unlisted extensions are
 /// "other". Needs no index.
@@ -1732,6 +1798,10 @@ mod tests {
         );
         assert!(kinds["scopes"][0]["files"].as_u64().unwrap() > 0);
         assert_eq!(call(nexus_index_kinds, "nope")["ok"], false);
+        let problems = call(nexus_index_problems, r#"{"limit":10}"#);
+        assert_eq!(problems["ok"], true, "{problems}");
+        assert_eq!(problems["lists"].as_array().map(|l| l.len()), Some(7));
+        assert_eq!(call(nexus_index_problems, "nope")["ok"], false);
         let table = call_none(nexus_kind_table);
         assert_eq!(table["extensions"]["mkv"], "video", "{table}");
         assert_eq!(call(nexus_undelete_scan, "nope")["ok"], false);

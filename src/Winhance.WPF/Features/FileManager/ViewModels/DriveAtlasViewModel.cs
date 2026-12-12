@@ -224,6 +224,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public DriveAtlasViewModel(INexusIndexerService? index)
         {
             _index = index;
+            Dashboard = new AtlasDashboardViewModel(null);
         }
 
         public ObservableCollection<AtlasDrive> Drives { get; } = new();
