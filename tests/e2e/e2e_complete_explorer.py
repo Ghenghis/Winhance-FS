@@ -99,10 +99,13 @@ def install(e2e):
     def explorer_settings_cx() -> None:
         # The Settings row for a portable copy: it says where the entries are. Add is never clicked here (it would
         # change this PC's Explorer menu).
-        ui('clicktext', Value='Settings'); time.sleep(2)
-        said = ui('texts', Value="Explorer's right-click menu|Not in Explorer's menu|In Explorer's menu for you|Added by the setup")
+        # Settings is a navigation button, not a text: pressed as the other modes do (cd), then its row is waited for.
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'Settings')
+        pattern = "Explorer's right-click menu|Not in Explorer's menu|In Explorer's menu for you|Added by the setup"
+        wait(lambda: "Explorer's right-click menu" in ui('texts', Value=pattern), timeout=20, step=1)
+        said = ui('texts', Value=pattern)
         check("cx: Settings has the Explorer's right-click menu row with its state",
-              "Explorer's right-click menu" in said and ('menu' in said.lower()), said[:300])
+              "Explorer's right-click menu" in said and any(state in said for state in ("Not in Explorer's menu", "In Explorer's menu for you", 'Added by the setup')), said[:300])
         shot('cx-settings')
 
     return [explorer_open_cx, explorer_drive_cx, explorer_search_cx, explorer_changes_cx, explorer_ignored_cx,
