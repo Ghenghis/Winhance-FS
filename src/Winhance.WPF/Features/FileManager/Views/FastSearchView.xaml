@@ -160,6 +160,7 @@
           <Button Content="{loc:Localize FM_FastSearch_AddFolder}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding AddFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_AddAFolderToTheIndex}" />
           <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" Width="200" Height="28" Margin="0,0,6,0" AutomationProperties.Name="{loc:Localize FM_FastSearch_IndexedFolders}" ToolTip="{loc:Localize FM_FastSearch_FoldersAddedToTheIndex}" />
           <Button Content="{loc:Localize FM_FastSearch_Remove}" Height="28" Padding="10,0" Command="{Binding RemoveFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_RemoveTheSelectedFolderFromThe}" />
+          <Button Content="{loc:Localize FM_FastSearch_ImportCatalog}" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding ImportCatalogCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_ImportCatalogTip}" AutomationProperties.Name="{loc:Localize FM_FastSearch_ImportCatalogName}" />
         </WrapPanel>
         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" common:Compact.HideBelowHeight="470">
           <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />

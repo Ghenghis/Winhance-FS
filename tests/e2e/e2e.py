@@ -507,6 +507,8 @@ if __name__ == '__main__':
         sections += e2e_complete_autopilot.install(sys.modules[__name__])
         import e2e_complete_atlas
         sections += e2e_complete_atlas.install(sys.modules[__name__])
+        import e2e_complete_export
+        sections += e2e_complete_export.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -537,6 +539,7 @@ if __name__ == '__main__':
             'cq': ('complete_quiet',),
             'cg': ('autopilot_cg',),
             'ca': ('drives_ca', 'timeline_ca', 'problems_ca', 'pieces_ca'),
+            'ce': ('export_catalog_ce', 'export_csv_ce', 'import_catalog_ce'),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

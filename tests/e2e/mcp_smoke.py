@@ -19,6 +19,8 @@ import uuid
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'src', 'Winhance.Mcp', 'bin', 'Debug', 'net9.0-windows', 'Winhance-FS-MCP.exe')
 SB = r'C:\Temp\fmtest\mcp'
+PHOTO_2019 = time.mktime((2019, 7, 1, 12, 0, 0, 0, 0, -1))
+PHOTO_2021 = time.mktime((2021, 5, 2, 12, 0, 0, 0, 0, -1))
 results = []
 
 
@@ -56,6 +58,9 @@ def fixture():
             fh.write(data)
     with open(os.path.join(SB, r'Documents\Tax Return 2024.pdf:Zone.Identifier'), 'wb') as fh:
         fh.write(b'[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/tax.pdf\r\n')
+    # 2.4 (plan H9): photos from two years, by modified time.
+    os.utime(os.path.join(SB, r'Pictures\beach.jpg'), (PHOTO_2019, PHOTO_2019))
+    os.utime(os.path.join(SB, r'Backup\Pictures\beach (copy).jpg'), (PHOTO_2021, PHOTO_2021))
 
 
 def engine_dll():
@@ -73,7 +78,8 @@ def engine_dll():
 
 
 def catalog_call(name, request):
-    """Calls the engine's drive-catalog API directly (the MCP server only reads catalogs; the app builds them)."""
+    """Calls the engine's drive-catalog API directly (the MCP server only reads catalogs; the app builds them).
+    A str request is passed as it is (nexus_index_load takes a path)."""
     dll = ctypes.CDLL(engine_dll())
     fn = getattr(dll, name)
     fn.restype = ctypes.c_void_p
@@ -81,7 +87,7 @@ def catalog_call(name, request):
     dll.nexus_free_string.argtypes = [ctypes.c_void_p]
     if name == 'nexus_catalog_build':
         dll.nexus_catalog_begin()
-    ptr = fn(json.dumps(request).encode())
+    ptr = fn((request if isinstance(request, str) else json.dumps(request)).encode())
     try:
         return json.loads(ctypes.string_at(ptr).decode())
     finally:
@@ -143,7 +149,8 @@ def main():
     tools = {t['name']: t for t in c.request('tools/list')['result']['tools']}
     expected = {'search_files', 'largest_files', 'search_index_status', 'build_search_index', 'find_duplicates',
                 'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin', 'folder_sizes',
-                'deleted_files', 'recent_changes', 'search_file_contents', 'memory_status'}
+                'deleted_files', 'recent_changes', 'search_file_contents', 'memory_status',
+                'file_kinds', 'largest_of_kind', 'photos_by_year'}
     check(f'tools/list has all {len(expected)} tools', set(tools) == expected, sorted(tools))
     ro = [n for n, t in tools.items() if n != 'build_search_index' and not t.get('annotations', {}).get('readOnlyHint')]
     check('every tool except build_search_index is marked read-only', not ro, ro)
@@ -195,7 +202,10 @@ def main():
     r = c.tool('search_files', query='size:>4mb')
     check('search_files size:>4mb finds the video and its folder (by total size)',
           [os.path.basename(x['path']) for x in r.get('results', [])] == ['Videos', 'holiday.mp4'] and r['results'][0].get('bytes') == 5_000_000, r)
-    r = c.tool('search_files', query=r'regex:^beach.*\.jpg$ dm:today')
+    # The two pictures carry 2019 and 2021 dates (photos_by_year below); the rest were written today.
+    r = c.tool('search_files', query=r'regex:^beach.*\.jpg$ dm:2019..2021')
+    check('search_files regex: and dm:2019..2021', r.get('totalMatches') == 2, r)
+    r = c.tool('search_files', query=r'regex:^(holiday|thesis) dm:today')
     check('search_files regex: and dm:today', r.get('totalMatches') == 2, r)
     r = c.tool('search_files', query='regex:([')
     check('a bad regex gives a clear error', 'Regular expression' in r.get('error', ''), r)
@@ -207,6 +217,64 @@ def main():
     check('folder_sizes largest=true includes nested folders', 'Pictures' in [os.path.basename(x['path']) for x in r.get('items', [])] and len(r.get('items', [])) == 5, r)
     r = c.tool('folder_sizes', folder=r'C:\Windows')
     check('folder_sizes outside the index says so', 'not a folder in the search index' in r.get('error', ''), r)
+
+    # 2.4 (plan H9): catalog questions: what kinds of file, largest of a kind, photos by year.
+    r = c.tool('file_kinds', folder=SB)
+    place = (r.get('places') or [{}])[0]
+    kinds = {k['kind']: k for k in place.get('kinds', [])}
+    check('file_kinds: pictures, video and documents with their sizes, largest first',
+          list(kinds)[:2] == ['pictures', 'video'] and kinds['pictures']['files'] == 2 and kinds['pictures']['bytes'] == 6_000_000
+          and kinds['video']['files'] == 1 and kinds['documents']['files'] == 3 and place.get('files') == 6, r)
+    check('file_kinds lists the file types with their largest file',
+          place.get('topTypes', [{}])[0].get('extension') == '.jpg' and place['topTypes'][0]['largestFile'].endswith('.jpg'), r)
+    r = c.tool('file_kinds')
+    check('file_kinds without a folder covers each indexed place', len(r.get('places', [])) == 1, r)
+    r = c.tool('file_kinds', folder=r'C:\Windows')
+    check('file_kinds outside the index says so', 'not a folder in the search index' in r.get('error', ''), r)
+    r = c.tool('largest_of_kind', kind='video')
+    check('largest_of_kind video: the video', [os.path.basename(x['path']) for x in r.get('files', [])] == ['holiday.mp4']
+          and r.get('filesOfKind') == 1, r)
+    r = c.tool('largest_of_kind', kind='photos', folder=os.path.join(SB, 'Backup'))
+    check('largest_of_kind in one folder stays in that folder',
+          [os.path.basename(x['path']) for x in r.get('files', [])] == ['beach (copy).jpg'], r)
+    r = c.tool('largest_of_kind', kind='documents', count=2)
+    check('largest_of_kind documents, largest first', [os.path.basename(x['path']) for x in r.get('files', [])] == ['thesis.docx', 'Tax Return 2024.pdf'], r)
+    r = c.tool('largest_of_kind', kind='spaceships')
+    check('largest_of_kind names the kinds it knows', 'Kind not understood' in r.get('error', '') and 'pictures' in r.get('hint', ''), r)
+    r = c.tool('largest_of_kind', kind='video', folder=r'C:\Windows')
+    check('largest_of_kind outside the index says so', 'not in the search index' in r.get('error', ''), r)
+    r = c.tool('photos_by_year')
+    check('photos_by_year counts the pictures per year, newest first',
+          [(y['year'], y['files']) for y in r.get('years', [])] == [(2021, 1), (2019, 1)] and r.get('files') == 2
+          and r.get('dateUsed') == 'modified time', r)
+    r = c.tool('photos_by_year', year=2019)
+    check("photos_by_year 2019 lists that year's photo and its folder",
+          [os.path.basename(x['path']) for x in r.get('photos', [])] == ['beach.jpg'] and r.get('files') == 1
+          and r.get('mainFolders', [{}])[0].get('folder', '').endswith('Pictures'), r)
+    r = c.tool('photos_by_year', year=2005)
+    check('photos_by_year for a year without photos says which years have some', r.get('files') == 0 and '2019' in (r.get('note') or ''), r)
+    r = c.tool('photos_by_year', year=1800)
+    check('photos_by_year refuses a year that is not one', 'Not a year' in r.get('error', ''), r)
+    r = c.tool('search_files', query='kind:video')
+    check("search_files understands kind:", r.get('totalMatches') == 1, r)
+
+    # 2.4 (plan H8): a catalog exported in the app (here through the engine, from the temporary index) is searched
+    # read-only with catalogFile; nothing is imported into the catalog folder.
+    export = os.path.join(tmp, 'exports', 'pictures.wfscatalog')
+    loaded = catalog_call('nexus_index_load', env['WINHANCE_FS_INDEX'])
+    done = catalog_call('nexus_index_export_catalog', {'path': os.path.join(SB, 'Pictures'), 'file': export, 'label': 'Smoke export'})
+    catalogs_before = sorted(os.listdir(catalogs)) if os.path.isdir(catalogs) else []
+    r = c.tool('search_files', query='beach', catalogFile=export)
+    found = r.get('results', [])
+    check('search_files opens an exported catalog file read-only',
+          loaded.get('ok') and done.get('ok') and r.get('catalog', {}).get('drive') == 'Smoke export' and len(found) == 1
+          and found[0].get('notConnected') is True and found[0].get('bytes') == 3_000_000, [done, r])
+    check('opening an exported catalog writes nothing to the catalog folder',
+          (sorted(os.listdir(catalogs)) if os.path.isdir(catalogs) else []) == catalogs_before, catalogs_before)
+    r = c.tool('search_files', query='', sort='size', catalogFile=export)
+    check('an exported catalog answers size order with an empty query', r.get('totalMatches') == 1, r)
+    r = c.tool('search_files', query='beach', catalogFile=os.path.join(tmp, 'no-such.wfscatalog'))
+    check('a missing catalog file is named in the error', 'Catalog file not found' in r.get('error', ''), r)
 
     r = c.tool('search_index_status')
     check('search_index_status reports the root and counts', r.get('files') == 6 and r['roots'][0]['path'] == SB and r.get('engine') == ENGINE_VERSION, r)

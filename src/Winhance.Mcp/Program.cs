@@ -35,6 +35,7 @@ if (args.Any(a => a is "--help" or "-h" or "/?" or "--config") || !Console.IsInp
         changes, moves or deletes your files.
 
         Tools: search_files, search_file_contents, recent_changes, largest_files, folder_sizes,
+               file_kinds, largest_of_kind, photos_by_year,
                search_index_status, build_search_index, find_duplicates, hidden_streams, check_file_contents,
                previous_versions, recycle_bin, deleted_files, memory_status
 
@@ -78,7 +79,10 @@ builder.Services
             "Use search_files to find files or folders by name on whole drives in milliseconds (it uses the index built by the " +
             "Winhance-FS app). search_file_contents finds files by the words inside them (documents, PDFs, code, and pictures or scans read " +
             "with on-device OCR) in the folders the user indexed in the app. recent_changes lists files created, changed, renamed, moved or deleted recently on live drives. " +
-            "Use largest_files to see what uses disk space. find_duplicates compares content (SHA-256). " +
+            "Use largest_files to see what uses disk space. file_kinds shows what kinds of file (documents, pictures, video...) " +
+            "take the space on a drive or folder, largest_of_kind lists the largest files of one kind, and photos_by_year answers " +
+            "'where are my photos from 2019' (by modified time). search_files with catalogFile searches an exported catalog " +
+            "file (.wfscatalog) read-only. find_duplicates compares content (SHA-256). " +
             "hidden_streams, check_file_contents, previous_versions, recycle_bin and deleted_files are forensic checks: hidden NTFS data and " +
             "download markers, disguised or encrypted (ransomware-like) files, Windows snapshot copies, the Recycle Bin, and " +
             "deleted files still in a drive's file table. " +
@@ -88,6 +92,7 @@ builder.Services
     })
     .WithStdioServerTransport()
     .WithTools<SearchTools>()
+    .WithTools<CatalogTools>()
     .WithTools<InspectionTools>()
     .WithTools<ContentTools>()
     .WithTools<SystemTools>();

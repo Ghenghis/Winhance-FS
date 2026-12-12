@@ -15,6 +15,8 @@ using Xunit;
 namespace Winhance.Tests.FileManager;
 
 /// <summary>Drive Atlas: kinds and file types of every indexed drive, from the index (plan H1, H2).</summary>
+// Builds the engine's one index per process: not at the same time as the other engine tests.
+[Collection("NexusEngine")]
 public sealed class DriveAtlasTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "wfs-atlas-" + Guid.NewGuid().ToString("N"));
