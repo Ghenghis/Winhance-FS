@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Plan D7 and D1: the sparse package ("package with external location") of the Setup install of Winhance-FS.
+  It holds only this manifest and its logos; the program files stay in the install folder (the external location).
+  It gives Explorer's Windows 11 right-click menu the three Winhance-FS entries on a folder and inside a folder, from
+  an IExplorerCommand handler in winhance_shell.dll (src/nexus_shell). The schema has no item type for drives: a
+  drive's "Open in Winhance-FS" is in the classic menu (Show more options). The package also gives Winhance.exe
+  package identity, which Windows' newer text recognition needs (systemAIModels).
+
+  Built by the release workflow (installer-build) with makeappx, Version set from the release. Signed on the user's
+  PC by the setup, with a certificate the setup makes there and trusts (Winhance.exe, explorer-package prepare), then
+  registered for the user (Add-AppxPackage, ExternalLocation = the install folder). Windows 11 only.
+
+  Keep in step: Name, Publisher and the Application Id with ExplorerPackage.cs and App.manifest (msix element); the
+  CLSIDs with src/nexus_shell/src/lib.rs. ExplorerPackageTests checks them.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:systemai="http://schemas.microsoft.com/appx/manifest/systemai/windows10"
+  IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap systemai">
+  <Identity Name="Winhance-FS.Explorer" Publisher="CN=Winhance-FS Explorer Package" Version="0.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Winhance-FS</DisplayName>
+    <PublisherDisplayName>Ghenghis</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+    <rescap:Capability Name="allowElevation" />
+    <systemai:Capability Name="systemAIModels" />
+  </Capabilities>
+  <Applications>
+    <Application Id="Winhance" Executable="Winhance.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements AppListEntry="none" DisplayName="Winhance-FS" Description="Winhance-FS in Explorer's right-click menu" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type="Directory">
+              <desktop5:Verb Id="WinhanceFSOpen" Clsid="027BC00E-930C-4CB9-8103-1762A17E0577" />
+              <desktop5:Verb Id="WinhanceFSSearchInside" Clsid="A1CF7AA3-C875-47A4-A434-B520F0212BB5" />
+              <desktop5:Verb Id="WinhanceFSWhatChanged" Clsid="45C3C7C5-6008-4503-BAD8-397A87C01284" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type="Directory\Background">
+              <desktop5:Verb Id="WinhanceFSOpen" Clsid="027BC00E-930C-4CB9-8103-1762A17E0577" />
+              <desktop5:Verb Id="WinhanceFSSearchInside" Clsid="A1CF7AA3-C875-47A4-A434-B520F0212BB5" />
+              <desktop5:Verb Id="WinhanceFSWhatChanged" Clsid="45C3C7C5-6008-4503-BAD8-397A87C01284" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="Winhance-FS Explorer menu">
+              <com:Class Id="027BC00E-930C-4CB9-8103-1762A17E0577" Path="winhance_shell.dll" ThreadingModel="STA" />
+              <com:Class Id="A1CF7AA3-C875-47A4-A434-B520F0212BB5" Path="winhance_shell.dll" ThreadingModel="STA" />
+              <com:Class Id="45C3C7C5-6008-4503-BAD8-397A87C01284" Path="winhance_shell.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

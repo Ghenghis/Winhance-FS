@@ -237,6 +237,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             
             // Context Menu and Clipboard Services
             services.TryAddSingleton<IContextMenuService, ContextMenuService>();
+            // Plan D7: Explorer's classic right-click menu entries (Settings, for a portable copy)
+            services.TryAddSingleton<IExplorerMenuService, ExplorerMenuService>();
             services.TryAddSingleton<IClipboardService, ClipboardService>();
             
             // Filter and Quick Search Services

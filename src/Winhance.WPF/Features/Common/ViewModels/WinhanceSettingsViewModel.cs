@@ -169,6 +169,73 @@ namespace Winhance.WPF.Features.Common.ViewModels
             SettingsTransferStatus = (await _settingsTransfer.ImportAsync(plan)).Message;
         }
 
+        private readonly Winhance.Core.Features.FileManager.Interfaces.IExplorerMenuService? _explorerMenu;
+
+        /// <summary>Gets whether the Explorer menu row is shown (plan D7).</summary>
+        public bool HasExplorerMenu => _explorerMenu != null;
+
+        /// <summary>Gets where Explorer's right-click menu entries are now.</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanAddExplorerMenu), nameof(CanRemoveExplorerMenu), nameof(ExplorerMenuStatus))]
+        private Winhance.Core.Features.FileManager.Interfaces.ExplorerMenuState _explorerMenuState;
+
+        /// <summary>Gets whether "Add to Explorer's right-click menu" is offered (not added yet).</summary>
+        public bool CanAddExplorerMenu => ExplorerMenuState == Winhance.Core.Features.FileManager.Interfaces.ExplorerMenuState.NotAdded;
+
+        /// <summary>Gets whether "Remove" is offered (added from here; the setup's entries go with uninstalling).</summary>
+        public bool CanRemoveExplorerMenu => ExplorerMenuState == Winhance.Core.Features.FileManager.Interfaces.ExplorerMenuState.AddedForThisUser;
+
+        /// <summary>Gets the sentence saying where the entries are.</summary>
+        public string ExplorerMenuStatus => _localizationService.GetString(ExplorerMenuState switch
+        {
+            Winhance.Core.Features.FileManager.Interfaces.ExplorerMenuState.AddedBySetup => "Settings_ExplorerMenu_BySetup",
+            Winhance.Core.Features.FileManager.Interfaces.ExplorerMenuState.AddedForThisUser => "Settings_ExplorerMenu_Added",
+            _ => "Settings_ExplorerMenu_NotAdded",
+        });
+
+        /// <summary>Gets whether the last add or remove failed.</summary>
+        [ObservableProperty]
+        private bool _explorerMenuFailed;
+
+        /// <summary>Tests only: the program the entries run (this Winhance.exe).</summary>
+        internal string? ExePath { get; set; } = System.Environment.ProcessPath;
+
+        /// <summary>Adds the entries for this Windows user, after asking (plan D7; a portable copy).</summary>
+        [RelayCommand]
+        private async System.Threading.Tasks.Task AddExplorerMenuAsync()
+        {
+            if (_explorerMenu == null || ExePath == null)
+            {
+                return;
+            }
+
+            var yes = await _dialogService.ShowConfirmationAsync(
+                _localizationService.GetString("Settings_ExplorerMenu_Ask"),
+                _localizationService.GetString("Settings_ExplorerMenu_Title"),
+                _localizationService.GetString("Settings_ExplorerMenu_Add"),
+                _localizationService.GetString("Button_Cancel"));
+            if (!yes)
+            {
+                return;
+            }
+
+            ExplorerMenuFailed = !_explorerMenu.AddForCurrentUser(ExePath);
+            ExplorerMenuState = _explorerMenu.State;
+        }
+
+        /// <summary>Removes the entries added from here.</summary>
+        [RelayCommand]
+        private void RemoveExplorerMenu()
+        {
+            if (_explorerMenu == null)
+            {
+                return;
+            }
+
+            ExplorerMenuFailed = !_explorerMenu.RemoveForCurrentUser();
+            ExplorerMenuState = _explorerMenu.State;
+        }
+
         public ICommand ImportConfigCommand { get; }
         public ICommand ExportConfigCommand { get; }
         public ICommand ToggleThemeCommand { get; }
@@ -183,9 +250,12 @@ namespace Winhance.WPF.Features.Common.ViewModels
             Winhance.WPF.Features.Common.Resources.Theme.IThemeManager? themeManager = null,
             IForegroundBoost? foregroundBoost = null,
             IUpdateCheckSetting? updateCheck = null,
-            ISettingsTransferService? settingsTransfer = null)
+            ISettingsTransferService? settingsTransfer = null,
+            Winhance.Core.Features.FileManager.Interfaces.IExplorerMenuService? explorerMenu = null)
         {
             _settingsTransfer = settingsTransfer;
+            _explorerMenu = explorerMenu;
+            _explorerMenuState = explorerMenu?.State ?? Winhance.Core.Features.FileManager.Interfaces.ExplorerMenuState.NotAdded;
             _themeManager = themeManager;
             _updateCheck = updateCheck;
             _checkForUpdatesAtStart = updateCheck?.IsOn ?? false;

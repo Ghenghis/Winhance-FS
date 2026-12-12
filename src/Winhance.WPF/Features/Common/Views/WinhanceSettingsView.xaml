@@ -276,6 +276,47 @@
                 </Grid>
             </Border>
 
+            <!-- Plan D7: Explorer's right-click menu entries for a portable copy (asks first, removable here) -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,20" Padding="15,10"
+                    Visibility="{Binding HasExplorerMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal">
+                        <iconPacks:PackIconMaterial Kind="MenuOpen" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center" MaxWidth="640">
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <TextBlock Text="{Binding ExplorerMenuStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
+                                       AutomationProperties.AutomationId="ExplorerMenuStatus"/>
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Failed}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
+                                       Visibility="{Binding ExplorerMenuFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Command="{Binding AddExplorerMenuCommand}"
+                                Style="{StaticResource WizardActionButtonStyle}"
+                                AutomationProperties.AutomationId="AddExplorerMenu"
+                                Visibility="{Binding CanAddExplorerMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Add}"/>
+                        </Button>
+                        <Button Command="{Binding RemoveExplorerMenuCommand}"
+                                Style="{StaticResource WizardActionButtonStyle}"
+                                AutomationProperties.AutomationId="RemoveExplorerMenu"
+                                Visibility="{Binding CanRemoveExplorerMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Remove}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <!-- Data & Config Group -->
             <TextBlock Text="{loc:Localize Category_Configuration}" 
                        FontSize="14" FontWeight="SemiBold" 

@@ -94,6 +94,9 @@ public sealed record ContentIndexStatus(
     /// <summary>Gets the OCR engine that reads pictures and scans (asked with <c>checkOcr</c>).</summary>
     public string? OcrEngine { get; init; }
 
+    /// <summary>Gets why Windows' newer AI text recognition is not used (plan D1; null when it is, or not asked).</summary>
+    public string? OcrEngineNote { get; init; }
+
     public static ContentIndexStatus None(string? error = null) =>
         new(false, Array.Empty<string>(), 0, null, true, 0, 0, 0, null, Array.Empty<string>(), error);
 }

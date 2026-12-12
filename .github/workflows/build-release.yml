@@ -73,6 +73,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # Plan D7: Explorer's Windows 11 right-click menu handler (src/nexus_shell), for the x64 Setup only.
+      - name: Upload Explorer menu handler
+        uses: actions/upload-artifact@v4
+        with:
+          name: explorer-shell
+          path: src/target/x86_64-pc-windows-msvc/release/winhance_shell.dll
+          if-no-files-found: error
+          retention-days: 7
+
   # Plan E7: THIRD-PARTY-NOTICES.md (the licences of the Rust crates in the engine and the NuGet packages of the
   # app and the MCP server), made once from this commit's dependencies and put into every zip.
   notices:
@@ -866,7 +875,7 @@ jobs:
   installer-build:
     name: Build Setup Installer
     runs-on: windows-latest
-    needs: build
+    needs: [build, rust-build]
     # Runs even if an unrelated matrix variant failed; fails on its own if the artifact it needs is missing.
     if: ${{ always() && needs.build.result != 'cancelled' }}
 
@@ -879,6 +888,12 @@ jobs:
         with:
           name: Winhance-x64
           path: ./x64-build
+
+      - name: Download Explorer menu handler
+        uses: actions/download-artifact@v4
+        with:
+          name: explorer-shell
+          path: ./explorer-shell
 
       - name: Get version from tag
         id: version
@@ -939,7 +954,7 @@ jobs:
           Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
           [Files]
-          Source: "app-files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          Source: "app-files\*"; Excludes: "winhance_shell.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
           Name: "{group}\Winhance-FS"; Filename: "{app}\Winhance.exe"
@@ -947,6 +962,9 @@ jobs:
 
           [Run]
           Filename: "{app}\Winhance.exe"; Description: "{cm:LaunchProgram,Winhance-FS}"; Flags: nowait postinstall skipifsilent shellexec
+
+          ; Plans D7 and D1: Explorer's right-click menu (classic, and Windows 11's through the sparse package).
+          #include "extras\explorer\ExplorerMenu.iss"
 
           #if FrameworkDependent
           [Code]
@@ -980,8 +998,28 @@ jobs:
           "@
 
           if (-not (Test-Path ./app-files/Winhance.exe)) { throw "Winhance.exe not found in the x64 package" }
+
+          # Plans D7 and D1: the Windows 11 menu handler beside Winhance.exe, and the sparse package (unsigned: the
+          # setup signs it on the user's PC with a certificate it makes there; see extras/explorer/ExplorerMenu.iss).
+          Copy-Item ./explorer-shell/winhance_shell.dll ./app-files/winhance_shell.dll -Force
+          $pkgVersion = ('${{ steps.version.outputs.version }}' -replace '^v', '' -replace '-.*$', '').Split('.') | Where-Object { $_ -ne '' }
+          while (@($pkgVersion).Count -lt 4) { $pkgVersion = @($pkgVersion) + '0' }
+          $pkgVersion = (@($pkgVersion)[0..3] | ForEach-Object { [int]$_ }) -join '.'
+          $pkgDir = New-Item -ItemType Directory -Force -Path ./explorer-package
+          Copy-Item ./extras/explorer/Assets -Destination $pkgDir -Recurse -Force
+          (Get-Content ./extras/explorer/AppxManifest.xml -Raw).Replace('Version="0.0.0.0"', "Version=""$pkgVersion""") |
+            Set-Content -Path (Join-Path $pkgDir 'AppxManifest.xml') -Encoding UTF8
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $makeappx) { throw "makeappx.exe (Windows SDK) not found" }
+          New-Item -ItemType Directory -Force -Path ./app-files/ExplorerPackage | Out-Null
+          # /nv: a sparse package's Executable (Winhance.exe) is in the install folder, not in the package.
+          & $makeappx.FullName pack /o /nv /d $pkgDir.FullName /p ./app-files/ExplorerPackage/Winhance-FS.Explorer.msix
+          if ($LASTEXITCODE -ne 0) { throw "makeappx failed ($LASTEXITCODE)" }
+          Write-Host "Explorer package $pkgVersion built with $($makeappx.FullName)"
+
           # Plan E10: the app and its search engine in this x64 setup must both be x64 programs.
-          foreach ($f in './app-files/Winhance.exe', './app-files/nexus_core.dll') {
+          foreach ($f in './app-files/Winhance.exe', './app-files/nexus_core.dll', './app-files/winhance_shell.dll') {
             if (-not (Test-Path $f)) { throw "$f not found in the x64 package" }
             $b = [IO.File]::ReadAllBytes($f)
             $machine = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3C) + 4)

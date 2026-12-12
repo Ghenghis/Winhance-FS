@@ -14,6 +14,7 @@ pub mod media;
 pub(crate) mod mft_raw;
 pub mod name_index;
 pub mod ocr;
+pub mod ocr_ai;
 pub mod ole;
 #[cfg(all(test, feature = "perf-budgets"))]
 mod perf_budgets;
@@ -21,5 +22,7 @@ pub mod picture;
 pub mod semantic;
 pub mod undelete;
 pub mod usn;
+#[cfg(windows)]
+mod windows_ai;
 
 pub use name_index::{NameIndex, Query as NameQuery};

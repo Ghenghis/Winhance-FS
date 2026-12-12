@@ -2,187 +2,23 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.Win32;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Core.Features.FileManager.Models;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
     /// <summary>
-    /// Service for managing context menus in the file browser and Windows Shell integration.
+    /// The File Browser's own right-click menu. Explorer's menu entries are <see cref="ExplorerMenuService"/>.
     /// </summary>
     public class ContextMenuService : IContextMenuService
     {
         private readonly List<InternalContextMenuItem> _standardItems;
         private readonly List<InternalContextMenuItem> _backgroundItems;
-        private readonly List<ContextMenuItemStatus> _registrationStatus;
-        private bool _isRegistered;
-
-        private const string RegistryBasePath = @"Software\Classes";
-        private const string WinhanceKeyName = "Winhance";
 
         public ContextMenuService()
         {
             _standardItems = CreateStandardMenuItems();
             _backgroundItems = CreateBackgroundMenuItems();
-            _registrationStatus = new List<ContextMenuItemStatus>();
-            _isRegistered = CheckRegistration();
-        }
-
-        /// <inheritdoc />
-        public bool IsRegistered => _isRegistered;
-
-        /// <inheritdoc />
-        public async Task<bool> RegisterContextMenuAsync(ContextMenuRegistration registration)
-        {
-            try
-            {
-                _registrationStatus.Clear();
-
-                await Task.Run(() =>
-                {
-                    foreach (var item in registration.Items)
-                    {
-                        var status = new ContextMenuItemStatus
-                        {
-                            Id = item.Id,
-                            Title = item.Title
-                        };
-
-                        try
-                        {
-                            RegisterMenuItem(item, registration);
-                            status.IsRegistered = true;
-                        }
-                        catch (Exception ex)
-                        {
-                            status.IsRegistered = false;
-                            status.Error = ex.Message;
-                        }
-
-                        _registrationStatus.Add(status);
-                    }
-                });
-
-                _isRegistered = _registrationStatus.All(s => s.IsRegistered);
-                return _isRegistered;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        /// <inheritdoc />
-        public async Task<bool> UnregisterContextMenuAsync()
-        {
-            try
-            {
-                await Task.Run(() =>
-                {
-                    // Remove from *\shell
-                    RemoveRegistryKey($@"{RegistryBasePath}\*\shell\{WinhanceKeyName}");
-
-                    // Remove from Directory\shell
-                    RemoveRegistryKey($@"{RegistryBasePath}\Directory\shell\{WinhanceKeyName}");
-
-                    // Remove from Directory\Background\shell
-                    RemoveRegistryKey($@"{RegistryBasePath}\Directory\Background\shell\{WinhanceKeyName}");
-
-                    // Remove from Drive\shell
-                    RemoveRegistryKey($@"{RegistryBasePath}\Drive\shell\{WinhanceKeyName}");
-                });
-
-                _isRegistered = false;
-                _registrationStatus.Clear();
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        /// <inheritdoc />
-        public IEnumerable<ContextMenuItemStatus> GetRegistrationStatus()
-        {
-            return _registrationStatus.AsReadOnly();
-        }
-
-        private bool CheckRegistration()
-        {
-            try
-            {
-                using var key = Registry.CurrentUser.OpenSubKey($@"{RegistryBasePath}\*\shell\{WinhanceKeyName}");
-                return key != null;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private void RegisterMenuItem(Winhance.Core.Features.FileManager.Interfaces.ContextMenuItem item, ContextMenuRegistration registration)
-        {
-            var targets = new List<string>();
-
-            if (item.AppliesTo.HasFlag(ContextMenuTarget.Files) && registration.EnableFileMenu)
-                targets.Add(@"*\shell");
-            if (item.AppliesTo.HasFlag(ContextMenuTarget.Folders) && registration.EnableFolderMenu)
-                targets.Add(@"Directory\shell");
-            if (item.AppliesTo.HasFlag(ContextMenuTarget.Background) && registration.EnableBackgroundMenu)
-                targets.Add(@"Directory\Background\shell");
-            if (item.AppliesTo.HasFlag(ContextMenuTarget.Drives) && registration.EnableDriveMenu)
-                targets.Add(@"Drive\shell");
-
-            foreach (var target in targets)
-            {
-                var keyPath = registration.UseSubmenu
-                    ? $@"{RegistryBasePath}\{target}\{WinhanceKeyName}\shell\{item.Id}"
-                    : $@"{RegistryBasePath}\{target}\{item.Id}";
-
-                using var key = Registry.CurrentUser.CreateSubKey(keyPath);
-                if (key != null)
-                {
-                    key.SetValue("", item.Title);
-                    key.SetValue("Icon", item.Icon);
-
-                    using var commandKey = key.CreateSubKey("command");
-                    commandKey?.SetValue("", $"\"{GetExecutablePath()}\" --command {item.Command} \"%1\"");
-                }
-            }
-
-            // Create main submenu entry if using submenu
-            if (registration.UseSubmenu)
-            {
-                foreach (var target in targets.Distinct())
-                {
-                    var mainKeyPath = $@"{RegistryBasePath}\{target}\{WinhanceKeyName}";
-                    using var mainKey = Registry.CurrentUser.CreateSubKey(mainKeyPath);
-                    if (mainKey != null)
-                    {
-                        mainKey.SetValue("MUIVerb", registration.SubmenuTitle);
-                        mainKey.SetValue("SubCommands", "");
-                    }
-                }
-            }
-        }
-
-        private void RemoveRegistryKey(string path)
-        {
-            try
-            {
-                Registry.CurrentUser.DeleteSubKeyTree(path, false);
-            }
-            catch
-            {
-                // Key might not exist
-            }
-        }
-
-        private string GetExecutablePath()
-        {
-            return System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName ?? "Winhance.exe";
         }
 
         /// <summary>

@@ -1127,6 +1127,18 @@ pub fn search(
         .enumerate()
         .map(|(i, d)| (key(&d.path), i))
         .collect();
+    // The folder as the index has it (long names, no \\?\ prefix), as search inside files does: a short 8.3 name
+    // or another spelling of the same folder still matches.
+    let folder = q
+        .folder
+        .as_deref()
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .map(|f| {
+            super::content::canonical(Path::new(f))
+                .to_string_lossy()
+                .into_owned()
+        });
     let mut scored: Vec<(f32, usize, &VecDoc)> = Vec::new();
     for v in &vectors.docs {
         let Some(&i) = present.get(&key(&v.path)) else {
@@ -1136,8 +1148,8 @@ pub fn search(
         if !q.kinds.is_empty() && !q.kinds.iter().any(|k| k.eq_ignore_ascii_case(kind)) {
             continue;
         }
-        if let Some(f) = q.folder.as_deref().filter(|f| !f.trim().is_empty()) {
-            if !under(&v.path, f.trim()) {
+        if let Some(f) = folder.as_deref() {
+            if !under(&v.path, f) {
                 continue;
             }
         }

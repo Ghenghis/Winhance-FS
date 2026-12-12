@@ -15,8 +15,14 @@ crate-type = ["cdylib", "rlib"]
 walkdir.workspace = true
 notify.workspace = true
 
-# Windows APIs for MFT/USN access
-windows.workspace = true
+# Windows APIs for MFT/USN access. Plan D1: package identity, dynamic dependencies (the Windows App SDK runtime) and
+# the generated bindings of Windows' newer text recognition (search/windows_ai.rs, which uses windows-core directly).
+windows = { workspace = true, features = [
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+] }
+windows-core = "0.58"
 
 # Serialization
 serde.workspace = true
