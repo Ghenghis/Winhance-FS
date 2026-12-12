@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using Winhance.Core.Features.AdvancedTools.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 using static Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryNative;
 
 namespace Winhance.Infrastructure.Features.AdvancedTools.Services;
@@ -28,7 +29,23 @@ internal sealed record AutopilotStepResult(bool Ok, string Message)
 
     /// <summary>It failed half way and left a change behind that Undo takes back (Efficiency mode still on).</summary>
     public bool PartlyDone { get; init; }
+
+    /// <summary>Disk priority before a balance (-1: not known, then not changed).</summary>
+    public int IoPriorityBefore { get; init; } = -1;
+
+    /// <summary>Memory priority before a balance (0: not known, then not changed).</summary>
+    public uint MemoryPriorityBefore { get; init; }
+
+    /// <summary>The program file, arguments and folder of an ended program (for starting it again).</summary>
+    public string? ProgramPath { get; init; }
+
+    public string? Arguments { get; init; }
+
+    public string? WorkingFolder { get; init; }
 }
+
+/// <summary>A running process of a program, as the five-minute check and per-program limits see it.</summary>
+internal sealed record AutopilotRunning(int Id, long CreateTime, ulong WorkingSet, ulong PrivateBytes);
 
 /// <summary>The process operations Autopilot uses (the engine's tests replace them).</summary>
 internal interface IAutopilotActuator
@@ -52,6 +69,27 @@ internal interface IAutopilotActuator
     AutopilotStepResult Restore(int pid, long createTime, AutopilotActionKind action, uint priorityBefore, bool efficiencyBefore);
 
     Task<AutopilotStepResult> RestartAsync(int pid, long createTime, CancellationToken ct);
+
+    /// <summary>Ends a program without a window (plan G5); the result carries its program file, arguments and folder.</summary>
+    Task<AutopilotStepResult> EndAsync(int pid, long createTime, CancellationToken ct);
+
+    /// <summary>Starts a program again (the undo of an end, plan G7).</summary>
+    AutopilotStepResult Start(string path, string? arguments, string? folder);
+
+    /// <summary>Caps memory (<paramref name="value"/> in bytes) or limits CPU (percent) with a job object (plan G12).</summary>
+    AutopilotStepResult Limit(int pid, long createTime, AutopilotActionKind kind, double value);
+
+    /// <summary>Lifts a memory cap or CPU limit (only possible while Winhance holds the job it is in).</summary>
+    AutopilotStepResult Unlimit(int pid, long createTime, AutopilotActionKind kind);
+
+    /// <summary>Lowers CPU, disk and memory priority while a game is in front (plan G9).</summary>
+    AutopilotStepResult Balance(int pid, long createTime);
+
+    /// <summary>Puts back what <see cref="Balance"/> lowered, unless something else changed it since.</summary>
+    AutopilotStepResult RestoreBalance(int pid, long createTime, uint priorityBefore, int ioPriorityBefore, uint memoryPriorityBefore);
+
+    /// <summary>The running processes of a program by file name.</summary>
+    IReadOnlyList<AutopilotRunning> Running(string name);
 }
 
 /// <summary>
@@ -69,6 +107,18 @@ internal sealed class AutopilotActuator : IAutopilotActuator
     private const uint ProcessQueryInformation = 0x0400;
     private const uint ProcessVmRead = 0x0010;
     private const int ProcessCommandLineInformation = 60;
+    private const int ProcessIoPriorityClass = 33;
+    private const int ProcessMemoryPriorityClass = 0;
+
+    /// <summary>Disk priority Low (Windows: 0 very low, 1 low, 2 normal, 3 high).</summary>
+    public const int IoPriorityLow = 1;
+
+    /// <summary>Memory priority Low (Windows: 1 very low, 2 low, 3 medium, 4 below normal, 5 normal).</summary>
+    public const uint MemoryPriorityLow = 2;
+
+    // Job objects Winhance holds for caps and limits, per process: a limit can be lifted only through its job.
+    private readonly Dictionary<(int, long), (ProcessJob Job, ulong? Memory, double? Cpu)> _jobs = new();
+    private readonly object _jobsGate = new();
 
     private readonly Func<string, string, string, int> _start;
     private readonly Func<int, string?> _commandLine;
@@ -300,11 +350,40 @@ internal sealed class AutopilotActuator : IAutopilotActuator
         }
     }
 
-    public async Task<AutopilotStepResult> RestartAsync(int pid, long createTime, CancellationToken ct)
+    public Task<AutopilotStepResult> RestartAsync(int pid, long createTime, CancellationToken ct) => EndCoreAsync(pid, createTime, restart: true, ct);
+
+    public Task<AutopilotStepResult> EndAsync(int pid, long createTime, CancellationToken ct) => EndCoreAsync(pid, createTime, restart: false, ct);
+
+    public AutopilotStepResult Start(string path, string? arguments, string? folder)
+    {
+        if (!File.Exists(path))
+        {
+            return new AutopilotStepResult(false, $"Not started: {path} is not there any more");
+        }
+
+        var workingFolder = folder is { Length: > 0 } && Directory.Exists(folder) ? folder : Path.GetDirectoryName(path) ?? string.Empty;
+        try
+        {
+            var started = _start(path, arguments ?? string.Empty, workingFolder);
+            return new AutopilotStepResult(true, $"Started again (new process {started})");
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return new AutopilotStepResult(false, $"Could not start it again: {ex.Message}. Start it yourself from {path}");
+        }
+    }
+
+    /// <summary>
+    /// Ends a process after every check a restart needs: same process, not critical or protected, its program file
+    /// known, this sign-in, the same rights as Winhance, no window open. A restart also needs its command line and
+    /// folder and starts it again at once; an end keeps them (when they can be read) for Undo.
+    /// </summary>
+    private async Task<AutopilotStepResult> EndCoreAsync(int pid, long createTime, bool restart, CancellationToken ct)
     {
         string path;
-        string arguments;
-        string folder;
+        string? arguments;
+        string? folder;
+        var what = restart ? "restarted" : "ended";
         var h = OpenProcess(ProcessTerminate | Synchronize | ProcessQueryLimitedInformation, false, pid);
         if (h == IntPtr.Zero)
         {
@@ -322,20 +401,22 @@ internal sealed class AutopilotActuator : IAutopilotActuator
             var len = (uint)sb.Capacity;
             if (!QueryFullProcessImageName(h, 0, sb, ref len))
             {
-                return new AutopilotStepResult(false, "Not restarted: its program file is not known");
+                return new AutopilotStepResult(false, $"Not {what}: its program file is not known");
             }
 
             path = sb.ToString();
 
-            // Started again exactly as it was, or not ended at all: without its command line or its working folder
-            // it could come back without its settings or open other files.
-            if (_commandLine(pid) is not { } commandLine)
+            // A restart starts it again exactly as it was, or does not end it at all: without its command line or its
+            // working folder it could come back without its settings or open other files.
+            var commandLine = _commandLine(pid);
+            if (restart && commandLine == null)
             {
                 return new AutopilotStepResult(false, "Not restarted: its command line could not be read");
             }
 
-            arguments = ArgumentsOf(commandLine);
-            if (WorkingFolder(pid) is not { } workingFolder || !Directory.Exists(workingFolder))
+            arguments = commandLine == null ? null : ArgumentsOf(commandLine);
+            var workingFolder = WorkingFolder(pid);
+            if (restart && (workingFolder == null || !Directory.Exists(workingFolder)))
             {
                 return new AutopilotStepResult(false, "Not restarted: the folder it runs in could not be read");
             }
@@ -343,23 +424,23 @@ internal sealed class AutopilotActuator : IAutopilotActuator
             folder = workingFolder;
             if (!ProcessIdToSessionId(pid, out var session) || !ProcessIdToSessionId(Environment.ProcessId, out var own) || session != own)
             {
-                return new AutopilotStepResult(false, "Not restarted: it runs outside this sign-in (a service or another user)");
+                return new AutopilotStepResult(false, $"Not {what}: it runs outside this sign-in (a service or another user)");
             }
 
             if (Elevated(h) is not { } elevated || elevated != Environment.IsPrivilegedProcess)
             {
-                return new AutopilotStepResult(false, "Not restarted: it runs with different rights than Winhance, so it would come back with the wrong ones");
+                return new AutopilotStepResult(false, $"Not {what}: it runs with different rights than Winhance, so it would come back with the wrong ones");
             }
 
             if (HasVisibleWindow(pid))
             {
-                return new AutopilotStepResult(false, "Not restarted: it has a window open, where unsaved work could be lost");
+                return new AutopilotStepResult(false, $"Not {what}: it has a window open, where unsaved work could be lost");
             }
 
-            // Last point to stop: once it is ended, it is always started again (that attempt is short and bounded).
+            // Last point to stop: once it is ended, a restart always starts it again (that attempt is short and bounded).
             if (ct.IsCancellationRequested)
             {
-                return new AutopilotStepResult(false, "Not restarted: Winhance is stopping");
+                return new AutopilotStepResult(false, $"Not {what}: Winhance is stopping");
             }
 
             var memory = WorkingSetOf(h);
@@ -373,9 +454,21 @@ internal sealed class AutopilotActuator : IAutopilotActuator
                 return new AutopilotStepResult(false, "It did not end within 5 seconds") { MemoryBefore = memory };
             }
 
+            if (!restart)
+            {
+                var known = arguments == null ? "; its arguments could not be read, so Undo starts it without them" : string.Empty;
+                return new AutopilotStepResult(true, $"Ended ({MemoryAdvisor.Format(memory)} in RAM){known}")
+                {
+                    MemoryBefore = memory,
+                    ProgramPath = path,
+                    Arguments = arguments,
+                    WorkingFolder = folder,
+                };
+            }
+
             try
             {
-                var started = await Task.Run(() => _start(path, arguments, folder), CancellationToken.None).ConfigureAwait(false);
+                var started = await Task.Run(() => _start(path, arguments!, folder!), CancellationToken.None).ConfigureAwait(false);
                 return new AutopilotStepResult(true, $"Restarted (new process {started})") { MemoryBefore = memory };
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -388,6 +481,241 @@ internal sealed class AutopilotActuator : IAutopilotActuator
             CloseHandle(h);
         }
     }
+
+    public AutopilotStepResult Limit(int pid, long createTime, AutopilotActionKind kind, double value) =>
+        WithProcess(pid, createTime, ProcessSetQuota | ProcessTerminate | ProcessQueryLimitedInformation, h =>
+        {
+            var before = WorkingSetOf(h);
+            var committed = PrivateOf(h);
+            if (kind == AutopilotActionKind.MemoryCap && committed >= value)
+            {
+                return new AutopilotStepResult(false, $"Not capped: it uses {MemoryAdvisor.Format(committed)} already, more than the cap of {MemoryAdvisor.Format((ulong)value)}; a cap now would make it fail at once")
+                {
+                    MemoryBefore = before,
+                };
+            }
+
+            lock (_jobsGate)
+            {
+                Prune();
+                var key = (pid, createTime);
+                var fresh = !_jobs.TryGetValue(key, out var held);
+                if (fresh)
+                {
+                    var job = ProcessJob.Create(out var createError);
+                    if (job == null)
+                    {
+                        return new AutopilotStepResult(false, $"Windows did not make a job object: {new Win32Exception(createError).Message}") { MemoryBefore = before };
+                    }
+
+                    if (!job.Assign(h, out var assignError))
+                    {
+                        job.Dispose();
+                        return new AutopilotStepResult(false, $"Windows did not let it be limited (it may be in a job of its own already): {new Win32Exception(assignError).Message}") { MemoryBefore = before };
+                    }
+
+                    held = (job, null, null);
+                }
+
+                var memory = kind == AutopilotActionKind.MemoryCap ? (ulong?)value : held.Memory;
+                var cpu = kind == AutopilotActionKind.CpuLimit ? (double?)value : held.Cpu;
+                if (!held.Job.SetLimits(memory, cpu, out var error))
+                {
+                    // A process stays in its job; a job without limits changes nothing, so it is kept to try again.
+                    _jobs[key] = held;
+                    return new AutopilotStepResult(false, $"Windows did not set the limit: {new Win32Exception(error).Message}") { MemoryBefore = before };
+                }
+
+                _jobs[key] = (held.Job, memory, cpu);
+            }
+
+            return new AutopilotStepResult(true, kind == AutopilotActionKind.MemoryCap
+                ? $"Memory capped at {MemoryAdvisor.Format((ulong)value)} (it uses {MemoryAdvisor.Format(committed)})"
+                : $"CPU limited to {value:0.#} % of the PC")
+            {
+                MemoryBefore = before,
+                MemoryAfter = before,
+            };
+        });
+
+    public AutopilotStepResult Unlimit(int pid, long createTime, AutopilotActionKind kind)
+    {
+        var what = kind == AutopilotActionKind.MemoryCap ? "cap" : "limit";
+        lock (_jobsGate)
+        {
+            if (!_jobs.TryGetValue((pid, createTime), out var held))
+            {
+                return Look(pid, createTime) == null
+                    ? new AutopilotStepResult(true, "The program has ended; its " + what + " ended with it")
+                    : new AutopilotStepResult(false, $"Winhance no longer holds the job this {what} is in (it was restarted since), and Windows never takes a program out of a job. The {what} ends when the program closes: close it and start it again to lift it now");
+            }
+
+            if (held.Job.ActiveProcessCount() == 0)
+            {
+                held.Job.Dispose();
+                _jobs.Remove((pid, createTime));
+                return new AutopilotStepResult(true, "The program has ended; its " + what + " ended with it");
+            }
+
+            var memory = kind == AutopilotActionKind.MemoryCap ? null : held.Memory;
+            var cpu = kind == AutopilotActionKind.CpuLimit ? null : held.Cpu;
+            if (!held.Job.SetLimits(memory, cpu, out var error))
+            {
+                return new AutopilotStepResult(false, $"Windows did not lift the {what}: {new Win32Exception(error).Message}");
+            }
+
+            // The process stays in the job (Windows never takes it out); the job keeps no limit it does not need.
+            _jobs[(pid, createTime)] = (held.Job, memory, cpu);
+            return new AutopilotStepResult(true, kind == AutopilotActionKind.MemoryCap ? "Memory cap lifted" : "CPU limit lifted");
+        }
+    }
+
+    /// <summary>The memory cap in force and the most memory the process committed, for a process Winhance caps (tests).</summary>
+    internal (ulong Cap, ulong PeakProcessMemory)? JobMemory(int pid, long createTime)
+    {
+        lock (_jobsGate)
+        {
+            return _jobs.TryGetValue((pid, createTime), out var held) ? held.Job.MemoryLimit() : null;
+        }
+    }
+
+    /// <summary>Forgets the jobs Winhance holds (tests: as after a restart of Winhance). The limits stay in force.</summary>
+    internal void ForgetJobs()
+    {
+        lock (_jobsGate)
+        {
+            foreach (var held in _jobs.Values)
+            {
+                held.Job.Dispose();
+            }
+
+            _jobs.Clear();
+        }
+    }
+
+    /// <summary>Drops jobs whose processes have all ended. Called under the jobs lock.</summary>
+    private void Prune()
+    {
+        foreach (var key in _jobs.Where(j => j.Value.Job.ActiveProcessCount() == 0).Select(j => j.Key).ToList())
+        {
+            _jobs[key].Job.Dispose();
+            _jobs.Remove(key);
+        }
+    }
+
+    public AutopilotStepResult Balance(int pid, long createTime) => WithProcess(pid, createTime, ProcessSetInformation | ProcessQueryLimitedInformation, h =>
+    {
+        var priority = GetPriorityClass(h);
+        var io = IoPriority(h);
+        var memory = MemoryPriority(h);
+        if (!SetPriorityClass(h, BelowNormalPriorityClass))
+        {
+            return new AutopilotStepResult(false, $"Could not lower its priority: {Error()}") { PriorityBefore = priority };
+        }
+
+        var done = new List<string> { "CPU priority Below normal" };
+        if (io > IoPriorityLow)
+        {
+            done.Add(SetIoPriority(h, IoPriorityLow) ? "disk priority Low" : "disk priority left as it is (Windows refused)");
+        }
+
+        if (memory > MemoryPriorityLow)
+        {
+            done.Add(SetMemoryPriority(h, MemoryPriorityLow) ? "memory priority Low" : "memory priority left as it is (Windows refused)");
+        }
+
+        return new AutopilotStepResult(true, "Lowered: " + string.Join(", ", done))
+        {
+            PriorityBefore = priority,
+            PriorityAfter = GetPriorityClass(h),
+            IoPriorityBefore = io,
+            MemoryPriorityBefore = memory,
+        };
+    });
+
+    public AutopilotStepResult RestoreBalance(int pid, long createTime, uint priorityBefore, int ioPriorityBefore, uint memoryPriorityBefore)
+    {
+        var h = OpenProcess(ProcessSetInformation | ProcessQueryLimitedInformation, false, pid);
+        if (h == IntPtr.Zero)
+        {
+            var error = Marshal.GetLastWin32Error();
+            return error == 87
+                ? new AutopilotStepResult(true, "The program has ended; nothing to put back")
+                : new AutopilotStepResult(false, $"Could not open it: {new Win32Exception(error).Message}");
+        }
+
+        try
+        {
+            if (!SameProcess(h, createTime))
+            {
+                return new AutopilotStepResult(true, "The program has ended; nothing to put back");
+            }
+
+            var priority = GetPriorityClass(h);
+            if (priority == 0)
+            {
+                return new AutopilotStepResult(false, $"Could not read its priority: {Error()}. Nothing was changed");
+            }
+
+            var restored = new List<string>();
+            var leftAlone = new List<string>();
+            if (priority != BelowNormalPriorityClass)
+            {
+                leftAlone.Add($"its priority was changed since ({PriorityName(priority)}) and was left as it is");
+            }
+            else if (priorityBefore != 0 && priorityBefore != BelowNormalPriorityClass)
+            {
+                if (!SetPriorityClass(h, priorityBefore))
+                {
+                    return new AutopilotStepResult(false, $"Could not restore its priority: {Error()}");
+                }
+
+                restored.Add(PriorityName(priorityBefore));
+            }
+
+            // Disk priority goes back only up to Normal (High needs a privilege) and only from what Winhance set.
+            if (ioPriorityBefore > IoPriorityLow && IoPriority(h) == IoPriorityLow)
+            {
+                restored.Add(SetIoPriority(h, Math.Min(ioPriorityBefore, 2)) ? "disk priority" : "not the disk priority (Windows refused)");
+            }
+
+            if (memoryPriorityBefore > MemoryPriorityLow && MemoryPriority(h) == MemoryPriorityLow)
+            {
+                restored.Add(SetMemoryPriority(h, memoryPriorityBefore) ? "memory priority" : "not the memory priority (Windows refused)");
+            }
+
+            var text = restored.Count > 0 ? "Put back: " + string.Join(", ", restored) : "Nothing to put back";
+            if (leftAlone.Count > 0)
+            {
+                text += "; " + string.Join("; ", leftAlone);
+            }
+
+            return new AutopilotStepResult(true, text) { PriorityBefore = priority, PriorityAfter = GetPriorityClass(h) };
+        }
+        finally
+        {
+            CloseHandle(h);
+        }
+    }
+
+    public IReadOnlyList<AutopilotRunning> Running(string name) => MemoryNative.ReadProcesses()
+        .Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+        .Select(p => new AutopilotRunning(p.Id, p.CreateTime, p.WorkingSet, p.PrivateBytes))
+        .ToList();
+
+    /// <summary>Disk priority (0 very low to 3 high), or -1 when Windows does not say.</summary>
+    private static int IoPriority(IntPtr h) =>
+        NtQueryInformationProcess(h, ProcessIoPriorityClass, out int value, sizeof(int), out _) == 0 ? value : -1;
+
+    private static bool SetIoPriority(IntPtr h, int value) =>
+        NtSetInformationProcess(h, ProcessIoPriorityClass, ref value, sizeof(int)) == 0;
+
+    /// <summary>Memory priority (1 very low to 5 normal), or 0 when Windows does not say.</summary>
+    private static uint MemoryPriority(IntPtr h) =>
+        GetProcessInformation(h, ProcessMemoryPriorityClass, out uint value, sizeof(uint)) ? value : 0;
+
+    private static bool SetMemoryPriority(IntPtr h, uint value) =>
+        SetProcessInformationValue(h, ProcessMemoryPriorityClass, ref value, sizeof(uint));
 
     /// <summary>The arguments of a command line: everything after the program (quoted or not) and its spaces.</summary>
     internal static string ArgumentsOf(string commandLine)
@@ -541,6 +869,10 @@ internal sealed class AutopilotActuator : IAutopilotActuator
     private static ulong WorkingSetOf(IntPtr h) =>
         GetProcessMemoryInfo(h, out var counters, (uint)Marshal.SizeOf<ProcessMemoryCounters>()) ? (ulong)counters.WorkingSetSize : 0;
 
+    /// <summary>Private memory committed (what a job's memory cap counts).</summary>
+    private static ulong PrivateOf(IntPtr h) =>
+        GetProcessMemoryInfo(h, out var counters, (uint)Marshal.SizeOf<ProcessMemoryCounters>()) ? (ulong)counters.PagefileUsage : 0;
+
     /// <summary>Whether the process runs elevated, or null when its token cannot be read.</summary>
     private static bool? Elevated(IntPtr h)
     {
@@ -679,6 +1011,16 @@ internal sealed class AutopilotActuator : IAutopilotActuator
 
     [DllImport("ntdll.dll")]
     private static extern uint NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr buffer, int length, out int returnLength);
+
+    [DllImport("ntdll.dll")]
+    private static extern uint NtQueryInformationProcess(IntPtr process, int infoClass, out int buffer, int length, out int returnLength);
+
+    [DllImport("ntdll.dll")]
+    private static extern uint NtSetInformationProcess(IntPtr process, int infoClass, ref int buffer, int length);
+
+    [DllImport("kernel32.dll", EntryPoint = "SetProcessInformation", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProcessInformationValue(IntPtr process, int infoClass, ref uint information, uint size);
 
     [DllImport("ntdll.dll")]
     private static extern uint NtQueryInformationProcess(IntPtr process, int infoClass, [Out] IntPtr[] buffer, int length, out int returnLength);
