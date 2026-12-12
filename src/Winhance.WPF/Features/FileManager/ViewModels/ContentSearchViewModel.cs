@@ -304,7 +304,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             {
                 OcrInfo = ocr
                     ? $"OCR languages on this PC: {string.Join(", ", status.OcrLanguages)}" +
-                      (status.OcrEngine is { Length: > 0 } engine ? $" ({engine})" : string.Empty)
+                      (status.OcrEngine is { Length: > 0 } engine ? $" ({engine})" : string.Empty) +
+                      (status.OcrEngineNote is { Length: > 0 } note ? $". {note}" : string.Empty)
                     : "Windows has no OCR language for your languages: pictures are skipped (Settings > Time & language > Language > add a language with OCR).";
                 ShowOcrLanguages(status);
             }

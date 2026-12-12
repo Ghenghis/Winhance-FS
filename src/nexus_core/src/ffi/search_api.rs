@@ -1552,7 +1552,7 @@ struct ContentStatusRequest {
 }
 
 /// What the content index holds: `{"exists","folders","files","built","ocr","readWithOcr","unreadable","bytes",
-/// "ocrAvailable","ocrLanguages","ocrDefaultLanguage","ocrEngine"}` (the OCR fields only with `"checkOcr":true`).
+/// "ocrAvailable","ocrLanguages","ocrDefaultLanguage","ocrEngine","ocrEngineNote"}` (the OCR fields only with `"checkOcr":true`).
 /// `ocrLanguages` are the OCR languages installed on the PC (the choices of the app's picker); `ocrDefaultLanguage`
 /// is the one used when none is picked (the user's first Windows language that has OCR).
 ///
@@ -1610,7 +1610,11 @@ pub unsafe extern "C" fn nexus_content_status(request: *const c_char) -> *mut c_
             v["ocrLanguages"] = json!(ocr::languages());
             v["ocrAvailable"] = json!(ocr::available());
             v["ocrDefaultLanguage"] = json!(ocr::resolve(None));
-            v["ocrEngine"] = json!(ocr::ENGINE);
+            v["ocrEngine"] = json!(ocr::engine_name());
+            // Plan D1: why the newer Windows AI text recognition is not used (absent when it is).
+            if let Some(note) = ocr::engine_note() {
+                v["ocrEngineNote"] = json!(note);
+            }
         }
         v
     })
