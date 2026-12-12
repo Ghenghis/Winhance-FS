@@ -64,6 +64,11 @@ Every open item of the plan's Phases D, E, G and H, built and checked before 2.4
 - A late progress report could overwrite the result of a Drive Atlas export, a Cleanup scan or a Forensics scan.
 - OCR could crash when used again after its first worker thread had ended.
 - README licence: CC BY-NC-SA 4.0, as LICENSE.txt (inherited from Winhance).
+- "Names and contents" search showed no inside-file results and squeezed the name list to one row.
+- On a laptop-height window the "Recently deleted" list hid the Deleted Files scan results.
+- The one-time registry backups are kept: a second profile or a portable copy no longer exports over them.
+- A portable copy used the PC's own assistant proposal queue instead of its own data folder.
+- Screen readers now read what the "Services idle for weeks" finding found.
 
 ## [2.3.0] - 2026-12-11
 
