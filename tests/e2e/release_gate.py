@@ -271,7 +271,7 @@ def winget_check(version):
     the version is this one, schema 1.6 or later, and `winget validate` accepts it when winget is here. Reads only."""
     d = rc_dir(version)
     number = version.lstrip('v')
-    z = os.path.join(d, f'Winhance-FS-WinGet-Manifest-{version}.zip')
+    z = os.path.join(d, f'Winhance-WinGet-Manifest-{version}.zip')  # the name build-release.yml gives it
     if not check('winget: the manifest is in the release', os.path.exists(z), z):
         return
     folder = os.path.join(d, 'unpacked', 'winget')
@@ -1085,8 +1085,11 @@ def s4_ocr(d, exe):
                 ui('check', Name=line.split(' = ')[0], Value='on')
         ui('setnamed', Name='Folder to add', Value=folder)
         ui('btnname', Value='Add Folder...')
-        time.sleep(0.5)
+        # Build only once the app says the folder is added (a click straight after can come before it is in the list).
+        wait(lambda: bool(ui('texts', Value='^Added ')), 20, 0.5)
         ui('btnname', Value='Build content index')
+        if not wait(lambda: bool(ui('texts', Value='^Indexed |could not be built')), 60, 2):
+            ui('btnname', Value='Build content index')  # once more, if the first click was not taken
         wait(lambda: bool(ui('texts', Value='^Indexed |could not be built')), 180, 2)
         msg = ui('texts', Value='^Indexed |could not be built')
         check('no OCR language: the content index builds with OCR ticked and says the picture was not read for want of an OCR language',
