@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+Colour that organises the app (owner, 2026-12-13: stay on 2.3.1 and polish). Catalog: `docs/COLOURS.md`.
+
+### Added
+- Colour coding (Settings): **Stock**, **Dark** or **Color** (the default), on the light or dark theme and with any
+  colour scheme. Each area has its own colour on the left bar, its page header and the File Manager tabs. Tabs that
+  do related work share one: finding (File Browser, Search, Activity) sky, organising (Batch Rename, Smart Organizer)
+  violet, reclaiming space (Space Recovery, Duplicates) amber, system tools (Environment, Advanced Tools) teal,
+  security (Forensics) rose. The File Manager header takes the open tab's colour. Stock keeps the 2.3.1 look.
+- The selected File Manager tab is a light tint of its colour with an underline; its text stays the text colour.
+
+### Fixed
+- On the light theme the file-kind icons (File Browser, Search, Drive Atlas, space map) read below 3:1 for 7 of 12
+  kinds (Fonts 1.8:1, Pictures 2.0:1). Each kind now has a deeper shade on the light theme, 3:1 or better.
+- Folder icons in search results were gold (#FFD700, 1.4:1 on the light theme); now amber, readable on both.
+- About 20 fixed colours ignored the theme: the notice bars, the WIM utility's warning box, result marks and delete
+  buttons, the configuration dialog's error text, Forensics stream kinds, the tab close hover, the tab separators.
+  They now use the theme's success, warning, danger and information colours.
+- Buttons that end, stop or delete are red: End process, End process tree, End all not responding, Stop and Force
+  stop (Memory Cleaner), removing an Autopilot rule, Delete marked (Duplicates), removing hidden streams (Forensics),
+  removing the meaning model, and the File Browser's delete button.
+
+### Checks
+- Unit tests measure every catalog colour in each colour coding on both themes against every surface it sits on.
+- The layout audit (Ctrl+Alt+Shift+L with WINHANCE_LAYOUT_AUDIT) also reports icons below 3:1 and the colour of
+  every area icon, side bar, tab and header; `e2e.py colours23` checks them in all six theme and coding pairs.
+
 ## [2.3.1] - 2026-12-12
 
 Every open item of the plan's Phases D, E, G and H, built and checked before 2.4 is started (owner, 2026-12-12).

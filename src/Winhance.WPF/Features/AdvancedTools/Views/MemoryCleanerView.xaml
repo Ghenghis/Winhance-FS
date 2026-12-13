@@ -58,6 +58,12 @@
         <Setter Property="Padding" Value="12,0" />
         <Setter Property="Margin" Value="0,0,6,6" />
       </Style>
+      <!-- 2.3.2: tool buttons that end, stop or remove something are red (docs/COLOURS.md, buttons by role). -->
+      <Style x:Key="DangerToolButton" TargetType="Button" BasedOn="{StaticResource DangerButtonStyle}">
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="Margin" Value="0,0,6,6" />
+      </Style>
       <Style x:Key="Label" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource SubTextColor}" />
         <Setter Property="FontSize" Value="13" />
@@ -264,10 +270,10 @@
           <StackPanel Grid.Row="1">
           <WrapPanel>
             <Button Content="{loc:Localize MemoryCleaner_TrimMemory}" Style="{StaticResource ToolButton}" Command="{Binding TrimSelectedCommand}" ToolTip="{loc:Localize MemoryCleaner_MoveTheSelectedProcessesMemoryOut}" />
-            <Button Content="{loc:Localize MemoryCleaner_EndProcess}" Style="{StaticResource ToolButton}" Command="{Binding EndSelectedCommand}" />
-            <Button Content="{loc:Localize MemoryCleaner_EndProcessTree}" Style="{StaticResource ToolButton}" Command="{Binding EndSelectedTreeCommand}" />
+            <Button Content="{loc:Localize MemoryCleaner_EndProcess}" Style="{StaticResource DangerToolButton}" Command="{Binding EndSelectedCommand}" />
+            <Button Content="{loc:Localize MemoryCleaner_EndProcessTree}" Style="{StaticResource DangerToolButton}" Command="{Binding EndSelectedTreeCommand}" />
             <Button Content="{loc:Localize MemoryCleaner_EfficiencyMode}" Style="{StaticResource ToolButton}" Command="{Binding ToggleEfficiencyCommand}" ToolTip="{loc:Localize MemoryCleaner_LowestPriorityAndPowerThrottlingAs}" />
-            <Button Content="{loc:Localize MemoryCleaner_EndAllNotResponding}" Style="{StaticResource ToolButton}" Command="{Binding EndAllNotRespondingCommand}" />
+            <Button Content="{loc:Localize MemoryCleaner_EndAllNotResponding}" Style="{StaticResource DangerToolButton}" Command="{Binding EndAllNotRespondingCommand}" />
             <Button Content="{loc:Localize MemoryCleaner_TrimAllBackground}" Style="{StaticResource ToolButton}" Command="{Binding TrimAllBackgroundCommand}" ToolTip="{loc:Localize MemoryCleaner_TrimEveryProcessWithoutAWindow}" />
             <Button Content="{loc:Localize MemoryCleaner_RestartExplorer}" Style="{StaticResource ToolButton}" Command="{Binding RestartExplorerCommand}" />
             <Button Content="{loc:Localize MemoryCleaner_OpenFileLocation}" Style="{StaticResource ToolButton}" Command="{Binding OpenFileLocationCommand}" />
@@ -385,8 +391,8 @@
             <ComboBox ItemsSource="{Binding ServiceFilterChoices}" SelectedItem="{Binding ServiceFilter}" Width="200" Height="30" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize MemoryCleaner_ServiceFilter}" />
             <TextBox Text="{Binding ServiceSearch, UpdateSourceTrigger=PropertyChanged, Delay=250}" Width="200" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize MemoryCleaner_FindService}" />
             <Button Content="{loc:Localize MemoryCleaner_Refresh}" Style="{StaticResource ToolButton}" Command="{Binding RefreshServicesCommand}" />
-            <Button Content="{loc:Localize MemoryCleaner_Stop}" Style="{StaticResource ToolButton}" Command="{Binding StopSelectedServicesCommand}" />
-            <Button Content="{loc:Localize MemoryCleaner_ForceStop}" Style="{StaticResource ToolButton}" Command="{Binding ForceStopSelectedServicesCommand}" ToolTip="{loc:Localize MemoryCleaner_StopAndEndItsProcessIf}" />
+            <Button Content="{loc:Localize MemoryCleaner_Stop}" Style="{StaticResource DangerToolButton}" Command="{Binding StopSelectedServicesCommand}" />
+            <Button Content="{loc:Localize MemoryCleaner_ForceStop}" Style="{StaticResource DangerToolButton}" Command="{Binding ForceStopSelectedServicesCommand}" ToolTip="{loc:Localize MemoryCleaner_StopAndEndItsProcessIf}" />
             <Button Content="{loc:Localize MemoryCleaner_Restart}" Style="{StaticResource ToolButton}" Command="{Binding RestartSelectedServicesCommand}" />
           </WrapPanel>
           <!-- Plan G8: services idle for weeks start only when needed (never disabled); restore point first; Revert all -->
@@ -716,7 +722,7 @@
                     <WrapPanel Margin="24,2,0,0">
                       <Button Content="{loc:Localize MemoryCleaner_AutopilotApply}" Style="{StaticResource ToolButton}" Command="{Binding ApplyCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotApplyTip}" />
                       <Button Content="{loc:Localize MemoryCleaner_AutopilotEdit}" Style="{StaticResource ToolButton}" Command="{Binding EditCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotEditTip}" />
-                      <Button Content="{loc:Localize MemoryCleaner_AutopilotRemove}" Style="{StaticResource ToolButton}" Command="{Binding RemoveCommand}" Visibility="{Binding IsUserRule, Converter={StaticResource BoolToVis}}" />
+                      <Button Content="{loc:Localize MemoryCleaner_AutopilotRemove}" Style="{StaticResource DangerToolButton}" Command="{Binding RemoveCommand}" Visibility="{Binding IsUserRule, Converter={StaticResource BoolToVis}}" />
                       <Button Content="{loc:Localize MemoryCleaner_AutopilotLetAct}" Style="{StaticResource ToolButton}" Command="{Binding LetActCommand}" IsEnabled="{Binding CanLetAct}" ToolTip="{loc:Localize MemoryCleaner_AutopilotLetActTip}" ToolTipService.ShowOnDisabled="True" />
                       <Button Content="{loc:Localize MemoryCleaner_AutopilotWatchOnly}" Style="{StaticResource ToolButton}" Command="{Binding WatchOnlyCommand}" Visibility="{Binding IsActing, Converter={StaticResource BoolToVis}}" />
                       <CheckBox Content="{loc:Localize MemoryCleaner_AutopilotAllowRestart}" IsChecked="{Binding AllowRestart, Mode=OneWay}" Command="{Binding ToggleAllowRestartCommand}" VerticalAlignment="Center" Margin="4,0,0,6"

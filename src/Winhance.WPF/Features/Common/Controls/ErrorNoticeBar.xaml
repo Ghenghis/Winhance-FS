@@ -5,7 +5,7 @@
              AutomationProperties.Name="Error notice">
     <!-- Plan B11: one notice for errors the app survived; no window pops up. -->
     <Border CornerRadius="10" Padding="12,6" Background="{DynamicResource ContentSectionBackground}"
-            BorderBrush="#E5484D" BorderThickness="1">
+            BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
@@ -14,7 +14,7 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <iconPacks:PackIconMaterial Grid.Column="0" Kind="AlertCircleOutline" Width="14" Height="14" Margin="0,0,10,0"
-                                        VerticalAlignment="Center" Foreground="#E5484D"/>
+                                        VerticalAlignment="Center" Foreground="{DynamicResource DangerBrush}"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <TextBlock FontSize="12" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource ControlForeground}"/>

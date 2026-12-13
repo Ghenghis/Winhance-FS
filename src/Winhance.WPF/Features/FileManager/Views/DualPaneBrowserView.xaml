@@ -599,7 +599,7 @@
         <iconPacks:PackIconMaterial Kind="ArrowRightBold" Width="20" Height="20" />
       </Button>
       <Button Width="40" Height="40" Margin="0,5" Command="{Binding DeleteCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_DeleteSelectedDel}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_DeleteSelected}">
-        <iconPacks:PackIconMaterial Kind="Delete" Width="20" Height="20" />
+        <iconPacks:PackIconMaterial Kind="Delete" Width="20" Height="20" Foreground="{DynamicResource DangerBrush}" />
       </Button>
       <Button Width="40" Height="40" Margin="0,5" Command="{Binding NewFolderCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_NewFolderCtrlShiftN}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_NewFolder}">
         <iconPacks:PackIconMaterial Kind="FolderPlus" Width="20" Height="20" />

@@ -172,7 +172,7 @@
 
                                         <!-- Availability Indicator -->
                                         <TextBlock Text="No items found to import from this config file"
-                                                   Foreground="#E74C3C"
+                                                   Foreground="{DynamicResource DangerBrush}"
                                                    FontSize="11"
                                                    FontStyle="Italic"
                                                    Margin="0,4,0,0">
@@ -245,7 +245,7 @@
                                                         </StackPanel>
 
                                                         <TextBlock Text="No items found to import from this config file"
-                                                                   Foreground="#E74C3C"
+                                                                   Foreground="{DynamicResource DangerBrush}"
                                                                    FontSize="11"
                                                                    FontStyle="Italic"
                                                                    Margin="0,2,0,0">

@@ -60,5 +60,20 @@ namespace Winhance.WPF.Properties
                 this["AccentScheme"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("color")]
+        public string ColorCoding
+        {
+            get
+            {
+                return ((string)(this["ColorCoding"]));
+            }
+            set
+            {
+                this["ColorCoding"] = value;
+            }
+        }
     }
 }

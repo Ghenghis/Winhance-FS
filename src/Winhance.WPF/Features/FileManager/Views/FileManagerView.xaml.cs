@@ -112,6 +112,12 @@ namespace Winhance.WPF.Features.FileManager.Views
         // The chosen tab is always in view, also when it was chosen from the palette or with the keyboard.
         private void Tab_Checked(object sender, RoutedEventArgs e)
         {
+            // 2.3.2: the header icon takes the open tab's family colour (docs/COLOURS.md).
+            if (sender is FrameworkElement { Tag: string family } && HeaderIcon != null)
+            {
+                HeaderIcon.SetResourceReference(Control.ForegroundProperty, $"Feature{family}Brush");
+            }
+
             if (sender is FrameworkElement tab)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => tab.BringIntoView());

@@ -65,7 +65,7 @@
                                              Height="60"
                                              Margin="10,0,10,0"
                                              VerticalAlignment="Center"
-                                             Foreground="{DynamicResource PrimaryTextColor}" />
+                                             Foreground="{DynamicResource FeatureSoftwareAppsBrush}" />
 
                     <!-- Title and Status (Col 1) -->
                     <StackPanel Grid.Column="1"

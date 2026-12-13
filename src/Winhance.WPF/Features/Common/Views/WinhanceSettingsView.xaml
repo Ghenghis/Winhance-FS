@@ -192,6 +192,97 @@
                 </StackPanel>
             </Border>
 
+            <!-- 2.3.2: colour coding (docs/COLOURS.md). Each area takes its own colour; picking a card recolours the app at once. -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,20" Padding="15,10">
+                <Border.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
+                </Border.Effect>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <iconPacks:PackIconMaterial Kind="Shape" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource FeatureSettingsBrush}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Localize Settings_ColorCoding_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_ColorCoding_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <ListBox x:Name="ColorCodingPicker"
+                             ItemsSource="{Binding ColorCodings}"
+                             SelectedItem="{Binding SelectedColorCoding}"
+                             AutomationProperties.Name="{loc:Localize Settings_ColorCoding_Title}"
+                             Background="Transparent" BorderThickness="0" Margin="35,12,0,0" Padding="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             KeyboardNavigation.DirectionalNavigation="Cycle">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                                <Setter Property="AutomationProperties.HelpText" Value="{Binding Description}"/>
+                                <Setter Property="ToolTip" Value="{Binding Description}"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                                <Setter Property="Margin" Value="0,0,10,10"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Ring" Width="180" Padding="10,8" CornerRadius="8" BorderThickness="2" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource CardBackground}">
+                                                <StackPanel>
+                                                    <DockPanel LastChildFill="False">
+                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}"/>
+                                                        <iconPacks:PackIconMaterial x:Name="Tick" DockPanel.Dock="Right" Kind="CheckCircle" Width="16" Height="16" Foreground="{DynamicResource PrimaryTextColor}" Visibility="Collapsed"/>
+                                                    </DockPanel>
+                                                    <ItemsControl ItemsSource="{Binding Swatches}" Margin="0,8,0,6" Focusable="False">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <StackPanel Orientation="Horizontal"/>
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border Width="26" Height="10" CornerRadius="5" Margin="0,0,5,0" Background="{Binding}"/>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                    <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource SecondaryTextColor}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource SecondaryTextColor}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource PrimaryTextColor}"/>
+                                                    <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                    </ListBox>
+
+                    <!-- Live preview: the areas' icons as the left bar shows them. -->
+                    <TextBlock Text="{loc:Localize Settings_Scheme_Preview}" FontSize="12" FontWeight="SemiBold" Margin="35,4,0,6" Foreground="{DynamicResource SecondaryTextColor}"/>
+                    <StackPanel Orientation="Horizontal" Margin="35,0,0,4" AutomationProperties.Name="{loc:Localize Settings_ColorCoding_Title}">
+                        <iconPacks:PackIconMaterial Kind="PackageVariant" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureSoftwareAppsBrush}" ToolTip="{loc:Localize Nav_SoftwareAndApps}"/>
+                        <iconPacks:PackIconMaterial Kind="RocketLaunch" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureOptimizeBrush}" ToolTip="{loc:Localize Nav_Optimize}"/>
+                        <iconPacks:PackIconMaterial Kind="Palette" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureCustomizeBrush}" ToolTip="{loc:Localize Nav_Customize}"/>
+                        <iconPacks:PackIconMaterial Kind="FolderMultiple" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureFindBrush}" ToolTip="File Manager"/>
+                        <iconPacks:PackIconMaterial Kind="RobotOutline" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureAutomaticBrush}" ToolTip="Automatic"/>
+                        <iconPacks:PackIconMaterial Kind="Tools" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureSystemToolsBrush}" ToolTip="{loc:Localize Nav_AdvancedTools}"/>
+                        <iconPacks:PackIconMaterial Kind="Cog" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureSettingsBrush}" ToolTip="{loc:Localize Nav_Settings}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- 2.0 (plan C12): notices for finished work, one switch per kind -->
             <TextBlock Text="Notices"
                        FontSize="14" FontWeight="SemiBold"

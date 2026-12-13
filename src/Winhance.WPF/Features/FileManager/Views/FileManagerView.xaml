@@ -31,9 +31,12 @@
       <Setter Property="ToolTip" Value="{x:Null}" />
     </Style>
 
+    <!-- 2.3.2 (docs/COLOURS.md): each tab sets BorderBrush to its family's mark colour and Tag to its family; the
+         selected tab is a light tint of that colour with an underline, its text stays the text colour. -->
     <Style x:Key="FileManagerTabStyle" TargetType="RadioButton">
       <Setter Property="GroupName" Value="FileManagerTabs" />
       <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
       <Setter Property="Cursor" Value="Hand" />
       <Setter Property="Margin" Value="2,0" />
       <Setter Property="Padding" Value="10,8" />
@@ -43,6 +46,7 @@
           <ControlTemplate TargetType="RadioButton">
             <Grid>
                 <Border x:Name="Hover" Background="{DynamicResource ButtonHoverBackground}" CornerRadius="5" Opacity="0" />
+                <Border x:Name="Tint" Background="{TemplateBinding BorderBrush}" CornerRadius="5" Opacity="0" />
                 <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,2" CornerRadius="5" Padding="{TemplateBinding Padding}">
                   <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
@@ -52,9 +56,10 @@
                   <Setter TargetName="Hover" Property="Opacity" Value="0.35" />
                 </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
-                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                <Setter TargetName="Tint" Property="Opacity" Value="0.16" />
+                <Setter TargetName="Hover" Property="Opacity" Value="0" />
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="Bd" Property="BorderThickness" Value="1" />
@@ -92,7 +97,7 @@
           </Grid.ColumnDefinitions>
 
           <!-- Icon -->
-          <iconPacks:PackIconMaterial x:Name="HeaderIcon" Grid.Column="0" Kind="FolderMultiple" Width="60" Height="60" Margin="10,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+          <iconPacks:PackIconMaterial x:Name="HeaderIcon" Grid.Column="0" Kind="FolderMultiple" Width="60" Height="60" Margin="10,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource FeatureFindBrush}" />
 
           <!-- Title and Status -->
           <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -114,7 +119,7 @@
             </Button>
 
             <!-- Separator -->
-            <Border Width="1" Height="28" Background="#505050" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <Border Width="1" Height="28" Background="{DynamicResource BorderBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
 
             <!-- Help Button -->
             <Button Content="{loc:Localize FM_FileManager_Help}" MinWidth="60" Height="35" Margin="0,0,10,0" Command="{Binding ShowHelpCommand}" AutomationProperties.Name="{loc:Localize FM_FileManager_Help}" ToolTip="{loc:Localize FM_FileManager_EveryTabAndKeyboardShortcutAnd}" Style="{DynamicResource HelpButtonStyle}" />
@@ -166,89 +171,89 @@
             </Grid.ColumnDefinitions>
 
             <!-- Tabs are RadioButtons so they are reachable with Tab/arrow keys and announced by screen readers. -->
-            <RadioButton Grid.Column="0" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectBrowserTabCommand}" IsChecked="{Binding IsBrowserTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_FileBrowser}" ToolTip="{loc:Localize FM_FileManager_DualPaneFileBrowser}">
+            <RadioButton Grid.Column="0" Style="{StaticResource FileManagerTabStyle}" Tag="Find" BorderBrush="{DynamicResource FeatureFindMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectBrowserTabCommand}" IsChecked="{Binding IsBrowserTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_FileBrowser}" ToolTip="{loc:Localize FM_FileManager_DualPaneFileBrowser}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="FolderOpen" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="FolderOpen" Width="18" Height="18" Foreground="{DynamicResource FeatureFindBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_FileBrowser}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
-            <Border Grid.Column="1" Width="1" Height="30" Background="#404040" />
+            <Border Grid.Column="1" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
 
-            <RadioButton Grid.Column="2" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectSearchTabCommand}" IsChecked="{Binding IsSearchTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Search}" ToolTip="{loc:Localize FM_FileManager_FindAnyFileOrFolderBy}">
+            <RadioButton Grid.Column="2" Style="{StaticResource FileManagerTabStyle}" Tag="Find" BorderBrush="{DynamicResource FeatureFindMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectSearchTabCommand}" IsChecked="{Binding IsSearchTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Search}" ToolTip="{loc:Localize FM_FileManager_FindAnyFileOrFolderBy}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="Magnify" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="Magnify" Width="18" Height="18" Foreground="{DynamicResource FeatureFindBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_Search}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
-            <Border Grid.Column="3" Width="1" Height="30" Background="#404040" />
+            <Border Grid.Column="3" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
 
-            <RadioButton Grid.Column="4" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectActivityTabCommand}" IsChecked="{Binding IsActivityTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Activity}" ToolTip="{loc:Localize FM_FileManager_WhatChangedFilesCreatedChangedRenamed}">
+            <RadioButton Grid.Column="4" Style="{StaticResource FileManagerTabStyle}" Tag="Find" BorderBrush="{DynamicResource FeatureFindMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectActivityTabCommand}" IsChecked="{Binding IsActivityTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Activity}" ToolTip="{loc:Localize FM_FileManager_WhatChangedFilesCreatedChangedRenamed}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="History" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="History" Width="18" Height="18" Foreground="{DynamicResource FeatureFindBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_Activity}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
-            <Border Grid.Column="5" Width="1" Height="30" Background="#404040" />
+            <Border Grid.Column="5" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
 
-            <RadioButton Grid.Column="6" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectBatchRenameTabCommand}" IsChecked="{Binding IsBatchRenameTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_BatchRename}" ToolTip="{loc:Localize FM_FileManager_RenameManyFilesWithALive}">
+            <RadioButton Grid.Column="6" Style="{StaticResource FileManagerTabStyle}" Tag="Organize" BorderBrush="{DynamicResource FeatureOrganizeMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectBatchRenameTabCommand}" IsChecked="{Binding IsBatchRenameTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_BatchRename}" ToolTip="{loc:Localize FM_FileManager_RenameManyFilesWithALive}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="RenameBox" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="RenameBox" Width="18" Height="18" Foreground="{DynamicResource FeatureOrganizeBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_BatchRename}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
-            <Border Grid.Column="7" Width="1" Height="30" Background="#404040" />
+            <Border Grid.Column="7" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
 
-            <RadioButton Grid.Column="8" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectOrganizerTabCommand}" IsChecked="{Binding IsOrganizerTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_SmartOrganizer}" ToolTip="{loc:Localize FM_FileManager_SortAFolderSFilesInto}">
+            <RadioButton Grid.Column="8" Style="{StaticResource FileManagerTabStyle}" Tag="Organize" BorderBrush="{DynamicResource FeatureOrganizeMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectOrganizerTabCommand}" IsChecked="{Binding IsOrganizerTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_SmartOrganizer}" ToolTip="{loc:Localize FM_FileManager_SortAFolderSFilesInto}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="FolderStar" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="FolderStar" Width="18" Height="18" Foreground="{DynamicResource FeatureOrganizeBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_SmartOrganizer}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
-            <Border Grid.Column="9" Width="1" Height="30" Background="#404040" />
+            <Border Grid.Column="9" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
 
-            <RadioButton Grid.Column="10" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectSpaceRecoveryTabCommand}" IsChecked="{Binding IsSpaceRecoveryTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_SpaceRecovery}" ToolTip="{loc:Localize FM_FileManager_FindTempFilesModelFoldersAnd}">
+            <RadioButton Grid.Column="10" Style="{StaticResource FileManagerTabStyle}" Tag="Reclaim" BorderBrush="{DynamicResource FeatureReclaimMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectSpaceRecoveryTabCommand}" IsChecked="{Binding IsSpaceRecoveryTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_SpaceRecovery}" ToolTip="{loc:Localize FM_FileManager_FindTempFilesModelFoldersAnd}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="HarddiskPlus" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="HarddiskPlus" Width="18" Height="18" Foreground="{DynamicResource FeatureReclaimBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_SpaceRecovery}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
-            <Border Grid.Column="11" Width="1" Height="30" Background="#404040" />
+            <Border Grid.Column="11" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
 
-            <RadioButton Grid.Column="12" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectEnvironmentTabCommand}" IsChecked="{Binding IsEnvironmentTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Environment}" ToolTip="{loc:Localize FM_FileManager_DiagnoseAndRepairEnvironmentVariablesAnd}">
+            <RadioButton Grid.Column="12" Style="{StaticResource FileManagerTabStyle}" Tag="SystemTools" BorderBrush="{DynamicResource FeatureSystemToolsMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectEnvironmentTabCommand}" IsChecked="{Binding IsEnvironmentTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Environment}" ToolTip="{loc:Localize FM_FileManager_DiagnoseAndRepairEnvironmentVariablesAnd}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="Stethoscope" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="Stethoscope" Width="18" Height="18" Foreground="{DynamicResource FeatureSystemToolsBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_Environment}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
-            <Border Grid.Column="13" Width="1" Height="30" Background="#404040" />
+            <Border Grid.Column="13" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
 
-            <RadioButton Grid.Column="14" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectDuplicatesTabCommand}" IsChecked="{Binding IsDuplicatesTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Duplicates}" ToolTip="{loc:Localize FM_FileManager_FindFilesWithIdenticalContentAnd}">
+            <RadioButton Grid.Column="14" Style="{StaticResource FileManagerTabStyle}" Tag="Reclaim" BorderBrush="{DynamicResource FeatureReclaimMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectDuplicatesTabCommand}" IsChecked="{Binding IsDuplicatesTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Duplicates}" ToolTip="{loc:Localize FM_FileManager_FindFilesWithIdenticalContentAnd}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="ContentDuplicate" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="ContentDuplicate" Width="18" Height="18" Foreground="{DynamicResource FeatureReclaimBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_Duplicates}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
 
             <!-- Separator -->
-            <Border Grid.Column="15" Width="1" Height="30" Background="#404040" />
+            <Border Grid.Column="15" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
 
-            <RadioButton Grid.Column="16" Style="{StaticResource FileManagerTabStyle}" Checked="Tab_Checked" Command="{Binding SelectForensicsTabCommand}" IsChecked="{Binding IsForensicsTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Forensics}" ToolTip="{loc:Localize FM_FileManager_HiddenStreamsEncryptedOrDisguisedFiles}">
+            <RadioButton Grid.Column="16" Style="{StaticResource FileManagerTabStyle}" Tag="Security" BorderBrush="{DynamicResource FeatureSecurityMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectForensicsTabCommand}" IsChecked="{Binding IsForensicsTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Forensics}" ToolTip="{loc:Localize FM_FileManager_HiddenStreamsEncryptedOrDisguisedFiles}">
               <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconMaterial Kind="ShieldSearch" Width="18" Height="18" VerticalAlignment="Center" />
+                <iconPacks:PackIconMaterial Kind="ShieldSearch" Width="18" Height="18" Foreground="{DynamicResource FeatureSecurityBrush}" VerticalAlignment="Center" />
                 <TextBlock Text="{loc:Localize FM_FileManager_Forensics}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>

@@ -177,7 +177,7 @@
                           <Style.Triggers>
                             <DataTrigger Binding="{Binding IsDirectory}" Value="True">
                               <Setter Property="Kind" Value="Folder"/>
-                              <Setter Property="Foreground" Value="#FFD700"/>
+                              <Setter Property="Foreground" Value="{DynamicResource FolderIconBrush}"/>
                             </DataTrigger>
                           </Style.Triggers>
                         </Style>

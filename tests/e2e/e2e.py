@@ -561,6 +561,8 @@ if __name__ == '__main__':
         sections += e2e_v22.install(sys.modules[__name__])
         import e2e_v23
         sections += e2e_v23.install(sys.modules[__name__])
+        import e2e_colours
+        sections += e2e_colours.install(sys.modules[__name__])
         import e2e_complete_search
         sections += e2e_complete_search.install(sys.modules[__name__])
         if SWEEP == 'cq':
@@ -617,6 +619,8 @@ if __name__ == '__main__':
             'v21': ('space_watch_v21', 'duplicate_watch_v21', 'deleted_watch_v21', 'downloads_tidy_v21', 'drive_catalog_v21'),
             'v22': ('autopilot_v22', 'startup_v22', 'foreground_v22', 'tripwire_v22', 'weekly_report_v22'),
             'v23': ('automatic_v23', 'switch_v23', 'pause_v23'),
+            # 2.3.2: colour coding (docs/COLOURS.md): every area's colour in each theme and coding, and the picker
+            'colours23': ('colours_232', 'colours_settings_232'),
             'cs': ('combined_cs',),
             'cq': ('complete_quiet',),
             'cg': ('autopilot_cg',),
