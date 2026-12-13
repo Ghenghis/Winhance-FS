@@ -566,10 +566,18 @@ def s4_engine_settings(d, cases):
         ps(f"& '{UIA}' -Action click -Name 'File Manager'")
         time.sleep(4)
         ps(f"& '{UIA2}' -Action tab -Value 'Search'")
-        time.sleep(3)
-        said = ps(f"& '{UIA2}' -Action texts -Value 'nexus_core|search engine'")
+        # Read until the notice is there (a start right after an uninstall can be slow), opening the tab again if needed.
+        said = ''
+
+        def notice():
+            nonlocal said
+            said = ps(f"& '{UIA2}' -Action texts -Value 'nexus_core|search engine'")
+            if 'nexus_core.dll' not in said:
+                ps(f"& '{UIA2}' -Action tab -Value 'Search'")
+            return 'nexus_core.dll' in said
+        wait(notice, 30, 2)
         check('missing search engine: the app starts and the Search tab says the engine is missing',
-              started and 'nexus_core.dll' in said, said[:300])
+              started and 'nexus_core.dll' in said, f'started={started}; ' + said[:300])
         close_all()
 
     if 'settings' not in cases:
