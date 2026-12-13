@@ -391,8 +391,9 @@
             </Grid>
     </DataTemplate>
 
+    <!-- 2.3.2: 70% (was 50%) so the orange lock and the grey text read at 4.4:1 and 5.4:1 over a light page too (2.0:1 before). -->
     <DataTemplate x:Key="SettingOverlayLocked">
-        <Border Background="#80000000"
+        <Border Background="#B3000000"
                     CornerRadius="4"
                     Cursor="Hand">
                 <Border.InputBindings>
@@ -745,7 +746,7 @@
                 CornerRadius="5"
                 Panel.ZIndex="999">
             <Border Background="{DynamicResource ContentSectionBorderBrush}"
-                    BorderBrush="#FFA500"
+                    BorderBrush="{DynamicResource WarningTextBrush}"
                     BorderThickness="2"
                     CornerRadius="8"
                     Padding="30"
@@ -756,7 +757,7 @@
                     <iconPacks:PackIconMaterial Kind="LockOutline"
                                               Width="48"
                                               Height="48"
-                                              Foreground="#FFA500"
+                                              Foreground="{DynamicResource WarningTextBrush}"
                                               HorizontalAlignment="Center"
                                               Margin="0,0,0,15"/>
 

@@ -200,19 +200,22 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
         }
 
         /// <summary>
-        /// Recolours every live brush for the base and coding, and puts the named ones in <paramref name="resources"/>
-        /// (the same brush objects, so a view's <c>DynamicResource</c> and a bound <c>KindBrush</c> follow at once).
-        /// Call on the UI thread.
+        /// Puts the named colours in <paramref name="resources"/> (views use them with <c>DynamicResource</c>) and
+        /// recolours the live kind and status brushes that view models hand out (never put in resources, so they stay
+        /// changeable). Call on the UI thread.
         /// </summary>
         public static void Apply(bool isDark, ColorCoding coding, Color accent, Color text, ResourceDictionary? resources)
         {
             IsDark = isDark;
             Coding = coding;
-            foreach (var (key, color) in Resolve(isDark, coding, accent, text))
+            // Named resources get a new frozen brush each time: WPF freezes a brush in the application's resources once a
+            // view uses it, so it cannot be recoloured in place; DynamicResource follows the new one.
+            if (resources != null)
             {
-                var brush = Set(key, color);
-                if (resources != null && !ReferenceEquals(resources[key], brush))
+                foreach (var (key, color) in Resolve(isDark, coding, accent, text))
                 {
+                    var brush = new SolidColorBrush(color);
+                    brush.Freeze();
                     resources[key] = brush;
                 }
             }
@@ -249,13 +252,23 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
         /// <summary>Recolours the live brush <paramref name="key"/> (UI thread: <see cref="Apply"/>).</summary>
         private static SolidColorBrush Set(string key, Color color)
         {
-            var brush = Get(key, color);
-            if (brush.Color != color)
+            lock (Gate)
             {
-                brush.Color = color;
-            }
+                if (Live.TryGetValue(key, out var brush) && brush.CheckAccess())
+                {
+                    if (brush.Color != color)
+                    {
+                        brush.Color = color;
+                    }
 
-            return brush;
+                    return brush;
+                }
+
+                // None yet, or one made on another thread with no UI thread to hand it to (unit tests): a new one.
+                brush = Create(color);
+                Live[key] = brush;
+                return brush;
+            }
         }
 
         /// <summary>A brush owned by the UI thread when there is one, so any thread may hand it to a view.</summary>

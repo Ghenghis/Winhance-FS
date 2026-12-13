@@ -151,6 +151,34 @@ public class ColorCatalogTests
         keys.Should().Contain(new[] { "InfoTextBrush", "DangerSoftBrush", "WarningSoftBrush", "SuccessSoftBrush", "InfoSoftBrush", "FolderIconBrush" });
     }
 
+    [Fact]
+    public void Changing_The_Coding_Or_Theme_Again_Changes_The_Colours_Views_Use()
+    {
+        // The first build froze the named brushes on first use, so a second change failed silently (2026-12-13).
+        var resources = new System.Windows.ResourceDictionary();
+        var optimize = ColorCatalog.Features.Single(f => f.Key == "Optimize");
+        try
+        {
+            ColorCatalog.Apply(false, ColorCoding.Color, Accent, Colors.Black, resources);
+            ((SolidColorBrush)resources["FeatureOptimizeBrush"]).Freeze(); // as WPF does once a view uses it
+            var pictures = ColorCatalog.KindBrush("pictures");
+            pictures.Color.Should().Be(ColorCatalog.KindColor("pictures", false));
+
+            ColorCatalog.Apply(false, ColorCoding.Dark, Accent, Colors.Black, resources);
+            ((SolidColorBrush)resources["FeatureOptimizeBrush"]).Color.Should().Be(optimize.DeepOnLight);
+
+            ColorCatalog.Apply(true, ColorCoding.Stock, Accent, Colors.White, resources);
+            ((SolidColorBrush)resources["FeatureOptimizeBrush"]).Color.Should().Be(Colors.White);
+            ((SolidColorBrush)resources["FeatureOptimizeMarkBrush"]).Color.Should().Be(Accent);
+            ColorCatalog.KindBrush("pictures").Should().BeSameAs(pictures, "view models keep the brush they were given");
+            pictures.Color.Should().Be(ColorCatalog.KindColor("pictures", true), "and it follows the theme");
+        }
+        finally
+        {
+            ColorCatalog.Apply(true, ColorCoding.Color, Accent, Colors.White, resources);
+        }
+    }
+
     [Theory]
     [InlineData("stock", ColorCoding.Stock)]
     [InlineData("DARK", ColorCoding.Dark)]

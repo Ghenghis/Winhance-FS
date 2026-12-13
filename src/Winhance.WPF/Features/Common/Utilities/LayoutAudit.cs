@@ -70,6 +70,30 @@ namespace Winhance.WPF.Features.Common.Utilities
                 found.Add($"LowContrast | {low} | '{Describe(tb)}' | in '{Place(tb)}'");
             }
 
+            // 2.3.2 (docs/COLOURS.md): icons and selection marks must read at 3:1 (faded and disabled icons are exempt),
+            // and the colour of every area's icon and mark is listed for the colour check (e2e.py colours23).
+            if (d is MahApps.Metro.IconPacks.PackIconControlBase icon && icon.ActualWidth > 0 && icon.IsEnabled
+                && Measure(icon, icon.Foreground) is { } ic && ic.Opacity >= 0.99 && ic.Ratio < 3.0)
+            {
+                found.Add($"LowContrastIcon | {ic.Ratio:0.0} | {Hex(ic.Fg)} on {Hex(ic.Bg)} | '{KindOf(icon)}' | in '{Place(icon)}'");
+            }
+
+            if (d is Button { Tag: MahApps.Metro.IconPacks.PackIconControlBase navIcon } nav && navIcon.Foreground is SolidColorBrush navFg)
+            {
+                var selected = NavigationButtonProperties.GetIsSelected(nav);
+                found.Add($"Nav | {Describe(nav)} | icon {Hex(navFg.Color)} | mark {HexOf(nav.BorderBrush)} | {(selected ? "selected" : "-")}");
+            }
+
+            if (d is RadioButton { GroupName: "FileManagerTabs" } tab && FirstIcon(tab) is { Foreground: SolidColorBrush tabFg })
+            {
+                found.Add($"Tab | {System.Windows.Automation.AutomationProperties.GetName(tab)} | icon {Hex(tabFg.Color)} | mark {HexOf(tab.BorderBrush)} | {(tab.IsChecked == true ? "selected" : "-")}");
+            }
+
+            if (d is MahApps.Metro.IconPacks.PackIconControlBase { ActualWidth: >= 36 } big && big.Foreground is SolidColorBrush bigFg)
+            {
+                found.Add($"Header | {KindOf(big)} | icon {Hex(bigFg.Color)}");
+            }
+
             // Plan C14: a long list builds only the rows on screen (virtualized); otherwise it slows the window.
             if (d is ItemsControl list and not ComboBox && list.Items.Count > 200 && !IsVirtualized(list))
             {
@@ -207,14 +231,29 @@ namespace Winhance.WPF.Features.Common.Utilities
         /// </summary>
         internal static string? LowContrast(TextBlock tb)
         {
-            if (tb.Foreground is not SolidColorBrush fgBrush)
+            if (Measure(tb, tb.Foreground) is not { } m)
             {
                 return null; // gradients and images are judged by eye
             }
 
+            var large = tb.FontSize >= 24 || (tb.FontSize >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
+            return m.Ratio >= (large ? 3.0 : 4.5) ? null : $"{m.Ratio:0.0} | {Hex(m.Fg)} on {Hex(m.Bg)}";
+        }
+
+        /// <summary>
+        /// The contrast of an element's solid colour against the first solid background behind it (see-through layers
+        /// blended in), with the opacity of the element and its parents; null for gradients and images.
+        /// </summary>
+        internal static (double Ratio, Color Fg, Color Bg, double Opacity)? Measure(FrameworkElement element, Brush? foreground)
+        {
+            if (foreground is not SolidColorBrush fgBrush)
+            {
+                return null;
+            }
+
             var layers = new List<Color>();
-            var opacity = tb.Opacity;
-            for (DependencyObject? p = VisualTreeHelper.GetParent(tb); p != null; p = VisualTreeHelper.GetParent(p))
+            var opacity = element.Opacity;
+            for (DependencyObject? p = VisualTreeHelper.GetParent(element); p != null; p = VisualTreeHelper.GetParent(p))
             {
                 if (p is UIElement ui)
                 {
@@ -252,9 +291,31 @@ namespace Winhance.WPF.Features.Common.Utilities
 
             var fg = fgBrush.Color;
             fg = Blend(Color.FromArgb((byte)(fg.A * fgBrush.Opacity * Math.Clamp(opacity, 0, 1)), fg.R, fg.G, fg.B), bg);
-            var ratio = WindowsLook.Contrast(fg, bg);
-            var large = tb.FontSize >= 24 || (tb.FontSize >= 18.66 && tb.FontWeight.ToOpenTypeWeight() >= 600);
-            return ratio >= (large ? 3.0 : 4.5) ? null : $"{ratio:0.0} | {Hex(fg)} on {Hex(bg)}";
+            return (WindowsLook.Contrast(fg, bg), fg, bg, Math.Clamp(opacity, 0, 1));
+        }
+
+        private static string HexOf(Brush? brush) => brush is SolidColorBrush s ? Hex(s.Color) : "none";
+
+        private static string KindOf(FrameworkElement icon) =>
+            icon.GetType().GetProperty("Kind")?.GetValue(icon)?.ToString() ?? icon.GetType().Name;
+
+        private static MahApps.Metro.IconPacks.PackIconControlBase? FirstIcon(DependencyObject d)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            {
+                var child = VisualTreeHelper.GetChild(d, i);
+                if (child is MahApps.Metro.IconPacks.PackIconControlBase icon)
+                {
+                    return icon;
+                }
+
+                if (FirstIcon(child) is { } found)
+                {
+                    return found;
+                }
+            }
+
+            return null;
         }
 
         private static Color Opaque(Color c) => Color.FromRgb(c.R, c.G, c.B);

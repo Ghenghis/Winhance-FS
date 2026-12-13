@@ -1,4 +1,7 @@
-# Colour organisation plan (2.3.x polish)
+# Colours: the catalog and how it is used (2.3.x polish)
+
+The source of truth is `src/Winhance.WPF/Features/Common/Resources/Theme/ColorCatalog.cs`; this page explains it.
+Built 2026-12-13 on branch `claude/v2.3-colour-catalog` (see "Status" at the end).
 
 Owner, 2026-12-13: stay on 2.3.1 and polish. Colour organises the features, the File Manager pages and the buttons,
 professionally, and the user can choose it: **Stock**, **Dark** or **Color**, on the light or dark theme. Every
@@ -99,7 +102,8 @@ Separators use the theme's border brush.
 | Destructive | Danger (red outline, red fill on hover) | Delete, Empty, End process, End process tree, End all not responding, Stop, Force stop, Remove rule, Clean selected |
 | Undo / revert | Secondary with an undo icon | Revert, Restore |
 
-All buttons get the same height (32), corner radius and padding, so rows of buttons line up.
+Button heights stay as they are in this batch: toolbars use 30 to 35, compact list rows 24 to 28, and changing
+them all at once would move every page's layout (see Status).
 
 ## Checks (end to end)
 1. **Unit tests:** every catalog colour, in every mode and on both themes, against every background it sits on: icons
@@ -115,15 +119,31 @@ All buttons get the same height (32), corner radius and padding, so rows of butt
    Drive Atlas (atlas), Memory Cleaner (memory), Forensics (cf), plus the full sweep once at the end.
 4. **Build:** 0 warnings; all .NET tests.
 
-## Order of work
-1. `ColorCatalog` with the feature, kind and status colours, the three modes and unit tests.
-2. Theme manager applies it; the Colour coding picker on the Settings page, with a live preview strip.
-3. Navigation and File Manager tabs, header icons.
-4. Kind colours through the catalog (File Browser, Search, Drive Atlas, space map, legend).
-5. Status colours: the ~20 hard-coded colours.
-6. Buttons by role; destructive buttons to Danger; equal heights.
-7. `e2e.py colours`, contact sheets, regression checks.
-8. CHANGELOG, this catalog moved to `docs/COLOURS.md`, PR.
+## Status (2026-12-13)
+Built:
+- `ColorCatalog` with the feature, kind, status and folder colours and the three codings, plus unit tests.
+- The theme manager applies the catalog. The Colour coding picker is on the Settings page, with a live preview of the
+  area icons.
+- Navigation icons and side bars, File Manager tabs (icon, tint, underline), the File Manager header (follows the
+  open tab), and the headers of Software & Apps, Optimize, Customize and Automatic.
+- Kind colours through the catalog everywhere: File Browser, Search, Drive Atlas, the timeline, the space map.
+- Status colours replace the hard-coded ones listed under "What there is today".
+- Destructive buttons use Danger.
+- The layout audit reports low-contrast icons and every area colour. `e2e.py colours23` checks all six theme and
+  coding pairs and the picker.
+
+Checked 2026-12-13 on the real app:
+- `e2e.py colours23` 27/27: all six theme and coding pairs, every page and File Manager tab; the picker recolours
+  at once. The first run found the named brushes frozen after first use (a second change did nothing), now fixed.
+  It also found the Optimize page's lock icons at 2.0:1 on the light theme, an older defect; the overlay is now darker.
+- Regression: c1 8/8 (text and icon contrast on every File Manager tab and Memory Cleaner section, both themes),
+  atlas 13/13, c10 6/6.
+- .NET tests 1,560/1,560; build 0 warnings.
+
+Not in this batch:
+- Equal button heights.
+- The Memory Cleaner chart and legend colours (data series, judged by eye).
+- The "testing build" banner and the donate heart (red by design).
 
 ## Ideas for later (not in this batch)
 - Drive Atlas and the space map tint folder rows by their main kind of file.
