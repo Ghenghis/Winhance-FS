@@ -11,5 +11,8 @@
     <Setting Name="AccentScheme" Type="System.String" Scope="User">
       <Value Profile="(Default)">classic</Value>
     </Setting>
+    <Setting Name="ColorCoding" Type="System.String" Scope="User">
+      <Value Profile="(Default)">color</Value>
+    </Setting>
   </Settings>
 </SettingsFile>

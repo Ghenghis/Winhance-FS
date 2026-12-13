@@ -20,5 +20,11 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
 
         /// <summary>Uses the colour scheme <paramref name="schemeId"/> now and after a restart; unknown ids give Classic.</summary>
         void SetScheme(string schemeId);
+
+        /// <summary>Gets how strongly the areas are coloured (2.3.2: Stock, Dark or Color).</summary>
+        ColorCoding ColorCoding { get; }
+
+        /// <summary>Uses <paramref name="coding"/> now and after a restart.</summary>
+        void SetColorCoding(ColorCoding coding);
     }
 }

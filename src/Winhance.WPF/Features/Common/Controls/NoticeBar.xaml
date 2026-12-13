@@ -5,7 +5,7 @@
              AutomationProperties.Name="Notice">
     <!-- Plan C12: work that finished while you may have looked away; under the page, never a pop-up. -->
     <Border CornerRadius="10" Padding="12,6" Background="{DynamicResource ContentSectionBackground}"
-            BorderBrush="#2EA043" BorderThickness="1">
+            BorderBrush="{DynamicResource SuccessTextBrush}" BorderThickness="1">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
@@ -15,7 +15,7 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <iconPacks:PackIconMaterial Grid.Column="0" Kind="CheckCircleOutline" Width="14" Height="14" Margin="0,0,10,0"
-                                        VerticalAlignment="Center" Foreground="#2EA043"/>
+                                        VerticalAlignment="Center" Foreground="{DynamicResource SuccessTextBrush}"/>
             <TextBlock Grid.Column="1" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                        AutomationProperties.Name="{Binding Title}">
                 <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource ControlForeground}"/>

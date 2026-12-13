@@ -148,9 +148,9 @@
                                                Foreground="{DynamicResource PrimaryTextColor}"
                                                Margin="5,0,0,8"/>
 
-                                    <Border Background="#FFFACD"
+                                    <Border Background="{DynamicResource WarningSoftBrush}"
                                             CornerRadius="4"
-                                            BorderBrush="#FFA500"
+                                            BorderBrush="{DynamicResource WarningTextBrush}"
                                             BorderThickness="1"
                                             Padding="15"
                                             Margin="0,0,0,10"
@@ -160,19 +160,19 @@
                                                 <iconPacks:PackIconMaterial Kind="Alert"
                                                                           Width="24"
                                                                           Height="24"
-                                                                          Foreground="#FFA500"
+                                                                          Foreground="{DynamicResource WarningTextBrush}"
                                                                           VerticalAlignment="Center"
                                                                           Margin="0,0,10,0"/>
                                                 <TextBlock Text="Both WIM and ESD Found"
                                                           FontSize="14"
                                                           FontWeight="SemiBold"
-                                                          Foreground="#8B4513"
+                                                          Foreground="{DynamicResource WarningTextBrush}"
                                                           VerticalAlignment="Center"/>
                                             </StackPanel>
 
                                             <TextBlock Text="Both install.wim and install.esd were found in the ISO. Only one should exist. Please delete one to continue."
                                                       FontSize="12"
-                                                      Foreground="#8B4513"
+                                                      Foreground="{DynamicResource WarningTextBrush}"
                                                       TextWrapping="Wrap"
                                                       Margin="0,0,0,15"/>
 
@@ -202,7 +202,7 @@
                                                                Content="Delete WIM"
                                                                Command="{Binding DeleteWimCommand}"
                                                                Style="{StaticResource WizardActionButtonStyle}"
-                                                               Background="#F44336"
+                                                               Background="{DynamicResource DangerFillBrush}"
                                                                MinWidth="110"
                                                                Height="30"
                                                                Margin="10,0,0,0"/>
@@ -233,7 +233,7 @@
                                                                Content="Delete ESD"
                                                                Command="{Binding DeleteEsdCommand}"
                                                                Style="{StaticResource WizardActionButtonStyle}"
-                                                               Background="#F44336"
+                                                               Background="{DynamicResource DangerFillBrush}"
                                                                MinWidth="110"
                                                                Height="30"
                                                                Margin="10,0,0,0"/>
@@ -340,7 +340,7 @@
                                             <iconPacks:PackIconMaterial Kind="CheckCircle"
                                                                       Width="24"
                                                                       Height="24"
-                                                                      Foreground="#4CAF50"
+                                                                      Foreground="{DynamicResource SuccessTextBrush}"
                                                                       VerticalAlignment="Center"
                                                                       HorizontalAlignment="Center"
                                                                       Visibility="{Binding GenerateWinhanceXmlCard.IsComplete, Converter={StaticResource BooleanToVisibilityConverter}}"/>
@@ -348,7 +348,7 @@
                                             <iconPacks:PackIconMaterial Kind="CloseCircle"
                                                                       Width="24"
                                                                       Height="24"
-                                                                      Foreground="#F44336"
+                                                                      Foreground="{DynamicResource DangerBrush}"
                                                                       VerticalAlignment="Center"
                                                                       HorizontalAlignment="Center"
                                                                       Visibility="{Binding GenerateWinhanceXmlCard.HasFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>

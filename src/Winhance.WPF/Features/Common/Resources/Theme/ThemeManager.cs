@@ -52,6 +52,31 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
             }
         }
 
+        /// <inheritdoc />
+        public ColorCoding ColorCoding { get; private set; } = ColorCoding.Color;
+
+        /// <inheritdoc />
+        public void SetColorCoding(ColorCoding coding)
+        {
+            if (coding == ColorCoding)
+            {
+                return;
+            }
+
+            ColorCoding = coding;
+            OnPropertyChanged(nameof(ColorCoding));
+            ApplyTheme();
+            try
+            {
+                Settings.Default.ColorCoding = ColorCatalog.IdOf(coding);
+                Settings.Default.Save();
+            }
+            catch (Exception ex)
+            {
+                _logService?.LogWarning($"Failed to save the colour coding: {ex.Message}");
+            }
+        }
+
         private readonly INavigationService _navigationService;
         private readonly IWindowsThemeQueryService _windowsThemeQueryService;
 
@@ -269,6 +294,9 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     resources.EndInit();
                 }
 
+                // 2.3.2: feature, kind and status colours (docs/COLOURS.md), recoloured in place.
+                ColorCatalog.Apply(IsDarkTheme, ColorCoding, accent, themeColors["PrimaryTextColor"], resources);
+
                 Application.Current.Dispatcher.BeginInvoke(() =>
                 {
                     NotifyWindowsOfThemeChange();
@@ -302,8 +330,21 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
         /// <summary>Checks only: WINHANCE_SCHEME=&lt;id&gt; starts the app in that colour scheme (2.1 screenshots).</summary>
         private static string? ForcedScheme => Environment.GetEnvironmentVariable("WINHANCE_SCHEME") is { Length: > 0 } id ? id : null;
 
+        /// <summary>Checks only: WINHANCE_COLORS=stock, dark or color starts the app with that colour coding (2.3.2).</summary>
+        private static string? ForcedColorCoding => Environment.GetEnvironmentVariable("WINHANCE_COLORS") is { Length: > 0 } id ? id : null;
+
         public void LoadThemePreference()
         {
+            try
+            {
+                ColorCoding = ColorCatalog.Parse(ForcedColorCoding ?? Settings.Default.ColorCoding);
+            }
+            catch (Exception ex)
+            {
+                _logService?.LogWarning($"Failed to load the colour coding: {ex.Message}");
+                ColorCoding = ColorCoding.Color;
+            }
+
             try
             {
                 Scheme = AccentSchemes.Find(ForcedScheme ?? Settings.Default.AccentScheme);

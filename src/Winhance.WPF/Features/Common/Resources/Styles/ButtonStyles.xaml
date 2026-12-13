@@ -145,6 +145,8 @@
         <Setter Property="Height" Value="70" />
         <Setter Property="Background" Value="{DynamicResource NavigationButtonBackground}" />
         <Setter Property="Foreground" Value="{DynamicResource NavigationButtonForeground}" />
+        <!-- 2.3.2: the selected item's side bar; each navigation button sets its area's mark colour (ColorCatalog). -->
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonHoverBackground}" />
         <Setter Property="Tag" Value="{Binding CommandParameter, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Template">
             <Setter.Value>
@@ -179,7 +181,7 @@
                                 Height="20"
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Center"
-                                Background="{DynamicResource ButtonHoverBackground}"
+                                Background="{TemplateBinding BorderBrush}"
                                 Margin="1,0,0,0"
                                 CornerRadius="1.5"
                                 Visibility="Collapsed"

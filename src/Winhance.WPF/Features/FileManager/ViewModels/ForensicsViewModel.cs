@@ -894,12 +894,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             _ => "Metadata",
         };
 
-        public string KindColor => Stream.Kind switch
+        /// <summary>2.3.2: the status colour of the stream's kind (docs/COLOURS.md), readable on both themes.</summary>
+        public System.Windows.Media.Brush KindColor => Stream.Kind switch
         {
-            StreamKind.HiddenExecutable => "#FF6B6B",
-            StreamKind.HiddenData => "#F5A623",
-            StreamKind.MarkOfTheWeb => "#4FC3F7",
-            _ => "#9E9E9E",
+            StreamKind.HiddenExecutable => Winhance.WPF.Features.Common.Resources.Theme.ColorCatalog.StatusBrush("Danger"),
+            StreamKind.HiddenData => Winhance.WPF.Features.Common.Resources.Theme.ColorCatalog.StatusBrush("Warning"),
+            StreamKind.MarkOfTheWeb => Winhance.WPF.Features.Common.Resources.Theme.ColorCatalog.StatusBrush("Info"),
+            _ => Winhance.WPF.Features.Common.Resources.Theme.ColorCatalog.KindBrush("other"),
         };
 
         public string FileName => Path.GetFileName(Stream.FilePath.TrimEnd('\\')) is { Length: > 0 } n ? n : Stream.FilePath;

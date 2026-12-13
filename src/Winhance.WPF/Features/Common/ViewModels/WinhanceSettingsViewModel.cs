@@ -38,6 +38,12 @@ namespace Winhance.WPF.Features.Common.ViewModels
         [ObservableProperty]
         private SchemeOption? _selectedScheme;
 
+        /// <summary>Gets the colour coding choices (2.3.2): Stock, Dark, Color, coloured for the current base.</summary>
+        public ObservableCollection<ColorCodingOption> ColorCodings { get; } = new();
+
+        [ObservableProperty]
+        private ColorCodingOption? _selectedColorCoding;
+
         /// <summary>Gets one switch per kind of notice (plan C12).</summary>
         public System.Collections.Generic.IReadOnlyList<NoticeSettingRow> NoticeSettings { get; }
 
@@ -290,6 +296,7 @@ namespace Winhance.WPF.Features.Common.ViewModels
             _selectedTheme = themeManager?.FollowsWindows == true ? "Windows" : _windowManagementService.IsDarkTheme ? "Dark" : "Light";
 
             BuildSchemes();
+            BuildColorCodings();
             if (themeManager is System.ComponentModel.INotifyPropertyChanged observable)
             {
                 // The swatches show each scheme on the base in use: recolour them when light and dark swap.
@@ -298,6 +305,7 @@ namespace Winhance.WPF.Features.Common.ViewModels
                     if (e.PropertyName == nameof(IThemeManager.IsDarkTheme))
                     {
                         BuildSchemes();
+                        BuildColorCodings();
                     }
                 };
             }
@@ -311,6 +319,41 @@ namespace Winhance.WPF.Features.Common.ViewModels
         {
             UpdateThemeOptions();
             BuildSchemes();
+            BuildColorCodings();
+        }
+
+        private bool _buildingColorCodings;
+
+        private void BuildColorCodings()
+        {
+            _buildingColorCodings = true;
+            try
+            {
+                var isDark = _themeManager?.IsDarkTheme ?? _windowManagementService.IsDarkTheme;
+                var text = isDark ? ThemeManager.DarkThemeColors["PrimaryTextColor"] : ThemeManager.LightThemeColors["PrimaryTextColor"];
+                var current = _themeManager?.ColorCoding ?? ColorCoding.Color;
+                ColorCodings.Clear();
+                foreach (var coding in new[] { ColorCoding.Stock, ColorCoding.Dark, ColorCoding.Color })
+                {
+                    var key = "ColorCoding_" + coding;
+                    ColorCodings.Add(new ColorCodingOption(coding, _localizationService.GetString(key), _localizationService.GetString(key + "_Description"), isDark, text));
+                }
+
+                SelectedColorCoding = ColorCodings.FirstOrDefault(o => o.Coding == current);
+            }
+            finally
+            {
+                _buildingColorCodings = false;
+            }
+        }
+
+        partial void OnSelectedColorCodingChanged(ColorCodingOption? value)
+        {
+            // Picking a card recolours the whole app at once, as the scheme picker does.
+            if (!_buildingColorCodings && value != null)
+            {
+                _themeManager?.SetColorCoding(value.Coding);
+            }
         }
 
         private bool _buildingSchemes;

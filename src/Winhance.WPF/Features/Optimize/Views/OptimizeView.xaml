@@ -35,7 +35,7 @@
                                              Height="60"
                                              Margin="10,0,10,0"
                                              VerticalAlignment="Center"
-                                             Foreground="{DynamicResource PrimaryTextColor}"/>
+                                             Foreground="{DynamicResource FeatureOptimizeBrush}"/>
 
                     <StackPanel Grid.Column="1"
                                 VerticalAlignment="Center">

@@ -175,32 +175,6 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         /// <summary>How many file types are read per drive (the rest are counted, not listed).</summary>
         public const int MaxTypes = 2000;
 
-        private static readonly Dictionary<string, (string Title, string Color)> Kinds = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["documents"] = ("Documents", "#4C8DF6"),
-            ["pictures"] = ("Pictures", "#F2A93B"),
-            ["video"] = ("Video", "#E5534B"),
-            ["music"] = ("Music", "#C77DFF"),
-            ["archives"] = ("Archives", "#B08968"),
-            ["code"] = ("Code", "#3FB950"),
-            ["apps"] = ("Apps", "#2BB3C0"),
-            ["disk images"] = ("Disk images", "#8E7CF8"),
-            ["data"] = ("Data", "#F778BA"),
-            ["fonts"] = ("Fonts", "#D4C24A"),
-            ["system"] = ("System", "#6E7C8C"),
-            ["other"] = ("Other", "#9AA4AF"),
-        };
-
-        private static readonly Dictionary<string, Brush> Brushes = Kinds.ToDictionary(
-            k => k.Key,
-            k =>
-            {
-                Brush b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(k.Value.Color));
-                b.Freeze();
-                return b;
-            },
-            StringComparer.OrdinalIgnoreCase);
-
         private readonly INexusIndexerService? _index;
         private int _load;
 
@@ -280,9 +254,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             return brush;
         }
 
-        internal static Brush BrushOf(string kind) => Brushes.TryGetValue(kind, out var b) ? b : Brushes["other"];
+        /// <summary>The colour of a kind of file (2.3.2: from the colour catalog, deeper on the light theme).</summary>
+        internal static Brush BrushOf(string kind) => Winhance.WPF.Features.Common.Resources.Theme.ColorCatalog.KindBrush(kind);
 
-        internal static string TitleOf(string kind) => Kinds.TryGetValue(kind, out var k) ? k.Title : kind;
+        internal static string TitleOf(string kind) => Winhance.WPF.Features.Common.Resources.Theme.ColorCatalog.KindTitle(kind);
 
         /// <summary>Reads the kinds and types of every indexed drive (loads the saved index when needed).</summary>
         [RelayCommand]

@@ -44,7 +44,7 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="border" Property="Background" Value="#40FF0000"/>
+                <Setter TargetName="border" Property="Background" Value="{DynamicResource DangerSoftBrush}"/>
                 <Setter Property="Opacity" Value="1"/>
               </Trigger>
             </ControlTemplate.Triggers>
