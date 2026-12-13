@@ -114,8 +114,8 @@ sweep's folder (17 search and list checks), sections that assumed the page the o
 new Drive Atlas pages), and four real defects, all fixed (6c7dc5ee): faded search rows below 4.5:1, unnamed rule
 and sync expander buttons, Smart Organizer and Deleted files cut off on short windows. Each failed mode passes on
 its own after the fixes: v15 25/25, c13 10/10, c3 11/11, c4 6/6, c1 8/8, cs 9/9, ca 10/10, ce 16/16, cr 13/13,
-cw 19/19, atlas 13/13; MCP protocol check (`mcp_smoke.py`) passes. Still
-open: E2 and E3 until the release gate installs a build; the D1 handwriting check needs a Copilot+ PC; the D7
+cw 19/19, atlas 13/13; MCP protocol check (`mcp_smoke.py`) passes. E2 and E3
+passed the 2.3.1 release gate on 2026-12-13 (results below). Still open: the D1 handwriting check needs a Copilot+ PC; the D7
 Windows 11 menu is checked by installing the Setup build; G8 needs three weeks of watching on a PC.
 
 ## Phase A: make everything say the truth (docs and help)
@@ -243,8 +243,8 @@ colour, the way the Memory Cleaner shows memory, and makes the catalog smaller a
 | ID | Milestone | Done when |
 |----|-----------|-----------|
 | E1 | **Done** (README and every release body carry the SmartScreen note and the SHA-256 sums). Decided 2026-12-05: ship unsigned with a note. README and release notes explain the SmartScreen warning and list SHA-256 sums | The note is in README and in every release body; sums match the files |
-| E2 | **Built 2026-12-12** (7faceed9, d6419d13: winget manifest with the real installer and checksum, MSIX and Chocolatey start the right program, notices in every zip; the release gate checks the manifest). **Open until** the release gate installs each on a clean PC. Install paths: winget manifest, MSIX check, portable zip | Each installs and starts on a clean VM |
-| E3 | **Built 2026-12-12** (d6419d13: the gate's S6 now also opens the previous version's search index after an upgrade). **Open until** S6 passes on the next release build. Upgrade from 1.9 and 2.0 betas keeps settings and indexes or rebuilds them with a message; clean uninstall | S6 passes |
+| E2 | **Done 2026-12-13** (7faceed9, d6419d13: winget manifest with the real installer and checksum, MSIX and Chocolatey start the right program, notices in every zip). The 2.3.1 release gate passed: winget manifest 8/8, Setup install, repair and uninstall, x64 and x86 portable copies start and find their engine (S6 75/75). Install paths: winget manifest, MSIX check, portable zip | Each installs and starts on a clean VM |
+| E3 | **Done 2026-12-13** (d6419d13: the gate's S6 also opens the previous version's search index after an upgrade). S6 passed 75/75 on the 2.3.1 build: upgrades from 1.9.0, 2.0.0 and 2.3.0 keep settings and open the old index, then uninstall cleanly. Upgrade from 1.9 and 2.0 betas keeps settings and indexes or rebuilds them with a message; clean uninstall | S6 passes |
 | E4 | **Done 2026-12-12** (CI job "ARM64 build & link" on every PR). CI links ARM64 on every PR | A PR that breaks ARM64 fails |
 | E5 | **Done 2026-12-12** (CI job "UI smoke (Windows desktop)", `tests/e2e/ci_smoke.py`). CI runs a UI smoke sweep on a Windows runner | The app starts and each tab opens in CI |
 | E6 | **Done 2026-12-12** (86fee9b7: CI job "Performance budgets"; exact phrases from word positions, about 0.1 s on 100k documents; the content index is 1.5 to 2.8 times larger). Performance budgets in CI: name search under 50 ms on 1M names, content search under 300 ms on 100k documents | A regression fails the build |
@@ -420,6 +420,21 @@ self-maintenance, and the four low 2.2.0 display findings fixed. Unit tests: 1,3
 The tray note of G15 was not built; "Pause for an hour" on the Automatic page covers
 the pause. "Run now" on the Automatic page is covered by unit tests, not by the screen check (it would start real work
 on the PC).
+
+v2.3.1 is the draft release built from `7cc548f3` on `claude/v2.3-complete` (PR #29): 64 files. It holds every row of
+Phases D, E, G and H that is built (see "Completion before 2.4"). The first draft (`da00e340`) failed the soak twice:
+handles stepped up 1,394 to 1,866 one minute after a remote-desktop connection (flat afterwards), and private memory
+peaked at 1,090 MB in one sample while the background check for recently deleted files ran. That check held the drive's
+cluster map up to four times over, every folder name separately and every match to the end: 292 MB on this 2 TB
+drive, now 185 MB with the same list (`7cc548f3`). The draft was rebuilt and the whole gate run again on it.
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `7cc548f3` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-13 |
+| winget | `7cc548f3` | 8/8: the manifest names the real Setup file and its checksum | None | 2026-12-13 |
+| S6 | `7cc548f3` | 75/75: Setup install, repair, uninstall; upgrades from 1.9.0, 2.0.0 and 2.3.0 keep settings and open the old index; x64 and x86 copies start, close cleanly, find their engine; ARM64 by file; MCP smoke test 82/82 | None | 2026-12-13 |
+| S4 | `7cc548f3` | 32/33, then the one case passed on its own twice: a copy without its engine says so on the Search tab (the test read the tab once, right after S6's uninstall; it now keeps reading for 30 s, f49fd800). Damaged settings, clock change, sleep and resume, full disk, OCR passed | None | 2026-12-13 |
+| S8 (8 h soak) | `7cc548f3` | 8/8: whole C: drive live; private memory 785 MB first hour, 798 MB last hour (peak 870 MB); handles 1,339 to 1,339; GDI and USER objects flat; the recently-deleted check ran twice (+18 MB while it ran); no error in the log; app answers at the end | None | 2026-12-13 |
 
 ## Coverage matrix (which sweeps cover what)
 
