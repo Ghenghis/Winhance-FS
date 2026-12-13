@@ -98,9 +98,20 @@ def version_edits(root, version, source=None):
     rel = 'src/Cargo.toml'
     old = source(rel)
     edits.append((rel, old, replace_once(old, r'(\[workspace\.package\][^\[]*?^version = ")([^"]*)(")', version, '[workspace.package] version', rel)))
+    # Cargo.lock: the entry of every workspace crate that takes the workspace version (cargo --locked refuses a stale one).
+    members = re.search(r'^members\s*=\s*\[([^\]]*)\]', old, flags=re.M)
+    crates = []
+    for member in re.findall(r'"([^"]+)"', members.group(1) if members else ''):
+        manifest = source(f'src/{member}/Cargo.toml')
+        name = re.search(r'^name\s*=\s*"([^"]+)"', manifest, flags=re.M)
+        if name and re.search(r'^version\.workspace\s*=\s*true', manifest, flags=re.M):
+            crates.append(name.group(1))
     rel = 'src/Cargo.lock'
     old = source(rel)
-    edits.append((rel, old, replace_once(old, r'(^name = "nexus_core"\r?\nversion = ")([^"]*)(")', version, 'the nexus_core entry', rel)))
+    new = old
+    for crate in crates or ['nexus_core']:
+        new = replace_once(new, rf'(^name = "{re.escape(crate)}"\r?\nversion = ")([^"]*)(")', version, f'the {crate} entry', rel)
+    edits.append((rel, old, new))
     return edits
 
 
