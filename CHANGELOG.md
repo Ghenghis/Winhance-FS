@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] - plan completion before 2.4
+## [2.3.1] - 2026-12-12
 
 Every open item of the plan's Phases D, E, G and H, built and checked before 2.4 is started (owner, 2026-12-12).
 
