@@ -428,13 +428,146 @@ pub struct Folder {
     pub deleted: bool,
 }
 
+/// A folder as [`resolve_path`] reads it.
+#[derive(Debug, Clone, Copy)]
+pub struct FolderView<'a> {
+    pub seq: u16,
+    pub parent: u64,
+    pub parent_seq: Option<u16>,
+    pub name: &'a str,
+    pub deleted: bool,
+}
+
+/// The folders of a drive by record number: a map (FAT drives, tests) or the packed [`FolderTable`] of an NTFS scan.
+pub trait FolderLookup {
+    fn folder(&self, record: u64) -> Option<FolderView<'_>>;
+}
+
+impl FolderLookup for HashMap<u64, Folder> {
+    fn folder(&self, record: u64) -> Option<FolderView<'_>> {
+        self.get(&record).map(|f| FolderView {
+            seq: f.seq,
+            parent: f.parent,
+            parent_seq: f.parent_seq,
+            name: &f.name,
+            deleted: f.deleted,
+        })
+    }
+}
+
+/// The folders of an NTFS scan, packed: 32 bytes a folder plus its name in one shared buffer, against about 100 in a
+/// map of [`Folder`]s with a string each (a system drive has close to a million folders, and the scan runs in the
+/// app's own process). Records are added in increasing order, as the file table is read; one out of order makes
+/// [`FolderTable::finish`] sort the table.
+#[derive(Default)]
+pub struct FolderTable {
+    records: Vec<u64>,
+    items: Vec<PackedFolder>,
+    names: String,
+    sorted: bool,
+}
+
+#[derive(Clone, Copy)]
+struct PackedFolder {
+    parent: u64,
+    name_at: u32,
+    name_len: u16,
+    seq: u16,
+    parent_seq: u16,
+    /// Bit 0: `parent_seq` is known; bit 1: the folder is deleted.
+    flags: u8,
+}
+
+impl FolderTable {
+    /// Room for `folders` folders with names of about 16 bytes.
+    pub fn with_capacity(folders: usize) -> FolderTable {
+        FolderTable {
+            records: Vec::with_capacity(folders),
+            items: Vec::with_capacity(folders),
+            names: String::with_capacity(folders.saturating_mul(16)),
+            sorted: true,
+        }
+    }
+
+    pub fn insert(&mut self, record: u64, f: Folder) {
+        // A name too long for the packed length (NTFS allows 255 UTF-16 units: at most 765 bytes) or a buffer past
+        // 4 GB cannot happen on a real drive; such a folder is left out and its files show the path from there on.
+        let (Ok(name_at), Ok(name_len)) =
+            (u32::try_from(self.names.len()), u16::try_from(f.name.len()))
+        else {
+            return;
+        };
+        if self.records.last().is_some_and(|&last| last >= record) {
+            self.sorted = false;
+        }
+        self.names.push_str(&f.name);
+        self.records.push(record);
+        self.items.push(PackedFolder {
+            parent: f.parent,
+            name_at,
+            name_len,
+            seq: f.seq,
+            parent_seq: f.parent_seq.unwrap_or(0),
+            flags: u8::from(f.parent_seq.is_some()) | (u8::from(f.deleted) << 1),
+        });
+    }
+
+    /// Sorts the table when a record came out of order (the last one added for a record wins, as in a map).
+    pub fn finish(&mut self) {
+        if self.sorted {
+            return;
+        }
+        let mut order: Vec<usize> = (0..self.records.len()).collect();
+        order.sort_by_key(|&i| self.records[i]); // stable: a record added twice keeps its last entry last
+        let mut records = Vec::with_capacity(order.len());
+        let mut items = Vec::with_capacity(order.len());
+        for (k, &i) in order.iter().enumerate() {
+            if order
+                .get(k + 1)
+                .is_some_and(|&next| self.records[next] == self.records[i])
+            {
+                continue;
+            }
+            records.push(self.records[i]);
+            items.push(self.items[i]);
+        }
+        self.records = records;
+        self.items = items;
+        self.sorted = true;
+    }
+
+    pub fn len(&self) -> usize {
+        self.records.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+}
+
+impl FolderLookup for FolderTable {
+    fn folder(&self, record: u64) -> Option<FolderView<'_>> {
+        debug_assert!(self.sorted, "FolderTable::finish before lookups");
+        let i = self.records.binary_search(&record).ok()?;
+        let p = self.items[i];
+        let at = p.name_at as usize;
+        Some(FolderView {
+            seq: p.seq,
+            parent: p.parent,
+            parent_seq: (p.flags & 1 != 0).then_some(p.parent_seq),
+            name: self.names.get(at..at + p.name_len as usize)?,
+            deleted: p.flags & 2 != 0,
+        })
+    }
+}
+
 /// Rebuilds the path a deleted item had. Returns (path, folder known, some folder above it was deleted too).
 pub fn resolve_path(
     root: &str,
     parent: u64,
     parent_seq: u16,
     name: &str,
-    folders: &HashMap<u64, Folder>,
+    folders: &dyn FolderLookup,
 ) -> (String, bool, bool) {
     let mut parts: Vec<&str> = vec![name];
     let mut cur = parent;
@@ -446,7 +579,7 @@ pub fn resolve_path(
             known = true;
             break;
         }
-        let Some(f) = folders.get(&cur) else { break };
+        let Some(f) = folders.folder(cur) else { break };
         // A live folder must carry exactly the sequence number the child recorded; a freed folder's number was
         // incremented once when it was deleted.
         let matches = match want {
@@ -458,7 +591,7 @@ pub fn resolve_path(
             break;
         }
         any_deleted |= f.deleted;
-        parts.push(&f.name);
+        parts.push(f.name);
         cur = f.parent;
         want = f.parent_seq;
     }
@@ -847,6 +980,24 @@ impl Deletions {
     }
 }
 
+/// Whether a deleted file can have been deleted at or after `since`: its deletion time from the journal, or, when the
+/// journal does not have it, deleted before `since` only if the journal reaches back that far and the file was not
+/// modified later (a file cannot be deleted before its last change). Always true without `since`.
+fn deleted_since(
+    since: Option<i64>,
+    deletions: Option<&Deletions>,
+    record: u64,
+    r: &DeletedRecord,
+) -> bool {
+    let Some(since) = since else {
+        return true;
+    };
+    match deletions.and_then(|d| d.time_of(record, r.seq, &r.name)) {
+        Some(time) => time >= since,
+        None => r.modified >= since || !deletions.is_some_and(|d| d.covers(since)),
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanReport {
@@ -886,7 +1037,7 @@ pub struct RecoverResult {
 pub fn build_report(
     root: &str,
     deleted: impl IntoIterator<Item = (u64, DeletedRecord)>,
-    folders: &HashMap<u64, Folder>,
+    folders: &dyn FolderLookup,
     bitmap: &Bitmap,
     bytes_per_cluster: u64,
     opts: &ScanOptions,
@@ -911,7 +1062,7 @@ pub fn build_report(
 pub fn build_report_until(
     root: &str,
     deleted: impl IntoIterator<Item = (u64, DeletedRecord)>,
-    folders: &HashMap<u64, Folder>,
+    folders: &dyn FolderLookup,
     bitmap: &Bitmap,
     bytes_per_cluster: u64,
     opts: &ScanOptions,
@@ -920,7 +1071,15 @@ pub fn build_report_until(
     stop: &dyn Fn() -> bool,
 ) -> ScanReport {
     let query = opts.query.trim().to_lowercase();
-    let mut files: Vec<(DeletedFile, Content)> = deleted
+    let limit = if opts.limit == 0 { 1000 } else { opts.limit };
+    // Newest deletion first (dated files before undated ones), then newest change.
+    let order = |a: &DeletedFile, b: &DeletedFile| {
+        b.deleted
+            .cmp(&a.deleted)
+            .then(b.modified.cmp(&a.modified))
+            .then(a.path.cmp(&b.path))
+    };
+    let candidates = deleted
         .into_iter()
         .filter(|(_, r)| !r.is_dir)
         .filter_map(|(record, r)| {
@@ -931,16 +1090,8 @@ pub fn build_report_until(
                 return None;
             }
             let deleted = deletions.and_then(|d| d.time_of(record, r.seq, &r.name));
-            if let Some(since) = opts.since {
-                let keep = match deleted {
-                    Some(time) => time >= since,
-                    // Not in the journal: deleted before `since` when the journal reaches back that far, unless
-                    // it was modified later (a file cannot be deleted before its last change).
-                    None => r.modified >= since || !deletions.is_some_and(|d| d.covers(since)),
-                };
-                if !keep {
-                    return None;
-                }
+            if !deleted_since(opts.since, deletions, record, &r) {
+                return None;
             }
             if opts.my_files_only && is_noise(&path, r.attrs & 0x06 != 0) {
                 return None;
@@ -973,20 +1124,26 @@ pub fn build_report_until(
                 total_clusters: total,
             };
             Some((file, r.content))
-        })
-        .collect();
+        });
+    // Every match is counted, but only the newest `limit` are kept as they come: a drive with tens of thousands of
+    // recent deletions would otherwise hold all their paths until the sort. The sort is stable and later candidates
+    // are appended after the kept ones, so ties keep the order they had in the drive table, as with one sort at the end.
+    let mut total = 0usize;
+    let mut files: Vec<(DeletedFile, Content)> = Vec::new();
+    let trim_at = limit.saturating_mul(2).saturating_add(1024);
+    for item in candidates {
+        total += 1;
+        files.push(item);
+        if files.len() >= trim_at {
+            files.sort_by(|(a, _), (b, _)| order(a, b));
+            files.truncate(limit);
+        }
+    }
     if stop() {
         files.clear(); // cancelled: no sorting, no probing
+        total = 0;
     }
-    // Newest deletion first (dated files before undated ones), then newest change.
-    files.sort_by(|(a, _), (b, _)| {
-        b.deleted
-            .cmp(&a.deleted)
-            .then(b.modified.cmp(&a.modified))
-            .then(a.path.cmp(&b.path))
-    });
-    let total = files.len();
-    let limit = if opts.limit == 0 { 1000 } else { opts.limit };
+    files.sort_by(|(a, _), (b, _)| order(a, b));
     let truncated = total > limit;
     files.truncate(limit);
     // Only the files shown are sampled: reading clusters costs a disk read each.
@@ -1053,23 +1210,40 @@ mod volume {
             NexusError::Windows("the drive's $Bitmap record is not in use".into())
         })?;
         let size = p.size.unwrap_or(0) as usize;
-        let bpc = mft.geo.bytes_per_cluster;
-        let mut out = Vec::with_capacity(size);
-        let mut buf = Vec::new();
+        let bpc = mft.geo.bytes_per_cluster as usize;
+        // Read straight into a buffer of the bitmap's size: whole clusters in place, a last part-cluster through one
+        // cluster of its own. (Appending each run's clusters to a growing buffer held up to four times the bitmap at
+        // once: 240 MB for a 2 TB drive, whose bitmap is 60 MB.)
+        let mut out = vec![0u8; size];
+        let mut tail = vec![0u8; bpc];
+        let mut pos = 0usize;
         for (lcn, count) in p.runs {
-            if out.len() >= size {
+            if pos >= size {
                 break;
             }
-            buf.resize((count * bpc) as usize, 0);
-            read_at(&mft.file, &mut buf, lcn * bpc)?;
-            out.extend_from_slice(&buf);
+            let run = count as usize * bpc;
+            let whole = run.min((size - pos) / bpc * bpc);
+            if whole > 0 {
+                read_at(
+                    &mft.file,
+                    &mut out[pos..pos + whole],
+                    lcn * mft.geo.bytes_per_cluster,
+                )?;
+                pos += whole;
+            }
+            if whole < run && pos < size {
+                let cluster = lcn + (whole / bpc) as u64;
+                read_at(&mft.file, &mut tail, cluster * mft.geo.bytes_per_cluster)?;
+                let n = (size - pos).min(bpc);
+                out[pos..pos + n].copy_from_slice(&tail[..n]);
+                pos += n;
+            }
         }
-        if out.len() < size {
+        if pos < size {
             return Err(NexusError::Windows(
                 "the drive's $Bitmap could not be read".into(),
             ));
         }
-        out.truncate(size);
         Ok(Bitmap(out))
     }
 
@@ -1084,9 +1258,25 @@ mod volume {
         let mft = Mft::open(&root)?;
         let bitmap = load_bitmap(&mft)?;
         let rs = mft.geo.record_size;
-        let mut folders: HashMap<u64, Folder> = HashMap::new();
+        // Sized for about one folder in eight records (876,000 in 7.1 million on a system drive), so the table is not
+        // copied to a larger one while the scan holds everything else.
+        let mut folders = FolderTable::with_capacity((mft.total_records() / 8) as usize);
         let mut deleted: Vec<(u64, DeletedRecord)> = Vec::new();
         let mut scanned = 0u64;
+        let stop = || ctrl.cancel.load(Ordering::Relaxed);
+        // Deletion times come from the change journal; without it, undated files are kept as "time unknown". Read
+        // before the file table, so a file deleted before `since` is dropped as it is read instead of being held with
+        // every other deleted record until the report (the background check's peak memory on a large drive).
+        let journal = opts.since.map(|_| {
+            super::super::usn::Reader::open(&root)
+                .and_then(|r| r.deletions(&stop))
+                .map(|j| Deletions::from_changes(&j.deleted, j.oldest))
+        });
+        let (deletions, journal_error) = match journal {
+            Some(Ok(d)) => (Some(d), None),
+            Some(Err(e)) => (Some(Deletions::default()), Some(e.to_string())),
+            None => (None, None),
+        };
         mft.for_each_chunk(ctrl, |start, buf| {
             let items: Vec<Item> = buf
                 .par_chunks_mut(rs)
@@ -1138,11 +1328,17 @@ mod volume {
                             },
                         );
                     }
-                    Item::Deleted(id, d) => deleted.push((id, d)),
+                    Item::Deleted(id, d) => {
+                        // The report applies the same test; dropping here only saves the memory.
+                        if deleted_since(opts.since, deletions.as_ref(), id, &d) {
+                            deleted.push((id, d));
+                        }
+                    }
                 }
             }
             ctrl.progress.store(scanned, Ordering::Relaxed);
         })?;
+        folders.finish();
         let bpc = mft.geo.bytes_per_cluster;
         let mut cluster = vec![0u8; bpc as usize];
         let mut probe = |content: &Content| match content {
@@ -1173,18 +1369,6 @@ mod volume {
         let candidates = deleted
             .into_iter()
             .take_while(|_| !ctrl.cancel.load(Ordering::Relaxed));
-        let stop = || ctrl.cancel.load(Ordering::Relaxed);
-        // Deletion times come from the change journal; without it, undated files are kept as "time unknown".
-        let journal = opts.since.map(|_| {
-            super::super::usn::Reader::open(&root)
-                .and_then(|r| r.deletions(&stop))
-                .map(|j| Deletions::from_changes(&j.deleted, j.oldest))
-        });
-        let (deletions, journal_error) = match journal {
-            Some(Ok(d)) => (Some(d), None),
-            Some(Err(e)) => (Some(Deletions::default()), Some(e.to_string())),
-            None => (None, None),
-        };
         if ctrl.cancel.load(Ordering::Relaxed) {
             return Err(NexusError::Index("Cancelled".into()));
         }
@@ -1659,6 +1843,135 @@ mod tests {
         cycle.insert(60, folder(1, 61, None, "x", false));
         cycle.insert(61, folder(1, 60, None, "y", false));
         assert!(!resolve_path("C:", 60, 1, "z", &cycle).1);
+    }
+
+    #[test]
+    fn the_packed_folder_table_resolves_paths_as_the_map_does() {
+        let entries = [
+            (30, folder(2, 5, None, "Users", false)),
+            (40, folder(7, 30, None, "Me", false)),
+            (50, folder(4, 40, Some(7), "Old project ü", true)),
+            (60, folder(1, 61, None, "x", false)),
+            (61, folder(1, 60, None, "y", false)),
+        ];
+        let map: HashMap<u64, Folder> = entries.iter().cloned().collect();
+        let asks = [
+            (40, 7, "a.txt"),
+            (50, 3, "b.txt"),
+            (40, 6, "c.txt"),
+            (99, 1, "d.txt"),
+            (5, 5, "e.txt"),
+            (60, 1, "z"),
+        ];
+        let check = |table: &FolderTable| {
+            for (parent, seq, name) in asks {
+                assert_eq!(
+                    resolve_path("C:", parent, seq, name, table),
+                    resolve_path("C:", parent, seq, name, &map),
+                    "{name}"
+                );
+            }
+            assert!(table.folder(45).is_none());
+        };
+
+        // In record order, as the file table is read.
+        let mut table = FolderTable::with_capacity(2);
+        entries
+            .iter()
+            .for_each(|(r, f)| table.insert(*r, f.clone()));
+        table.finish();
+        assert_eq!(table.len(), 5);
+        check(&table);
+
+        // Out of order, and a record added twice: sorted by `finish`, the last entry for a record kept.
+        let mut table = FolderTable::default();
+        table.insert(40, folder(9, 1, None, "stale", false));
+        entries
+            .iter()
+            .rev()
+            .for_each(|(r, f)| table.insert(*r, f.clone()));
+        table.finish();
+        assert_eq!(table.len(), 5);
+        check(&table);
+    }
+
+    #[test]
+    fn a_report_kept_to_its_limit_as_it_goes_lists_what_one_sort_of_everything_does() {
+        let rec = |n: u64| DeletedRecord {
+            seq: 4,
+            is_dir: false,
+            // Many equal names and times, so the order of ties is tested too.
+            name: format!("f{}.txt", n % 7),
+            parent: 5,
+            parent_seq: 1,
+            attrs: 0,
+            modified: (n % 13) as i64,
+            content: Content::Runs {
+                runs: vec![(Some(1), 1)],
+                size: 10,
+                valid: 10,
+            },
+        };
+        let all: Vec<_> = (100..6100).map(|n| (n, rec(n))).collect();
+        let folders: HashMap<u64, Folder> = HashMap::new();
+        let bitmap = Bitmap(vec![0, 0]);
+        for limit in [1, 10, 500, 5999, 6000, 7000] {
+            let opts = ScanOptions {
+                limit,
+                include_overwritten: true,
+                ..Default::default()
+            };
+            let report = build_report(
+                "D:",
+                all.clone(),
+                &folders,
+                &bitmap,
+                4096,
+                &opts,
+                &mut |_| Blank::None,
+            );
+            // One stable sort of everything, as the report did before it kept only `limit` as it went.
+            let mut expected: Vec<_> = all
+                .iter()
+                .map(|(n, r)| (*n, r.modified, format!(r"D:\{}", r.name)))
+                .collect();
+            expected.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)));
+            expected.truncate(limit);
+            let got: Vec<_> = report
+                .files
+                .iter()
+                .map(|f| (f.record, f.modified, f.path.clone()))
+                .collect();
+            assert_eq!(got, expected, "limit {limit}");
+            assert_eq!(report.total, 6000);
+            assert_eq!(report.truncated, limit < 6000);
+        }
+    }
+
+    #[test]
+    fn the_since_test_used_while_reading_matches_the_report() {
+        let rec = |modified: i64| DeletedRecord {
+            seq: 4,
+            is_dir: false,
+            name: "a.txt".into(),
+            parent: 5,
+            parent_seq: 1,
+            attrs: 0,
+            modified,
+            content: Content::Resident(Vec::new()),
+        };
+        let covered = Deletions::from_changes(
+            &[change(20, 3, 800, "a.txt"), change(21, 3, 100, "a.txt")],
+            Some(50),
+        );
+        let short = Deletions::from_changes(&[change(20, 3, 800, "a.txt")], Some(700));
+        assert!(deleted_since(None, Some(&covered), 21, &rec(0)));
+        assert!(deleted_since(Some(500), Some(&covered), 20, &rec(0))); // dated inside the window
+        assert!(!deleted_since(Some(500), Some(&covered), 21, &rec(0))); // dated before it
+        assert!(!deleted_since(Some(500), Some(&covered), 22, &rec(10))); // undated, journal covers the window
+        assert!(deleted_since(Some(500), Some(&covered), 22, &rec(900))); // undated but modified inside it
+        assert!(deleted_since(Some(500), Some(&short), 22, &rec(10))); // journal starts inside the window
+        assert!(deleted_since(Some(500), None, 22, &rec(10))); // no journal: kept, time unknown
     }
 
     #[test]

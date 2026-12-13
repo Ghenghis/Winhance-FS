@@ -68,6 +68,7 @@ Every open item of the plan's Phases D, E, G and H, built and checked before 2.4
 - On a laptop-height window the "Recently deleted" list hid the Deleted Files scan results.
 - The one-time registry backups are kept: a second profile or a portable copy no longer exports over them.
 - A portable copy used the PC's own assistant proposal queue instead of its own data folder.
+- The background check for recently deleted files briefly used 290 MB on a 2 TB system drive; now 185 MB, with the same list (the drive's cluster map was held up to four times over, every folder name separately, and every match until the end).
 - Screen readers now read what the "Services idle for weeks" finding found.
 
 ## [2.3.0] - 2026-12-11
