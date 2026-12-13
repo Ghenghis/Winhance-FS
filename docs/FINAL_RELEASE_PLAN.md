@@ -13,7 +13,8 @@ The owner asked for two or three more releases, ending in 2.3. Each release is f
 | 2.0.0 | What is on PR #5 now, Waves 1 and 2 (docs, engine and UI hardening), Drive Atlas basics (H1, H2, H3, H6), Memory Autopilot basics (G1 to G4) | Release Candidate gate for this scope |
 | 2.1.0 | Colour schemes and the automatic features Z5 to Z9 (2026-12-10: the rest of Phase D and H moves to 2.2.0 and 2.3.0; too large for one release) | Changed areas swept; risk work thorough |
 | 2.2.0 | The rest of Phase G, Phase E release engineering, full sweeps S1 to S8 | All gates; sign-off table complete |
-| 2.3.0 (final) | Owner, 2026-12-05: continue to 2.3. Everything automatic with no interaction: the rest of Phase G (Autopilot rules, schedules, quiet tray note), indexes and catalog that keep themselves current, self-check and repair of index files, plus any high defect left from 2.2.0 | All gates; S8 soak with Autopilot on; no window or question during background work |
+| 2.3.0 | Owner, 2026-12-05: continue to 2.3. Everything automatic with no interaction: the rest of Phase G (Autopilot rules, schedules, quiet tray note), indexes and catalog that keep themselves current, self-check and repair of index files, plus any high defect left from 2.2.0 | All gates; S8 soak with Autopilot on; no window or question during background work |
+| 2.3.1 (final) | Owner, 2026-12-13: "2.3.1 final". Every open row of Phases D, E, G and H completed before any 2.4; published 2026-12-13 from `7cc548f3` (PR #29). No 2.4 is planned | Full release gate including the 8-hour soak (passed) |
 
 Every release gets a new version and a new tag. A published tag is never moved.
 All releases ship **unsigned**: the README and each release note say that SmartScreen will warn, and how to check
@@ -115,8 +116,9 @@ new Drive Atlas pages), and four real defects, all fixed (6c7dc5ee): faded searc
 and sync expander buttons, Smart Organizer and Deleted files cut off on short windows. Each failed mode passes on
 its own after the fixes: v15 25/25, c13 10/10, c3 11/11, c4 6/6, c1 8/8, cs 9/9, ca 10/10, ce 16/16, cr 13/13,
 cw 19/19, atlas 13/13; MCP protocol check (`mcp_smoke.py`) passes. E2 and E3
-passed the 2.3.1 release gate on 2026-12-13 (results below). Still open: the D1 handwriting check needs a Copilot+ PC; the D7
-Windows 11 menu is checked by installing the Setup build; G8 needs three weeks of watching on a PC.
+passed the 2.3.1 release gate on 2026-12-13 (results below). The D7 Windows 11
+menu passed on an installed 2.3.1 Setup the same day (see D7). Still open: the D1 handwriting check needs a Copilot+ PC;
+G8 needs three weeks of watching on a PC.
 
 ## Phase A: make everything say the truth (docs and help)
 
@@ -184,7 +186,7 @@ Windows 11 menu is checked by installing the Setup build; G8 needs three weeks o
 | D4 | **Done 2026-12-12** (3b6bdc7d: "Names and contents" mode, two groups; its empty inside-files list fixed in `FastSearchView.xaml`; `e2e.py cs` 9/9). One search box for names and contents, results in two groups | A single query shows both |
 | D5 | **Done 2026-12-12** (6e77a33b: FAT32 and exFAT listing and recovery to another drive, card images too; `e2e.py cr` 13/13 on a card image. Limits: fragmented FAT32 files show as partial; FAT12/16 and GPT images not covered). **risk** Undelete beyond NTFS: FAT32 and exFAT (USB sticks, SD cards) | A deleted photo on an SD card is listed and recovered |
 | D6 | **Done 2026-12-12** (6e77a33b: "Find By File Type" carves JPEG, PNG, PDF, Office, ZIP and MP4 from free space, read-only; `e2e.py cr` 13/13. ZIP64 not covered). **risk** File carving by signature (JPEG, PNG, PDF, DOCX, ZIP, MP4) for files whose table entry is gone | A wiped-entry test image yields its files |
-| D7 | **Done 2026-12-12** (owner chose a self-signed sparse package: `nexus_shell` IExplorerCommand handler, the installer creates and trusts the certificate; classic menu entries otherwise; start-up arguments checked by `e2e.py cx` 14/14 without registering anything. **Install-dependent:** the Windows 11 menu itself is checked only by installing the Setup build). Explorer right-click: "Search inside with Winhance-FS", "Open in Winhance-FS", "What changed here" | Works on Windows 11's new menu |
+| D7 | **Done 2026-12-12** (owner chose a self-signed sparse package: `nexus_shell` IExplorerCommand handler, the installer creates and trusts the certificate; classic menu entries otherwise; start-up arguments checked by `e2e.py cx` 14/14 without registering anything. **Checked installed 2026-12-13** on the published 2.3.1 Setup, Windows 11: the sparse package registers and its certificate is trusted; Explorer's shell lists the three entries twice, once from the package (with the other packaged commands such as "Open in Terminal", what the Windows 11 menu shows; its handler runs in a `dllhost` surrogate) and once from the classic entries; the package's "What changed here" on a scratch folder opened What changed for that folder in the running app; uninstall removed the package, the certificate, the classic entries and the install folder. The menu was listed through the shell, not opened by a right-click on screen). Explorer right-click: "Search inside with Winhance-FS", "Open in Winhance-FS", "What changed here" | Works on Windows 11's new menu |
 | D8 | **Done 2026-12-12** (6216d9e8: MCP `propose_moves`, `propose_renames`, `propose_recycle`, `proposal_status`; only approved items run, one Undo; on the Automatic page; `e2e.py cp` 15/15. The window's Undo works in the same session only). **risk** Assistant tools that propose changes (move, rename, delete to the Recycle Bin): the app shows the plan, the user approves, undo works | No tool changes a file without an approval in the app |
 | D9 | **Done 2026-12-12** (7dd645a7: Folder rules with a dry run and undo; Compare and sync with preview and undo; `e2e.py cw` 19/19. Rules look only at files directly in the watched folder). **risk** Watch-folder rules and folder compare / one-way sync (services exist; give them a UI with preview) | A rule "PDFs in Downloads go to Documents\PDF" runs with undo |
 | D10 | **Done 2026-12-12** (96d069c3: Similar pictures by perceptual hash, keep-largest suggestion; `e2e.py cw` 19/19). Duplicates: similar pictures (perceptual hash) and same-content-different-name; keep-newest and keep-in-folder rules | A folder of resized photos groups correctly |
@@ -477,3 +479,4 @@ drive, now 185 MB with the same list (`7cc548f3`). The draft was rebuilt and the
 7. Decided 2026-12-12: keep the newer Windows text recognition (D1), whose bindings were generated from the
    Microsoft.WindowsAppSDK.AI metadata (a package that asks for its licence to be accepted). Windows.Media.Ocr stays
    the fallback.
+8. Decided 2026-12-13: 2.3.1 is the final release. No 2.4 is planned; fixes only on request.
