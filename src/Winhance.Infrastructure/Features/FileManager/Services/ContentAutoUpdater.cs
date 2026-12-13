@@ -40,6 +40,7 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
     private readonly Func<bool> _onBattery;
     private readonly IBackgroundWork? _work;
     private readonly IAutomaticFeatures? _features;
+    private readonly ISemanticSearchService? _semantic;
     private readonly object _gate = new();
     private readonly List<FileSystemWatcher> _watchers = new();
     private readonly CancellationTokenSource _stop = new();
@@ -49,9 +50,10 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
     private DateTime _lastBuild = DateTime.UtcNow;
     private Task? _loop;
 
-    public ContentAutoUpdater(IContentSearchService content, ILogService? log = null, ContentAutoUpdateTimings? timings = null, Func<bool>? onBattery = null, IBackgroundWork? work = null, IAutomaticFeatures? features = null)
+    public ContentAutoUpdater(IContentSearchService content, ILogService? log = null, ContentAutoUpdateTimings? timings = null, Func<bool>? onBattery = null, IBackgroundWork? work = null, IAutomaticFeatures? features = null, ISemanticSearchService? semantic = null)
     {
         _features = features;
+        _semantic = semantic;
         _work = work;
         _content = content ?? throw new ArgumentNullException(nameof(content));
         _log = log;
@@ -203,9 +205,19 @@ public sealed class ContentAutoUpdater : IHostedService, IDisposable
             if (result.Read > 0 || result.Removed > 0)
             {
                 _log?.Log(LogLevel.Info, $"Content index updated by itself: {result.Read} file(s) read, {result.Removed} removed, {result.Seconds:0.#} s");
+                if (result.Upgraded > 0)
+                {
+                    _log?.Log(LogLevel.Info, $"Content index from an earlier version: {result.Upgraded:N0} file(s) given word positions, so exact phrases are checked in the index.");
+                }
             }
 
             _features?.Report(AutomaticFeatureIds.ContentIndex, $"Updated: {result.Read:N0} changed file(s) read, {result.Removed:N0} removed, {result.Files:N0} files in the index");
+
+            // Plan D11: changed files get their search-by-meaning vectors too (only when it is on and the model is here).
+            if (result.Read > 0 || result.Removed > 0)
+            {
+                _semantic?.RequestUpdate();
+            }
         }
         else if (!result.Cancelled)
         {

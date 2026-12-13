@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Winhance.Core.Features.AdvancedTools.Interfaces;
@@ -234,13 +235,14 @@ public sealed class MemoryHistoryTests : IDisposable
             var elapsed = new List<TimeSpan>(); // wall-clock time of each sample
             for (var i = 0; i < 45; i++)
             {
-                var started = ThreadCpuTime();
-                var clock = Stopwatch.StartNew();
-                service.Tick().Should().NotBeNull();
+                // The sample runs at high thread priority, so its wall-clock time is what it costs and what it waits
+                // for, not how long other test classes running in parallel kept it off the processor.
+                var (sample, cpu, wall) = AtHighPriority(service.Tick);
+                sample.Should().NotBeNull();
                 if (i > 0) // the first sample includes loading the code
                 {
-                    took.Add(ThreadCpuTime() - started);
-                    elapsed.Add(clock.Elapsed);
+                    took.Add(cpu);
+                    elapsed.Add(wall);
                 }
                 await Task.Delay(1000);
             }
@@ -312,13 +314,17 @@ public sealed class MemoryHistoryTests : IDisposable
         ((double)mine.Value.NonPaged).Should().BeApproximately(snapshot.KernelNonPaged, snapshot.KernelNonPaged * 0.10 + (64 * MB));
         ((double)mine.Value.Committed).Should().BeApproximately(snapshot.CommitTotal, snapshot.CommitTotal * 0.05 + (256 * MB));
 
-        var watch = Stopwatch.StartNew();
-        for (var i = 0; i < 100; i++)
+        var (_, _, wall) = AtHighPriority(() =>
         {
-            MemoryCleanerService_Native.Performance();
-        }
+            for (var i = 0; i < 100; i++)
+            {
+                MemoryCleanerService_Native.Performance();
+            }
 
-        watch.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(100), "100 reads take well under a tenth of a second");
+            return 0;
+        });
+
+        wall.Should().BeLessThan(TimeSpan.FromMilliseconds(100), "100 reads take well under a tenth of a second");
     }
 
     [Fact]
@@ -329,6 +335,30 @@ public sealed class MemoryHistoryTests : IDisposable
         map.Should().NotBeNull();
         // A PC without a GPU (build machines) reports nothing; whatever is reported is a real amount.
         map.Values.Where(v => v <= 0).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on the calling thread at the highest thread priority and returns its result, the CPU
+    /// time it used and its wall-clock time. The full test suite runs many test classes at once; at normal priority a
+    /// measured call can wait for the processor behind them, which is the machine's load, not the call's cost.
+    /// </summary>
+    private static (T Result, TimeSpan Cpu, TimeSpan Wall) AtHighPriority<T>(Func<T> work)
+    {
+        var thread = Thread.CurrentThread;
+        var priority = thread.Priority;
+        thread.Priority = ThreadPriority.Highest;
+        try
+        {
+            var cpu = ThreadCpuTime();
+            var wall = Stopwatch.StartNew();
+            var result = work();
+            wall.Stop();
+            return (result, ThreadCpuTime() - cpu, wall.Elapsed);
+        }
+        finally
+        {
+            thread.Priority = priority;
+        }
     }
 
     /// <summary>CPU time (user + kernel) the calling thread has used so far.</summary>

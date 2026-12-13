@@ -624,6 +624,7 @@
                   <Button.ContextMenu>
                     <ContextMenu>
                       <MenuItem Header="{loc:Localize FM_DualPaneBrowser_Open}" Command="{Binding PlacementTarget.Tag.OpenQuickAccessCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                      <MenuItem Header="{loc:Localize FM_DualPaneBrowser_AlertNewMatches}" IsCheckable="False" IsChecked="{Binding Alert, Mode=OneWay}" ToolTip="{loc:Localize FM_DualPaneBrowser_AlertNewMatchesTip}" Visibility="{Binding IsSearch, Converter={StaticResource BooleanToVisibilityConverter}}" Command="{Binding PlacementTarget.Tag.ToggleSearchAlertCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                       <MenuItem Header="{loc:Localize FM_DualPaneBrowser_RemoveFromQuickAccess}" Visibility="{Binding CanRemove, Converter={StaticResource BooleanToVisibilityConverter}}" Command="{Binding PlacementTarget.Tag.RemoveQuickAccessCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                     </ContextMenu>
                   </Button.ContextMenu>

@@ -73,10 +73,52 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # Plan D7: Explorer's Windows 11 right-click menu handler (src/nexus_shell), for the x64 Setup only.
+      - name: Upload Explorer menu handler
+        uses: actions/upload-artifact@v4
+        with:
+          name: explorer-shell
+          path: src/target/x86_64-pc-windows-msvc/release/winhance_shell.dll
+          if-no-files-found: error
+          retention-days: 7
+
+  # Plan E7: THIRD-PARTY-NOTICES.md (the licences of the Rust crates in the engine and the NuGet packages of the
+  # app and the MCP server), made once from this commit's dependencies and put into every zip.
+  notices:
+    name: Third-party notices
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore the app and the MCP server
+        run: |
+          dotnet restore src/Winhance.WPF/Winhance.WPF.csproj
+          dotnet restore src/Winhance.Mcp/Winhance.Mcp.csproj
+
+      - name: Write THIRD-PARTY-NOTICES.md
+        run: python scripts/third_party_notices.py --out ./notices/THIRD-PARTY-NOTICES.md
+
+      - name: Upload notices
+        uses: actions/upload-artifact@v4
+        with:
+          name: third-party-notices
+          path: ./notices/THIRD-PARTY-NOTICES.md
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     name: Build ${{ matrix.config.name }}
     runs-on: windows-latest
-    needs: rust-build
+    needs: [rust-build, notices]
     strategy:
       fail-fast: false
       matrix:
@@ -205,11 +247,18 @@ jobs:
             -p:InformationalVersion=${{ steps.version.outputs.version_num }} `
             --output ./publish/${{ matrix.config.artifact_name }}
 
+      - name: Download third-party notices
+        uses: actions/download-artifact@v4
+        with:
+          name: third-party-notices
+          path: ./publish/${{ matrix.config.artifact_name }}
+
       - name: Create release package
         shell: pwsh
         run: |
           $publishPath = "./publish/${{ matrix.config.artifact_name }}"
           $zipName = "${{ matrix.config.artifact_name }}-${{ steps.version.outputs.version }}.zip"
+          if (-not (Test-Path "$publishPath/THIRD-PARTY-NOTICES.md")) { throw "THIRD-PARTY-NOTICES.md is missing from $publishPath" }
 
           # Create zip archive
           Compress-Archive -Path "$publishPath/*" -DestinationPath "./publish/$zipName" -Force
@@ -235,7 +284,7 @@ jobs:
   mcp-build:
     name: Build MCP Server ${{ matrix.arch }}
     runs-on: windows-latest
-    needs: rust-build
+    needs: [rust-build, notices]
     strategy:
       fail-fast: false
       matrix:
@@ -301,11 +350,18 @@ jobs:
           WINHANCE_NEXUS_CORE_DLL: ${{ github.workspace }}\src\target\x86_64-pc-windows-msvc\release\nexus_core.dll
         run: python tests/e2e/mcp_smoke.py "${{ github.workspace }}\publish\mcp\Winhance-FS-MCP.exe"
 
+      - name: Download third-party notices
+        uses: actions/download-artifact@v4
+        with:
+          name: third-party-notices
+          path: ./notices
+
       - name: Package MCP server
         shell: pwsh
         run: |
           $zipName = "Winhance-FS-MCP-${{ matrix.arch }}-${{ steps.version.outputs.version }}.zip"
           Copy-Item docs/MCP.md ./publish/mcp/README.md
+          Copy-Item ./notices/THIRD-PARTY-NOTICES.md ./publish/mcp/THIRD-PARTY-NOTICES.md
           Compress-Archive -Path ./publish/mcp/* -DestinationPath "./publish/$zipName" -Force
           $hash = Get-FileHash "./publish/$zipName" -Algorithm SHA256
           Set-Content -Path "./publish/$zipName.sha256" -Value "$($hash.Hash)  $zipName"
@@ -413,7 +469,7 @@ jobs:
               <Resource Language="en-us" />
             </Resources>
             <Applications>
-              <Application Id="Winhance" Executable="Winhance.WPF.exe" EntryPoint="Windows.FullTrustApplication">
+              <Application Id="Winhance" Executable="Winhance.exe" EntryPoint="Windows.FullTrustApplication">
                 <uap:VisualElements DisplayName="Winhance" Description="Windows Enhancement Tool" BackgroundColor="#1E1E1E" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
                   <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square71x71Logo="Assets\Square71x71Logo.png" Square310x310Logo="Assets\Square310x310Logo.png" ShortName="Winhance">
                     <uap:ShowNameOnTiles>
@@ -478,6 +534,28 @@ jobs:
           Set-Content -Path "./publish/$zipName.sha256" -Value "$($hash.Hash)  $zipName"
 
           Write-Host "Created MSIX ZIP package: $zipName"
+
+      # Plan E2: the package must register and hold the program its manifest starts. The package is not signed, so
+      # it is registered from its folder with developer mode turned on (on this throwaway runner only); a signed
+      # package would be needed to install the .msix file itself on a user's PC.
+      - name: Check the MSIX package registers (x64)
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $dir = (Resolve-Path ./msix-package).Path
+          [xml]$m = Get-Content (Join-Path $dir AppxManifest.xml)
+          $exe = $m.Package.Applications.Application.Executable
+          if (-not (Test-Path (Join-Path $dir $exe))) { throw "The manifest starts $exe, which is not in the package" }
+          $unlock = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          New-Item -Path $unlock -Force | Out-Null
+          Set-ItemProperty -Path $unlock -Name AllowDevelopmentWithoutDevLicense -Value 1 -Type DWord
+          Add-AppxPackage -Register (Join-Path $dir AppxManifest.xml)
+          $pkg = Get-AppxPackage -Name Winhance.Winhance
+          if (-not $pkg) { throw "The package did not register" }
+          Write-Host "Registered $($pkg.PackageFullName) at $($pkg.InstallLocation)"
+          if (-not (Test-Path (Join-Path $pkg.InstallLocation $exe))) { throw "$exe is not in the registered package" }
+          Remove-AppxPackage -Package $pkg.PackageFullName
+          Write-Host "Registered, holds $exe, removed again."
 
       - name: Upload MSIX artifact
         uses: actions/upload-artifact@v4
@@ -662,7 +740,7 @@ jobs:
               <Resource Language="en-us" />
             </Resources>
             <Applications>
-              <Application Id="Winhance" Executable="Winhance.WPF.exe" EntryPoint="Windows.FullTrustApplication">
+              <Application Id="Winhance" Executable="Winhance.exe" EntryPoint="Windows.FullTrustApplication">
                 <uap:VisualElements DisplayName="Winhance" Description="Windows Enhancement Tool" BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png">
                   <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
                 </uap:VisualElements>
@@ -797,7 +875,7 @@ jobs:
   installer-build:
     name: Build Setup Installer
     runs-on: windows-latest
-    needs: build
+    needs: [build, rust-build]
     # Runs even if an unrelated matrix variant failed; fails on its own if the artifact it needs is missing.
     if: ${{ always() && needs.build.result != 'cancelled' }}
 
@@ -810,6 +888,12 @@ jobs:
         with:
           name: Winhance-x64
           path: ./x64-build
+
+      - name: Download Explorer menu handler
+        uses: actions/download-artifact@v4
+        with:
+          name: explorer-shell
+          path: ./explorer-shell
 
       - name: Get version from tag
         id: version
@@ -829,8 +913,13 @@ jobs:
           $zipFile = Get-ChildItem -Path ./x64-build -Filter "*.zip" | Select-Object -First 1
           Expand-Archive -Path $zipFile.FullName -DestinationPath ./app-files -Force
 
-          # Create Inno Setup script
+          # Create Inno Setup script. Plan E10: the setup refuses a PC whose processor cannot run the x64 app, with a
+          # message that says which copy to get instead (ArchitecturesAllowed plus the message below). The .NET check
+          # (the [Code] section) is compiled only for a framework-dependent package (FrameworkDependent=1); this
+          # Setup carries the self-contained x64 build, which brings its own .NET.
           $issContent = @"
+          #define FrameworkDependent 0
+
           [Setup]
           AppId={{8F3C2A71-5B4E-4D2A-9C1E-6A7B3D9E2F14}
           AppName=Winhance-FS
@@ -858,11 +947,14 @@ jobs:
           [Languages]
           Name: "english"; MessagesFile: "compiler:Default.isl"
 
+          [Messages]
+          OnlyOnTheseArchitectures=This Winhance-FS setup is for 64-bit Windows (x64, or ARM64 running x64 programs), and this PC cannot run it.%n%nDownload the copy made for this PC (for 32-bit Windows: Winhance-x86-Portable) from https://github.com/Ghenghis/Winhance-FS/releases%n%nThis setup runs on: %1
+
           [Tasks]
           Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
           [Files]
-          Source: "app-files\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          Source: "app-files\*"; Excludes: "winhance_shell.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
           [Icons]
           Name: "{group}\Winhance-FS"; Filename: "{app}\Winhance.exe"
@@ -870,9 +962,69 @@ jobs:
 
           [Run]
           Filename: "{app}\Winhance.exe"; Description: "{cm:LaunchProgram,Winhance-FS}"; Flags: nowait postinstall skipifsilent shellexec
+
+          ; Plans D7 and D1: Explorer's right-click menu (classic, and Windows 11's through the sparse package).
+          #include "extras\explorer\ExplorerMenu.iss"
+
+          #if FrameworkDependent
+          [Code]
+          function HasDotNetDesktop9: Boolean;
+          var
+            FindRec: TFindRec;
+          begin
+            Result := False;
+            if FindFirst(ExpandConstant('{commonpf64}\dotnet\shared\Microsoft.WindowsDesktop.App\9.*'), FindRec) then
+            begin
+              try
+                repeat
+                  if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+                    Result := True;
+                until Result or not FindNext(FindRec);
+              finally
+                FindClose(FindRec);
+              end;
+            end;
+          end;
+
+          function InitializeSetup: Boolean;
+          begin
+            Result := HasDotNetDesktop9;
+            if not Result then
+              SuppressibleMsgBox('Winhance-FS needs the .NET 9 Desktop Runtime (x64), which is not installed on this PC.' + #13#10#13#10 +
+                'Install ".NET Desktop Runtime 9" for x64 from https://dotnet.microsoft.com/download/dotnet/9.0 and run this setup again, ' +
+                'or use the Winhance-FS setup that includes .NET.', mbCriticalError, MB_OK, IDOK);
+          end;
+          #endif
           "@
 
           if (-not (Test-Path ./app-files/Winhance.exe)) { throw "Winhance.exe not found in the x64 package" }
+
+          # Plans D7 and D1: the Windows 11 menu handler beside Winhance.exe, and the sparse package (unsigned: the
+          # setup signs it on the user's PC with a certificate it makes there; see extras/explorer/ExplorerMenu.iss).
+          Copy-Item ./explorer-shell/winhance_shell.dll ./app-files/winhance_shell.dll -Force
+          $pkgVersion = ('${{ steps.version.outputs.version }}' -replace '^v', '' -replace '-.*$', '').Split('.') | Where-Object { $_ -ne '' }
+          while (@($pkgVersion).Count -lt 4) { $pkgVersion = @($pkgVersion) + '0' }
+          $pkgVersion = (@($pkgVersion)[0..3] | ForEach-Object { [int]$_ }) -join '.'
+          $pkgDir = New-Item -ItemType Directory -Force -Path ./explorer-package
+          Copy-Item ./extras/explorer/Assets -Destination $pkgDir -Recurse -Force
+          (Get-Content ./extras/explorer/AppxManifest.xml -Raw).Replace('Version="0.0.0.0"', "Version=""$pkgVersion""") |
+            Set-Content -Path (Join-Path $pkgDir 'AppxManifest.xml') -Encoding UTF8
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $makeappx) { throw "makeappx.exe (Windows SDK) not found" }
+          New-Item -ItemType Directory -Force -Path ./app-files/ExplorerPackage | Out-Null
+          # /nv: a sparse package's Executable (Winhance.exe) is in the install folder, not in the package.
+          & $makeappx.FullName pack /o /nv /d $pkgDir.FullName /p ./app-files/ExplorerPackage/Winhance-FS.Explorer.msix
+          if ($LASTEXITCODE -ne 0) { throw "makeappx failed ($LASTEXITCODE)" }
+          Write-Host "Explorer package $pkgVersion built with $($makeappx.FullName)"
+
+          # Plan E10: the app and its search engine in this x64 setup must both be x64 programs.
+          foreach ($f in './app-files/Winhance.exe', './app-files/nexus_core.dll', './app-files/winhance_shell.dll') {
+            if (-not (Test-Path $f)) { throw "$f not found in the x64 package" }
+            $b = [IO.File]::ReadAllBytes($f)
+            $machine = [BitConverter]::ToUInt16($b, [BitConverter]::ToInt32($b, 0x3C) + 4)
+            if ($machine -ne 0x8664) { throw ("{0} is not an x64 program (machine 0x{1:X4})" -f $f, $machine) }
+          }
           $issContent | Out-File -FilePath "setup.iss" -Encoding UTF8
 
       - name: Install Inno Setup
@@ -961,7 +1113,7 @@ jobs:
             <Fragment>
               <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
                 <Component Id="MainExecutable">
-                  <File Source="app-files\Winhance.WPF.exe" />
+                  <File Source="app-files\Winhance.exe" />
                 </Component>
               </ComponentGroup>
             </Fragment>
@@ -1051,7 +1203,7 @@ jobs:
           $installScript = @"
           `$ErrorActionPreference = 'Stop'
           `$toolsDir = "`$(Split-Path -parent `$MyInvocation.MyCommand.Definition)"
-          `$exePath = Join-Path `$toolsDir 'Winhance.WPF.exe'
+          `$exePath = Join-Path `$toolsDir 'Winhance.exe'
 
           # Extract portable exe
           `$zipFile = Get-ChildItem -Path `$toolsDir -Filter "*.zip" | Select-Object -First 1
@@ -1089,69 +1241,55 @@ jobs:
             ${{ github.workspace }}/choco-output/*.sha256
           retention-days: 30
 
-  # WinGet Manifest Build
+  # WinGet manifest (plan E2): multi-file, schema 1.6.0, for the Setup installer of this release, with the SHA-256 of
+  # the Setup file built above (scripts/winget_manifest.py). Nothing is submitted to winget-pkgs; the release gate
+  # (tests/e2e/release_gate.py winget) checks the URL and SHA-256 against the release's files.
   winget-build:
     name: Build WinGet Manifest
-    runs-on: ubuntu-latest
-    needs: build
+    runs-on: windows-latest
+    needs: installer-build
+    if: ${{ always() && needs.installer-build.result == 'success' }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Download Setup installer
+        uses: actions/download-artifact@v4
+        with:
+          name: Winhance-Setup
+          path: ./setup
+
       - name: Get version from tag
         id: version
+        shell: bash
         run: |
           if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
             VERSION="${{ github.event.inputs.version }}"
           else
             VERSION=${GITHUB_REF#refs/tags/}
           fi
-          VERSION_NUM=${VERSION#v}
           echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "version_num=$VERSION_NUM" >> $GITHUB_OUTPUT
 
       - name: Create WinGet manifest
+        shell: pwsh
         run: |
-          mkdir -p winget-manifest
-
-          # Create version manifest
-          cat > winget-manifest/Winhance.yaml << 'EOF'
-          PackageIdentifier: Winhance.Winhance
-          PackageVersion: ${{ steps.version.outputs.version_num }}
-          PackageLocale: en-US
-          Publisher: Winhance Team
-          PackageName: Winhance
-          License: MIT
-          ShortDescription: Windows Enhancement and Optimization Tool
-          Description: Winhance is a comprehensive Windows enhancement and optimization tool for Windows 10/11.
-          Tags:
-            - windows
-            - optimization
-            - enhancement
-            - utility
-            - system
-          Installers:
-            - Architecture: x64
-              InstallerType: zip
-              InstallerUrl: https://github.com/Ghenghis/Winhance-FS/releases/download/${{ steps.version.outputs.version }}/Winhance-x64-${{ steps.version.outputs.version }}.zip
-            - Architecture: x86
-              InstallerType: zip
-              InstallerUrl: https://github.com/Ghenghis/Winhance-FS/releases/download/${{ steps.version.outputs.version }}/Winhance-x86-${{ steps.version.outputs.version }}.zip
-            - Architecture: arm64
-              InstallerType: zip
-              InstallerUrl: https://github.com/Ghenghis/Winhance-FS/releases/download/${{ steps.version.outputs.version }}/Winhance-ARM64-${{ steps.version.outputs.version }}.zip
-          ManifestType: singleton
-          ManifestVersion: 1.4.0
-          EOF
-
-          # Create zip of manifests
-          cd winget-manifest
-          zip -r ../Winhance-WinGet-Manifest-${{ steps.version.outputs.version }}.zip .
-          cd ..
-
-          # Calculate SHA256
-          sha256sum Winhance-WinGet-Manifest-${{ steps.version.outputs.version }}.zip > Winhance-WinGet-Manifest-${{ steps.version.outputs.version }}.zip.sha256
+          $v = "${{ steps.version.outputs.version }}"
+          $setup = "./setup/Winhance-FS-Setup-$v.exe"
+          if (-not (Test-Path $setup)) { throw "Setup not found: $setup" }
+          python scripts/winget_manifest.py --version $v --installer $setup --out ./winget-manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Schema check with the runner's winget when it has one (read-only; installs nothing).
+          if (Get-Command winget -ErrorAction SilentlyContinue) {
+            winget validate --manifest ./winget-manifest
+            if ($LASTEXITCODE -ne 0) { throw "winget validate failed" }
+          } else {
+            Write-Host "winget is not on this runner: schema not checked here (the release gate checks it)."
+          }
+          $zip = "Winhance-WinGet-Manifest-$v.zip"
+          Compress-Archive -Path ./winget-manifest/* -DestinationPath $zip -Force
+          $hash = Get-FileHash $zip -Algorithm SHA256
+          Set-Content -Path "$zip.sha256" -Value "$($hash.Hash)  $zip"
 
       - name: Upload WinGet manifest artifact
         uses: actions/upload-artifact@v4

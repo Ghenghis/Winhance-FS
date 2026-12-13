@@ -22,6 +22,9 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     private static readonly object PrivilegeLock = new();
     private static bool _privilegesEnabled;
     private readonly ConcurrentDictionary<string, string?> _descriptions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _gpuLock = new();
+    private readonly ProgramRestarter _restarter = new();
+    private GpuMemoryReader? _gpu;
 
     public bool IsElevated
     {
@@ -213,6 +216,7 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
             var before = first.ToDictionary(p => (p.Id, p.CreateTime), p => p.CpuTime);
             var windows = TopWindows();
             var services = ServicesByProcess();
+            var gpu = ReadGpuMemory();
             var cores = Environment.ProcessorCount;
             var list = new List<ProcessEntry>(second.Count);
             foreach (var p in second)
@@ -246,6 +250,8 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
                     CreateTime = p.CreateTime,
                     CpuMeasured = measured,
                     NoCpuUsed = measured && p.CpuTime == before[(p.Id, p.CreateTime)],
+                    GpuMemory = gpu.TryGetValue(p.Id, out var vram) ? vram : 0,
+                    Minimized = window.Minimized,
                 });
             }
 
@@ -301,12 +307,33 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
     });
 
     /// <summary>
-    /// The first app window of each process (as Alt+Tab lists them), and whether it stopped responding. Internal
-    /// windows of Windows itself (the window manager's, for one) are not app windows and never count as hung.
+    /// Dedicated graphics memory per process (plan G10), from the counters Task Manager reads; empty without them. The
+    /// reader is made once and kept (its first read primes the counters).
     /// </summary>
-    private static Dictionary<int, (string? Title, bool Hung)> TopWindows()
+    private Dictionary<int, ulong> ReadGpuMemory()
     {
-        var map = new Dictionary<int, (string? Title, bool Hung)>();
+        lock (_gpuLock)
+        {
+            try
+            {
+                _gpu ??= new GpuMemoryReader();
+                return _gpu.Read();
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or InvalidOperationException)
+            {
+                return new Dictionary<int, ulong>();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The first app window of each process (as Alt+Tab lists them), whether it stopped responding, and whether every
+    /// app window of the process is minimized. Internal windows of Windows itself (the window manager's, for one) are
+    /// not app windows and never count as hung.
+    /// </summary>
+    internal static Dictionary<int, (string? Title, bool Hung, bool Minimized)> TopWindows()
+    {
+        var map = new Dictionary<int, (string? Title, bool Hung, bool Minimized)>();
         EnumWindowsProc callback = (hwnd, _) =>
         {
             if (!IsAppWindow(hwnd))
@@ -318,19 +345,16 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
             GetWindowThreadProcessId(hwnd, out var pid);
             var hung = IsHungAppWindow(hwnd);
+            var minimized = IsIconic(hwnd);
             if (map.TryGetValue(pid, out var known))
             {
-                if (hung && !known.Hung)
-                {
-                    map[pid] = (known.Title, true);
-                }
-
+                map[pid] = (known.Title, known.Hung || hung, known.Minimized && minimized);
                 return true;
             }
 
             var text = new StringBuilder(length + 1);
             GetWindowText(hwnd, text, text.Capacity);
-            map[pid] = (text.ToString(), hung);
+            map[pid] = (text.ToString(), hung, minimized);
             return true;
         };
         EnumWindows(callback, IntPtr.Zero);
@@ -379,6 +403,12 @@ public sealed class MemoryCleanerService : IMemoryCleanerService
 
     private static ulong WorkingSetOf(IntPtr h) =>
         GetProcessMemoryInfo(h, out var counters, (uint)Marshal.SizeOf<ProcessMemoryCounters>()) ? (ulong)counters.WorkingSetSize : 0;
+
+    public Task<ProcessActionResult> RestartProcessAsync(int processId, long createTime = 0, CancellationToken cancellationToken = default)
+    {
+        EnsurePrivileges();
+        return _restarter.RestartAsync(processId, createTime, cancellationToken);
+    }
 
     public async Task<ProcessActionResult> EndProcessAsync(int processId, bool tree = false, long createTime = 0, CancellationToken cancellationToken = default)
     {

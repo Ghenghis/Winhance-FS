@@ -314,6 +314,16 @@ if (-not (Test-Path '{BackupDirectory}')) {{
 
                     var filePath = Path.Combine(BackupDirectory, fileName);
 
+                    // The backups are one-time: the first one holds the registry as it was before Winhance changed
+                    // anything. A second profile or a portable copy (its own preferences say "not done yet") keeps it
+                    // instead of exporting over it (ui-verify 2026-12-12: a portable copy's first start replaced them).
+                    if (File.Exists(filePath) && new FileInfo(filePath).Length > 0)
+                    {
+                        result.RegistryBackupPaths.Add(filePath);
+                        _logService.Log(LogLevel.Info, $"Kept the existing {hive} backup at {filePath}");
+                        continue;
+                    }
+
                     progress?.Report(new TaskProgressDetail
                     {
                         StatusText = _localization.GetString("Progress_BackingUpRegistry", hive),

@@ -38,6 +38,20 @@ public interface IDriveCatalogService
 
     /// <summary>Removes a drive's catalog (Winhance's own files; nothing on the drive changes).</summary>
     Task<bool> ForgetAsync(string serial, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Plan H8: imports an exported catalog file (<c>.wfscatalog</c>, from this PC or another) into the catalog
+    /// folder, so search finds its files with the catalogued drives. A catalog with the same serial is replaced; the
+    /// file itself is only read. Throws <see cref="InvalidOperationException"/> when it is not a catalog or is damaged.
+    /// </summary>
+    Task<DriveCatalog> ImportAsync(string file, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Plan H8: searches an exported catalog file read-only (nothing is imported or written), with the name search's
+    /// query rules. Hits are marked as on its drive, not connected. An empty query sorted by relevance only reads the
+    /// catalog's description. Throws <see cref="InvalidOperationException"/> when it is not a catalog or is damaged.
+    /// </summary>
+    Task<(DriveCatalog Catalog, NexusSearchResult Result)> SearchExportedAsync(string file, string query, int limit, NexusSort sort, CancellationToken cancellationToken = default);
 }
 
 /// <summary>One catalogued drive.</summary>

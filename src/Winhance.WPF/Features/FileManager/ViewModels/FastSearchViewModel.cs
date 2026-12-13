@@ -40,20 +40,51 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
     [NotifyPropertyChangedFor(nameof(IsNameMode))]
     private bool _isContentMode;
 
+    /// <summary>Names and Inside files at once (plan D4): one query, results in two groups.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNameMode))]
+    private bool _isBothMode;
+
     /// <summary>Search inside files (set by the File Manager).</summary>
     public ContentSearchViewModel? Content { get; set; }
 
+    /// <summary>Gets or sets whether only file names are searched. Setting it to false shows Inside files.</summary>
     public bool IsNameMode
     {
-        get => !IsContentMode;
-        set => IsContentMode = !value;
+        get => !IsContentMode && !IsBothMode;
+        set
+        {
+            if (value)
+            {
+                IsContentMode = false;
+                IsBothMode = false;
+            }
+            else if (!IsBothMode)
+            {
+                IsContentMode = true;
+            }
+        }
     }
 
     partial void OnIsContentModeChanged(bool value)
     {
         if (value)
         {
+            IsBothMode = false;
             _ = Content?.LoadAsync();
+        }
+    }
+
+    partial void OnIsBothModeChanged(bool value)
+    {
+        if (value)
+        {
+            IsContentMode = false;
+            if (Content != null)
+            {
+                _ = Content.LoadAsync();
+                Content.Query = Query; // the inside-files group follows the one search box
+            }
         }
     }
 
@@ -189,8 +220,8 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
     public string EngineText => _engine?.IsAvailable == true ? $"Rust engine {_engine.EngineVersion}" : "Engine missing";
 
     public static string SyntaxHelp =>
-        "tax 2024 — all words  ·  \"exact phrase\"  ·  *.iso  IMG_????.jpg — wildcards  ·  projects\\ readme — path contains  ·  " +
-        "!backup — exclude  ·  ext:pdf;docx  ·  file:  folder:  ·  size:>1gb  size:10mb..2gb  ·  " +
+        "tax 2024 — all words  ·  \"exact phrase\"  ·  invoice OR receipt  ·  *.iso  IMG_????.jpg — wildcards  ·  projects\\ readme — path contains  ·  " +
+        "!backup  NOT backup — exclude  ·  ext:pdf;docx  ·  kind:photos  ·  file:  folder:  folder:C:\\Projects  ·  size:>1gb  size:10mb..2gb  ·  " +
         "dm:today  dm:7d  dm:>30d  dm:2024-03  ·  regex:^IMG_\\d+";
 
     /// <summary>Loads the saved index the first time the tab is shown.</summary>
@@ -246,7 +277,14 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         }
     }
 
-    partial void OnQueryChanged(string value) => _ = DebouncedSearchAsync(value);
+    partial void OnQueryChanged(string value)
+    {
+        _ = DebouncedSearchAsync(value);
+        if (IsBothMode && Content != null)
+        {
+            Content.Query = value; // searched after its own short pause, like the name search
+        }
+    }
 
     partial void OnSelectedSortChanged(SortChoice value) => _ = DebouncedSearchAsync(Query);
 
@@ -264,9 +302,19 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         }
     }
 
-    /// <summary>Runs a search now (used by Enter and by tests).</summary>
+    /// <summary>Runs a search now (used by Enter and by tests); with both groups shown, the inside-files one too.</summary>
     [RelayCommand]
-    private Task SearchNow() => RunSearchAsync(Query);
+    private async Task SearchNow()
+    {
+        if (IsBothMode && Content != null)
+        {
+            Content.Query = Query;
+            await Task.WhenAll(RunSearchAsync(Query), Content.SearchNowAsync());
+            return;
+        }
+
+        await RunSearchAsync(Query);
+    }
 
     private async Task RunSearchAsync(string text, CancellationToken ct = default)
     {
@@ -680,6 +728,53 @@ public partial class FastSearchViewModel : ObservableObject, IFileListHost
         }
     }
 
+    /// <summary>Asks which exported catalog to import (path, or null when cancelled; replaced in tests).</summary>
+    internal Func<string?> PickCatalogFile { get; set; } = () =>
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Import a drive catalog",
+            Filter = "Winhance-FS catalog (*.wfscatalog)|*.wfscatalog|All files (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    };
+
+    /// <summary>
+    /// Plan H8: imports a catalog exported from Drive Atlas (on this PC or another) so its files are found with the
+    /// catalogued drives, marked "not connected". The exported file is only read.
+    /// </summary>
+    [RelayCommand]
+    private async Task ImportCatalogAsync()
+    {
+        if (_catalogs is not { IsAvailable: true })
+        {
+            StatusMessage = "Catalogs cannot be imported: the search engine (nexus_core.dll) is missing or out of date.";
+            return;
+        }
+
+        var file = PickCatalogFile();
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            return;
+        }
+
+        try
+        {
+            var catalog = await _catalogs.ImportAsync(file);
+            var name = catalog.Label.Length > 0 ? catalog.Label : catalog.Serial;
+            StatusMessage = $"Imported the catalog of {name}: {catalog.Files:N0} files from {catalog.Root}, searchable with the catalogued drives.";
+            if (!string.IsNullOrWhiteSpace(Query))
+            {
+                await RunSearchAsync(Query);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            StatusMessage = $"Could not import {Path.GetFileName(file)}: {ex.Message}";
+        }
+    }
+
     private static string NotConnectedMessage(FastSearchRow row) =>
         $"{row.Entry.Path} is on drive {FastSearchRow.DriveName(row.Entry.Catalog!)}, which is not connected (last seen {FastSearchRow.Seen(row.Entry.Catalog!.LastSeenUtc)}). Plug it in to open it.";
 
@@ -808,7 +903,11 @@ public sealed class FastSearchRow : IListedFile
 
     public string ModifiedText => Entry.Missing ? "deleted or moved" : Entry.Modified?.ToString("yyyy-MM-dd HH:mm") ?? string.Empty;
 
+    /// <summary>The icon's opacity: faded for a deleted file or one on an unplugged drive (the text stays readable).</summary>
     public double Opacity => Entry.Missing ? 0.5 : Entry.NotConnected ? 0.7 : 1.0;
+
+    /// <summary>Whether the row's text is set in italics (a deleted file, or one on an unplugged drive).</summary>
+    public bool IsDimmed => Entry.Missing || Entry.NotConnected;
 }
 
 /// <summary>One catalogued drive in the Search tab's list (2.1, plan Z7).</summary>

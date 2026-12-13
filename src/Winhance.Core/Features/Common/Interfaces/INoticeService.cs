@@ -44,6 +44,12 @@ public enum NoticeKind
 
     /// <summary>Health watch: a drive shows signs of failing (plan Z16).</summary>
     DriveFailing,
+
+    /// <summary>A new file matches a saved search whose alert is on (plan D13).</summary>
+    SavedSearchMatch,
+
+    /// <summary>An assistant (through the MCP server) proposes moves, renames or deletes to approve (plan D8).</summary>
+    AssistantProposal,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -51,6 +57,9 @@ public sealed record Notice(NoticeKind Kind, string Title, string Message, TimeS
 {
     /// <summary>A file or folder the notice can open.</summary>
     public string? OpenPath { get; init; }
+
+    /// <summary>Something in the app the notice opens instead of a path ("proposal:&lt;id&gt;", plan D8).</summary>
+    public string? OpenInApp { get; init; }
 
     /// <summary>Bytes the work freed or brought back (a clean-up, a recovery), for the weekly report; null when not
     /// measured.</summary>
@@ -94,6 +103,8 @@ public interface INoticeService
         NoticeKind.NewStartupItem => "New startup item",
         NoticeKind.AutopilotReportReady => "Autopilot report ready",
         NoticeKind.DriveFailing => "Drive may be failing",
+        NoticeKind.SavedSearchMatch => "New file matches a saved search",
+        NoticeKind.AssistantProposal => "Assistant proposes changes",
         _ => kind.ToString(),
     };
 
@@ -113,6 +124,8 @@ public interface INoticeService
         NoticeKind.NewStartupItem => "When a program is added to what starts with Windows (once per program)",
         NoticeKind.AutopilotReportReady => "When an Autopilot rule finishes its watch-only day and its report is ready",
         NoticeKind.DriveFailing => "When a drive shows signs of failing (SMART, bad blocks, a damaged file system), with what to back up first (at most once in 3 days per drive)",
+        NoticeKind.SavedSearchMatch => "When a new file matches a saved search you asked to be told about (Quick Access: right-click the search)",
+        NoticeKind.AssistantProposal => "When an AI assistant connected to the Winhance-FS MCP server proposes moving, renaming or deleting files (nothing changes until you approve)",
         _ => string.Empty,
     };
 }

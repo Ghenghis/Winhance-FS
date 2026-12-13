@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -103,7 +104,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         /// <summary>The palette's folder in %LOCALAPPDATA%, next to the app's other files.</summary>
         public static string DefaultRecentFile => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "command-palette.json");
+            AppDataPaths.FsRoot, "command-palette.json");
 
         [RelayCommand]
         public void Open()

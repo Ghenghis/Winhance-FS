@@ -43,8 +43,14 @@ public sealed class AutomaticFeatureReporter : IHostedService, IDisposable
         IStartupWatchService? startup = null,
         IRansomwareTripwire? tripwire = null,
         IWeeklyReportService? weekly = null,
-        IMemoryHistoryService? history = null)
+        IMemoryHistoryService? history = null,
+        IFolderRulesService? rules = null)
     {
+        if (rules != null)
+        {
+            On(h => rules.Changed += h, h => rules.Changed -= h, AutomaticFeatureIds.FolderRules, () => Rules(rules));
+        }
+
         if (space != null)
         {
             On(h => space.Changed += h, h => space.Changed -= h, AutomaticFeatureIds.SpaceWatch,
@@ -158,6 +164,28 @@ public sealed class AutomaticFeatureReporter : IHostedService, IDisposable
         var building = catalogs.FirstOrDefault(c => c.IsBuilding);
         var drives = catalogs.Count == 1 ? "1 drive catalogued" : $"{catalogs.Count} drives catalogued";
         return building != null ? $"{drives}; cataloguing {building.Label} now" : drives;
+    }
+
+    /// <summary>Plan D9: how many rules act, how many wait in a dry run, and what they did.</summary>
+    internal static string Rules(IFolderRulesService rules)
+    {
+        var all = rules.Rules;
+        if (all.Count == 0)
+        {
+            return "No rule yet; add one in Smart Organizer";
+        }
+
+        var on = all.Count(r => r.State == FolderRuleState.On);
+        var dry = all.Count(r => r.State == FolderRuleState.DryRun);
+        var done = rules.Log.Count(e => e.UndoneUtc == null);
+        var parts = new List<string> { on == 1 ? "1 rule on" : $"{on} rules on" };
+        if (dry > 0)
+        {
+            parts.Add(dry == 1 ? "1 dry run waits for you" : $"{dry} dry runs wait for you");
+        }
+
+        parts.Add(done == 1 ? "1 file handled (it can be undone)" : $"{done} files handled (each can be undone)");
+        return string.Join("; ", parts);
     }
 
     internal static string Tidy(IDownloadsTidyService tidy) => tidy.State switch

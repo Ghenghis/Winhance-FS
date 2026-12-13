@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -36,8 +37,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _logger = logger;
             _extensionMap = BuildExtensionMap();
             _preferencesPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "Winhance", "preview_preferences.json");
+                AppDataPaths.RoamingRoot, "preview_preferences.json");
         }
 
         /// <inheritdoc />

@@ -24,16 +24,7 @@ namespace Winhance.WPF.Features.Common.Services
         {
             try
             {
-                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-
-                if (string.IsNullOrEmpty(localAppData))
-                {
-                    _logService.Log(LogLevel.Error, "LocalApplicationData folder path is empty");
-                    localAppData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "Local");
-                    _logService.Log(LogLevel.Info, $"Using fallback path: {localAppData}");
-                }
-
-                string appDataPath = Path.Combine(localAppData, "Winhance", "Config");
+                string appDataPath = Winhance.Core.Features.Common.Helpers.AppDataPaths.InRoot("Config");
 
                 if (!Directory.Exists(appDataPath))
                 {

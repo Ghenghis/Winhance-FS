@@ -50,6 +50,27 @@ public enum AutopilotActionKind
 
     /// <summary>Ends a leaking program and starts it again; only with <see cref="AutopilotRule.AllowRestart"/>. Cannot be undone.</summary>
     Restart,
+
+    /// <summary>
+    /// Ends the program; only with <see cref="AutopilotRule.AllowRestart"/> (the same opt-in: "allow ending and
+    /// restarting"). Undo starts it again from the same program file with the same arguments and folder, when known.
+    /// </summary>
+    End,
+
+    /// <summary>
+    /// Caps its memory with a Windows job object at <see cref="AutopilotRule.ActionValue"/> MB: it cannot commit more
+    /// (plan G12). Undo lifts the cap while Winhance still holds the job.
+    /// </summary>
+    MemoryCap,
+
+    /// <summary>Limits its CPU with a Windows job object to <see cref="AutopilotRule.ActionValue"/> percent of the PC (plan G12).</summary>
+    CpuLimit,
+
+    /// <summary>
+    /// Foreground and background balancing (plan G9): lower CPU, disk and memory priority while a game or heavy program
+    /// is in front; put back by itself when it leaves (and by Undo).
+    /// </summary>
+    BackgroundBalance,
 }
 
 /// <summary>Where a rule is on its way from watching to acting (plan G6).</summary>
@@ -82,8 +103,12 @@ public sealed record AutopilotRule(string Id, string Name, IReadOnlyList<Autopil
 
     public bool Acting { get; init; }
 
-    /// <summary>The explicit opt-in a restart rule needs before it may act.</summary>
+    /// <summary>The explicit opt-in a restart or end rule needs before it may act.</summary>
     public bool AllowRestart { get; init; }
+
+    /// <summary>The value of the action: the cap in MB (<see cref="AutopilotActionKind.MemoryCap"/>) or the CPU limit in
+    /// percent (<see cref="AutopilotActionKind.CpuLimit"/>); unused by the other actions.</summary>
+    public double ActionValue { get; init; }
 
     public bool BuiltIn { get; init; }
 
@@ -156,12 +181,53 @@ public sealed record AutopilotActionRecord(
 
     public string? UndoResult { get; init; }
 
+    /// <summary>Disk (I/O) priority before (Windows' value, 0 very low to 3 high), for undo of a balance (G9).</summary>
+    public int IoPriorityBefore { get; init; }
+
+    /// <summary>Memory priority before (Windows' value, 1 very low to 5 normal), for undo of a balance (G9).</summary>
+    public uint MemoryPriorityBefore { get; init; }
+
+    /// <summary>The program file of an ended program (null: not known), so Undo can start it again.</summary>
+    public string? ProgramPath { get; init; }
+
+    /// <summary>Its arguments, without the program file.</summary>
+    public string? Arguments { get; init; }
+
+    /// <summary>The folder it ran in.</summary>
+    public string? WorkingFolder { get; init; }
+
+    /// <summary>The cap in MB or the CPU limit in percent that was set, for <see cref="AutopilotActionKind.MemoryCap"/> and <see cref="AutopilotActionKind.CpuLimit"/>.</summary>
+    public double LimitValue { get; init; }
+
+    /// <summary>When the five-minute check ran (plan G14); null while it has not.</summary>
+    public DateTime? CheckedUtc { get; init; }
+
+    /// <summary>Memory in RAM at the check (bytes; for an ended or restarted program, what its new copy uses).</summary>
+    public ulong MemoryChecked { get; init; }
+
+    /// <summary>Memory the action gave back by the check (memory before minus memory at the check; negative: it grew).</summary>
+    public long ReturnedBytes { get; init; }
+
+    /// <summary>Whether an ended or restarted program runs again at the check (null: not such an action).</summary>
+    public bool? CameBack { get; init; }
+
+    /// <summary>What the check found, in words.</summary>
+    public string? CheckResult { get; init; }
+
     public bool WatchOnly => Status == AutopilotActionStatus.WouldHave;
 
-    /// <summary>Whether Undo applies: a priority or Efficiency mode change that took effect (in full or in part) and is not undone yet.</summary>
-    public bool CanUndo => Action is AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority
-        && (Status is AutopilotActionStatus.Done or AutopilotActionStatus.Interrupted || (Status == AutopilotActionStatus.Failed && PartlyDone))
-        && UndoneUtc == null;
+    /// <summary>
+    /// Whether Undo applies: a change that took effect (in full or in part) and is not undone yet: priority, Efficiency
+    /// mode, a balance, a cap or limit, and an ended program whose program file is known (Undo starts it again).
+    /// </summary>
+    public bool CanUndo => UndoneUtc == null && Action switch
+    {
+        AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority or AutopilotActionKind.BackgroundBalance
+            or AutopilotActionKind.MemoryCap or AutopilotActionKind.CpuLimit =>
+            Status is AutopilotActionStatus.Done or AutopilotActionStatus.Interrupted || (Status == AutopilotActionStatus.Failed && PartlyDone),
+        AutopilotActionKind.End => Status == AutopilotActionStatus.Done && !string.IsNullOrEmpty(ProgramPath),
+        _ => false,
+    };
 
     /// <summary>Why there is no undo, for entries without one.</summary>
     public string? NoUndoReason => Status == AutopilotActionStatus.WouldHave
@@ -170,6 +236,8 @@ public sealed record AutopilotActionRecord(
         {
             AutopilotActionKind.Trim => "Nothing to undo: the program reads its memory back as it needs it",
             AutopilotActionKind.Restart => "A restart cannot be undone",
+            AutopilotActionKind.End when Status != AutopilotActionStatus.Done => "It was not ended",
+            AutopilotActionKind.End when string.IsNullOrEmpty(ProgramPath) => "Its program file is not known, so it cannot be started again from here",
             _ => null,
         };
 }
@@ -183,11 +251,56 @@ public sealed record AutopilotMatch(string RuleId, string Program, int ProcessId
 /// <summary>The result of a change the user asked for.</summary>
 public sealed record AutopilotChangeResult(bool Ok, string Message);
 
+/// <summary>When a profile switches on by itself (plan G13).</summary>
+public enum AutopilotProfileTrigger
+{
+    /// <summary>Only by hand.</summary>
+    Manual,
+
+    /// <summary>While a game or heavy full-screen program is in front.</summary>
+    GameInFront,
+
+    /// <summary>While the PC runs on battery.</summary>
+    OnBattery,
+
+    /// <summary>While one of <see cref="AutopilotProfile.Programs"/> is in front.</summary>
+    ProgramInFront,
+}
+
 /// <summary>
-/// Memory Autopilot (plan Z10, G5 to G7): rules the user can see and undo that trim, set Efficiency mode or lower the
-/// priority of background programs, and restart a leaking program only where a rule explicitly allows it. Runs hidden
-/// from the memory history samples; never touches Winhance, Windows' own processes or the program in front. Every rule
-/// watches for a day first; nothing acts by default.
+/// A named set of rule switches (plan G13): switching to it turns the rules it lists on or off and changes nothing
+/// else. A rule a profile turns on that never watched starts its watch-only day: a profile never lets a rule act
+/// before its dry run was shown.
+/// </summary>
+/// <param name="Id">"gaming", "work", "battery", "quiet", or a user's own.</param>
+/// <param name="Name">What the picker shows.</param>
+/// <param name="Rules">Rule ID to on (true) or off (false); rules not listed are left as they are.</param>
+/// <param name="Trigger">When it switches on by itself (only while automatic switching is on).</param>
+public sealed record AutopilotProfile(string Id, string Name, IReadOnlyDictionary<string, bool> Rules, AutopilotProfileTrigger Trigger)
+{
+    /// <summary>Program file names ("game.exe") for <see cref="AutopilotProfileTrigger.ProgramInFront"/>.</summary>
+    public IReadOnlyList<string> Programs { get; init; } = Array.Empty<string>();
+
+    public bool BuiltIn { get; init; }
+}
+
+/// <summary>
+/// A memory cap and CPU limit for one program (plan G12), set by the user for that program by name: applied to every
+/// running copy and to each new one, from a Windows job object. Removing it lifts the limits Winhance still holds.
+/// </summary>
+/// <param name="Program">Its file name ("chrome.exe").</param>
+/// <param name="MemoryCapMegabytes">The most private memory each process may commit (null: no cap).</param>
+/// <param name="CpuPercent">The most CPU it may use, in percent of the whole PC (null: no limit).</param>
+public sealed record AutopilotProgramLimit(string Program, double? MemoryCapMegabytes, double? CpuPercent);
+
+/// <summary>
+/// Memory Autopilot (plan Z10, G5 to G7, G9, G12 to G14): rules the user can add, see and undo that trim, set
+/// Efficiency mode, lower the priority, cap the memory or limit the CPU of background programs, lower busy background
+/// programs while a game is in front (put back when it leaves), and restart or end a program only where a rule
+/// explicitly allows it. Profiles switch rules on and off by the program in front and the power state; caps and limits
+/// can also be set per program; each action is checked five minutes later. Runs hidden from the memory history
+/// samples; never touches Winhance, Windows' own processes or the program in front. Every rule watches for a day
+/// first; nothing acts by default.
 /// </summary>
 public interface IAutopilotService
 {
@@ -228,6 +341,51 @@ public interface IAutopilotService
     /// <summary>What each switched-on rule matches now, from the latest memory history sample.</summary>
     Task<IReadOnlyList<AutopilotMatch>> PreviewAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Restores priority and Efficiency mode as they were before the action.</summary>
+    /// <summary>
+    /// Undoes an action: restores priority, Efficiency mode and a balance as they were, lifts a cap or limit, and
+    /// starts an ended program again (same program file, arguments and folder).
+    /// </summary>
     Task<AutopilotChangeResult> UndoAsync(string actionId, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a rule the user added (built-in rules can only be switched off). Its log entries and their Undo stay.</summary>
+    Task<AutopilotChangeResult> RemoveRuleAsync(string ruleId, CancellationToken cancellationToken = default);
+
+    /// <summary>What a rule not saved yet would match now (the editor's preview); acts on nothing.</summary>
+    Task<IReadOnlyList<AutopilotMatch>> PreviewRuleAsync(AutopilotRule rule, CancellationToken cancellationToken = default);
+
+    /// <summary>When a rule last matched a program (left alone or not), or null when it never did since it was added.</summary>
+    DateTime? LastMatchedUtc(string ruleId);
+
+    /// <summary>How long after an action its result is checked (plan G14: five minutes).</summary>
+    TimeSpan CheckAfter { get; }
+
+    /// <summary>The profiles (plan G13): Gaming, Work, Battery, Quiet and any the user saved.</summary>
+    IReadOnlyList<AutopilotProfile> Profiles { get; }
+
+    /// <summary>The profile in effect now (null: none was applied yet).</summary>
+    string? ActiveProfileId { get; }
+
+    /// <summary>The profile picked by hand: in effect whenever no automatic one is (null: none).</summary>
+    string? ChosenProfileId { get; }
+
+    /// <summary>Whether profiles switch by themselves (by the program in front and the power state). On by default.</summary>
+    bool AutoSwitchProfiles { get; }
+
+    /// <summary>Picks a profile by hand (null: none) and applies it unless an automatic one is in effect.</summary>
+    Task<AutopilotChangeResult> ChooseProfileAsync(string? profileId, CancellationToken cancellationToken = default);
+
+    /// <summary>Turns automatic profile switching on or off.</summary>
+    Task<AutopilotChangeResult> SetAutoSwitchProfilesAsync(bool on, CancellationToken cancellationToken = default);
+
+    /// <summary>Adds or replaces a profile (its rule switches, trigger and programs).</summary>
+    Task<AutopilotChangeResult> SaveProfileAsync(AutopilotProfile profile, CancellationToken cancellationToken = default);
+
+    /// <summary>The memory caps and CPU limits set per program (plan G12).</summary>
+    IReadOnlyList<AutopilotProgramLimit> ProgramLimits { get; }
+
+    /// <summary>Sets (or replaces) a program's cap and limit; applied on the next look to each running copy.</summary>
+    Task<AutopilotChangeResult> SetProgramLimitAsync(AutopilotProgramLimit limit, CancellationToken cancellationToken = default);
+
+    /// <summary>Removes a program's cap and limit and lifts them from its running copies where Windows allows.</summary>
+    Task<AutopilotChangeResult> RemoveProgramLimitAsync(string program, CancellationToken cancellationToken = default);
 }

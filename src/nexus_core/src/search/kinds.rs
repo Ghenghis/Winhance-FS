@@ -362,6 +362,34 @@ pub fn key_str(key: &[u8; 12]) -> &str {
     std::str::from_utf8(&key[..len]).unwrap_or("")
 }
 
+/// The kind of a file name (its extension and the system mark), as Drive Atlas counts it.
+pub fn kind_of_name(name: &str, system_file: bool) -> u8 {
+    kind_of(key_str(&ext_key(name)), system_file)
+}
+
+/// The kind id a word names (plan H9: `kind:photos`, "largest of kind video"): a kind's own name, or a common word
+/// for it (`photos`, `images`, `movies`, `audio`, `zip`, `programs`...). Case-insensitive; `None` when unknown.
+pub fn kind_named(word: &str) -> Option<u8> {
+    let w = word.trim().to_ascii_lowercase();
+    let w = w.as_str();
+    if let Some(k) = KINDS.iter().position(|k| *k == w) {
+        return Some(k as u8);
+    }
+    Some(match w {
+        "document" | "doc" | "docs" | "text" | "office" | "pdfs" => 0,
+        "picture" | "photo" | "photos" | "image" | "images" | "pics" | "imgs" => 1,
+        "videos" | "movie" | "movies" | "films" | "clips" => 2,
+        "audio" | "songs" | "sound" | "sounds" => 3,
+        "archive" | "zip" | "zips" | "compressed" => 4,
+        "source" | "sources" | "programming" => 5,
+        "app" | "programs" | "program" | "executables" => 6,
+        "disk image" | "diskimages" | "disk-images" | "iso" | "isos" | "images-disk" => 7,
+        "database" | "databases" | "models" => 8,
+        "font" => 9,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,6 +425,23 @@ mod tests {
         assert_eq!(name("", false), "other");
         // A listed extension keeps its kind even on a system file.
         assert_eq!(name("dll", true), "apps");
+    }
+
+    #[test]
+    fn kinds_are_named_by_their_own_name_or_a_common_word() {
+        let named = |w| kind_named(w).map(|k| KINDS[k as usize]);
+        assert_eq!(named("pictures"), Some("pictures"));
+        assert_eq!(named("Photos"), Some("pictures"));
+        assert_eq!(named("movies"), Some("video"));
+        assert_eq!(named("disk images"), Some("disk images"));
+        assert_eq!(named("other"), Some("other"));
+        assert_eq!(named("system"), Some("system"));
+        assert_eq!(named("spreadsheets-of-doom"), None);
+        assert_eq!(
+            KINDS[kind_of_name("IMG_0001.JPG", false) as usize],
+            "pictures"
+        );
+        assert_eq!(KINDS[kind_of_name("README", false) as usize], "other");
     }
 
     #[test]

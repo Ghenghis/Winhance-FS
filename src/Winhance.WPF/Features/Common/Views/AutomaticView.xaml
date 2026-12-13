@@ -76,6 +76,25 @@
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel Margin="20,0">
+                <!-- Plan G15: the tray companion (memory bar, last action, pause in two clicks) -->
+                <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,6" Padding="15,8"
+                        AutomationProperties.Name="Tray icon">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Show tray icon" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="An icon next to the clock shows how full memory is and what was last done automatically. Click it to pause automatic work for an hour, resume, open Winhance or exit. It never opens a window by itself."
+                                       FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                        </StackPanel>
+                        <CheckBox Grid.Column="1" IsChecked="{Binding ShowTrayIcon}" VerticalAlignment="Center"
+                                  AutomationProperties.Name="Show tray icon"
+                                  ToolTip="On: the icon is in the notification area while Winhance runs. Off: no icon."/>
+                    </Grid>
+                </Border>
+
                 <ItemsControl ItemsSource="{Binding Features}" Focusable="False" AutomationProperties.Name="Automatic features">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>

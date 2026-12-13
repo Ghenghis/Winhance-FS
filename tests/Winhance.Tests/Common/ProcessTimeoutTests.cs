@@ -18,6 +18,9 @@ namespace Winhance.Tests.Common;
 // sleeping on the loopback address (about a minute). Each test finds the ping its own run started (by the run's root
 // PID, which the runner logs, and the ping's parent chain), waits for it to be running before the run is stopped, and
 // checks that this same ping exits. Only those pings are ever checked or killed; nothing is installed or changed.
+// Time limits run on a ManualClock that the test moves past the limit once the ping is running: on a busy machine
+// starting cmd, a batch file or PowerShell can take longer than the limit, and a limit that fired before the ping
+// started left nothing to check. One test keeps the real clock to show that a limit on it stops a run by itself.
 public class ProcessTimeoutTests
 {
     private const string SlowCommand = "ping -n 60 127.0.0.1";
@@ -30,9 +33,26 @@ public class ProcessTimeoutTests
     {
         var log = new RecordingLogService();
         using var pings = new OwnedPings();
+        var clock = new ManualClock();
 
-        var run = ProcessRunner.RunAsync(CmdStartInfo(SlowCommand), TimeSpan.FromSeconds(3), logService: log);
+        // The limit fires only once ping has written its first line, so there is output from before the kill to keep
+        // (a ping stopped a moment after it started may not have written anything yet).
+        var wrote = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var run = ProcessRunner.RunAsync(
+            CmdStartInfo(SlowCommand),
+            TimeSpan.FromSeconds(3),
+            clock,
+            onOutputLine: line =>
+            {
+                if (line.Contains("127.0.0.1", StringComparison.Ordinal))
+                {
+                    wrote.TrySetResult();
+                }
+            },
+            logService: log);
         var ping = await pings.WaitForStartAsync(log, "cmd.exe", run);
+        await wrote.Task.WaitAsync(TimeSpan.FromSeconds(60));
+        clock.Advance(TimeSpan.FromSeconds(3));
         var result = await run;
 
         result.Termination.Should().Be(ProcessTermination.TimedOut);
@@ -43,6 +63,24 @@ public class ProcessTimeoutTests
         result.StandardOutput.Should().Contain("127.0.0.1", "output collected before the kill is kept");
         ProcessRunner.DescribeTermination(result, "Test", TimeSpan.FromSeconds(3)).Should().Contain("time limit").And.NotContain("could not confirm");
         pings.AssertExited(ping);
+    }
+
+    [Fact]
+    public async Task ProcessRunner_LimitOnTheRealClock_StopsTheRunByItself()
+    {
+        // Nothing moves this clock but time. Whether the ping had started when the limit fired depends on how busy the
+        // machine is, so what is checked is the run: stopped by its limit, not before it, and its job object (with
+        // everything the run started) confirmed empty.
+        var limit = TimeSpan.FromSeconds(2);
+        var log = new RecordingLogService();
+
+        var result = await ProcessRunner.RunAsync(CmdStartInfo(SlowCommand), limit, logService: log);
+
+        result.Termination.Should().Be(ProcessTermination.TimedOut);
+        result.WasKilled.Should().BeTrue("the job object was ended and is empty");
+        result.ExitCode.Should().Be(ProcessRunner.StoppedExitCode);
+        result.Duration.Should().BeGreaterThan(limit - TimeSpan.FromMilliseconds(500), "the limit, not something else, stopped it");
+        result.Duration.Should().BeLessThan(PromptReturn);
     }
 
     [Fact]
@@ -71,9 +109,11 @@ public class ProcessTimeoutTests
         // report the root's exit code 0, and the ping must be stopped even though its parent is already gone.
         var log = new RecordingLogService();
         using var pings = new OwnedPings();
+        var clock = new ManualClock();
 
-        var run = ProcessRunner.RunAsync(CmdStartInfo($"start /b {SlowCommand} & exit 0"), TimeSpan.FromSeconds(3), logService: log);
+        var run = ProcessRunner.RunAsync(CmdStartInfo($"start /b {SlowCommand} & exit 0"), TimeSpan.FromSeconds(3), clock, logService: log);
         var ping = await pings.WaitForStartAsync(log, "cmd.exe", run);
+        clock.Advance(TimeSpan.FromSeconds(3));
         var result = await run;
 
         result.Termination.Should().Be(ProcessTermination.TimedOut);
@@ -185,12 +225,14 @@ public class ProcessTimeoutTests
     public async Task CommandService_CommandThatNeverFinishes_IsStoppedAndReportedAsFailure()
     {
         var log = new RecordingLogService();
-        var service = new CommandService(log);
+        var clock = new ManualClock();
+        var service = new CommandService(log) { Clock = clock };
         using var pings = new OwnedPings();
         var stopwatch = Stopwatch.StartNew();
 
         var run = service.ExecuteCommandAsync(SlowCommand, timeout: TimeSpan.FromSeconds(3));
         var ping = await pings.WaitForStartAsync(log, "cmd.exe", run);
+        clock.Advance(TimeSpan.FromSeconds(3));
         var (success, _, error) = await run;
 
         stopwatch.Elapsed.Should().BeLessThan(PromptReturn);
@@ -227,12 +269,14 @@ public class ProcessTimeoutTests
     public async Task PowerShell_ScriptExceedingTimeout_IsKilledAndThrowsTimeoutException()
     {
         var log = new RecordingLogService();
-        var service = new PowerShellExecutionService(log);
+        var clock = new ManualClock();
+        var service = new PowerShellExecutionService(log) { Clock = clock };
         using var pings = new OwnedPings();
         var stopwatch = Stopwatch.StartNew();
 
         var run = service.ExecuteScriptAsync($"& {SlowCommand}", timeout: TimeSpan.FromSeconds(5));
         var ping = await pings.WaitForStartAsync(log, "powershell.exe", run);
+        clock.Advance(TimeSpan.FromSeconds(5));
 
         (await FluentActions.Awaiting(() => run).Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Contain("time limit");
         stopwatch.Elapsed.Should().BeLessThan(PromptReturn);
@@ -268,7 +312,8 @@ public class ProcessTimeoutTests
     public async Task WinGet_RunThatExceedsTimeLimit_IsKilledAndReportsWhy()
     {
         var log = new RecordingLogService();
-        var service = CreateWinGetService(log);
+        var clock = new ManualClock();
+        var service = CreateWinGetService(log, clock: clock);
         using var pings = new OwnedPings();
         var stopwatch = Stopwatch.StartNew();
 
@@ -276,6 +321,7 @@ public class ProcessTimeoutTests
         var run = service.ExecuteProcessAsync(
             "cmd.exe", $"/c {SlowCommand}", "Test package", CancellationToken.None, timeout: TimeSpan.FromSeconds(3));
         var ping = await pings.WaitForStartAsync(log, "cmd.exe", run);
+        clock.Advance(TimeSpan.FromSeconds(3));
         var result = await run;
 
         stopwatch.Elapsed.Should().BeLessThan(PromptReturn);
@@ -322,16 +368,19 @@ public class ProcessTimeoutTests
         using var winget = new StandInWinGet(version: StandInWinGet.Hang);
         var log = new RecordingLogService();
         var powerShell = new Mock<IPowerShellExecutionService>();
-        var service = CreateWinGetService(log, winget, powerShell.Object);
+        var clock = new ManualClock();
+        var service = CreateWinGetService(log, winget, powerShell.Object, clock: clock);
         using var pings = new OwnedPings();
 
         var installWinGet = service.InstallWinGetAsync();
         var ping = await pings.WaitForStartAsync(log, StandInWinGet.FileName, installWinGet);
+        clock.Advance(StandInWinGet.Limit);
         (await installWinGet).Should().BeFalse("WinGet's state is unknown, not missing");
         pings.AssertExited(ping);
 
         var installPackage = service.InstallPackageAsync("Some.App");
         ping = await pings.WaitForStartAsync(log, StandInWinGet.FileName, installPackage);
+        clock.Advance(StandInWinGet.Limit);
         (await installPackage).Should().BeFalse();
         pings.AssertExited(ping);
 
@@ -344,11 +393,13 @@ public class ProcessTimeoutTests
     {
         using var winget = new StandInWinGet(sourceList: StandInWinGet.Hang);
         var log = new RecordingLogService();
-        var service = CreateWinGetService(log, winget);
+        var clock = new ManualClock();
+        var service = CreateWinGetService(log, winget, clock: clock);
         using var pings = new OwnedPings();
 
         var init = service.InitializeWinGetSourcesAsync();
         var ping = await pings.WaitForStartAsync(log, StandInWinGet.FileName, init);
+        clock.Advance(StandInWinGet.Limit);
 
         (await init).Should().BeFalse("initialization did not complete");
         pings.AssertExited(ping);
@@ -360,11 +411,13 @@ public class ProcessTimeoutTests
     {
         using var winget = new StandInWinGet(sourceList: StandInWinGet.Fail, sourceReset: StandInWinGet.Hang);
         var log = new RecordingLogService();
-        var service = CreateWinGetService(log, winget);
+        var clock = new ManualClock();
+        var service = CreateWinGetService(log, winget, clock: clock);
         using var pings = new OwnedPings();
 
         var init = service.InitializeWinGetSourcesAsync();
         var ping = await pings.WaitForStartAsync(log, StandInWinGet.FileName, init);
+        clock.Advance(StandInWinGet.Limit);
 
         (await init).Should().BeFalse();
         pings.AssertExited(ping);
@@ -388,11 +441,13 @@ public class ProcessTimeoutTests
         using var winget = new StandInWinGet(version: StandInWinGet.Ok, install: StandInWinGet.Hang);
         var log = new RecordingLogService();
         var powerShell = new Mock<IPowerShellExecutionService>();
-        var service = CreateWinGetService(log, winget, powerShell.Object);
+        var clock = new ManualClock();
+        var service = CreateWinGetService(log, winget, powerShell.Object, clock: clock);
         using var pings = new OwnedPings();
 
         var update = service.EnsureWinGetUpToDateAsync();
         var ping = await pings.WaitForStartAsync(log, StandInWinGet.FileName, update);
+        clock.Advance(StandInWinGet.Limit);
 
         (await update).Should().BeFalse("nothing confirmed that the stopped update completed");
         pings.AssertExited(ping);
@@ -563,9 +618,10 @@ public class ProcessTimeoutTests
 
     private static WinGetService CreateWinGetService(
         ILogService log, StandInWinGet? winget = null, IPowerShellExecutionService? powerShell = null, FakeWinGetRunner? runner = null,
-        Func<bool>? anyWinGetRunning = null)
+        Func<bool>? anyWinGetRunning = null, ManualClock? clock = null)
     {
         // With a stand-in, every winget run goes to it with a three-second limit; with a fake runner nothing is started.
+        // With a clock, the limits run on it (they fire when the test advances it).
         return new WinGetService(
             Mock.Of<ITaskProgressService>(),
             powerShell ?? Mock.Of<IPowerShellExecutionService>(),
@@ -573,9 +629,11 @@ public class ProcessTimeoutTests
             Mock.Of<ILocalizationService>())
         {
             WinGetCommand = winget?.Path ?? "winget",
-            QueryLimit = winget == null ? WinGetService.QueryTimeout : TimeSpan.FromSeconds(3),
-            InstallLimit = winget == null ? WinGetService.InstallTimeout : TimeSpan.FromSeconds(3),
-            RunProcess = runner != null ? runner.RunAsync : ProcessRunner.RunAsync,
+            QueryLimit = winget == null ? WinGetService.QueryTimeout : StandInWinGet.Limit,
+            InstallLimit = winget == null ? WinGetService.InstallTimeout : StandInWinGet.Limit,
+            RunProcess = runner != null ? runner.RunAsync
+                : clock != null ? (startInfo, limit, ct, onOutput, onError, logService) => ProcessRunner.RunAsync(startInfo, limit, clock, ct, onOutput, onError, logService)
+                : ProcessRunner.RunAsync,
             AnyWinGetRunning = anyWinGetRunning ?? (() => false),
         };
     }
@@ -614,6 +672,9 @@ public class ProcessTimeoutTests
     private sealed class StandInWinGet : IDisposable
     {
         public const string FileName = "winget-standin.cmd";
+
+        /// <summary>The time limit of every winget run that goes to the stand-in.</summary>
+        public static readonly TimeSpan Limit = TimeSpan.FromSeconds(3);
         public const string Ok = "echo v1.9.0\r\nexit /b 0";
         public const string Fail = "exit /b 1";
         public const string Hang = $"{SlowCommand} >nul\r\nexit /b 0";
@@ -675,8 +736,10 @@ public class ProcessTimeoutTests
 
         public async Task<Process> WaitForStartAsync(RecordingLogService log, string rootName, Task run)
         {
+            // Generous: on a busy machine cmd, a batch file or PowerShell can take many seconds to start the ping, and
+            // the run's time limit (on a ManualClock) does not fire meanwhile. Found pings return at once.
             var waited = Stopwatch.StartNew();
-            while (waited.Elapsed < TimeSpan.FromSeconds(15))
+            while (waited.Elapsed < TimeSpan.FromSeconds(60))
             {
                 var roots = log.Entries
                     .Select(e => StartedLine.Match(e.Message))
@@ -719,7 +782,7 @@ public class ProcessTimeoutTests
 
         public void AssertExited(Process ping)
         {
-            if (ping.WaitForExit(5000))
+            if (ping.WaitForExit(30_000))
             {
                 return;
             }

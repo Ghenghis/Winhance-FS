@@ -19,6 +19,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
         private readonly ILogService _logService;
         private readonly HttpClient _httpClient;
         private readonly Func<VersionInfo>? _currentVersionProvider;
+        private readonly IUpdateCheckSetting? _updateCheck;
         private const string RepositoryOwner = "Ghenghis";
         private const string RepositoryName = "Winhance-FS";
         private const string LatestReleaseApiUrl = $"https://api.github.com/repos/{RepositoryOwner}/{RepositoryName}/releases/latest";
@@ -45,10 +46,17 @@ namespace Winhance.Infrastructure.Features.Common.Services
         }
 
         public VersionService(ILogService logService, HttpClient httpClient, Func<VersionInfo>? currentVersionProvider)
+            : this(logService, httpClient, currentVersionProvider, null)
+        {
+        }
+
+        /// <param name="updateCheck">Settings → "Check for updates" (plan E9); without it the check at start is off.</param>
+        public VersionService(ILogService logService, HttpClient httpClient, Func<VersionInfo>? currentVersionProvider, IUpdateCheckSetting? updateCheck)
         {
             _logService = logService;
             _httpClient = httpClient;
             _currentVersionProvider = currentVersionProvider;
+            _updateCheck = updateCheck;
 
             if (!_httpClient.DefaultRequestHeaders.Contains("User-Agent"))
             {
@@ -105,6 +113,17 @@ namespace Winhance.Infrastructure.Features.Common.Services
                 _logService.Log(LogLevel.Error, $"Error getting current version: {ex.Message}", ex);
                 return CreateDefaultVersion();
             }
+        }
+
+        /// <inheritdoc />
+        public async Task<VersionInfo?> CheckForUpdateAtStartAsync()
+        {
+            if (_updateCheck?.IsOn != true)
+            {
+                return null;
+            }
+
+            return await CheckForUpdateAsync();
         }
 
         public async Task<VersionInfo> CheckForUpdateAsync()

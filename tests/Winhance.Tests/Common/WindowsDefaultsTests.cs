@@ -27,6 +27,7 @@ namespace Winhance.Tests.Common;
 /// The registry checks run the real WindowsRegistryService against a throwaway key under HKCU that is deleted
 /// afterwards; every setting's key path is moved under that key, so the real settings are never touched.
 /// </summary>
+[Collection(TestRegistryKeys.Collection)]
 public sealed class WindowsDefaultsTests : IDisposable
 {
     private static readonly IReadOnlyList<SettingDefinition> AllSettings = new[]
@@ -74,23 +75,12 @@ public sealed class WindowsDefaultsTests : IDisposable
         ["updates-store-auto-download"] = true,
     };
 
-    private const string TestParent = @"Software\WinhanceTests";
-
-    private readonly string _root = $@"{TestParent}\{Guid.NewGuid():N}";
+    private readonly string _root = $@"{TestRegistryKeys.Parent}\{Guid.NewGuid():N}";
     private readonly WindowsRegistryService _registry = new(Mock.Of<ILogService>());
 
     public static IEnumerable<object[]> PolicyToggles() => PolicyFreeSide.Keys.Select(id => new object[] { id });
 
-    public void Dispose()
-    {
-        Registry.CurrentUser.DeleteSubKeyTree(_root, throwOnMissingSubKey: false);
-        using var parent = Registry.CurrentUser.OpenSubKey(TestParent);
-        if (parent is { SubKeyCount: 0, ValueCount: 0 })
-        {
-            parent.Close();
-            Registry.CurrentUser.DeleteSubKey(TestParent, throwOnMissingSubKey: false);
-        }
-    }
+    public void Dispose() => TestRegistryKeys.Remove(_root);
 
     [Fact]
     public void Policy_values_have_no_Windows_default_value()

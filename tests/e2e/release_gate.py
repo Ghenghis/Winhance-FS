@@ -4,7 +4,9 @@ The candidate is a draft GitHub release made by build-release.yml (workflow_disp
 downloaded into WINHANCE_RC_DIR (default %TEMP%\\winhance-rc\\<version>) and checked here:
 
   python tests/e2e/release_gate.py download v2.0.0   # the draft's files, then their SHA-256
-  python tests/e2e/release_gate.py s6 v2.0.0         # install, repair, uninstall, upgrade from 1.9, portable, MCP
+  python tests/e2e/release_gate.py winget v2.0.0     # the winget manifest against the release's files (installs nothing)
+  python tests/e2e/release_gate.py s6 v2.0.0         # winget, install, repair, uninstall, upgrade from 1.9, 2.0 and the
+                                                     # last release (settings and search index kept), portable, MCP
   python tests/e2e/release_gate.py s4 v2.0.0 [cases] # missing engine, damaged settings, clock change, sleep and
                                                      # resume, full disk, no OCR language (engine,settings,clock,
                                                      # sleep,disk,ocr; default all; more via e2e.py)
@@ -40,6 +42,7 @@ def rc_dir(version):
 def check(name, ok, detail=''):
     results.append((name, bool(ok), detail))
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f'  [{detail}]' if detail and not ok else ''), flush=True)
+    return bool(ok)
 
 
 def wait(pred, timeout=10, step=0.5):
@@ -142,6 +145,20 @@ def version_of(exe):
     return ps(f"(Get-Item -LiteralPath '{exe}').VersionInfo.ProductVersion")
 
 
+def previous_release(number):
+    """The newest published (not draft) release before `number`, as '2.3.0'; None when gh cannot say."""
+    def key(v):
+        return tuple(int(x) for x in re.findall(r'\d+', v.split('-')[0])[:3])
+    r = subprocess.run(['gh', 'release', 'list', '--exclude-drafts', '--limit', '50', '--json', 'tagName,isPrerelease'],
+                       capture_output=True, text=True, cwd=REPO)
+    try:
+        tags = [t['tagName'].lstrip('v') for t in json.loads(r.stdout) if not t.get('isPrerelease')]
+    except ValueError:
+        return None
+    older = [t for t in tags if re.fullmatch(r'\d+\.\d+\.\d+', t) and key(t) < key(number)]
+    return max(older, key=key) if older else None
+
+
 def pe_machine(path):
     with open(path, 'rb') as fh:
         data = fh.read(4096)
@@ -235,10 +252,150 @@ def download(version):
     return save(version, 'download')
 
 
+# ------------------------------------------------------------------ winget (plan E2)
+REPOSITORY = 'Ghenghis/Winhance-FS'
+
+
+def manifest_fields(text):
+    """The `key: value` lines of a winget manifest (nested installer entries included), as (key, value) pairs."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^\s*-?\s*([A-Za-z0-9]+):\s*(.*?)\s*$", line)
+        if m and not line.lstrip().startswith('#'):
+            out.append((m.group(1), m.group(2).strip("'\"")))
+    return out
+
+
+def winget_check(version):
+    """The release's winget manifest: every installer URL is a file of this release, its SHA-256 matches that file,
+    the version is this one, schema 1.6 or later, and `winget validate` accepts it when winget is here. Reads only."""
+    d = rc_dir(version)
+    number = version.lstrip('v')
+    z = os.path.join(d, f'Winhance-WinGet-Manifest-{version}.zip')  # the name build-release.yml gives it
+    if not check('winget: the manifest is in the release', os.path.exists(z), z):
+        return
+    folder = os.path.join(d, 'unpacked', 'winget')
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    zipfile.ZipFile(z).extractall(folder)
+    files = sorted(glob.glob(os.path.join(folder, '**', '*.yaml'), recursive=True))
+    fields = {os.path.basename(f): manifest_fields(open(f, encoding='utf-8-sig').read()) for f in files}
+    kinds = sorted(v for f in fields.values() for k, v in f if k == 'ManifestType')
+    check('winget: version, installer and default-locale manifests', {'version', 'installer', 'defaultLocale'} <= set(kinds) or kinds == ['singleton'], kinds)
+    schema = sorted({v for f in fields.values() for k, v in f if k == 'ManifestVersion'})
+    check('winget: one manifest schema, 1.6.0 or later', len(schema) == 1 and tuple(int(x) for x in schema[0].split('.')) >= (1, 6, 0), schema)
+    versions = sorted({v for f in fields.values() for k, v in f if k == 'PackageVersion'})
+    check(f'winget: package version {number}', versions == [number], versions)
+    installers = []
+    for f in fields.values():
+        url = None
+        for k, v in f:
+            if k == 'InstallerUrl':
+                url = v
+            elif k == 'InstallerSha256' and url:
+                installers.append((url, v.upper()))
+                url = None
+    check('winget: at least one installer with its SHA-256', bool(installers), installers)
+    prefix = f'https://github.com/{REPOSITORY}/releases/download/{version}/'
+    for url, expected in installers:
+        name = url[len(prefix):] if url.startswith(prefix) else None
+        path = os.path.join(d, name) if name else None
+        check(f'winget: {url.rsplit("/", 1)[-1]} is a file of release {version}', bool(path) and os.path.exists(path), url)
+        if path and os.path.exists(path):
+            actual = sha256(path)
+            check(f'winget: SHA-256 of {name} matches the manifest', actual == expected, (actual, expected))
+    if shutil.which('winget'):
+        out = subprocess.run(['winget', 'validate', '--manifest', folder], capture_output=True, text=True, encoding='utf-8', errors='replace')
+        said = (out.stdout + out.stderr).strip()
+        check('winget: `winget validate` accepts the manifest', out.returncode == 0 and 'succeeded' in said.lower(), said[-300:])
+    else:
+        print('winget is not installed here: schema not checked by winget itself', flush=True)
+
+
+def winget(version):
+    winget_check(version)
+    return save(version, 'winget')
+
+
+# ------------------------------------------------------------------ upgrade: the search index of the previous version (plan E3)
+SEED_ENGINE = r"""
+import ctypes, json, sys
+dll = ctypes.CDLL(sys.argv[1])
+dll.nexus_index_build.restype = ctypes.c_void_p
+dll.nexus_index_build.argtypes = [ctypes.c_char_p]
+dll.nexus_free_string.argtypes = [ctypes.c_void_p]
+ptr = dll.nexus_index_build(json.dumps({'roots': [sys.argv[2]], 'save_to': sys.argv[3]}).encode('utf-8'))
+try:
+    print(ctypes.string_at(ptr).decode('utf-8'))
+finally:
+    dll.nexus_free_string(ptr)
+"""
+
+
+def seed_index(engine, folder, index_file):
+    """Builds a name index of `folder` (a few test files) into `index_file` with the engine of the version installed
+    now, in a process of its own so the engine file is not held when the next version is installed over it. The
+    index is the gate's own file, never the user's. Returns the number of items, or 0."""
+    os.makedirs(os.path.join(folder, 'sub'), exist_ok=True)
+    for name in ('upgrade-notes.txt', 'upgrade-photo.jpg', os.path.join('sub', 'upgrade-report.pdf')):
+        with open(os.path.join(folder, name), 'w', encoding='utf-8') as fh:
+            fh.write(name)
+    for f in glob.glob(index_file + '*'):
+        os.remove(f)
+    if not os.path.exists(engine):
+        return 0
+    r = subprocess.run([sys.executable, '-c', SEED_ENGINE, engine, folder, index_file], capture_output=True, text=True, timeout=120)
+    try:
+        reply = json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        print(f'seeding the index failed: {(r.stdout + r.stderr)[-300:]}', flush=True)
+        return 0
+    entries = reply.get('entries') or reply.get('Entries') or 0
+    return entries if os.path.exists(index_file) else 0
+
+
+def app_log_since(sizes):
+    lines_ = []
+    for f in sorted(glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log')), key=os.path.getmtime):
+        with open(f, encoding='utf-8', errors='ignore') as fh:
+            fh.seek(sizes.get(f, 0))
+            lines_ += fh.read().splitlines()
+    return lines_
+
+
+def index_after_upgrade(exe, index_file, entries, prev):
+    """Starts the upgraded app on the index the previous version made: the index must be loaded with the same items,
+    or set aside and built again with a message (the Search tab shows it, the log says so)."""
+    close_all()
+    sizes = {f: os.path.getsize(f) for f in glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log'))}
+    subprocess.Popen([exe], cwd=os.path.dirname(exe), env=dict(os.environ, WINHANCE_FS_INDEX=index_file))
+    kept = re.compile(r'Search index checked and loaded at start: ([\d,]+) items')
+    rebuilt = re.compile(r'Search index self-check: .*building .* again|The saved search index was damaged')
+    found = {}
+
+    def outcome():
+        for line in app_log_since(sizes):
+            m = kept.search(line)
+            if m:
+                found['kept'] = int(m.group(1).replace(',', ''))
+            elif rebuilt.search(line):
+                found['rebuilt'] = line.strip()
+        return bool(found)
+    wait(outcome, 150, 2)
+    if found.get('rebuilt'):
+        # Built again in the background: wait for it, then the same folder must be in the index again.
+        wait(lambda: any(re.search(r'Search index: [\d,]+ items in \d+ ms', l) for l in app_log_since(sizes)), 120, 2)
+    close_all()
+    ok = abs(found.get('kept', -10) - entries) <= 1 or bool(found.get('rebuilt'))  # the root itself may count or not
+    check(f'Upgrade from {prev}: the search index it made is kept ({entries} items) or built again with a message',
+          ok, found or 'no "checked and loaded" or "building ... again" line in the app log within 150 s')
+
+
 # ------------------------------------------------------------------ S6
 def s6(version):
     d = rc_dir(version)
     number = version.lstrip('v')
+    winget_check(version)
     # Every app started here uses its own (empty) search index: never the user's, and no rebuild of a whole drive.
     os.environ['WINHANCE_FS_INDEX'] = os.path.join(d, 's6-index.bin')
     work = os.path.join(d, 'unpacked')
@@ -317,8 +474,8 @@ def s6(version):
     check('Uninstall: removes the app', uninstall('uninstall'))
     check('Uninstall: keeps your settings', all(os.path.exists(f) for f in settings_before), [f for f in settings_before if not os.path.exists(f)])
 
-    # Upgrade from 1.9 and from every published 2.x before this one (2.0.1 over 2.0.0, ...).
-    for prev in [p for p in ('1.9.0', '2.0.0') if p != number]:
+    # Upgrade from 1.9, from 2.0 and from the last release before this one.
+    for prev in [p for p in dict.fromkeys(('1.9.0', '2.0.0', previous_release(number) or '2.0.0')) if p != number]:
         old = os.path.join(d, 'previous', f'Winhance-FS-Setup-v{prev}.exe')
         if not os.path.exists(old):
             os.makedirs(os.path.dirname(old), exist_ok=True)
@@ -328,9 +485,15 @@ def s6(version):
             continue
         check(f'Upgrade: {prev} installs', install(old, f'install-{prev}') and version_of(app).startswith(prev), version_of(app))
         start_and_close(app, f'{prev} app', old_baseline=True)
+        # A search index made by the previous version's own engine (of a test folder, into the gate's own file).
+        seeded_file = os.path.join(d, f'upgrade-{prev}-index.bin')
+        seeded = seed_index(os.path.join(os.path.dirname(app), 'nexus_core.dll'), os.path.join(d, 'upgrade-folder'), seeded_file)
+        check(f'Upgrade: {prev} makes a search index with its own engine (a test folder, not your index)', seeded > 0, seeded)
         kept = sorted(os.path.basename(f) for f in glob.glob(os.path.join(APPDATA, '*.json')))
         check(f'Upgrade: {version} installs over {prev}', install(setup, f'upgrade-{prev}') and version_of(app).startswith(number), version_of(app))
         start_and_close(app, f'app upgraded from {prev}')
+        if seeded:
+            index_after_upgrade(app, seeded_file, seeded, prev)
         now = sorted(os.path.basename(f) for f in glob.glob(os.path.join(APPDATA, '*.json')))
         readable = True
         for f in glob.glob(os.path.join(APPDATA, '*.json')):
@@ -403,10 +566,18 @@ def s4_engine_settings(d, cases):
         ps(f"& '{UIA}' -Action click -Name 'File Manager'")
         time.sleep(4)
         ps(f"& '{UIA2}' -Action tab -Value 'Search'")
-        time.sleep(3)
-        said = ps(f"& '{UIA2}' -Action texts -Value 'nexus_core|search engine'")
+        # Read until the notice is there (a start right after an uninstall can be slow), opening the tab again if needed.
+        said = ''
+
+        def notice():
+            nonlocal said
+            said = ps(f"& '{UIA2}' -Action texts -Value 'nexus_core|search engine'")
+            if 'nexus_core.dll' not in said:
+                ps(f"& '{UIA2}' -Action tab -Value 'Search'")
+            return 'nexus_core.dll' in said
+        wait(notice, 30, 2)
         check('missing search engine: the app starts and the Search tab says the engine is missing',
-              started and 'nexus_core.dll' in said, said[:300])
+              started and 'nexus_core.dll' in said, f'started={started}; ' + said[:300])
         close_all()
 
     if 'settings' not in cases:
@@ -922,8 +1093,11 @@ def s4_ocr(d, exe):
                 ui('check', Name=line.split(' = ')[0], Value='on')
         ui('setnamed', Name='Folder to add', Value=folder)
         ui('btnname', Value='Add Folder...')
-        time.sleep(0.5)
+        # Build only once the app says the folder is added (a click straight after can come before it is in the list).
+        wait(lambda: bool(ui('texts', Value='^Added ')), 20, 0.5)
         ui('btnname', Value='Build content index')
+        if not wait(lambda: bool(ui('texts', Value='^Indexed |could not be built')), 60, 2):
+            ui('btnname', Value='Build content index')  # once more, if the first click was not taken
         wait(lambda: bool(ui('texts', Value='^Indexed |could not be built')), 180, 2)
         msg = ui('texts', Value='^Indexed |could not be built')
         check('no OCR language: the content index builds with OCR ticked and says the picture was not read for want of an OCR language',
@@ -1147,7 +1321,7 @@ if __name__ == '__main__':
     sys.path.insert(0, HERE)
     import display
     display.keep_display_on()
-    ok = {'download': lambda: download(version), 's6': lambda: s6(version),
+    ok = {'download': lambda: download(version), 's6': lambda: s6(version), 'winget': lambda: winget(version),
           'x86big': lambda: x86big(version, float(sys.argv[3]) if len(sys.argv) > 3 else 10),
           's4': lambda: s4(version, sys.argv[3].split(',') if len(sys.argv) > 3 else None),
           's8': lambda: s8(version, float(sys.argv[3]) if len(sys.argv) > 3 else 8.0)}[step]()

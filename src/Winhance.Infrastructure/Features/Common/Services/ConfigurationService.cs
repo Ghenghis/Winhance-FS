@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,8 +21,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
         public ConfigurationService()
         {
             var configDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "Config");
+                AppDataPaths.Root, "Config");
             
             Directory.CreateDirectory(configDir);
             _configFilePath = Path.Combine(configDir, "settings.json");

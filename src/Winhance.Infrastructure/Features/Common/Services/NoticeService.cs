@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -19,11 +20,13 @@ public sealed class NoticeService : INoticeService
     private readonly NoticeLog? _log;
 
     /// <param name="log">Where every posted notice is noted, shown or not (the weekly report reads it).</param>
+    /// <summary>Gets <c>notices.json</c> in the app's data folder (which notices are turned off).</summary>
+    public static string DefaultFile => Path.Combine(AppDataPaths.Root, "notices.json");
+
     public NoticeService(string? settingsFile = null, NoticeLog? log = null)
     {
         _log = log;
-        _file = settingsFile ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "notices.json");
+        _file = settingsFile ?? DefaultFile;
         _off = Load(_file);
     }
 

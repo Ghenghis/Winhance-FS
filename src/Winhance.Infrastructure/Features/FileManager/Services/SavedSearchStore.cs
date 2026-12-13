@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -30,12 +31,15 @@ public sealed class SavedSearchStore : ISavedSearchStore
     private List<SavedSearch>? _searches;
     private bool _readFailed;
 
+    /// <summary>Gets <c>saved-searches.json</c> in the app's data folder (saved searches and their alerts).</summary>
+    public static string DefaultFile => Path.Combine(AppDataPaths.Root, "saved-searches.json");
+
     /// <summary>Initializes a new instance of the <see cref="SavedSearchStore"/> class.</summary>
     /// <param name="path">The file; defaults to the per-user Winhance folder.</param>
     /// <param name="log">Optional log.</param>
     public SavedSearchStore(string? path = null, ILogService? log = null)
     {
-        _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "saved-searches.json");
+        _path = path ?? DefaultFile;
         _log = log;
     }
 
@@ -129,6 +133,44 @@ public sealed class SavedSearchStore : ISavedSearchStore
         return true;
     }
 
+    /// <inheritdoc />
+    public bool SetAlert(string query, bool alert)
+    {
+        var key = Key(query);
+        lock (_lock)
+        {
+            var list = Loaded();
+            if (_readFailed)
+            {
+                return false;
+            }
+
+            var at = list.FindIndex(s => Key(s.Query) == key);
+            if (at < 0)
+            {
+                return false;
+            }
+
+            if (list[at].Alert == alert)
+            {
+                return true;
+            }
+
+            var candidate = new List<SavedSearch>(list);
+            candidate[at] = candidate[at] with { Alert = alert };
+            if (!Persist(candidate))
+            {
+                return false;
+            }
+
+            _searches = candidate;
+        }
+
+        _log?.Log(LogLevel.Info, alert ? "Saved search alert turned on" : "Saved search alert turned off");
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     private static string Key(string? query) => (query ?? string.Empty).Trim().ToUpperInvariant();
 
     /// <summary>
@@ -152,7 +194,7 @@ public sealed class SavedSearchStore : ISavedSearchStore
                 {
                     if (loaded.Count < MaxSearches && !loaded.Any(s => Key(s.Query) == Key(search.Query)))
                     {
-                        loaded.Add(new SavedSearch(string.IsNullOrWhiteSpace(search.Name) ? search.Query.Trim() : search.Name, search.Query.Trim()));
+                        loaded.Add(new SavedSearch(string.IsNullOrWhiteSpace(search.Name) ? search.Query.Trim() : search.Name, search.Query.Trim()) { Alert = search.Alert });
                     }
                 }
             }

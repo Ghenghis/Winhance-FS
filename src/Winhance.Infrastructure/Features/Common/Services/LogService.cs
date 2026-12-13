@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -36,8 +37,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
             
             // Create log directory
             var logDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "Logs");
+                AppDataPaths.Root, "Logs");
             Directory.CreateDirectory(logDirectory);
             
             // Generate log file path with timestamp

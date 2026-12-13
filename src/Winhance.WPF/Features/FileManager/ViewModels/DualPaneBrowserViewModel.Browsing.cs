@@ -22,7 +22,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     /// A class, not a record: WPF keys the accessibility peers of list items by item equality, so a rebuilt list of
     /// equal records would keep peers that point at discarded buttons (invisible to screen readers and UI tests).
     /// </remarks>
-    public sealed class QuickAccessItem(string name, string path, string icon, bool isFavorite, string? query = null)
+    public sealed class QuickAccessItem(string name, string path, string icon, bool isFavorite, string? query = null, bool alert = false)
     {
         public string Name { get; } = name;
 
@@ -38,6 +38,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         /// <summary>Gets a value indicating whether the user can remove the item (pinned folders, saved searches).</summary>
         public bool CanRemove => IsFavorite || Query != null;
+
+        /// <summary>Gets a value indicating whether the item is a saved search (which can have an alert).</summary>
+        public bool IsSearch => Query != null;
+
+        /// <summary>Gets a value indicating whether a new file that matches this saved search raises a notice (plan D13).</summary>
+        public bool Alert { get; } = alert;
 
         public override string ToString() => Name;
     }
@@ -335,6 +341,24 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             BuildQuickAccess();
         }
 
+        /// <summary>Turns the alert of a saved search on or off (plan D13): a new file that matches it raises a notice.</summary>
+        [RelayCommand]
+        private void ToggleSearchAlert(QuickAccessItem? item)
+        {
+            if (item?.Query == null || SavedSearches is not { } store)
+            {
+                return;
+            }
+
+            var on = !item.Alert;
+            StatusMessage = store.SetAlert(item.Query, on)
+                ? on
+                    ? $"You will get a notice when a new file matches \"{item.Name}\" (on drives kept up to date by the search index)"
+                    : $"No more notices for \"{item.Name}\""
+                : $"The alert for \"{item.Name}\" could not be saved";
+            BuildQuickAccess();
+        }
+
         /// <summary>Rebuilds <see cref="QuickAccessItems"/>.</summary>
         public void BuildQuickAccess()
         {
@@ -373,7 +397,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
             foreach (var search in SavedSearches?.All ?? Array.Empty<SavedSearch>())
             {
-                QuickAccessItems.Add(new QuickAccessItem(search.Name, search.Query, "Magnify", isFavorite: false, query: search.Query));
+                QuickAccessItems.Add(new QuickAccessItem(search.Name, search.Query, search.Alert ? "BellRing" : "Magnify", isFavorite: false, query: search.Query, alert: search.Alert));
             }
 
             foreach (var drive in Drives)

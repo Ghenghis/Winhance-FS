@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -24,8 +25,12 @@ public sealed class ContentSearchService : IContentSearchService
     /// request that is not the newest when its turn comes is dropped. Other requests (MCP tools) always run.</summary>
     private static long _latestSearch;
     private readonly ILogService? _log;
+    private readonly object _settingsLock = new();
     private volatile bool _building;
     private volatile string? _repairNote;
+    private bool _settingsRead;
+    private string? _ocrLanguage;
+    private IReadOnlyList<string> _savedFolders = Array.Empty<string>();
 
     public ContentSearchService(ILogService? log = null, string? indexFilePath = null)
     {
@@ -37,11 +42,133 @@ public sealed class ContentSearchService : IContentSearchService
 
     public bool IsBuilding => _building;
 
+    /// <summary>Gets where the settings of the index are kept: beside it (content-index.settings.json), so a test or
+    /// UI check with its own index never shares the user's settings.</summary>
+    public string SettingsFilePath => Path.ChangeExtension(IndexFilePath, ".settings.json");
+
+    /// <inheritdoc />
+    public string? OcrLanguage
+    {
+        get
+        {
+            lock (_settingsLock)
+            {
+                EnsureSettingsRead();
+                return _ocrLanguage;
+            }
+        }
+    }
+
+    /// <summary>Gets the folders of the last successful build (plan D14: kept in the settings beside the index, so
+    /// an exported and imported setup knows what to index even before an index exists).</summary>
+    public IReadOnlyList<string> SavedFolders
+    {
+        get
+        {
+            lock (_settingsLock)
+            {
+                EnsureSettingsRead();
+                return _savedFolders;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void SetOcrLanguage(string? language)
+    {
+        var value = string.IsNullOrWhiteSpace(language) ? null : language.Trim();
+        lock (_settingsLock)
+        {
+            EnsureSettingsRead();
+            _ocrLanguage = value;
+        }
+
+        SaveSettings();
+    }
+
+    /// <summary>Remembers the indexed folders (saved only when they changed).</summary>
+    internal void SetSavedFolders(IReadOnlyList<string> folders)
+    {
+        lock (_settingsLock)
+        {
+            EnsureSettingsRead();
+            if (_savedFolders.SequenceEqual(folders, StringComparer.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _savedFolders = folders.ToArray();
+        }
+
+        SaveSettings();
+    }
+
+    private void EnsureSettingsRead()
+    {
+        if (!_settingsRead)
+        {
+            _settingsRead = true;
+            (_ocrLanguage, _savedFolders) = ReadSettings();
+        }
+    }
+
+    private void SaveSettings()
+    {
+        string? language;
+        IReadOnlyList<string> folders;
+        lock (_settingsLock)
+        {
+            language = _ocrLanguage;
+            folders = _savedFolders;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsFilePath) ?? ".");
+            var temp = SettingsFilePath + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(new { ocrLanguage = language, folders }));
+            File.Move(temp, SettingsFilePath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The choice still holds for this session.
+            _log?.Log(LogLevel.Warning, $"The content search settings could not be saved to {SettingsFilePath}: {ex.Message}");
+        }
+    }
+
+    private (string? Language, IReadOnlyList<string> Folders) ReadSettings()
+    {
+        try
+        {
+            if (!File.Exists(SettingsFilePath))
+            {
+                return (null, Array.Empty<string>());
+            }
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(SettingsFilePath));
+            var language = Str(doc.RootElement, "ocrLanguage") is { Length: > 0 } l ? l.Trim() : null;
+            var folders = doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("folders", out var f) && f.ValueKind == JsonValueKind.Array
+                ? f.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).Where(x => x.Length > 0).ToArray()
+                : Array.Empty<string>();
+            return (language, folders);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log?.Log(LogLevel.Warning, $"The content search settings could not be read from {SettingsFilePath}: {ex.Message}");
+            return (null, Array.Empty<string>());
+        }
+    }
+
+    /// <summary>The engine's build request (plan D1: with the OCR language picked, when there is one).</summary>
+    internal static string BuildRequest(string indexFile, IReadOnlyList<string> folders, bool ocr, string? ocrLanguage) =>
+        JsonSerializer.Serialize(new { indexFile, folders, ocr, ocrLanguage, begun = true });
+
     /// <summary>%LOCALAPPDATA%\Winhance-FS\content-index.bin, or WINHANCE_CONTENT_INDEX (UI tests use their own index).</summary>
     public static string DefaultIndexPath() =>
         Environment.GetEnvironmentVariable("WINHANCE_CONTENT_INDEX") is { Length: > 0 } path
             ? path
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "content-index.bin");
+            : Path.Combine(AppDataPaths.FsRoot, "content-index.bin");
 
     public async Task<ContentIndexStatus> GetStatusAsync(bool checkOcr = false, CancellationToken ct = default)
     {
@@ -62,7 +189,7 @@ public sealed class ContentSearchService : IContentSearchService
     public async Task<ContentBuildResult> BuildAsync(IReadOnlyList<string> folders, bool ocr, IProgress<ContentBuildProgress>? progress = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(folders);
-        var request = JsonSerializer.Serialize(new { indexFile = IndexFilePath, folders, ocr, begun = true });
+        var request = BuildRequest(IndexFilePath, folders, ocr, OcrLanguage);
         await OneBuild.WaitAsync(ct).ConfigureAwait(false);
         _building = true;
         try
@@ -79,6 +206,7 @@ public sealed class ContentSearchService : IContentSearchService
             if (result.Ok)
             {
                 _repairNote = null;
+                SetSavedFolders(folders);
             }
 
             if (!result.Ok && !result.Cancelled)
@@ -139,7 +267,10 @@ public sealed class ContentSearchService : IContentSearchService
                 !r.TryGetProperty("ocr", out var o) || o.ValueKind != JsonValueKind.False,
                 Long(r, "tempBytesRemoved"),
                 Str(r, "movedTo"),
-                Str(r, "error"));
+                Str(r, "error"))
+            {
+                Upgrade = Str(r, "upgrade"),
+            };
         }
         catch (JsonException)
         {
@@ -245,7 +376,12 @@ public sealed class ContentSearchService : IContentSearchService
                 Long(r, "bytes"),
                 ocrAvailable,
                 Strings(r, "ocrLanguages"),
-                Str(r, "damaged") is { } damaged ? damaged : null);
+                Str(r, "damaged") is { } damaged ? damaged : null)
+            {
+                OcrDefaultLanguage = Str(r, "ocrDefaultLanguage"),
+                OcrEngine = Str(r, "ocrEngine"),
+                OcrEngineNote = Str(r, "ocrEngineNote"),
+            };
         }
         catch (JsonException)
         {
@@ -275,6 +411,7 @@ public sealed class ContentSearchService : IContentSearchService
             {
                 TooLarge = Long(r, "tooLarge"),
                 NoOcrLanguage = Long(r, "noOcrLanguage"),
+                Upgraded = Long(r, "upgraded"),
             };
         }
         catch (JsonException)

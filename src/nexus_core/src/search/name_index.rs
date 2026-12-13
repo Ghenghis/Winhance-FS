@@ -25,6 +25,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+/// Plan H10: problem finders over the index (a child module, so it reads the tables directly).
+#[path = "problems.rs"]
+mod problems;
+pub use problems::{ProblemItem, ProblemList, ProblemOptions, ProblemReport, CROWDED, LONG_PATH};
+
 const NONE: u32 = u32::MAX;
 const FLAG_DIR: u8 = 1;
 const FLAG_HIDDEN: u8 = 2;
@@ -124,15 +129,23 @@ impl SortBy {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Query {
     pub terms: Vec<Term>,
+    /// Terms joined by `OR`: each group needs one of its terms (`invoice OR receipt`). Groups are ANDed with each
+    /// other and with [`Self::terms`].
+    pub any_of: Vec<Vec<Term>>,
     pub extensions: Vec<String>,
     pub files_only: bool,
     pub folders_only: bool,
+    /// Only items below this folder (`folder:C:\Projects`): lower case, `\` separators, no trailing `\`.
+    pub under: Option<String>,
     /// Inclusive size range in bytes (`size:`). Folders use the total size of everything inside.
     pub size: Option<(u64, u64)>,
     /// Modified time range in Unix seconds, `[start, end)` (`dm:`).
     pub modified: Option<(i64, i64)>,
     /// `regex:` patterns on the name (case-insensitive).
     pub patterns: Vec<Pattern>,
+    /// Plan H9: `kind:pictures;video` keeps files of those kinds (ids in [`super::kinds::KINDS`]), as Drive Atlas
+    /// counts them.
+    pub kinds: Vec<u8>,
     /// Set when part of the query could not be understood, e.g. a bad regex or size.
     pub error: Option<String>,
 }
@@ -173,77 +186,50 @@ impl Query {
     /// - `"quoted text"` is one term, spaces included;
     /// - `*` and `?` match the whole name: `*.iso`, `IMG_????.jpg`;
     /// - a term with `\` or `/` matches the full path: `projects\ readme`;
-    /// - `!word` excludes names containing word;
+    /// - `!word` or `NOT word` excludes names containing word;
+    /// - `invoice OR receipt` (or `invoice | receipt`) needs one of the words;
     /// - `ext:pdf;docx` keeps only those extensions; `file:` / `folder:` keep only files or folders;
+    ///   `folder:C:\Projects` keeps only items below that folder;
     /// - `size:>1gb`, `size:<=500kb`, `size:10mb..2gb`, `size:empty` filter by size (folders: total size);
     /// - `dm:today`, `dm:yesterday`, `dm:thisweek`, `dm:7d` (last 7 days; also `h`, `w`, `m`, `y`),
     ///   `dm:2024`, `dm:2024-03`, `dm:>2024-01-15`, `dm:2024-01..2024-06` filter by modified date
     ///   (`dm:>30d` means older than 30 days);
-    /// - `regex:^IMG_\d+\.jpe?g$` matches the name with a regular expression (`!regex:` excludes).
+    /// - `regex:^IMG_\d+\.jpe?g$` matches the name with a regular expression (`!regex:` excludes);
+    /// - `kind:pictures;video` keeps files of those kinds (Drive Atlas kinds, or words like `photos`, `movies`).
+    ///
+    /// `OR` and `NOT` are operators only in capitals and outside quotes (`"OR"` and `or` are words).
     pub fn parse(text: &str) -> Query {
         let mut query = Query::default();
-        for raw in tokenize(text) {
-            let lower = raw.to_lowercase();
-            if let Some(body) = lower.strip_prefix("size:") {
-                match parse_size_filter(body) {
-                    Some(r) => query.size = Some(intersect(query.size, r)),
-                    None => query.error = Some(format!("Size not understood: {raw}")),
-                }
+        // The terms joined by OR so far: one term is an ordinary term, more become a group.
+        let mut chain: Vec<Term> = Vec::new();
+        let mut or_next = false;
+        let mut not_next = false;
+        for (raw, quoted) in tokenize_marked(text) {
+            if !quoted && (raw == "OR" || raw == "|" || raw == "||") {
+                or_next = !chain.is_empty();
                 continue;
             }
-            if let Some(body) = lower
-                .strip_prefix("dm:")
-                .or_else(|| lower.strip_prefix("modified:"))
+            if !quoted && raw == "NOT" {
+                not_next = true;
+                continue;
+            }
+            let negated = std::mem::take(&mut not_next);
+            if negated
+                && !raw.to_ascii_lowercase().starts_with("regex:")
+                && apply_filter(&mut Query::default(), &raw)
             {
-                match parse_date_filter(body, chrono::Local::now()) {
-                    Some(r) => query.modified = Some(intersect(query.modified, r)),
-                    None => query.error = Some(format!("Date not understood: {raw}")),
-                }
+                query.error = Some(format!("NOT works before a word, not before {raw}"));
                 continue;
             }
-            let (re_negate, re_body) = match raw.strip_prefix('!') {
-                Some(rest) => (true, rest),
-                None => (false, raw.as_str()),
+            let raw = if negated && !raw.starts_with('!') {
+                format!("!{raw}")
+            } else {
+                raw
             };
-            if re_body.len() > 6
-                && re_body
-                    .get(..6)
-                    .is_some_and(|p| p.eq_ignore_ascii_case("regex:"))
-            {
-                match regex::RegexBuilder::new(&re_body[6..])
-                    .case_insensitive(true)
-                    .size_limit(1 << 20)
-                    .build()
-                {
-                    Ok(regex) => query.patterns.push(Pattern {
-                        regex,
-                        negate: re_negate,
-                    }),
-                    Err(e) => query.error = Some(format!("Regular expression not valid: {e}")),
-                }
+            if apply_filter(&mut query, &raw) {
                 continue;
             }
-            if lower == "file:" || lower == "files:" {
-                query.files_only = true;
-                continue;
-            }
-            if lower == "folder:" || lower == "folders:" {
-                query.folders_only = true;
-                continue;
-            }
-            if let Some(list) = lower.strip_prefix("ext:") {
-                query.extensions.extend(
-                    list.split([';', ',', '|'])
-                        .map(|e| {
-                            e.trim()
-                                .trim_start_matches("*.")
-                                .trim_start_matches('.')
-                                .to_string()
-                        })
-                        .filter(|e| !e.is_empty()),
-                );
-                continue;
-            }
+            let lower = raw.to_lowercase();
             let (negate, body) = match lower.strip_prefix('!') {
                 Some(rest) if !rest.is_empty() => (true, rest.to_string()),
                 _ => (false, lower),
@@ -263,20 +249,231 @@ impl Query {
             } else {
                 body
             };
-            query.terms.push(Term { text, kind, negate });
+            let term = Term { text, kind, negate };
+            if std::mem::take(&mut or_next) {
+                chain.push(term);
+            } else {
+                query.end_chain(&mut chain);
+                chain.push(term);
+            }
         }
+        query.end_chain(&mut chain);
         query
+    }
+
+    /// Files away the terms joined by OR: one term as an ordinary term, two or more as a group.
+    fn end_chain(&mut self, chain: &mut Vec<Term>) {
+        match chain.len() {
+            0 => {}
+            1 => self.terms.append(chain),
+            _ => self.any_of.push(std::mem::take(chain)),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
         self.terms.iter().all(|t| t.negate)
+            && self.any_of.iter().all(|g| g.iter().all(|t| t.negate))
             && self.extensions.is_empty()
+            && self.kinds.is_empty()
             && !self.files_only
             && !self.folders_only
+            && self.under.is_none()
             && self.size.is_none()
             && self.modified.is_none()
             && self.patterns.iter().all(|p| p.negate)
     }
+
+    /// Whether an item passes the checks on its name and path (everything but size and date). `terms` are
+    /// [`Self::terms`] in the order to try them; `lower_path` (the full path in lower case) is called at most once.
+    pub(crate) fn name_matches(
+        &self,
+        terms: &[&Term],
+        name: &str,
+        is_dir: bool,
+        mut lower_path: impl FnMut() -> String,
+    ) -> bool {
+        if (self.files_only && is_dir) || (self.folders_only && !is_dir) {
+            return false;
+        }
+        if !self.extensions.is_empty() {
+            if is_dir {
+                return false;
+            }
+            let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+            if !self
+                .extensions
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e) || ext.to_lowercase() == *e)
+            {
+                return false;
+            }
+        }
+        let mut path: Option<String> = None;
+        let mut hit = |t: &Term, path: &mut Option<String>| match t.kind {
+            TermKind::Contains => contains_ci(name, &t.text),
+            TermKind::Wildcard => wildcard_match(&t.text, name),
+            TermKind::Path => path
+                .get_or_insert_with(&mut lower_path)
+                .contains(t.text.as_str()),
+        };
+        for t in terms {
+            if hit(t, &mut path) == t.negate {
+                return false;
+            }
+        }
+        for group in &self.any_of {
+            if !group.iter().any(|t| hit(t, &mut path) != t.negate) {
+                return false;
+            }
+        }
+        for p in &self.patterns {
+            if p.regex.is_match(name) == p.negate {
+                return false;
+            }
+        }
+        if let Some(dir) = &self.under {
+            let p = path.get_or_insert_with(&mut lower_path);
+            if !below(p, dir) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Whether one file or folder matches, from what is known of it (plan D13: a new file checked against a
+    /// saved search). `path` is its full path; `modified` is in Unix seconds, None when unknown.
+    pub fn matches_item(&self, path: &str, is_dir: bool, size: u64, modified: Option<i64>) -> bool {
+        let path = path.replace('/', "\\");
+        let trimmed = if path.len() > 3 {
+            path.trim_end_matches('\\')
+        } else {
+            path.as_str()
+        };
+        let name = trimmed.rsplit('\\').next().unwrap_or(trimmed);
+        let mut terms: Vec<&Term> = self.terms.iter().collect();
+        terms.sort_by_key(|t| t.kind as u8);
+        if !self.kinds.is_empty()
+            && (is_dir || !self.kinds.contains(&kinds::kind_of_name(name, false)))
+        {
+            return false;
+        }
+        if !self.name_matches(&terms, name, is_dir, || trimmed.to_lowercase()) {
+            return false;
+        }
+        if let Some((lo, hi)) = self.size {
+            if size < lo || size > hi {
+                return false;
+            }
+        }
+        if let Some((from, to)) = self.modified {
+            match modified {
+                Some(m) if m >= from && m < to => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+}
+
+/// Whether lower-case `path` is below folder `dir` (lower case, no trailing `\`).
+fn below(path: &str, dir: &str) -> bool {
+    path.len() > dir.len() && path.starts_with(dir) && path[dir.len()..].starts_with('\\')
+}
+
+/// Applies one filter token to `query`: `ext:`, `file:`, `folder:` (with or without a folder), `size:`, `dm:`
+/// (`modified:`) or `regex:` (`!regex:`). False when `raw` is not a filter. Shared with search inside files
+/// (plan D3), so one query string means the same in both.
+pub(crate) fn apply_filter(query: &mut Query, raw: &str) -> bool {
+    let lower = raw.to_lowercase();
+    if let Some(body) = lower.strip_prefix("size:") {
+        match parse_size_filter(body) {
+            Some(r) => query.size = Some(intersect(query.size, r)),
+            None => query.error = Some(format!("Size not understood: {raw}")),
+        }
+        return true;
+    }
+    if let Some(body) = lower
+        .strip_prefix("dm:")
+        .or_else(|| lower.strip_prefix("modified:"))
+    {
+        match parse_date_filter(body, chrono::Local::now()) {
+            Some(r) => query.modified = Some(intersect(query.modified, r)),
+            None => query.error = Some(format!("Date not understood: {raw}")),
+        }
+        return true;
+    }
+    let (re_negate, re_body) = match raw.strip_prefix('!') {
+        Some(rest) => (true, rest),
+        None => (false, raw),
+    };
+    if re_body.len() > 6
+        && re_body
+            .get(..6)
+            .is_some_and(|p| p.eq_ignore_ascii_case("regex:"))
+    {
+        match regex::RegexBuilder::new(&re_body[6..])
+            .case_insensitive(true)
+            .size_limit(1 << 20)
+            .build()
+        {
+            Ok(regex) => query.patterns.push(Pattern {
+                regex,
+                negate: re_negate,
+            }),
+            Err(e) => query.error = Some(format!("Regular expression not valid: {e}")),
+        }
+        return true;
+    }
+    if lower == "file:" || lower == "files:" {
+        query.files_only = true;
+        return true;
+    }
+    if lower == "folder:" || lower == "folders:" {
+        query.folders_only = true;
+        return true;
+    }
+    if let Some(dir) = lower.strip_prefix("folder:") {
+        let dir = dir.replace('/', "\\");
+        let dir = dir.trim_end_matches('\\');
+        if dir.is_empty() {
+            query.error = Some(format!("Folder not understood: {raw}"));
+        } else {
+            query.under = Some(dir.to_owned());
+        }
+        return true;
+    }
+    if let Some(list) = lower
+        .strip_prefix("kind:")
+        .or_else(|| lower.strip_prefix("kinds:"))
+    {
+        for word in list.split([';', ',', '|']).filter(|w| !w.trim().is_empty()) {
+            match kinds::kind_named(word) {
+                Some(k) if !query.kinds.contains(&k) => query.kinds.push(k),
+                Some(_) => {}
+                None => {
+                    query.error = Some(format!(
+                        "Kind not understood: {word} (use one of: {})",
+                        kinds::KINDS.join(", ")
+                    ))
+                }
+            }
+        }
+        return true;
+    }
+    if let Some(list) = lower.strip_prefix("ext:") {
+        query.extensions.extend(
+            list.split([';', ',', '|'])
+                .map(|e| {
+                    e.trim()
+                        .trim_start_matches("*.")
+                        .trim_start_matches('.')
+                        .to_string()
+                })
+                .filter(|e| !e.is_empty()),
+        );
+        return true;
+    }
+    false
 }
 
 fn intersect<T: Ord + Copy>(current: Option<(T, T)>, new: (T, T)) -> (T, T) {
@@ -445,23 +642,29 @@ fn parse_date_filter(s: &str, now: chrono::DateTime<chrono::Local>) -> Option<(i
     })
 }
 
-fn tokenize(text: &str) -> Vec<String> {
+/// Splits a query at spaces outside quotes; each token says whether it had quotes (then it is never an operator).
+fn tokenize_marked(text: &str) -> Vec<(String, bool)> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut quoted = false;
+    let mut had_quotes = false;
     for c in text.chars() {
         match c {
-            '"' => quoted = !quoted,
+            '"' => {
+                quoted = !quoted;
+                had_quotes = true;
+            }
             c if c.is_whitespace() && !quoted => {
                 if !current.is_empty() {
-                    tokens.push(std::mem::take(&mut current));
+                    tokens.push((std::mem::take(&mut current), had_quotes));
                 }
+                had_quotes = false;
             }
             c => current.push(c),
         }
     }
     if !current.is_empty() {
-        tokens.push(current);
+        tokens.push((current, had_quotes));
     }
     tokens
 }
@@ -1622,15 +1825,12 @@ impl NameIndex {
         let first = query
             .terms
             .iter()
+            .chain(query.any_of.iter().flatten())
             .find(|t| !t.negate && t.kind == TermKind::Contains)
             .map(|t| t.text.as_str());
         // Cheap checks first: building a full path is the expensive part.
         let mut terms: Vec<&Term> = query.terms.iter().collect();
-        terms.sort_by_key(|t| match t.kind {
-            TermKind::Contains => 0,
-            TermKind::Wildcard => 1,
-            TermKind::Path => 2,
-        });
+        terms.sort_by_key(|t| t.kind as u8);
         let mut matches: Vec<(u64, u32)> = (0..self.len() as u32)
             .into_par_iter()
             .filter_map(|i| {
@@ -1639,41 +1839,17 @@ impl NameIndex {
                     return None;
                 }
                 let is_dir = flags & FLAG_DIR != 0;
-                if (query.files_only && is_dir) || (query.folders_only && !is_dir) {
+                let name = self.name(i);
+                if !query.kinds.is_empty()
+                    && (is_dir
+                        || !query
+                            .kinds
+                            .contains(&kinds::kind_of_name(name, flags & FLAG_SYSTEM != 0)))
+                {
                     return None;
                 }
-                let name = self.name(i);
-                if !query.extensions.is_empty() {
-                    if is_dir {
-                        return None;
-                    }
-                    let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
-                    if !query
-                        .extensions
-                        .iter()
-                        .any(|e| ext.eq_ignore_ascii_case(e) || ext.to_lowercase() == *e)
-                    {
-                        return None;
-                    }
-                }
-                let mut path_cache: Option<String> = None;
-                for term in &terms {
-                    let hit = match term.kind {
-                        TermKind::Contains => contains_ci(name, &term.text),
-                        TermKind::Wildcard => wildcard_match(&term.text, name),
-                        TermKind::Path => {
-                            let p = path_cache.get_or_insert_with(|| self.lower_path(i));
-                            p.contains(term.text.as_str())
-                        }
-                    };
-                    if hit == term.negate {
-                        return None;
-                    }
-                }
-                for p in &query.patterns {
-                    if p.regex.is_match(name) == p.negate {
-                        return None;
-                    }
+                if !query.name_matches(&terms, name, is_dir, || self.lower_path(i)) {
+                    return None;
                 }
                 // Size and date last: for some indexes they are read from disk.
                 let mut size = None;
@@ -1867,35 +2043,12 @@ impl NameIndex {
     }
 
     fn write_file(&self, file: &Path) -> Result<()> {
-        // Tombstones and replaced names are dropped on the way out, by writing only the kept entries with their
-        // new positions (plan B14: a compacted copy first doubled the memory at every save, once a minute while
-        // live updates run).
-        let (moved, kept) = self.kept_positions();
         // Per-process temp name: the app and the MCP server can save at the same time without
         // writing into each other's half-finished file.
         let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
         let written = (|| -> Result<()> {
-            let mut w = Summed::new(BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?));
-            w.write_all(MAGIC_V3)?;
-            w.write_all(&self.built.to_le_bytes())?;
-            w.write_all(&self.build_ms.to_le_bytes())?;
-            w.write_all(&self.build_id.to_le_bytes())?;
-            w.write_all(&(self.roots.len() as u32).to_le_bytes())?;
-            for r in &self.roots {
-                write_str(&mut w, &r.path)?;
-                write_str(&mut w, &r.method)?;
-                w.write_all(&r.entries.to_le_bytes())?;
-                write_str(&mut w, r.error.as_deref().unwrap_or(""))?;
-                let (id, next) = r.journal.map_or((0u64, -1i64), |j| (j.id, j.next_usn));
-                w.write_all(&id.to_le_bytes())?;
-                w.write_all(&next.to_le_bytes())?;
-            }
-            w.write_all(&(kept as u32).to_le_bytes())?;
-            self.write_columns(&mut w, &moved)?;
-            let sum = w.sum.digest();
-            let mut w = w.inner;
-            w.write_all(FOOTER)?;
-            w.write_all(&sum.to_le_bytes())?;
+            let mut w =
+                self.write_to(BufWriter::with_capacity(1 << 20, fs::File::create(&tmp)?))?;
             w.flush()?;
             // On disk before it replaces the old file, so a power cut leaves the old index or the new one.
             w.get_ref().sync_all()?;
@@ -1907,6 +2060,37 @@ impl NameIndex {
             return Err(e);
         }
         Ok(())
+    }
+
+    /// Writes the index in the current file format (header, compressed columns, checksum) to `w` and gives it
+    /// back unflushed. Plan H8: an exported catalog carries the same bytes after its own header.
+    pub(crate) fn write_to<W: Write>(&self, w: W) -> Result<W> {
+        // Tombstones and replaced names are dropped on the way out, by writing only the kept entries with their
+        // new positions (plan B14: a compacted copy first doubled the memory at every save, once a minute while
+        // live updates run).
+        let (moved, kept) = self.kept_positions();
+        let mut w = Summed::new(w);
+        w.write_all(MAGIC_V3)?;
+        w.write_all(&self.built.to_le_bytes())?;
+        w.write_all(&self.build_ms.to_le_bytes())?;
+        w.write_all(&self.build_id.to_le_bytes())?;
+        w.write_all(&(self.roots.len() as u32).to_le_bytes())?;
+        for r in &self.roots {
+            write_str(&mut w, &r.path)?;
+            write_str(&mut w, &r.method)?;
+            w.write_all(&r.entries.to_le_bytes())?;
+            write_str(&mut w, r.error.as_deref().unwrap_or(""))?;
+            let (id, next) = r.journal.map_or((0u64, -1i64), |j| (j.id, j.next_usn));
+            w.write_all(&id.to_le_bytes())?;
+            w.write_all(&next.to_le_bytes())?;
+        }
+        w.write_all(&(kept as u32).to_le_bytes())?;
+        self.write_columns(&mut w, &moved)?;
+        let sum = w.sum.digest();
+        let mut w = w.inner;
+        w.write_all(FOOTER)?;
+        w.write_all(&sum.to_le_bytes())?;
+        Ok(w)
     }
 
     /// Compacts this index in place for live updates: rebuilds the key maps and carries the renames still waiting
@@ -2008,6 +2192,18 @@ impl NameIndex {
         let f = fs::File::open(file)?;
         let len = f.metadata().map(|m| m.len()).unwrap_or(0);
         let mut r = Summed::new(BufReader::with_capacity(1 << 20, f));
+        Self::read_from(&mut r, len).map_err(|e| match e {
+            NexusError::Io(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => {
+                NexusError::Index(format!("{DAMAGED} (it ends too early)"))
+            }
+            other => other,
+        })
+    }
+
+    /// Loads an index from a reader holding exactly what [`NameIndex::save`] writes to a file (`len`: its byte
+    /// count, or an upper bound). Plan H8: the index inside an exported catalog.
+    pub(crate) fn read_index<R: Read>(r: R, len: u64) -> Result<NameIndex> {
+        let mut r = Summed::new(r);
         Self::read_from(&mut r, len).map_err(|e| match e {
             NexusError::Io(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => {
                 NexusError::Index(format!("{DAMAGED} (it ends too early)"))
@@ -2958,6 +3154,396 @@ impl NameIndex {
 }
 
 /// A new, practically unique build identity.
+/// Plan H9: files of some kinds counted per year of their modified time.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YearTotal {
+    pub year: i32,
+    pub files: u64,
+    pub size: u64,
+    /// The largest file of that year.
+    pub largest: u64,
+    pub largest_path: String,
+}
+
+/// Plan H9: "where are my photos from 2019": the files of some kinds under a folder (or everywhere), per year of
+/// their modified time (local time), newest year first. Read from the index only; no file is opened.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YearReport {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// The kinds counted (all files when empty).
+    pub kinds: Vec<&'static str>,
+    pub files: u64,
+    pub size: u64,
+    pub years: Vec<YearTotal>,
+    /// Files whose modified time the index does not have.
+    pub undated: u64,
+    pub ms: u64,
+}
+
+#[derive(Clone, Copy, Default)]
+struct YearAgg {
+    files: u64,
+    size: u64,
+    largest: u64,
+    largest_at: u32,
+}
+
+/// The year (local time) of a Unix time, from a table of year starts; outside 1970 to 2199 the UTC year.
+fn local_year(starts: &[(i32, i64)], t: i64) -> i32 {
+    use chrono::Datelike;
+    if starts.len() > 1 && t >= starts[0].1 && t < starts[starts.len() - 1].1 {
+        let at = starts.partition_point(|&(_, s)| s <= t);
+        return starts[at - 1].0;
+    }
+    chrono::DateTime::from_timestamp(t, 0).map_or(1970, |d| d.year())
+}
+
+/// `2024-03-15T14:02:11Z` for a Unix time (UTC), without allocating.
+fn put_utc(out: &mut Vec<u8>, t: i64) {
+    let days = t.div_euclid(86_400);
+    let secs = t.rem_euclid(86_400);
+    // Civil date from days since 1970-01-01 (H. Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    let _ = write!(
+        out,
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    );
+}
+
+/// A CSV cell: quoted when it holds a comma, a quote or a line break.
+fn put_cell(out: &mut Vec<u8>, text: &str) {
+    if text.contains([',', '"', '\n', '\r']) {
+        out.push(b'"');
+        for b in text.bytes() {
+            if b == b'"' {
+                out.push(b'"');
+            }
+            out.push(b);
+        }
+        out.push(b'"');
+    } else {
+        out.extend_from_slice(text.as_bytes());
+    }
+}
+
+impl NameIndex {
+    /// The live entries inside `target` (not `target` itself), or inside every root when `None`, parents before
+    /// their children. Entries whose folder chain does not reach it (another root, deleted folders) are left out.
+    fn scope_members(&self, target: Option<u32>) -> Vec<u32> {
+        // 0 not decided, 1 outside, 2 inside
+        let n = self.len();
+        let mut state = vec![0u8; n];
+        match target {
+            Some(t) => state[t as usize] = 2,
+            None => {
+                for i in 0..n {
+                    if self.flags[i] & FLAG_ROOT != 0 && self.flags[i] & FLAG_DELETED == 0 {
+                        state[i] = 2;
+                    }
+                }
+            }
+        }
+        let mut order = Vec::with_capacity(n);
+        let mut stack: Vec<u32> = Vec::new();
+        for i in 0..n as u32 {
+            if state[i as usize] != 0 {
+                continue;
+            }
+            stack.clear();
+            let mut cur = i;
+            let inside = loop {
+                match state[cur as usize] {
+                    1 => break false,
+                    2 => break true,
+                    _ => {}
+                }
+                let flags = self.flags[cur as usize];
+                if flags & (FLAG_DELETED | FLAG_ROOT) != 0 || stack.len() > 4096 {
+                    break false;
+                }
+                stack.push(cur);
+                let p = self.parent[cur as usize];
+                if p == NONE {
+                    break false;
+                }
+                cur = p;
+            };
+            for &s in stack.iter().rev() {
+                if inside {
+                    state[s as usize] = 2;
+                    order.push(s);
+                } else {
+                    state[s as usize] = 1;
+                }
+            }
+        }
+        order
+    }
+
+    /// Plan H8: a new index of one indexed folder or drive and everything in it, rooted at its full path, with the
+    /// stored sizes and dates. Nothing is read from the disk. Its build id is new; its build time is this index's.
+    pub fn subtree(&self, folder: &str) -> Result<NameIndex> {
+        let target = self.find_folder(folder).ok_or_else(|| {
+            NexusError::InvalidPath(format!("{folder} is not a folder in the search index"))
+        })?;
+        let order = self.scope_members(Some(target));
+        let root_path = self.full_path(target);
+        let bytes: usize = order
+            .iter()
+            .map(|&i| self.name_len[i as usize] as usize)
+            .sum();
+        let mut out = NameIndex::default();
+        out.reserve(order.len() + 1, bytes + root_path.len());
+        let mut moved = vec![NONE; self.len()];
+        moved[target as usize] = out.push(
+            &root_path,
+            NONE,
+            FLAG_DIR | FLAG_ROOT,
+            0,
+            UNKNOWN_TIME,
+            self.keys[target as usize],
+        );
+        for &i in &order {
+            let at = i as usize;
+            let parent = moved[self.parent[at] as usize];
+            moved[at] = out.push(
+                self.name(i),
+                parent,
+                self.flags[at] & !(FLAG_ROOT | FLAG_DELETED),
+                self.size[at],
+                self.mtime[at],
+                self.keys[at],
+            );
+        }
+        let mut top = target;
+        while self.parent[top as usize] != NONE {
+            top = self.parent[top as usize];
+        }
+        let method = self
+            .roots
+            .iter()
+            .find(|r| r.path.eq_ignore_ascii_case(self.name(top)))
+            .map_or_else(|| "scan".to_string(), |r| r.method.clone());
+        out.roots.push(RootInfo {
+            path: root_path,
+            method,
+            entries: order.len() as u64,
+            error: None,
+            journal: None,
+            journal_error: None,
+        });
+        out.built = self.built;
+        out.build_id = new_build_id();
+        Ok(out)
+    }
+
+    /// Plan H8: writes `path,size,modified,kind` for every file under `folder` (or the whole index) to `w`, one
+    /// line each, streamed: nothing but the folder paths is held in memory. Sizes and dates are the stored ones
+    /// (modified in UTC, empty when unknown). With `folders`, folders are listed too (kind `folder`, size of
+    /// everything inside). Returns the number of rows; stops with an error when `cancel` is set.
+    pub fn write_csv<W: Write>(
+        &self,
+        folder: Option<&str>,
+        folders: bool,
+        w: &mut W,
+        cancel: &AtomicBool,
+        progress: &AtomicU64,
+    ) -> Result<u64> {
+        let target = match folder.filter(|f| !f.trim().is_empty()) {
+            Some(f) => Some(self.find_folder(f).ok_or_else(|| {
+                NexusError::InvalidPath(format!("{f} is not a folder in the search index"))
+            })?),
+            None => None,
+        };
+        let order = self.scope_members(target);
+        let totals = folders.then(|| self.totals());
+        let mut paths: HashMap<u32, String> = HashMap::new();
+        match target {
+            Some(t) => {
+                paths.insert(t, self.full_path(t));
+            }
+            None => {
+                for i in 0..self.len() as u32 {
+                    if self.flags[i as usize] & FLAG_ROOT != 0 {
+                        paths.insert(i, self.name(i).to_string());
+                    }
+                }
+            }
+        }
+        let join = |parent: &str, name: &str| -> String {
+            let mut p = String::with_capacity(parent.len() + name.len() + 1);
+            p.push_str(parent);
+            if !parent.ends_with('\\') {
+                p.push('\\');
+            }
+            p.push_str(name);
+            p
+        };
+        let mut out: Vec<u8> = Vec::with_capacity(1 << 20);
+        out.extend_from_slice(b"path,size,modified,kind\n");
+        let mut rows = 0u64;
+        for (n, &i) in order.iter().enumerate() {
+            let at = i as usize;
+            let flags = self.flags[at];
+            let is_dir = flags & FLAG_DIR != 0;
+            let parent = self.parent[at];
+            let Some(parent_path) = paths.get(&parent) else {
+                continue;
+            };
+            let path = join(parent_path, self.name(i));
+            if !is_dir || folders {
+                put_cell(&mut out, &path);
+                out.push(b',');
+                let size = match (is_dir, totals) {
+                    (true, Some(t)) => t.size[at],
+                    _ => self.size[at],
+                };
+                let _ = write!(out, "{size}");
+                out.push(b',');
+                let m = self.mtime[at];
+                if m != UNKNOWN_TIME {
+                    put_utc(&mut out, m);
+                }
+                out.push(b',');
+                out.extend_from_slice(if is_dir {
+                    b"folder"
+                } else {
+                    kinds::KINDS
+                        [kinds::kind_of_name(self.name(i), flags & FLAG_SYSTEM != 0) as usize]
+                        .as_bytes()
+                });
+                out.push(b'\n');
+                rows += 1;
+            }
+            if is_dir {
+                paths.insert(i, path);
+            }
+            if out.len() >= 1 << 20 {
+                w.write_all(&out)?;
+                out.clear();
+            }
+            if n % 65_536 == 0 {
+                progress.store(n as u64, Ordering::Relaxed);
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(NexusError::Index("Cancelled".into()));
+                }
+            }
+        }
+        w.write_all(&out)?;
+        progress.store(order.len() as u64, Ordering::Relaxed);
+        Ok(rows)
+    }
+
+    /// Plan H9: the files of `kinds` (all files when empty) under `folder` (or the whole index), counted per year of
+    /// their modified time. Stored dates only: the disk is not read.
+    pub fn year_report(&self, folder: Option<&str>, kinds: &[u8]) -> Result<YearReport> {
+        let start = Instant::now();
+        let target = match folder.filter(|f| !f.trim().is_empty()) {
+            Some(f) => Some(self.find_folder(f).ok_or_else(|| {
+                NexusError::InvalidPath(format!("{f} is not a folder in the search index"))
+            })?),
+            None => None,
+        };
+        let starts: Vec<(i32, i64)> = (1970..=2200)
+            .filter_map(|y| {
+                chrono::NaiveDate::from_ymd_opt(y, 1, 1)
+                    .and_then(local_ts)
+                    .map(|t| (y, t))
+            })
+            .collect();
+        let under = |mut i: u32| -> bool {
+            let Some(target) = target else { return true };
+            let mut depth = 0;
+            while i != NONE && depth < 4096 {
+                if i == target {
+                    return true;
+                }
+                i = self.parent[i as usize];
+                depth += 1;
+            }
+            false
+        };
+        let (years, undated) = (0..self.len() as u32)
+            .into_par_iter()
+            .filter(|&i| {
+                let flags = self.flags[i as usize];
+                flags & (FLAG_DIR | FLAG_ROOT | FLAG_DELETED) == 0
+                    && (kinds.is_empty()
+                        || kinds
+                            .contains(&kinds::kind_of_name(self.name(i), flags & FLAG_SYSTEM != 0)))
+                    && under(i)
+            })
+            .fold(
+                || (HashMap::<i32, YearAgg>::new(), 0u64),
+                |(mut map, mut undated), i| {
+                    let m = self.mtime[i as usize];
+                    if m == UNKNOWN_TIME || m <= 0 {
+                        undated += 1;
+                    } else {
+                        let size = self.size[i as usize];
+                        let e = map.entry(local_year(&starts, m)).or_default();
+                        e.files += 1;
+                        e.size = e.size.saturating_add(size);
+                        if size > e.largest || e.files == 1 {
+                            e.largest = size;
+                            e.largest_at = i;
+                        }
+                    }
+                    (map, undated)
+                },
+            )
+            .reduce(
+                || (HashMap::new(), 0u64),
+                |(mut a, ua), (b, ub)| {
+                    for (y, v) in b {
+                        let e = a.entry(y).or_default();
+                        if e.files == 0 || v.largest > e.largest {
+                            e.largest = v.largest;
+                            e.largest_at = v.largest_at;
+                        }
+                        e.files += v.files;
+                        e.size = e.size.saturating_add(v.size);
+                    }
+                    (a, ua + ub)
+                },
+            );
+        let mut list: Vec<YearTotal> = years
+            .into_iter()
+            .map(|(year, a)| YearTotal {
+                year,
+                files: a.files,
+                size: a.size,
+                largest: a.largest,
+                largest_path: self.full_path(a.largest_at),
+            })
+            .collect();
+        list.sort_by_key(|y| std::cmp::Reverse(y.year));
+        Ok(YearReport {
+            folder: target.map(|t| self.full_path(t)),
+            kinds: kinds.iter().map(|&k| kinds::KINDS[k as usize]).collect(),
+            files: list.iter().map(|y| y.files).sum::<u64>() + undated,
+            size: list.iter().map(|y| y.size).fold(0u64, u64::saturating_add),
+            years: list,
+            undated,
+            ms: start.elapsed().as_millis() as u64,
+        })
+    }
+}
+
 fn new_build_id() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
@@ -3507,6 +4093,188 @@ fn mft_records(root: &str, ctrl: &BuildControl) -> Result<Vec<Raw>> {
 #[cfg(not(windows))]
 fn mft_records(_root: &str, _ctrl: &BuildControl) -> Result<Vec<Raw>> {
     Err(NexusError::Windows("only available on Windows".into()))
+}
+
+/// A made-up drive of `files` files (and a tenth as many folders) under `root`, for size and speed tests (plan H8):
+/// names mix camera numbers, words, version numbers and cache-style hex names; files come in runs (one folder, one
+/// type mostly, written minutes apart) and runs of one folder are scattered the way a drive table lists them; sizes
+/// are random. The same `seed` gives the same drive.
+#[cfg(test)]
+pub(crate) fn synthetic(root: &str, files: usize, seed: u64) -> NameIndex {
+    const WORDS: [&str; 40] = [
+        "Photos",
+        "report",
+        "final",
+        "Documents",
+        "src",
+        "module",
+        "util",
+        "Downloads",
+        "setup",
+        "invoice",
+        "holiday",
+        "backup",
+        "notes",
+        "project",
+        "data",
+        "cache",
+        "config",
+        "Music",
+        "album",
+        "track",
+        "Videos",
+        "lib",
+        "test",
+        "draft",
+        "summary",
+        "budget",
+        "Windows",
+        "System32",
+        "assets",
+        "textures",
+        "readme",
+        "build",
+        "release",
+        "debug",
+        "temp",
+        "user",
+        "profile",
+        "settings",
+        "export",
+        "scan",
+    ];
+    const EXTS: [&str; 24] = [
+        "jpg", "png", "docx", "pdf", "txt", "rs", "cs", "dll", "exe", "mp4", "mp3", "json", "xml",
+        "zip", "log", "ini", "py", "js", "html", "css", "xlsx", "mkv", "heic", "dat",
+    ];
+    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    let folders = (files / 10).max(1);
+    let mut raw = Vec::with_capacity(files + folders);
+    for i in 0..folders {
+        let r = next();
+        let parent = if i < 20 { 5 } else { 16 + r % i as u64 };
+        let word = WORDS[(r >> 20) as usize % WORDS.len()];
+        let name = match (r >> 40) % 4 {
+            0 => format!("{}", 1995 + (r >> 8) % 30),
+            1 => format!("{word}_{:x}", (r >> 12) & 0xFFFF),
+            _ => word.to_string(),
+        };
+        raw.push(Raw {
+            key: 16 + i as u64,
+            parent,
+            name,
+            attrs: ATTR_DIRECTORY,
+            size: 0,
+            mtime: 1_300_000_000 + (r % 400_000_000) as i64,
+            stat: true,
+        });
+    }
+    // Files come in runs, as programs and cameras write them: a run fills one folder with files named alike, of one
+    // type mostly, written within a day of each other; runs of a folder are not next to each other in the table.
+    let mut i = 0usize;
+    while i < files {
+        let r = next();
+        let folder = 16 + r % folders as u64;
+        let run = (1 + (r >> 8) % 40) as usize;
+        let scheme = (r >> 16) % 20;
+        let run_ext = EXTS[(r >> 24) as usize % EXTS.len()];
+        let mut time = 1_300_000_000 + ((r >> 30) % 400_000_000) as i64;
+        let first = (r >> 40) % 9_000;
+        for n in 0..run.min(files - i) {
+            let r = next();
+            let ext = if r % 10 < 7 {
+                run_ext
+            } else {
+                EXTS[(r >> 4) as usize % EXTS.len()]
+            };
+            let w1 = WORDS[(r >> 10) as usize % WORDS.len()];
+            let w2 = WORDS[(r >> 30) as usize % WORDS.len()];
+            let name = match scheme {
+                0..=4 => format!("IMG_{:04}.{ext}", first + n as u64),
+                5..=11 => format!("{w1}-{w2}.{ext}"),
+                12 | 13 => format!("{:016x}{:04x}", next(), (r >> 8) & 0xFFFF),
+                14..=16 => format!(
+                    "{w1} {}.{}.{}.{ext}",
+                    (r >> 20) % 10,
+                    (r >> 24) % 20,
+                    (r >> 28) % 100
+                ),
+                _ => format!("{w1} ({}).{ext}", (r >> 36) % 30),
+            };
+            raw.push(Raw {
+                key: 16 + (folders + i) as u64,
+                parent: folder,
+                name,
+                attrs: 0,
+                size: (1u64 << ((r >> 44) % 28)) + ((r >> 12) & 0xFFFF),
+                mtime: {
+                    // seconds to minutes apart within a run
+                    time += ((r >> 50) % 300) as i64;
+                    time
+                },
+                stat: true,
+            });
+            i += 1;
+        }
+    }
+    let mut index = NameIndex::default();
+    index.add_tree(root, raw, 5);
+    index.roots.push(RootInfo {
+        path: root.into(),
+        method: "mft".into(),
+        entries: (index.len() - 1) as u64,
+        error: None,
+        journal: None,
+        journal_error: None,
+    });
+    index.built = 1_700_000_000;
+    index.build_id = new_build_id();
+    index
+}
+
+/// Plan E6: a pretend drive `Q:\` holding `names` file names, `per_folder` to a folder, for the performance
+/// budgets (no file exists; nothing is read from a disk).
+#[cfg(all(test, feature = "perf-budgets"))]
+impl NameIndex {
+    pub(crate) fn synthetic(names: &[String], per_folder: usize) -> NameIndex {
+        let mut index = NameIndex::default();
+        let mut raw = Vec::with_capacity(names.len() + names.len() / per_folder.max(1) + 1);
+        let mut key = 16u64;
+        let mut folder = 5u64;
+        for (i, name) in names.iter().enumerate() {
+            if i % per_folder.max(1) == 0 {
+                key += 1;
+                folder = key;
+                raw.push(Raw {
+                    key,
+                    parent: 5,
+                    name: format!("set{:05}", i / per_folder.max(1)),
+                    attrs: ATTR_DIRECTORY,
+                    size: 0,
+                    mtime: 0,
+                    stat: true,
+                });
+            }
+            key += 1;
+            raw.push(Raw {
+                key,
+                parent: folder,
+                name: name.clone(),
+                attrs: 0,
+                size: (i as u64 % 5000) * 37,
+                mtime: 1_700_000_000 + i as i64,
+                stat: true,
+            });
+        }
+        index.add_tree(r"Q:\", raw, 5);
+        index
+    }
 }
 
 #[cfg(test)]
@@ -4449,6 +5217,71 @@ mod tests {
         assert!(q.folders_only);
     }
 
+    /// Plan D3: OR, NOT and folder:<path> in the file-name search.
+    #[test]
+    fn or_not_and_folder_path() {
+        let q = Query::parse(r#"a OR b c "OR" NOT d x | y"#);
+        assert_eq!(q.any_of.len(), 2);
+        assert_eq!(
+            q.any_of[0]
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        assert_eq!(
+            q.any_of[1]
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            ["x", "y"]
+        );
+        assert_eq!(
+            q.terms.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+            ["c", "or", "d"]
+        );
+        assert!(q.terms[2].negate);
+        assert!(Query::parse("tax NOT ext:pdf").error.is_some());
+        assert!(Query::parse("tax NOT regex:^a").patterns[0].negate);
+        assert_eq!(
+            Query::parse("OR tax OR").terms.len(),
+            1,
+            "a dangling OR is ignored"
+        );
+
+        let dir = sandbox();
+        let index = build(dir.path());
+        let mut both = names(&index, "readme OR main.rs");
+        both.sort();
+        assert_eq!(both, ["README.md", "main.rs", "notes readme.txt"]);
+        assert_eq!(names(&index, "readme NOT notes"), ["README.md"]);
+        assert_eq!(names(&index, "img_0001 | img_0002 ext:jpg").len(), 2);
+        assert!(
+            names(&index, "readme or").is_empty(),
+            "lower-case or is a word"
+        );
+        let under = format!(r"readme folder:{}\Projects\winhance\", dir.path().display());
+        assert_eq!(names(&index, &under), ["README.md"]);
+        let quoted = format!(
+            r#"readme "folder:{}\Projects\winhance""#,
+            dir.path().display()
+        );
+        assert_eq!(names(&index, &quoted), ["README.md"]);
+
+        // One item at a time (saved-search alerts, plan D13).
+        let q = Query::parse(
+            r"invoice OR receipt ext:pdf !draft folder:C:\Users\me\Downloads size:<1mb",
+        );
+        assert!(q.matches_item(r"C:\Users\Me\Downloads\Receipt 12.PDF", false, 500, Some(0)));
+        assert!(!q.matches_item(r"C:\Users\Me\Downloads\Receipt draft.pdf", false, 500, None));
+        assert!(!q.matches_item(r"C:\Users\Me\Desktop\Receipt.pdf", false, 500, None));
+        assert!(!q.matches_item(r"C:\Users\Me\Downloads\Receipt.pdf", false, 5 << 20, None));
+        assert!(!q.matches_item(r"C:\Users\Me\Downloads\Receipt.pdf", true, 0, None));
+        let now = chrono::Local::now().timestamp();
+        assert!(Query::parse("dm:today").matches_item(r"C:\a.txt", false, 1, Some(now)));
+        assert!(!Query::parse("dm:today").matches_item(r"C:\a.txt", false, 1, None));
+    }
+
     #[test]
     fn wildcards() {
         assert!(wildcard_match("*.jpg", "img_0001.jpg"));
@@ -4962,5 +5795,143 @@ mod tests {
         let ctrl = BuildControl::default();
         ctrl.cancel.store(true, Ordering::Relaxed);
         assert!(NameIndex::build(&[dir.path().to_string_lossy().into_owned()], &ctrl).is_err());
+    }
+
+    #[test]
+    fn kind_filters_files_by_what_drive_atlas_calls_them() {
+        let dir = sandbox();
+        let index = build(dir.path());
+        let names = |q: &str| -> Vec<String> {
+            let mut v: Vec<String> = index
+                .search(&Query::parse(q), 50)
+                .results
+                .into_iter()
+                .map(|h| h.name)
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(names("kind:photos"), vec!["IMG_0001.jpg", "IMG_0002.JPG"]);
+        assert_eq!(
+            names("kind:documents"),
+            vec!["README.md", "Tax Return 2024.pdf", "notes readme.txt"]
+        );
+        assert_eq!(names("kind:code"), vec!["main.rs"]);
+        assert_eq!(
+            names("kind:pictures;code"),
+            vec!["IMG_0001.jpg", "IMG_0002.JPG", "main.rs"]
+        );
+        assert_eq!(names("kind:documents tax"), vec!["Tax Return 2024.pdf"]);
+        assert!(Query::parse("kind:spaceships").error.is_some());
+        assert!(!Query::parse("kind:video").is_empty());
+        // Largest of a kind: sort by size.
+        let largest = index.search_sorted(&Query::parse("kind:pictures"), 1, SortBy::Size);
+        assert_eq!(largest.results[0].name, "IMG_0001.jpg");
+    }
+
+    #[test]
+    fn a_subtree_is_an_index_of_one_folder_with_its_stored_sizes_and_dates() {
+        let dir = sandbox();
+        let index = build(dir.path());
+        let photos = dir.path().join("Photos").to_string_lossy().into_owned();
+        let sub = index.subtree(&photos).unwrap();
+        assert_eq!(sub.roots.len(), 1);
+        assert_eq!(sub.roots[0].path, photos);
+        assert_eq!(sub.file_count(), 3);
+        assert_eq!(sub.folder_count(), 1);
+        assert_ne!(sub.build_id, index.build_id);
+        let found = sub.search(&Query::parse("img"), 10);
+        assert_eq!(found.total, 2);
+        assert!(found.results.iter().all(|h| h.path.starts_with(&photos)));
+        let big = sub.search_sorted(&Query::parse("file:"), 1, SortBy::Size);
+        assert_eq!(big.results[0].size, 2048);
+        assert!(index.subtree(r"Z:\not\indexed").is_err());
+
+        // Survives a save and load in the compact format.
+        let file = dir.path().join("sub.bin");
+        sub.save(&file).unwrap();
+        let back = NameIndex::load(&file).unwrap();
+        assert_eq!(back.file_count(), 3);
+        assert_eq!(back.search(&Query::parse("tax"), 5).total, 1);
+    }
+
+    #[test]
+    fn csv_lists_path_size_modified_and_kind_of_each_file() {
+        let dir = sandbox();
+        fs::write(dir.path().join(r"Photos\a, b.txt"), "comma").unwrap();
+        let index = build(dir.path());
+        let (cancel, progress) = (AtomicBool::new(false), AtomicU64::new(0));
+        let mut out = Vec::new();
+        let rows = index
+            .write_csv(None, false, &mut out, &cancel, &progress)
+            .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "path,size,modified,kind");
+        assert_eq!(rows, 7);
+        assert_eq!(lines.len(), 8);
+        let jpg = lines.iter().find(|l| l.contains("IMG_0001.jpg")).unwrap();
+        let cells: Vec<&str> = jpg.rsplitn(4, ',').collect();
+        assert_eq!(cells[0], "pictures");
+        assert!(cells[1].ends_with('Z') && cells[1].len() == 20, "{jpg}");
+        assert_eq!(cells[2], "2048");
+        assert!(cells[3].ends_with(r"Photos\2024 Trip\IMG_0001.jpg"));
+        assert!(
+            text.contains(r#"a, b.txt","#),
+            "a name with a comma is quoted: {text}"
+        );
+
+        // One folder, with folders listed.
+        let mut out = Vec::new();
+        let photos = dir.path().join("Photos").to_string_lossy().into_owned();
+        let rows = index
+            .write_csv(Some(&photos), true, &mut out, &cancel, &progress)
+            .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert_eq!(rows, 5, "{text}");
+        assert!(text.contains(",folder\n"));
+        assert!(!text.contains("main.rs"));
+
+        cancel.store(true, Ordering::Relaxed);
+        assert!(index
+            .write_csv(None, false, &mut Vec::new(), &cancel, &progress)
+            .is_err());
+    }
+
+    #[test]
+    fn utc_times_are_written_as_iso_dates() {
+        let mut out = Vec::new();
+        put_utc(&mut out, 0);
+        put_utc(&mut out, 1_710_511_331); // 2024-03-15T14:02:11Z
+        put_utc(&mut out, 951_782_400); // 2000-02-29T00:00:00Z
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "1970-01-01T00:00:00Z2024-03-15T14:02:11Z2000-02-29T00:00:00Z"
+        );
+    }
+
+    #[test]
+    fn photos_are_counted_per_year_of_their_modified_time() {
+        let index = synthetic(r"Q:\", 20_000, 7);
+        let report = index
+            .year_report(None, &[kinds::kind_named("photos").unwrap()])
+            .unwrap();
+        assert_eq!(report.kinds, vec!["pictures"]);
+        assert!(report.files > 1000);
+        assert_eq!(report.undated, 0);
+        assert_eq!(
+            report.years.iter().map(|y| y.files).sum::<u64>(),
+            report.files
+        );
+        assert!(report.years.windows(2).all(|w| w[0].year > w[1].year));
+        // Each year agrees with a search for that year's pictures.
+        for y in &report.years {
+            let q = Query::parse(&format!("kind:pictures dm:{}", y.year));
+            assert_eq!(index.search(&q, 1).total, y.files, "{}", y.year);
+            assert!(y.largest_path.starts_with(r"Q:\"));
+        }
+        let all = index.year_report(None, &[]).unwrap();
+        assert_eq!(all.files, index.file_count());
+        assert!(index.year_report(Some(r"Q:\nope"), &[]).is_err());
     }
 }

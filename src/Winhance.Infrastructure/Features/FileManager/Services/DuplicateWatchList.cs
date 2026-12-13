@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -44,7 +45,7 @@ public sealed class DuplicateWatchList
     public static string DefaultFile =>
         Environment.GetEnvironmentVariable("WINHANCE_DUPLICATE_WATCH_FILE") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "duplicate-downloads.json");
+            : Path.Combine(AppDataPaths.Root, "duplicate-downloads.json");
 
     /// <summary>Gets where the list is saved.</summary>
     public string FilePath => _file;

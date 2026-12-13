@@ -68,7 +68,13 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<ISearchTextCoordinationService, SearchTextCoordinationService>();
 
             // Configuration Services (Singleton - Application-wide configuration)
-            services.AddSingleton<IVersionService, VersionService>();
+            // Plan E9: the check at start follows Settings → "Check for updates" (off by default).
+            services.AddSingleton<IUpdateCheckSetting>(provider => new UpdateCheckSetting(provider.GetService<ILogService>()));
+            services.AddSingleton<IVersionService>(provider => new VersionService(
+                provider.GetRequiredService<ILogService>(),
+                provider.GetRequiredService<System.Net.Http.HttpClient>(),
+                null,
+                provider.GetRequiredService<IUpdateCheckSetting>()));
             services.AddSingleton<ConfigurationApplicationBridgeService>();
 
             // Tooltip Services (Singleton - Application-wide tooltip management)
@@ -165,6 +171,31 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 Winhance.Infrastructure.Features.AdvancedTools.Services.ProgramKnowledgeService.Shared);
             services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryHistoryService>(sp =>
                 new Winhance.Infrastructure.Features.AdvancedTools.Services.MemoryHistoryService(sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
+            // Plan G10: which programs keep graphics memory while minimized (a quiet look once a minute, with the history).
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IGpuMemoryWatch>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.GpuMemoryWatch(
+                    sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>(),
+                    sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
+            // Plan G10: restart the graphics driver (Win+Ctrl+Shift+B), offered when minimized programs hold graphics memory.
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IGraphicsDriverRestarter>(_ =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.GraphicsDriverRestarter());
+            // Plan G8: service optimizer (services idle for weeks start only when needed; restore point first; revert all).
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IServiceStartController>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.WindowsServiceStartController(
+                    sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IMemoryCleanerService>()));
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IRestorePointMaker>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.PowerShellRestorePointMaker(
+                    sp.GetRequiredService<IPowerShellExecutionService>()));
+            services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IServiceOptimizer>(sp =>
+                new Winhance.Infrastructure.Features.AdvancedTools.Services.ServiceOptimizer(
+                    sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IServiceStartController>(),
+                    sp.GetRequiredService<Winhance.Core.Features.AdvancedTools.Interfaces.IRestorePointMaker>(),
+                    sp.GetService<Winhance.Core.Features.AdvancedTools.Interfaces.IProgramKnowledgeService>(),
+                    sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
+            // Plan D14: export and import of Winhance-FS's settings (one .winhance-fs-settings file).
+            services.AddSingleton<Winhance.Core.Features.Common.Interfaces.ISettingsTransferService>(sp =>
+                new Winhance.Infrastructure.Features.Common.Services.SettingsTransferService(
+                    null, sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>()));
             // 2.2 (plan Z12, G11): what each startup item cost on each boot, and a notice when a new one appears (no window, no question).
             services.AddSingleton<Winhance.Infrastructure.Features.AdvancedTools.Services.StartupWatchService>(sp =>
                 new Winhance.Infrastructure.Features.AdvancedTools.Services.StartupWatchService(
@@ -186,7 +217,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                     log: sp.GetService<Winhance.Core.Features.Common.Interfaces.ILogService>(),
                     work: sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>(),
                     gameInFront: () => sp.GetService<Winhance.Core.Features.Common.Interfaces.IForegroundState>()?.IsHeavyInFront == true,
-                    features: sp.GetService<Winhance.Core.Features.Common.Interfaces.IAutomaticFeatures>()));
+                    features: sp.GetService<Winhance.Core.Features.Common.Interfaces.IAutomaticFeatures>(),
+                    gameName: () => sp.GetService<Winhance.Core.Features.Common.Interfaces.IForegroundState>()?.Program?.Name));
             services.AddSingleton<Winhance.Core.Features.AdvancedTools.Interfaces.IAutopilotService>(sp =>
                 sp.GetRequiredService<Winhance.Infrastructure.Features.AdvancedTools.Services.AutopilotService>());
             services.AddHostedService(sp => sp.GetRequiredService<Winhance.Infrastructure.Features.AdvancedTools.Services.AutopilotService>());

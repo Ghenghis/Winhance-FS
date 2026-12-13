@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -119,18 +120,17 @@ public sealed class SelfMaintenanceService : ISelfMaintenanceService, IHostedSer
         Func<DateTime>? utcNow = null,
         string? statePath = null)
     {
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         _log = log;
         _features = features;
         _work = work;
         _timings = timings ?? SelfMaintenanceTimings.Default;
-        _logsFolder = logsFolder ?? Path.Combine(local, "Winhance", "Logs");
+        _logsFolder = logsFolder ?? AppDataPaths.Logs;
         _tempFolder = tempFolder ?? Path.GetTempPath();
-        _indexFolder = indexFolder ?? Path.Combine(local, "Winhance-FS");
+        _indexFolder = indexFolder ?? AppDataPaths.FsRoot;
         _idleTime = idleTime ?? IdleTime;
         _onAcPower = onAcPower ?? OnAcPower;
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
-        _statePath = statePath ?? Path.Combine(local, "Winhance", "self-maintenance.json");
+        _statePath = statePath ?? AppDataPaths.InRoot("self-maintenance.json");
     }
 
     public static bool Enabled => Environment.GetEnvironmentVariable("WINHANCE_SELF_MAINTENANCE") is not "0";

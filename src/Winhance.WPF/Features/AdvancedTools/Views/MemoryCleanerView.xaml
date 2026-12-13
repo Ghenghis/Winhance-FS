@@ -261,7 +261,8 @@
             <TextBox Text="{Binding ProcessSearch, UpdateSourceTrigger=PropertyChanged, Delay=250}" Width="200" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize MemoryCleaner_FindProcess}" ToolTip="{loc:Localize MemoryCleaner_NameDescriptionWindowTitlePIDOr}" />
             <Button Content="{loc:Localize MemoryCleaner_Refresh}" Style="{StaticResource ToolButton}" Command="{Binding RefreshProcessesCommand}" />
           </WrapPanel>
-          <WrapPanel Grid.Row="1">
+          <StackPanel Grid.Row="1">
+          <WrapPanel>
             <Button Content="{loc:Localize MemoryCleaner_TrimMemory}" Style="{StaticResource ToolButton}" Command="{Binding TrimSelectedCommand}" ToolTip="{loc:Localize MemoryCleaner_MoveTheSelectedProcessesMemoryOut}" />
             <Button Content="{loc:Localize MemoryCleaner_EndProcess}" Style="{StaticResource ToolButton}" Command="{Binding EndSelectedCommand}" />
             <Button Content="{loc:Localize MemoryCleaner_EndProcessTree}" Style="{StaticResource ToolButton}" Command="{Binding EndSelectedTreeCommand}" />
@@ -271,6 +272,47 @@
             <Button Content="{loc:Localize MemoryCleaner_RestartExplorer}" Style="{StaticResource ToolButton}" Command="{Binding RestartExplorerCommand}" />
             <Button Content="{loc:Localize MemoryCleaner_OpenFileLocation}" Style="{StaticResource ToolButton}" Command="{Binding OpenFileLocationCommand}" />
           </WrapPanel>
+          <!-- Plan G10: programs that keep graphics memory while minimized, with Close and Restart (each asks first) -->
+          <Border Visibility="{Binding HasGpuWatch, Converter={StaticResource BoolToVis}}" BorderThickness="1" BorderBrush="{DynamicResource SubTextColor}" CornerRadius="4" Padding="8,4" Margin="0,0,0,6"
+                  AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuHoldersTitle}">
+            <StackPanel>
+              <WrapPanel>
+                <TextBlock Text="{loc:Localize MemoryCleaner_GpuHoldersTitle}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,4" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_GpuMinimizedFor}" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{DynamicResource SubTextColor}" />
+                <ComboBox ItemsSource="{Binding GpuMinuteOptions}" SelectedItem="{Binding GpuMinutes}" Width="70" Height="26" Margin="0,0,6,4" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuMinutesSetting}" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_GpuMinutesHolding}" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{DynamicResource SubTextColor}" />
+                <ComboBox ItemsSource="{Binding GpuThresholdOptions}" SelectedItem="{Binding GpuThresholdMb}" Width="80" Height="26" Margin="0,0,6,4" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuThresholdSetting}" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_GpuMb}" VerticalAlignment="Center" Margin="0,0,8,4" Foreground="{DynamicResource SubTextColor}" />
+                <Button Content="{loc:Localize MemoryCleaner_GpuFind}" Style="{StaticResource ToolButton}" Command="{Binding FindGpuHoldersCommand}" />
+              </WrapPanel>
+              <TextBlock Text="{Binding GpuHolderSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
+              <!-- Plan G10: restart the graphics driver (Win+Ctrl+Shift+B), offered when minimized programs hold graphics memory; asks first -->
+              <WrapPanel Visibility="{Binding IsGraphicsDriverRestartOffered, Converter={StaticResource BoolToVis}}" Margin="0,2,0,2">
+                <TextBlock Text="{loc:Localize MemoryCleaner_GpuDriverHint}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource SubTextColor}" />
+                <Button Content="{loc:Localize MemoryCleaner_GpuDriverRestart}" Style="{StaticResource ToolButton}" Command="{Binding RestartGraphicsDriverCommand}"
+                        ToolTip="{loc:Localize MemoryCleaner_GpuDriverRestartTip}" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuDriverRestart}" />
+              </WrapPanel>
+              <ItemsControl ItemsSource="{Binding GpuHolders}" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuHoldersTitle}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="0,2">
+                      <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_GpuRestart}" Height="22" Padding="8,0" Margin="6,0,0,0"
+                              Command="{Binding DataContext.RestartGpuHolderCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                              ToolTip="{loc:Localize MemoryCleaner_GpuRestartTip}" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuRestart}" />
+                      <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_GpuClose}" Height="22" Padding="8,0" Margin="6,0,0,0"
+                              Command="{Binding DataContext.CloseGpuHolderCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                              ToolTip="{loc:Localize MemoryCleaner_GpuCloseTip}" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuClose}" />
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
+                        <TextBlock Text="{Binding Result}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+          </StackPanel>
           <ListView x:Name="ProcessList" Grid.Row="2" ItemsSource="{Binding Processes}" SelectionMode="Extended" SelectionChanged="ProcessList_SelectionChanged" Background="Transparent" BorderThickness="0"
                     Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{StaticResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize MemoryCleaner_ProcessList}">
             <ListView.View>
@@ -309,6 +351,7 @@
                 </GridViewColumn>
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_InRAM}" Width="90" DisplayMemberBinding="{Binding WorkingSetText}" />
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_CPU}" Width="60" DisplayMemberBinding="{Binding CpuText}" />
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_GpuMemory}" Width="95" DisplayMemberBinding="{Binding GpuText}" />
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_Status}" Width="170">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate><TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource WarningTextBrush}" /></DataTemplate>
@@ -337,6 +380,7 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
           </Grid.RowDefinitions>
+          <StackPanel>
           <WrapPanel>
             <ComboBox ItemsSource="{Binding ServiceFilterChoices}" SelectedItem="{Binding ServiceFilter}" Width="200" Height="30" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize MemoryCleaner_ServiceFilter}" />
             <TextBox Text="{Binding ServiceSearch, UpdateSourceTrigger=PropertyChanged, Delay=250}" Width="200" Height="30" VerticalContentAlignment="Center" Margin="0,0,8,6" AutomationProperties.Name="{loc:Localize MemoryCleaner_FindService}" />
@@ -345,6 +389,37 @@
             <Button Content="{loc:Localize MemoryCleaner_ForceStop}" Style="{StaticResource ToolButton}" Command="{Binding ForceStopSelectedServicesCommand}" ToolTip="{loc:Localize MemoryCleaner_StopAndEndItsProcessIf}" />
             <Button Content="{loc:Localize MemoryCleaner_Restart}" Style="{StaticResource ToolButton}" Command="{Binding RestartSelectedServicesCommand}" />
           </WrapPanel>
+          <!-- Plan G8: services idle for weeks start only when needed (never disabled); restore point first; Revert all -->
+          <Expander Visibility="{Binding HasServiceOptimizer, Converter={StaticResource BoolToVis}}" IsExpanded="{Binding IsOptimizerOpen}" Header="{loc:Localize MemoryCleaner_OptimizerTitle}"
+                    Margin="0,0,0,6" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerTitle}">
+            <StackPanel Margin="4,4,0,0">
+              <WrapPanel>
+                <TextBlock Text="{loc:Localize MemoryCleaner_OptimizerIdleFor}" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{DynamicResource SubTextColor}" />
+                <ComboBox ItemsSource="{Binding IdleWeekOptions}" SelectedItem="{Binding IdleWeeks}" Width="60" Height="26" Margin="0,0,6,4" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerWeeksSetting}" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_OptimizerWeeks}" VerticalAlignment="Center" Margin="0,0,8,4" Foreground="{DynamicResource SubTextColor}" />
+                <Button Content="{loc:Localize MemoryCleaner_OptimizerFind}" Style="{StaticResource ToolButton}" Command="{Binding FindIdleServicesCommand}" />
+                <Button Content="{loc:Localize MemoryCleaner_OptimizerApply}" Style="{StaticResource ToolButton}" Command="{Binding ApplyServiceProposalsCommand}" ToolTip="{loc:Localize MemoryCleaner_OptimizerApplyTip}" />
+                <Button Content="{loc:Localize MemoryCleaner_OptimizerRevertAll}" Style="{StaticResource ToolButton}" Command="{Binding RevertAllServiceChangesCommand}" ToolTip="{loc:Localize MemoryCleaner_OptimizerRevertAllTip}" />
+              </WrapPanel>
+              <TextBlock Text="{Binding OptimizerSummary}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerSummary}" AutomationProperties.HelpText="{Binding OptimizerSummary}" />
+              <TextBlock Text="{Binding OptimizerChangesText}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,2,0,0"
+                         Visibility="{Binding HasOptimizerChanges, Converter={StaticResource BoolToVis}}" />
+              <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                <ItemsControl ItemsSource="{Binding ServiceProposals}" AutomationProperties.Name="{loc:Localize MemoryCleaner_OptimizerList}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,2">
+                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChosen}" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.Name="{Binding DisplayName}" />
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding SafeText}" Foreground="{Binding SafeBrush}" FontWeight="SemiBold" Width="120" VerticalAlignment="Center" FontSize="12" />
+                        <TextBlock Text="{Binding Text}" ToolTip="{Binding Explanation}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+          </Expander>
+          </StackPanel>
           <ListView x:Name="ServiceList" Grid.Row="1" ItemsSource="{Binding Services}" SelectionMode="Extended" SelectionChanged="ServiceList_SelectionChanged" Background="Transparent" BorderThickness="0"
                     Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{StaticResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize MemoryCleaner_ServiceList}">
             <ListView.View>
@@ -437,6 +512,7 @@
                   </GridViewColumn>
                   <GridViewColumn Header="{loc:Localize MemoryCleaner_Peak}" Width="80" DisplayMemberBinding="{Binding PeakText}" />
                   <GridViewColumn Header="{loc:Localize MemoryCleaner_Growth}" Width="90" DisplayMemberBinding="{Binding GrowthText}" />
+                  <GridViewColumn Header="{loc:Localize MemoryCleaner_GpuMemory}" Width="90" DisplayMemberBinding="{Binding GpuText}" />
                   <GridViewColumn Header="{loc:Localize MemoryCleaner_Status}" Width="170">
                     <GridViewColumn.CellTemplate>
                       <DataTemplate><TextBlock Text="{Binding Status}" Foreground="{DynamicResource WarningTextBrush}" TextTrimming="CharacterEllipsis" /></DataTemplate>
@@ -450,11 +526,13 @@
               <Border Height="180" Margin="0,6,0,2" BorderThickness="1" BorderBrush="{DynamicResource SubTextColor}" CornerRadius="4" Padding="4">
                 <Viewbox Stretch="Fill">
                   <Canvas Width="1000" Height="200">
+                    <Polyline Points="{Binding GpuChartPoints}" Stroke="#22C55E" StrokeThickness="2" StrokeLineJoin="Round" />
                     <Polyline Points="{Binding ChartPoints}" Stroke="#3B82F6" StrokeThickness="3" StrokeLineJoin="Round" />
                   </Canvas>
                 </Viewbox>
               </Border>
               <TextBlock Text="{Binding ChartScale}" FontSize="11" Foreground="{DynamicResource SubTextColor}" />
+              <TextBlock Text="{Binding GpuChartScale}" FontSize="11" Foreground="{DynamicResource SubTextColor}" />
               <Border Height="90" Margin="0,10,0,2" BorderThickness="1" BorderBrush="{DynamicResource SubTextColor}" CornerRadius="4" Padding="4">
                 <Viewbox Stretch="Fill">
                   <Canvas Width="1000" Height="200">
@@ -506,6 +584,11 @@
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupCpu}" Width="80" DisplayMemberBinding="{Binding CpuText}" />
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupPeakMemory}" Width="95" DisplayMemberBinding="{Binding MemoryText}" />
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupTrend}" Width="120" DisplayMemberBinding="{Binding TrendText}" />
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupUsedSince}" Width="190">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate><TextBlock Text="{Binding UseText}" ToolTip="{Binding Tip}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_StartupMeasurement}" Width="200">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate><TextBlock Text="{Binding CostState}" ToolTip="{Binding CostState}" TextTrimming="CharacterEllipsis" /></DataTemplate>
@@ -543,9 +626,10 @@
           </StackPanel>
         </Grid>
 
-        <!-- Autopilot (plan Z10, G5 to G7) -->
+        <!-- Autopilot (plan Z10, G5 to G7, G9, G12 to G14) -->
         <Grid Grid.Row="1" Visibility="{Binding IsAutopilotSection, Converter={StaticResource BoolToVis}}" behaviors:MotionBehaviors.SlideInWhenShown="True">
           <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -554,13 +638,50 @@
           </Grid.RowDefinitions>
           <DockPanel>
             <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_Refresh}" Style="{StaticResource ToolButton}" Command="{Binding RefreshAutopilotCommand}" />
+            <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_AutopilotNewRule}" Style="{StaticResource ToolButton}" Command="{Binding NewAutopilotRuleCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotNewRuleTip}" />
             <StackPanel>
               <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotIntro}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
               <TextBlock Text="{Binding AutopilotStatus}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,4,0,0" Foreground="{DynamicResource PrimaryTextColor}" />
             </StackPanel>
           </DockPanel>
-          <TextBlock Grid.Row="1" common:LiveText.IsPolite="True" Text="{Binding AutopilotMessage}" TextWrapping="Wrap" Margin="0,4,0,6" Foreground="{DynamicResource WarningTextBrush}" />
-          <Grid Grid.Row="2">
+          <!-- Profiles (G13) and caps and limits per program (G12) -->
+          <StackPanel Grid.Row="1" Margin="0,6,0,0">
+            <WrapPanel>
+              <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotProfile}" VerticalAlignment="Center" Margin="0,0,8,6" Foreground="{DynamicResource PrimaryTextColor}" />
+              <ComboBox ItemsSource="{Binding AutopilotProfiles}" SelectedItem="{Binding SelectedAutopilotProfile}" DisplayMemberPath="Name" Width="300" Height="28" Margin="0,0,8,6"
+                        AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotProfilePicker}" />
+              <CheckBox Content="{loc:Localize MemoryCleaner_AutopilotAutoSwitch}" IsChecked="{Binding AutopilotAutoSwitch, Mode=OneWay}" Command="{Binding ToggleAutopilotAutoSwitchCommand}" VerticalAlignment="Center" Margin="0,0,8,6"
+                        Foreground="{DynamicResource PrimaryTextColor}" />
+              <Button Content="{loc:Localize MemoryCleaner_AutopilotSaveSwitches}" Style="{StaticResource ToolButton}" Command="{Binding SaveSwitchesToProfileCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotSaveSwitchesTip}" />
+            </WrapPanel>
+            <TextBlock Text="{Binding AutopilotProfileText}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
+            <Expander Header="{loc:Localize MemoryCleaner_AutopilotLimits}" Margin="0,4,0,0" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotLimits}">
+              <StackPanel Margin="0,4,0,0">
+                <WrapPanel>
+                  <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotLimitProgram}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
+                  <TextBox Text="{Binding LimitProgram, UpdateSourceTrigger=PropertyChanged}" Width="160" Height="24" Margin="6,0,12,6" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotLimitProgram}" />
+                  <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotLimitMemory}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
+                  <TextBox Text="{Binding LimitMemory, UpdateSourceTrigger=PropertyChanged}" Width="70" Height="24" Margin="6,0,12,6" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotLimitMemory}" />
+                  <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotLimitCpu}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
+                  <TextBox Text="{Binding LimitCpu, UpdateSourceTrigger=PropertyChanged}" Width="50" Height="24" Margin="6,0,12,6" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotLimitCpu}" />
+                  <Button Content="{loc:Localize MemoryCleaner_AutopilotSetLimit}" Style="{StaticResource ToolButton}" Command="{Binding SetProgramLimitCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotSetLimitTip}" />
+                </WrapPanel>
+                <ItemsControl ItemsSource="{Binding AutopilotLimits}" Focusable="False" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotLimitList}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,0,0,4">
+                        <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_AutopilotRemove}" Command="{Binding RemoveCommand}" Height="24" Padding="8,0" AutomationProperties.Name="{Binding Program}" />
+                        <TextBlock Text="{Binding Program}" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                        <TextBlock Text="{Binding Text}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+          <TextBlock Grid.Row="2" common:LiveText.IsPolite="True" Text="{Binding AutopilotMessage}" TextWrapping="Wrap" Margin="0,4,0,6" Foreground="{DynamicResource WarningTextBrush}" />
+          <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="3*" />
               <ColumnDefinition Width="2*" />
@@ -594,16 +715,20 @@
                     </ItemsControl>
                     <WrapPanel Margin="24,2,0,0">
                       <Button Content="{loc:Localize MemoryCleaner_AutopilotApply}" Style="{StaticResource ToolButton}" Command="{Binding ApplyCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotApplyTip}" />
+                      <Button Content="{loc:Localize MemoryCleaner_AutopilotEdit}" Style="{StaticResource ToolButton}" Command="{Binding EditCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotEditTip}" />
+                      <Button Content="{loc:Localize MemoryCleaner_AutopilotRemove}" Style="{StaticResource ToolButton}" Command="{Binding RemoveCommand}" Visibility="{Binding IsUserRule, Converter={StaticResource BoolToVis}}" />
                       <Button Content="{loc:Localize MemoryCleaner_AutopilotLetAct}" Style="{StaticResource ToolButton}" Command="{Binding LetActCommand}" IsEnabled="{Binding CanLetAct}" ToolTip="{loc:Localize MemoryCleaner_AutopilotLetActTip}" ToolTipService.ShowOnDisabled="True" />
                       <Button Content="{loc:Localize MemoryCleaner_AutopilotWatchOnly}" Style="{StaticResource ToolButton}" Command="{Binding WatchOnlyCommand}" Visibility="{Binding IsActing, Converter={StaticResource BoolToVis}}" />
                       <CheckBox Content="{loc:Localize MemoryCleaner_AutopilotAllowRestart}" IsChecked="{Binding AllowRestart, Mode=OneWay}" Command="{Binding ToggleAllowRestartCommand}" VerticalAlignment="Center" Margin="4,0,0,6"
                                 Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding IsRestart, Converter={StaticResource BoolToVis}}" ToolTip="{loc:Localize MemoryCleaner_AutopilotAllowRestartTip}" />
+                      <CheckBox Content="{loc:Localize MemoryCleaner_AutopilotAllowEnd}" IsChecked="{Binding AllowRestart, Mode=OneWay}" Command="{Binding ToggleAllowRestartCommand}" VerticalAlignment="Center" Margin="4,0,0,6"
+                                Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding IsEnd, Converter={StaticResource BoolToVis}}" ToolTip="{loc:Localize MemoryCleaner_AutopilotAllowEndTip}" />
                     </WrapPanel>
                   </StackPanel>
                 </DataTemplate>
               </ListView.ItemTemplate>
             </ListView>
-            <DockPanel Grid.Column="1" Margin="12,0,0,0">
+            <DockPanel Grid.Column="1" Margin="12,0,0,0" Visibility="{Binding IsAutopilotReportShown, Converter={StaticResource BoolToVis}}">
               <TextBlock DockPanel.Dock="Top" Text="{loc:Localize MemoryCleaner_AutopilotReport}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
               <TextBlock DockPanel.Dock="Top" Text="{Binding AutopilotReportTitle}" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,4" Foreground="{DynamicResource SubTextColor}" />
               <ListView ItemsSource="{Binding AutopilotReport}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}"
@@ -617,9 +742,49 @@
                 </ListView.View>
               </ListView>
             </DockPanel>
+            <!-- The rule editor (G5): conditions and action picked from lists, a preview, then Save -->
+            <ScrollViewer Grid.Column="1" Margin="12,0,0,0" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsAutopilotEditorOpen, Converter={StaticResource BoolToVis}}"
+                          AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotEditor}">
+              <StackPanel DataContext="{Binding AutopilotEditor}">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotRuleName}" FontSize="12" Margin="0,6,0,2" Foreground="{DynamicResource SubTextColor}" />
+                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Height="26" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotRuleName}" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotConditions}" FontSize="12" Margin="0,8,0,2" Foreground="{DynamicResource SubTextColor}" />
+                <ItemsControl ItemsSource="{Binding Conditions}" Focusable="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,0,0,4">
+                        <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_AutopilotRemove}" Command="{Binding RemoveCommand}" Height="24" Padding="8,0" Margin="6,0,0,0"
+                                AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotRemoveCondition}" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Unit}" FontSize="12" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource SubTextColor}" />
+                        <TextBox DockPanel.Dock="Right" Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" Width="60" Height="24" VerticalContentAlignment="Center"
+                                 Visibility="{Binding HasValue, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotConditionValue}" />
+                        <ComboBox ItemsSource="{x:Static viewModels:AutopilotRuleEditor.ConditionChoices}" SelectedValue="{Binding Kind}" SelectedValuePath="Value" DisplayMemberPath="Label" Height="26" Margin="0,0,6,0"
+                                  AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotCondition}" />
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Content="{loc:Localize MemoryCleaner_AutopilotAddCondition}" Style="{StaticResource ToolButton}" Command="{Binding AddConditionCommand}" HorizontalAlignment="Left" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotDo}" FontSize="12" Margin="0,8,0,2" Foreground="{DynamicResource SubTextColor}" />
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding ActionUnit}" FontSize="12" VerticalAlignment="Center" Margin="4,0,0,0" Foreground="{DynamicResource SubTextColor}" />
+                  <TextBox DockPanel.Dock="Right" Text="{Binding ActionValue, UpdateSourceTrigger=PropertyChanged}" Width="70" Height="24" VerticalContentAlignment="Center"
+                           Visibility="{Binding ActionHasValue, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotActionValue}" />
+                  <ComboBox ItemsSource="{x:Static viewModels:AutopilotRuleEditor.ActionChoices}" SelectedValue="{Binding Action}" SelectedValuePath="Value" DisplayMemberPath="Label" Height="26" Margin="0,0,6,0"
+                            AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotDo}" />
+                </DockPanel>
+                <TextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0" Foreground="{DynamicResource PrimaryTextColor}" />
+                <WrapPanel Margin="0,6,0,0">
+                  <Button Content="{loc:Localize MemoryCleaner_AutopilotPreview}" Style="{StaticResource ToolButton}" Command="{Binding PreviewCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotPreviewTip}" />
+                  <Button Content="{loc:Localize MemoryCleaner_AutopilotSave}" Style="{StaticResource ToolButton}" Command="{Binding SaveCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotSaveTip}" />
+                  <Button Content="{loc:Localize MemoryCleaner_AutopilotCancel}" Style="{StaticResource ToolButton}" Command="{Binding CancelCommand}" />
+                </WrapPanel>
+              </StackPanel>
+            </ScrollViewer>
           </Grid>
-          <TextBlock Grid.Row="3" Text="{loc:Localize MemoryCleaner_AutopilotLog}" FontWeight="SemiBold" Margin="0,8,0,4" Foreground="{DynamicResource PrimaryTextColor}" />
-          <ListView Grid.Row="4" ItemsSource="{Binding AutopilotActions}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}"
+          <TextBlock Grid.Row="4" Text="{loc:Localize MemoryCleaner_AutopilotLog}" FontWeight="SemiBold" Margin="0,8,0,4" Foreground="{DynamicResource PrimaryTextColor}" />
+          <ListView Grid.Row="5" ItemsSource="{Binding AutopilotActions}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}"
                     ItemContainerStyle="{StaticResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotLogList}">
             <ListView.View>
               <GridView>
@@ -632,6 +797,11 @@
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_AutopilotResult}" Width="260">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate><TextBlock Text="{Binding ResultText}" ToolTip="{Binding ResultText}" TextTrimming="CharacterEllipsis" /></DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+                <GridViewColumn Header="{loc:Localize MemoryCleaner_AutopilotChecked}" Width="220">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate><TextBlock Text="{Binding CheckText}" ToolTip="{Binding CheckText}" TextTrimming="CharacterEllipsis" /></DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_AutopilotRule}" Width="180" DisplayMemberBinding="{Binding RuleName}" />

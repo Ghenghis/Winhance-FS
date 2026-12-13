@@ -9,6 +9,7 @@ use crate::search::name_index::{self, BuildControl, NameIndex, Query, SortBy};
 use crate::search::ocr;
 use crate::search::undelete;
 use crate::search::usn;
+use crate::search::{carve, fat};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use serde::Deserialize;
@@ -27,6 +28,11 @@ static UNSAVED_BUILD: Lazy<parking_lot::Mutex<Option<(u64, u64)>>> =
     Lazy::new(|| parking_lot::Mutex::new(None));
 static CONTROL: Lazy<RwLock<Arc<BuildControl>>> =
     Lazy::new(|| RwLock::new(Arc::new(BuildControl::default())));
+
+/// The loaded main index (plan H8: exports read it), or None.
+pub(crate) fn current_index() -> Option<Arc<NameIndex>> {
+    INDEX.read().clone()
+}
 
 pub(crate) fn reply(value: Value) -> *mut c_char {
     let text = value.to_string().replace('\0', "");
@@ -271,6 +277,62 @@ pub unsafe extern "C" fn nexus_index_search(request: *const c_char) -> *mut c_ch
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MatchItem {
+    path: String,
+    #[serde(default)]
+    is_dir: bool,
+    #[serde(default)]
+    size: u64,
+    /// Unix seconds; absent when unknown.
+    #[serde(default)]
+    modified: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct MatchRequest {
+    query: String,
+    #[serde(default)]
+    items: Vec<MatchItem>,
+}
+
+/// Which of the given files and folders a file-name query matches, without an index (plan D13: new files checked
+/// against saved searches). Request: `{"query":"invoice ext:pdf","items":[{"path":"C:\\a.pdf","isDir":false,
+/// "size":10,"modified":1700000000}]}`. Reply: `{"ok":true,"matches":[0]}` (the positions of the items that match),
+/// or `{"ok":false,"error":..}` when the query is not understood.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_query_match(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: MatchRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let query = Query::parse(&req.query);
+        if let Some(error) = query.error {
+            return failure(error);
+        }
+        if query.is_empty() {
+            return json!({ "ok": true, "matches": [] });
+        }
+        let matches: Vec<usize> = req
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| query.matches_item(&i.path, i.is_dir, i.size, i.modified))
+            .map(|(n, _)| n)
+            .collect();
+        json!({ "ok": true, "matches": matches })
+    })
+}
+
+#[derive(Deserialize)]
 struct FoldersRequest {
     /// Folder to report on; absent or empty for all indexed roots.
     #[serde(default)]
@@ -432,6 +494,132 @@ pub unsafe extern "C" fn nexus_index_kinds(request: *const c_char) -> *mut c_cha
     })
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ProblemsRequest {
+    #[serde(default)]
+    path: Option<String>,
+    /// Unix seconds; 0: the clock now.
+    #[serde(default)]
+    now: i64,
+    #[serde(default)]
+    limit: usize,
+    #[serde(default)]
+    long_path: usize,
+    #[serde(default)]
+    crowded: u64,
+}
+
+/// Plan H10: problems Windows does not point out, from the loaded index in one pass: paths too long, names that
+/// differ only by case, empty folder trees, shortcuts (the app checks their targets), future dates, zero-byte files
+/// and crowded folders.
+/// Request: `{"path":"D:\\Data","now":1765500000,"limit":500,"longPath":260,"crowded":100000}` (all optional).
+/// Reply: `{"ok":true,"folder":..,"lists":[{kind,total,items:[{path,size,count,mtime?,names?}]}],"complete":true,"ms":..}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string or null.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_problems(request: *const c_char) -> *mut c_char {
+    let text = if request.is_null() {
+        "{}".to_owned()
+    } else {
+        match input(request) {
+            Ok(t) => t.to_owned(),
+            Err(e) => return reply(e),
+        }
+    };
+    guarded(move || {
+        let req: ProblemsRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(index) = INDEX.read().clone() else {
+            return failure("No index yet");
+        };
+        let mut opts = name_index::ProblemOptions::default();
+        if req.now > 0 {
+            opts.now = req.now;
+        }
+        if req.limit > 0 {
+            opts.limit = req.limit;
+        }
+        if req.long_path > 0 {
+            opts.long_path = req.long_path;
+        }
+        if req.crowded > 0 {
+            opts.crowded = req.crowded;
+        }
+        match index.problems(req.path.as_deref(), opts) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct YearsRequest {
+    #[serde(default)]
+    path: Option<String>,
+    /// Kinds to count, e.g. `"pictures"` or `"photos;video"`; empty for every file.
+    #[serde(default)]
+    kinds: String,
+}
+
+/// Plan H9: files of some kinds per year of their modified time, from the loaded index ("where are my photos from
+/// 2019"). Request: `{"path":"D:\\Photos","kinds":"pictures"}` (`path` absent: the whole index).
+/// Reply: `{"ok":true,"folder":..,"kinds":["pictures"],"files":N,"size":N,"undated":N,"ms":..,
+/// "years":[{year,files,size,largest,largestPath}]}`, newest year first.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_years(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: YearsRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let mut kinds = Vec::new();
+        for word in req
+            .kinds
+            .split([';', ',', '|'])
+            .filter(|w| !w.trim().is_empty())
+        {
+            match crate::search::kinds::kind_named(word) {
+                Some(k) if !kinds.contains(&k) => kinds.push(k),
+                Some(_) => {}
+                None => {
+                    return failure(format!(
+                        "Kind not understood: {} (use one of: {})",
+                        word.trim(),
+                        crate::search::kinds::KINDS.join(", ")
+                    ))
+                }
+            }
+        }
+        let Some(index) = INDEX.read().clone() else {
+            return failure("No index yet");
+        };
+        match index.year_report(req.path.as_deref(), &kinds) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
 /// The kind of every listed extension, so the app colours single files the way Drive Atlas counts them.
 /// Reply: `{"ok":true,"kinds":["documents",..],"extensions":{"pdf":"documents",..}}`. Unlisted extensions are
 /// "other". Needs no index.
@@ -442,6 +630,53 @@ pub extern "C" fn nexus_kind_table() -> *mut c_char {
             .map(|(e, k)| (e.to_owned(), json!(k)))
             .collect();
         json!({ "ok": true, "kinds": crate::search::kinds::KINDS, "extensions": extensions })
+    })
+}
+
+#[derive(Deserialize)]
+struct PictureRequest {
+    paths: Vec<String>,
+}
+
+/// Plan D10: how pictures look, for "Similar pictures" in Duplicate Finder (see [`crate::search::picture`]).
+/// Request: `{"paths":["C:\\Photos\\a.jpg",..]}`. Reply: `{"ok":true,"pictures":[{"path","width","height",
+/// "dhash":"16 hex digits","phash":"16 hex digits"} or {"path","error"}]}` in the order asked. Needs no index; the
+/// pictures are read in parallel.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_picture_hashes(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        use rayon::prelude::*;
+        let req: PictureRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let pictures: Vec<Value> = req
+            .paths
+            .par_iter()
+            .map(|p| {
+                let hashed =
+                    std::panic::catch_unwind(|| crate::search::picture::hash_file(Path::new(p)))
+                        .unwrap_or_else(|_| Err("the picture could not be read".into()));
+                match hashed {
+                    Ok(h) => json!({
+                        "path": p,
+                        "width": h.width,
+                        "height": h.height,
+                        "dhash": format!("{:016x}", h.dhash),
+                        "phash": format!("{:016x}", h.phash),
+                    }),
+                    Err(e) => json!({ "path": p, "error": e }),
+                }
+            })
+            .collect();
+        json!({ "ok": true, "pictures": pictures })
     })
 }
 
@@ -938,7 +1173,8 @@ struct UndeleteScanRequest {
     my_files_only: bool,
 }
 
-/// Lists deleted files still described in a drive's MFT. Needs Administrator rights.
+/// Lists deleted files still described in a drive's MFT (NTFS) or folders (FAT32, exFAT). Needs Administrator
+/// rights. `root` can also be a disk image file of a FAT32 or exFAT volume.
 /// Request: `{"root":"D:\\","query":"report","limit":500,"includeOverwritten":false}`; add `"since":<unix seconds>`
 /// for files deleted since then, newest first, with their deletion times (`"deleted"`) from the change journal,
 /// and `"myFilesOnly":true` to leave out the churn of Windows and programs.
@@ -964,7 +1200,8 @@ pub unsafe extern "C" fn nexus_undelete_scan(request: *const c_char) -> *mut c_c
             since: req.since,
             my_files_only: req.my_files_only,
         };
-        match undelete::scan(&req.root, &opts, &ctrl) {
+        // Plan D5: FAT32 and exFAT drives and disk images too.
+        match fat::scan_any(&req.root, &opts, &ctrl) {
             Ok(report) => {
                 let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
                 out["ok"] = json!(true);
@@ -1040,7 +1277,7 @@ pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut 
         };
         // nexus_undelete_cancel stops the copy between clusters (the partial file is removed).
         let ctrl = undelete_control(req.begun);
-        match undelete::recover(
+        match fat::recover_any(
             &req.root,
             req.record,
             &req.name,
@@ -1054,6 +1291,102 @@ pub unsafe extern "C" fn nexus_undelete_recover(request: *const c_char) -> *mut 
                 out
             }
             // The error text is kept (it can name an incomplete copy to delete); `cancelled` says why it stopped.
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+// ----- files found by their signature (plan D6) -----
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CarveScanRequest {
+    /// `nexus_undelete_begin` was called for this operation.
+    #[serde(default)]
+    begun: bool,
+    root: String,
+    #[serde(default)]
+    limit: usize,
+}
+
+/// Searches the free space of a drive (NTFS, FAT32, exFAT) or a disk image for JPEG, PNG, PDF, ZIP/DOCX and MP4 files
+/// by their signature. Shares the deleted-file controls: `nexus_undelete_cancel` stops it and
+/// `nexus_undelete_progress` counts the bytes read. Request: `{"root":"E:\\","limit":2000}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_carve_scan(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: CarveScanRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let ctrl = undelete_control(req.begun);
+        match carve::scan(&req.root, req.limit, &ctrl) {
+            Ok(report) => {
+                let mut out = serde_json::to_value(report).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
+            Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
+                json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+            }
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CarveRecoverRequest {
+    #[serde(default)]
+    begun: bool,
+    root: String,
+    /// `record` of the found file (its byte offset).
+    offset: u64,
+    size: u64,
+    name: String,
+    destination: String,
+}
+
+/// Recovers a file found by `nexus_carve_scan` into a folder on another drive (any folder for a disk image).
+/// Request: `{"root":"E:\\","offset":1048576,"size":20480,"name":"found_0000100000.jpg","destination":"D:\\Out"}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_carve_recover(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: CarveRecoverRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let ctrl = undelete_control(req.begun);
+        match carve::recover(
+            &req.root,
+            req.offset,
+            req.size,
+            &req.name,
+            &req.destination,
+            &ctrl,
+        ) {
+            Ok(result) => {
+                let mut out = serde_json::to_value(result).unwrap_or_else(|_| json!({}));
+                out["ok"] = json!(true);
+                out
+            }
             Err(e) if ctrl.cancel.load(Ordering::Relaxed) => {
                 json!({ "ok": false, "cancelled": true, "error": e.to_string() })
             }
@@ -1080,7 +1413,7 @@ fn file_key(file: &Path) -> Option<(Option<SystemTime>, u64)> {
 }
 
 /// The content index stored in `file`, loaded once and kept while the file is unchanged.
-fn content_index(file: &Path) -> Result<Option<Arc<ContentIndex>>, String> {
+pub(crate) fn content_index(file: &Path) -> Result<Option<Arc<ContentIndex>>, String> {
     let Some(key) = file_key(file) else {
         return Ok(None);
     };
@@ -1105,6 +1438,9 @@ struct ContentBuildRequest {
     folders: Vec<String>,
     #[serde(default = "yes")]
     ocr: bool,
+    /// The OCR language picked in the app ("de-DE"); missing or empty for Windows' default (plan D1).
+    #[serde(default)]
+    ocr_language: Option<String>,
 }
 
 fn yes() -> bool {
@@ -1113,7 +1449,8 @@ fn yes() -> bool {
 
 /// Builds or updates the content index of the given folders and saves it. Files that did not change since the
 /// last build keep their words, so an update reads only new and changed files.
-/// Request: `{"indexFile":"...\\content-index.bin","folders":["C:\\Users\\Me\\Documents"],"ocr":true}`.
+/// Request: `{"indexFile":"...\\content-index.bin","folders":["C:\\Users\\Me\\Documents"],"ocr":true,
+/// "ocrLanguage":"de-DE"}` (`ocrLanguage` optional: Windows' default).
 ///
 /// # Safety
 /// `request` must be a valid NUL-terminated UTF-8 string or null.
@@ -1170,6 +1507,10 @@ pub unsafe extern "C" fn nexus_content_build(request: *const c_char) -> *mut c_c
         let opts = content::BuildOptions {
             folders,
             ocr: req.ocr,
+            ocr_language: req
+                .ocr_language
+                .map(|l| l.trim().to_owned())
+                .filter(|l| !l.is_empty()),
         };
         let (index, report) = match ContentIndex::build(previous.as_deref(), &opts, &ctrl) {
             Ok(r) => r,
@@ -1283,6 +1624,10 @@ pub unsafe extern "C" fn nexus_content_search(request: *const c_char) -> *mut c_
         } else {
             Arc::new(AtomicBool::new(false))
         };
+        // A filter that is not understood (a bad regex, size or date) is said, as the file-name search does.
+        if let Some(error) = content::parse_query(&req.query.query).filters.error {
+            return failure(error);
+        }
         let Some(answer) = index.search_until(&req.query, &stop) else {
             return json!({"ok": false, "cancelled": true, "error": "cancelled"});
         };
@@ -1353,7 +1698,9 @@ struct ContentStatusRequest {
 }
 
 /// What the content index holds: `{"exists","folders","files","built","ocr","readWithOcr","unreadable","bytes",
-/// "ocrAvailable","ocrLanguages"}` (the OCR fields only with `"checkOcr":true`).
+/// "ocrAvailable","ocrLanguages","ocrDefaultLanguage","ocrEngine","ocrEngineNote"}` (the OCR fields only with `"checkOcr":true`).
+/// `ocrLanguages` are the OCR languages installed on the PC (the choices of the app's picker); `ocrDefaultLanguage`
+/// is the one used when none is picked (the user's first Windows language that has OCR).
 ///
 /// # Safety
 /// `request` must be a valid NUL-terminated UTF-8 string or null.
@@ -1408,6 +1755,12 @@ pub unsafe extern "C" fn nexus_content_status(request: *const c_char) -> *mut c_
         if req.check_ocr {
             v["ocrLanguages"] = json!(ocr::languages());
             v["ocrAvailable"] = json!(ocr::available());
+            v["ocrDefaultLanguage"] = json!(ocr::resolve(None));
+            v["ocrEngine"] = json!(ocr::engine_name());
+            // Plan D1: why the newer Windows AI text recognition is not used (absent when it is).
+            if let Some(note) = ocr::engine_note() {
+                v["ocrEngineNote"] = json!(note);
+            }
         }
         v
     })
@@ -1424,7 +1777,8 @@ struct ContentCheckRequest {
 
 /// The content index self-check (2.0, plan B8, Z4). Removes a file left by a save that never finished, then reads
 /// the index. Reply: `{"ok":true,"state":"fine"|"missing"|"damaged"|"unreadable","files","tempBytesRemoved",
-/// "folders","ocr","movedTo","error"}`. For a damaged file, `folders` and `ocr` are what it was built from (when
+/// "folders","ocr","movedTo","error","upgrade"}`. `upgrade` says a fine index was made by an earlier version
+/// without word positions, which its next update adds (plan E6). For a damaged file, `folders` and `ocr` are what it was built from (when
 /// they can still be read), so the caller can build it again. Does nothing while a content build is running.
 ///
 /// # Safety
@@ -1467,10 +1821,16 @@ pub unsafe extern "C" fn nexus_content_check(request: *const c_char) -> *mut c_c
         let e = match ContentIndex::load(&file) {
             Ok(index) => {
                 let files = index.doc_count();
+                // Made by an earlier version: fine, and its next update adds the word positions.
+                let upgrade = index.needs_upgrade().then_some(content::UPGRADE_NOTE);
                 if let Some(key) = file_key(&file) {
                     *CONTENT_CACHE.lock() = Some((file, key, Arc::new(index)));
                 }
-                return json!({"ok": true, "state": "fine", "files": files, "tempBytesRemoved": temp_bytes});
+                let mut v = json!({"ok": true, "state": "fine", "files": files, "tempBytesRemoved": temp_bytes});
+                if let Some(note) = upgrade {
+                    v["upgrade"] = json!(note);
+                }
+                return v;
             }
             Err(e) => e,
         };
@@ -1672,6 +2032,57 @@ mod tests {
         );
         assert!(kinds["scopes"][0]["files"].as_u64().unwrap() > 0);
         assert_eq!(call(nexus_index_kinds, "nope")["ok"], false);
+        let problems = call(nexus_index_problems, r#"{"limit":10}"#);
+        assert_eq!(problems["ok"], true, "{problems}");
+        assert_eq!(problems["lists"].as_array().map(|l| l.len()), Some(7));
+        assert_eq!(call(nexus_index_problems, "nope")["ok"], false);
+        // Plan H9: per year of the modified time.
+        let years = call(nexus_index_years, r#"{"kinds":"documents"}"#);
+        assert_eq!(years["ok"], true, "{years}");
+        assert_eq!(years["files"], 2, "{years}");
+        assert_eq!(years["kinds"][0], "documents");
+        assert!(years["years"][0]["year"].as_i64().unwrap() >= 2024);
+        assert_eq!(
+            call(nexus_index_years, r#"{"kinds":"spaceships"}"#)["ok"],
+            false
+        );
+        // Plan H8: exports from the loaded index.
+        let out = dir.path().join("exports");
+        let csv = call(
+            crate::ffi::catalog_api::nexus_index_export_csv,
+            &json!({ "file": out.join("all.csv") }).to_string(),
+        );
+        assert_eq!(csv["ok"], true, "{csv}");
+        assert_eq!(csv["rows"], 2);
+        let text = std::fs::read_to_string(out.join("all.csv")).unwrap();
+        assert!(text.starts_with("path,size,modified,kind\n"), "{text}");
+        assert!(text.contains("Quarterly Report.xlsx,4,"), "{text}");
+        let gz = call(
+            crate::ffi::catalog_api::nexus_index_export_csv,
+            &json!({ "path": dir.path(), "file": out.join("all.csv.gz"), "gzip": true })
+                .to_string(),
+        );
+        assert_eq!(gz["ok"], true, "{gz}");
+        let mut unpacked = String::new();
+        std::io::Read::read_to_string(
+            &mut flate2::read::GzDecoder::new(std::fs::File::open(out.join("all.csv.gz")).unwrap()),
+            &mut unpacked,
+        )
+        .unwrap();
+        assert_eq!(unpacked, text);
+        let exported = call(
+            crate::ffi::catalog_api::nexus_index_export_catalog,
+            &json!({ "path": dir.path(), "file": out.join("c.wfscatalog") }).to_string(),
+        );
+        assert_eq!(exported["ok"], true, "{exported}");
+        assert_eq!(exported["catalog"]["files"], 2);
+        assert_eq!(
+            call(
+                crate::ffi::catalog_api::nexus_index_export_catalog,
+                &json!({ "path": "Z:\\nope", "file": out.join("d.wfscatalog") }).to_string(),
+            )["ok"],
+            false
+        );
         let table = call_none(nexus_kind_table);
         assert_eq!(table["extensions"]["mkv"], "video", "{table}");
         assert_eq!(call(nexus_undelete_scan, "nope")["ok"], false);
@@ -1734,6 +2145,73 @@ mod tests {
         assert_ne!(own["cancelled"], true, "{own}");
     }
 
+    /// Plan D5 and D6 through the JSON entry points: a FAT32 card image with a deleted photo, and a photo in its free
+    /// space with no entry at all, are listed and recovered byte-identical.
+    #[test]
+    fn deleted_and_found_files_of_a_card_image_are_listed_and_recovered() {
+        use crate::search::fat::testimg::{jpeg, Fat32};
+        let _one = UNDELETE_TESTS.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = Fat32::new();
+        let photo = jpeg(2500, 3);
+        let (entry, first) = v.add_file(2, "IMG_1234.JPG", b"IMG_1234JPG", &photo);
+        v.delete(entry, 1, first, (photo.len() as u64).div_ceil(512));
+        let wiped = jpeg(1800, 4);
+        let c = v.skip(10) + 2;
+        let at = v.cluster_at(c);
+        v.write(at, &wiped);
+        let image = dir.path().join("card.img");
+        std::fs::write(&image, &v.img).unwrap();
+        let out = dir.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        let root = image.to_string_lossy().into_owned();
+
+        let scan = call(nexus_undelete_scan, &json!({ "root": root }).to_string());
+        assert_eq!(scan["ok"], true, "{scan}");
+        let f = &scan["files"][0];
+        assert_eq!(f["name"], "IMG_1234.JPG", "{scan}");
+        assert_eq!(f["verdict"], "recoverable");
+        let saved = call(
+            nexus_undelete_recover,
+            &json!({ "root": root, "record": f["record"], "seq": f["seq"], "name": f["name"], "destination": out })
+                .to_string(),
+        );
+        assert_eq!(saved["ok"], true, "{saved}");
+        assert_eq!(
+            std::fs::read(saved["path"].as_str().unwrap()).unwrap(),
+            photo
+        );
+
+        let found = call(nexus_carve_scan, &json!({ "root": root }).to_string());
+        assert_eq!(found["ok"], true, "{found}");
+        // the deleted photo's clusters are free too: both are found by their signature
+        let files = found["files"].as_array().unwrap();
+        let g = files
+            .iter()
+            .find(|g| g["record"] == at as u64)
+            .expect("the wiped photo");
+        assert_eq!(g["foundBySignature"], true);
+        assert_eq!(g["kind"], "jpeg");
+        let saved = call(
+            nexus_carve_recover,
+            &json!({ "root": root, "offset": g["record"], "size": g["size"], "name": g["name"], "destination": out })
+                .to_string(),
+        );
+        assert_eq!(saved["ok"], true, "{saved}");
+        assert_eq!(
+            std::fs::read(saved["path"].as_str().unwrap()).unwrap(),
+            wiped
+        );
+        assert_eq!(call(nexus_carve_scan, "nope")["ok"], false);
+        assert_eq!(
+            call(
+                nexus_carve_scan,
+                &json!({ "root": dir.path().join("none.img") }).to_string()
+            )["ok"],
+            false
+        );
+    }
+
     #[test]
     fn content_index_is_built_searched_and_described() {
         let dir = tempfile::tempdir().unwrap();
@@ -1793,7 +2271,17 @@ mod tests {
             (Some("fine"), Some(1)),
             "{fine}"
         );
+        assert!(fine.get("upgrade").is_none(), "{fine}");
         let good = std::fs::read(&file).unwrap();
+        // An index made before word positions is fine, and says its next update adds them (plan E6).
+        ContentIndex::load(&file)
+            .unwrap()
+            .save_as(&file, content::VERSION_PACKED)
+            .unwrap();
+        let older = check(true);
+        assert_eq!(older["state"], "fine", "{older}");
+        assert_eq!(older["upgrade"], content::UPGRADE_NOTE);
+        std::fs::write(&file, &good).unwrap();
         let mut bad = good.clone();
         let at = bad.len() - 20;
         bad[at] ^= 0x40;

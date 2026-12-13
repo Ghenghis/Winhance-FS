@@ -270,14 +270,16 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             StreamPreview = string.Empty;
             try
             {
+                var scanning = true;
                 var progress = new Progress<string>(m =>
                 {
-                    if (IsCurrent(ct))
+                    if (scanning && IsCurrent(ct))
                     {
                         StatusMessage = m;
                     }
                 });
                 var result = await _forensics.ScanStreamsAsync(path, Recursive, progress, ct);
+                scanning = false;
                 if (!IsCurrent(ct))
                 {
                     return; // superseded: the newer operation owns the status
@@ -449,14 +451,16 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Inspections.Clear();
             try
             {
+                var scanning = true;
                 var progress = new Progress<string>(m =>
                 {
-                    if (IsCurrent(ct))
+                    if (scanning && IsCurrent(ct))
                     {
                         StatusMessage = m;
                     }
                 });
                 var result = await _forensics.ScanEntropyAsync(path, new EntropyScanOptions { Recursive = Recursive, OnlySuspicious = !ShowAllFiles }, progress, ct);
+                scanning = false;
                 if (!IsCurrent(ct))
                 {
                     return; // superseded: the newer operation owns the status

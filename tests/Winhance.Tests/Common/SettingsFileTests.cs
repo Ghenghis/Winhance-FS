@@ -167,4 +167,27 @@ public sealed class SettingsFileTests : IDisposable
             SettingsFile.AppVersion = was;
         }
     }
+
+    [Fact]
+    public void Many_Saves_Of_A_New_File_At_Once_All_Succeed_And_One_Copy_Wins()
+    {
+        // First start: adding the default favorites saves the file several times at once (seen in CI: "Cannot create
+        // a file when that file already exists").
+        var errors = new System.Collections.Concurrent.ConcurrentBag<Exception>();
+        System.Threading.Tasks.Parallel.For(0, 32, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 16 }, n =>
+        {
+            try
+            {
+                SettingsFile.Save(File_, Json(n));
+            }
+            catch (Exception ex)
+            {
+                errors.Add(ex);
+            }
+        });
+
+        errors.Should().BeEmpty();
+        Parse(File.ReadAllText(File_))!["size"].Should().BeInRange(0, 31);
+        Directory.GetFiles(_dir, "*.tmp").Should().BeEmpty();
+    }
 }

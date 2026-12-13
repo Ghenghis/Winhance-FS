@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -37,8 +38,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             _activeSessions = new ConcurrentDictionary<string, BackupSession>();
 
             _backupBasePath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "FileManager", "Backups");
+                AppDataPaths.Root, "FileManager", "Backups");
 
             _sessionIndexPath = Path.Combine(_backupBasePath, "sessions.json");
 

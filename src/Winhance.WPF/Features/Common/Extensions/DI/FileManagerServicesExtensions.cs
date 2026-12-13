@@ -80,7 +80,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 return features;
             });
             services.AddSingleton<IAutomaticFeatures>(sp => sp.GetRequiredService<AutomaticFeatures>());
-            services.AddSingleton<ContentAutoUpdater>(sp => new ContentAutoUpdater(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
+            // Plan D11: search by meaning (off by default; the model is downloaded only when the user clicks and agrees).
+            services.AddSingleton<SemanticSearchService>(sp => new SemanticSearchService(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
+            services.TryAddSingleton<ISemanticSearchService>(sp => sp.GetRequiredService<SemanticSearchService>());
+            services.AddHostedService(sp => sp.GetRequiredService<SemanticSearchService>());
+            services.AddSingleton<ContentAutoUpdater>(sp => new ContentAutoUpdater(sp.GetRequiredService<IContentSearchService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>(), semantic: sp.GetService<ISemanticSearchService>()));
             services.AddHostedService(sp => sp.GetRequiredService<ContentAutoUpdater>());
             // Checks, repairs and loads the file-name index shortly after start (no window, no question).
             services.AddSingleton<SearchIndexGuard>(sp => new SearchIndexGuard(sp.GetRequiredService<INexusIndexerService>(), sp.GetService<ILogService>(), content: sp.GetService<IContentSearchService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
@@ -90,10 +94,32 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.AddSingleton<ISpaceWatchService>(sp => sp.GetRequiredService<SpaceWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<SpaceWatchService>());
 
+            // Plan H4, H7, H10, H12 (Drive Atlas): all drives side by side with the week's growth, where space went
+            // (a small daily reading of the index, no window), problem finders and the physical view of a file.
+            services.AddSingleton<IDriveDashboardService>(sp => new DriveDashboardService(sp.GetService<ILogService>(), spaceWatchHistory: sp.GetRequiredService<SpaceWatchService>().ReadHistoryAsync));
+            services.AddSingleton<SpaceTimelineService>(sp => new SpaceTimelineService(sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), drives: sp.GetService<IDriveDashboardService>(), features: sp.GetService<IAutomaticFeatures>()));
+            services.AddSingleton<ISpaceTimelineService>(sp => sp.GetRequiredService<SpaceTimelineService>());
+            services.AddHostedService(sp => sp.GetRequiredService<SpaceTimelineService>());
+            services.AddSingleton<IProblemFinderService>(sp => new ProblemFinderService(sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>()));
+            services.AddSingleton<IFileExtentReader, FileExtentReader>();
+
             // 2.1 (Z6): lists new downloads that are exact copies of files already on the PC (never removes anything).
             services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(sp.GetRequiredService<IDuplicateFinderService>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddSingleton<IDuplicateWatchService>(sp => sp.GetRequiredService<DuplicateWatchService>());
             services.AddHostedService(sp => sp.GetRequiredService<DuplicateWatchService>());
+
+            // Plan D13: a new file that matches a saved search with its alert on raises one notice (no window, no question).
+            services.AddSingleton<SavedSearchAlertService>(sp => new SavedSearchAlertService(sp.GetRequiredService<ISavedSearchStore>(), sp.GetService<INexusIndexerService>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
+            services.AddHostedService(sp => sp.GetRequiredService<SavedSearchAlertService>());
+
+            // Plan D8: changes an assistant proposes through the MCP server wait in a queue; a quiet watch raises a notice,
+            // and only what the user ticks and approves runs (File Browser moves and Recycle Bin, one undo entry).
+            services.AddSingleton<ChangeProposalQueue>(_ => new ChangeProposalQueue());
+            services.TryAddSingleton<IChangeProposalQueue>(sp => sp.GetRequiredService<ChangeProposalQueue>());
+            services.TryAddSingleton<IChangeProposalRunner>(sp => new ChangeProposalRunner(sp.GetRequiredService<IChangeProposalQueue>(), sp.GetRequiredService<IFileTransferService>(), sp.GetRequiredService<IFileUndoService>(), sp.GetService<ILogService>()));
+            services.AddSingleton<ChangeProposalWatchService>(sp => new ChangeProposalWatchService(sp.GetRequiredService<ChangeProposalQueue>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), features: sp.GetService<IAutomaticFeatures>()));
+            services.AddHostedService(sp => sp.GetRequiredService<ChangeProposalWatchService>());
+            services.AddSingleton<Winhance.WPF.Features.FileManager.Services.AssistantProposalPresenter>();
 
             // Z8: lists the files deleted in the last days by itself, every few hours while the PC is idle (no window, no question).
             services.AddSingleton<DeletedFileWatchService>(sp => new DeletedFileWatchService(sp.GetRequiredService<IDeletedFileService>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>()));
@@ -115,6 +141,16 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 features: sp.GetService<IAutomaticFeatures>()));
             services.AddSingleton<IDownloadsTidyService>(sp => sp.GetRequiredService<DownloadsTidyService>());
             services.AddHostedService(sp => sp.GetRequiredService<DownloadsTidyService>());
+            // Plan D9: watch-folder rules (each starts as a dry run, acts quietly once accepted, every action undoable)
+            // and folder compare with a one-way sync (preview first, undo).
+            services.AddSingleton<FolderRulesService>(sp => new FolderRulesService(
+                kindTable: () => sp.GetRequiredService<INexusIndexerService>().GetKindTable(),
+                log: sp.GetService<ILogService>(),
+                work: sp.GetService<IBackgroundWork>(),
+                features: sp.GetService<IAutomaticFeatures>()));
+            services.AddSingleton<IFolderRulesService>(sp => sp.GetRequiredService<FolderRulesService>());
+            services.AddHostedService(sp => sp.GetRequiredService<FolderRulesService>());
+            services.AddSingleton<IFolderSyncService>(sp => new FolderSyncService(sp.GetRequiredService<ICompareService>(), log: sp.GetService<ILogService>()));
             // 2.2 (Z11): holds the background work above while a game or heavy full-screen program is in front.
             services.AddSingleton<ForegroundWatchService>(sp => new ForegroundWatchService(sp.GetService<IBackgroundWork>(), sp.GetService<ILogService>()));
             services.TryAddSingleton<IForegroundBoost>(sp => sp.GetRequiredService<ForegroundWatchService>());
@@ -172,7 +208,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 startup: sp.GetService<IStartupWatchService>(),
                 tripwire: sp.GetService<IRansomwareTripwire>(),
                 weekly: sp.GetService<IWeeklyReportService>(),
-                history: sp.GetService<IMemoryHistoryService>()));
+                history: sp.GetService<IMemoryHistoryService>(),
+                rules: sp.GetService<IFolderRulesService>()));
             
             // Navigation and UI Services
             services.TryAddSingleton<ITabService, TabService>();
@@ -200,6 +237,8 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             
             // Context Menu and Clipboard Services
             services.TryAddSingleton<IContextMenuService, ContextMenuService>();
+            // Plan D7: Explorer's classic right-click menu entries (Settings, for a portable copy)
+            services.TryAddSingleton<IExplorerMenuService, ExplorerMenuService>();
             services.TryAddSingleton<IClipboardService, ClipboardService>();
             
             // Filter and Quick Search Services

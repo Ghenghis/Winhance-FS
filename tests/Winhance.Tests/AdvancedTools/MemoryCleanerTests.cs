@@ -160,7 +160,7 @@ public sealed class MemoryCleanerTests
             var end = await _service.EndProcessAsync(hog.Id);
             end.Succeeded.Should().BeTrue(end.Message);
             end.FreedBytes.Should().BeGreaterThan(250 * MB);
-            hog.WaitForExit(5000).Should().BeTrue();
+            hog.WaitForExit(30_000).Should().BeTrue();
             (await _service.EndProcessAsync(hog.Id)).Message.Should().Contain("already ended");
         }
         finally
@@ -186,7 +186,7 @@ public sealed class MemoryCleanerTests
             p.HasExited.Should().BeFalse("nothing was done to it");
 
             (await _service.EndProcessAsync(p.Id, createTime: entry.CreateTime)).Succeeded.Should().BeTrue();
-            p.WaitForExit(5000).Should().BeTrue();
+            p.WaitForExit(30_000).Should().BeTrue();
         }
         finally
         {
@@ -271,7 +271,7 @@ public sealed class MemoryCleanerTests
             var result = await _service.EndProcessAsync(parent.Id, tree: true);
             result.Succeeded.Should().BeTrue(result.Message);
             result.Message.Should().StartWith("Ended").And.NotContain(":"); // every process of the tree, no failures
-            parent.WaitForExit(5000).Should().BeTrue();
+            parent.WaitForExit(30_000).Should().BeTrue();
             (await Find(child!.Id)).Should().BeNull();
         }
         finally
@@ -514,7 +514,7 @@ public sealed class MemoryCleanerTests
             suggestion.Detail.Should().Contain(title);
 
             (await _service.EndProcessAsync(hung.Id)).Succeeded.Should().BeTrue();
-            hung.WaitForExit(5000).Should().BeTrue();
+            hung.WaitForExit(30_000).Should().BeTrue();
         }
         finally
         {

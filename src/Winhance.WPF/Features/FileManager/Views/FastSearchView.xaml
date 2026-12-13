@@ -62,6 +62,13 @@
           <TextBlock Text="{loc:Localize FM_FastSearch_FileNames}" FontSize="13" FontWeight="SemiBold" />
         </StackPanel>
       </RadioButton>
+      <!-- Plan D4: one search box, names and contents in two groups -->
+      <RadioButton x:Name="BothMode" Style="{StaticResource ModeStyle}" IsChecked="{Binding IsBothMode, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchNamesAndContents}" ToolTip="{loc:Localize FM_FastSearch_NamesAndContentsTip}">
+        <StackPanel Orientation="Horizontal">
+          <iconPacks:PackIconMaterial Kind="SelectSearch" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_NamesAndContents}" FontSize="13" FontWeight="SemiBold" />
+        </StackPanel>
+      </RadioButton>
       <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsContentMode, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchInsideFiles}" ToolTip="{loc:Localize FM_FastSearch_FindDocumentsPDFsNotesAndPictures}">
         <StackPanel Orientation="Horizontal">
           <iconPacks:PackIconMaterial Kind="TextBoxSearchOutline" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -153,6 +160,7 @@
           <Button Content="{loc:Localize FM_FastSearch_AddFolder}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding AddFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_AddAFolderToTheIndex}" />
           <ComboBox ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedFolder}" Width="200" Height="28" Margin="0,0,6,0" AutomationProperties.Name="{loc:Localize FM_FastSearch_IndexedFolders}" ToolTip="{loc:Localize FM_FastSearch_FoldersAddedToTheIndex}" />
           <Button Content="{loc:Localize FM_FastSearch_Remove}" Height="28" Padding="10,0" Command="{Binding RemoveFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_RemoveTheSelectedFolderFromThe}" />
+          <Button Content="{loc:Localize FM_FastSearch_ImportCatalog}" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding ImportCatalogCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_FastSearch_ImportCatalogTip}" AutomationProperties.Name="{loc:Localize FM_FastSearch_ImportCatalogName}" />
         </WrapPanel>
         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,8,0,0" common:Compact.HideBelowHeight="470">
           <TextBlock Text="{Binding IndexSummary}" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
@@ -207,7 +215,22 @@
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
           <RowDefinition Height="*" />
+          <!-- Plan D4: with both groups shown they share the space. A fixed height for the Inside files group took all
+               of it in a window of usual size and left the names list with none. -->
+          <RowDefinition>
+            <RowDefinition.Style>
+              <Style TargetType="RowDefinition">
+                <Setter Property="Height" Value="Auto" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding IsBothMode}" Value="True">
+                    <Setter Property="Height" Value="*" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </RowDefinition.Style>
+          </RowDefinition>
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
           <Button Content="{loc:Localize FM_FastSearch_Open}" Height="28" Padding="10,0" Margin="0,0,6,0" Command="{Binding OpenItemCommand}" ToolTip="{loc:Localize FM_FastSearch_OpenTheSelectedFileOrFolder}" Style="{DynamicResource SecondaryButtonStyle}" />
@@ -218,14 +241,22 @@
           <TextBlock Text="{Binding EngineText}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
         </WrapPanel>
 
-        <ListView x:Name="ResultsList" Grid.Row="1" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchResults}" controls:FileList.IsEnabled="True">
+        <!-- Plan D4: with names and contents shown together, each group has a heading with its count -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding IsBothMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+          <iconPacks:PackIconMaterial Kind="FileSearchOutline" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AccentBrush}" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_NamesGroup}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+          <TextBlock Text="{Binding ResultSummary}" Margin="10,0,0,0" Foreground="{DynamicResource SubTextColor}" />
+        </StackPanel>
+
+        <ListView x:Name="ResultsList" Grid.Row="2" ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchResults}" controls:FileList.IsEnabled="True">
           <ListView.View>
             <GridView>
               <GridViewColumn Header="{loc:Localize FM_FastSearch_Name}" Width="330" controls:FileList.SortBy="Name">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <StackPanel Orientation="Horizontal" Opacity="{Binding Opacity}">
-                      <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center">
+                    <!-- Plan C1: only the icon fades for a deleted file or an unplugged drive; faded text read below 4.5:1 -->
+                    <StackPanel Orientation="Horizontal">
+                      <iconPacks:PackIconMaterial Kind="{Binding Icon}" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center" Opacity="{Binding Opacity}">
                         <!-- 2.0: in its kind's colour, as in Drive Atlas -->
                         <iconPacks:PackIconMaterial.Style>
                           <Style TargetType="iconPacks:PackIconMaterial">
@@ -239,7 +270,17 @@
                           </Style>
                         </iconPacks:PackIconMaterial.Style>
                       </iconPacks:PackIconMaterial>
-                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.Path}" />
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.Path}">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                <Setter Property="FontStyle" Value="Italic" />
+                              </DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
                     </StackPanel>
                   </DataTemplate>
                 </GridViewColumn.CellTemplate>
@@ -247,7 +288,7 @@
               <GridViewColumn Header="{loc:Localize FM_FastSearch_Folder}" Width="560" controls:FileList.SortBy="Folder">
                 <GridViewColumn.CellTemplate>
                   <DataTemplate>
-                    <DockPanel Opacity="{Binding Opacity}">
+                    <DockPanel>
                       <!-- 2.1 (plan Z7): "on drive Backup-2 (not connected), last seen ..." -->
                       <TextBlock DockPanel.Dock="Left" Text="{Binding DriveNote}" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding HasDriveNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
                       <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" />
@@ -261,8 +302,67 @@
           </ListView.View>
         </ListView>
 
+        <!-- Plan D4: the files whose contents match the same query -->
+        <DockPanel Grid.Row="3" Margin="0,10,0,0" DataContext="{Binding Content}" Visibility="{Binding DataContext.IsBothMode, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
+            <iconPacks:PackIconMaterial Kind="TextBoxSearchOutline" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AccentBrush}" />
+            <TextBlock Text="{loc:Localize FM_FastSearch_InsideFiles}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBlock Text="{Binding Summary}" Margin="10,0,0,0" Foreground="{DynamicResource SubTextColor}" />
+          </StackPanel>
+          <Grid MinHeight="80">
+            <ListView x:Name="InsideResultsList" ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize FM_FastSearch_InsideFilesResults}" controls:FileList.IsEnabled="True">
+              <!-- Its own item look: the table rows' style draws GridView columns, and this list has none, so with it no
+                   file was drawn at all (the group said "6 files" over an empty list). -->
+              <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding Hit.Path}" />
+                  <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="ListViewItem">
+                        <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" CornerRadius="4" Padding="8,4" Margin="0,0,0,2">
+                          <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                            <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                          </Trigger>
+                          <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBackground}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </ListView.ItemContainerStyle>
+              <ListView.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="0,2">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" FontSize="12" Opacity="0.8" Margin="12,0,0,0">
+                        <Run Text="{Binding KindText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding ModifiedText, Mode=OneWay}" />
+                      </TextBlock>
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Hit.Path}" />
+                    </DockPanel>
+                    <TextBlock controls:HighlightText.Parts="{Binding SnippetParts}" FontSize="12" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding Snippet}" />
+                    <TextBlock FontSize="11" Opacity="0.7" TextTrimming="CharacterEllipsis">
+                      <Run Text="{Binding Folder, Mode=OneWay}" /><Run Text="{Binding PageSuffix, Mode=OneWay}" />
+                    </TextBlock>
+                  </StackPanel>
+                </DataTemplate>
+              </ListView.ItemTemplate>
+            </ListView>
+            <controls:ListState Count="{Binding Results.Count}" Icon="TextBoxSearchOutline" EmptyText="{Binding StatusMessage}" />
+          </Grid>
+        </DockPanel>
+
         <!-- Empty state -->
-        <controls:ListState Grid.Row="1" Count="{Binding Results.Count}" Icon="FileSearchOutline" IsBusy="{Binding IsBuilding}" BusyText="{loc:Localize FM_FastSearch_BuildingTheIndex}" EmptyText="{Binding EmptyHint}" />
+        <controls:ListState Grid.Row="2" Count="{Binding Results.Count}" Icon="FileSearchOutline" IsBusy="{Binding IsBuilding}" BusyText="{loc:Localize FM_FastSearch_BuildingTheIndex}" EmptyText="{Binding EmptyHint}" />
       </Grid>
     </Border>
 

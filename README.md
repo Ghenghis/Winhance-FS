@@ -507,8 +507,11 @@ which Winhance has.
 [Model Context Protocol](https://modelcontextprotocol.io) server. It gives Claude Desktop, Claude Code, VS Code,
 Windsurf, Cursor and other assistants these tools: `search_files`, `largest_files`, `search_index_status`,
 `build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions`,
-`recycle_bin`, `deleted_files`, `recent_changes`, `folder_sizes`, `search_file_contents` and `memory_status`. It shares the app's search index and never changes, moves or deletes files; the only thing it
-writes is that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`).
+`recycle_bin`, `deleted_files`, `recent_changes`, `folder_sizes`, `search_file_contents` and `memory_status`. It shares the app's search index and never changes, moves or deletes files; it
+writes only that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`) and
+change proposals: `propose_moves`, `propose_renames` and `propose_recycle` change nothing, they ask you in the app
+("An assistant proposes N changes"), where only the items you tick and approve run, with undo (`proposal_status`
+tells the assistant what you decided).
 Results can include file names, paths, hashes, original paths of deleted items and the download source URLs
 that Windows records on downloaded files.
 
@@ -646,7 +649,7 @@ If you have feedback, suggestions, or need help with Winhance-FS, please join th
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE.txt) file for details.
+Winhance-FS is a fork of Winhance by Marco du Plessis and keeps its licence, Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0); see [LICENSE](LICENSE.txt). Third-party components keep their own licences, listed in `THIRD-PARTY-NOTICES.md`.
 
 ---
 

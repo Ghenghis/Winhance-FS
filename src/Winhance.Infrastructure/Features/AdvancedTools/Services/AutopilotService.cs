@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -34,7 +35,7 @@ public sealed record AutopilotTimings(TimeSpan StartDelay, TimeSpan Evaluate, Ti
 /// <para>Rules and log: <c>%LOCALAPPDATA%\Winhance\autopilot.json</c> (or <c>WINHANCE_AUTOPILOT_FILE</c>), saved with
 /// <see cref="SettingsFile"/>.</para>
 /// </summary>
-public sealed class AutopilotService : IAutopilotService, IHostedService, IDisposable
+public sealed partial class AutopilotService : IAutopilotService, IHostedService, IDisposable
 {
     /// <summary>The log keeps this many entries at most (the oldest go first) ...</summary>
     public const int MaxLogEntries = 5000;
@@ -60,6 +61,12 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     /// <summary>CPU is averaged over this much history.</summary>
     public static readonly TimeSpan CpuWindow = TimeSpan.FromMinutes(5);
 
+    /// <summary>Each action's result is checked this long after it (plan G14).</summary>
+    public static readonly TimeSpan CheckDelay = TimeSpan.FromMinutes(5);
+
+    /// <summary>A check this much later than due is not taken (Winhance was closed meanwhile): it would say nothing about the action.</summary>
+    public static readonly TimeSpan CheckLate = TimeSpan.FromMinutes(30);
+
     /// <summary>Programs never restarted, whatever a rule says (the desktop and taskbar).</summary>
     private static readonly HashSet<string> NeverRestart = new(StringComparer.OrdinalIgnoreCase) { "explorer.exe", "dwm.exe" };
 
@@ -82,6 +89,9 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
 
     // Foreground boost (Z11): whether a game or heavy full-screen program is in front, for the GameInFront condition.
     private readonly Func<bool> _gameInFront;
+
+    // Its name, for the action log ("while Cyberpunk 2077 is in front", plan G9).
+    private readonly Func<string?> _gameName;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _op = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
@@ -117,7 +127,8 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         IBackgroundWork? work = null,
         Func<bool>? onBattery = null,
         Func<bool>? gameInFront = null,
-        IAutomaticFeatures? features = null)
+        IAutomaticFeatures? features = null,
+        Func<string?>? gameName = null)
     {
         _features = features;
         _history = history;
@@ -130,6 +141,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         _work = work;
         _onBattery = onBattery ?? MemoryHistoryService.OnBattery;
         _gameInFront = gameInFront ?? (() => false);
+        _gameName = gameName ?? (() => null);
     }
 
     /// <inheritdoc />
@@ -142,7 +154,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     public static string DefaultStateFile() =>
         Environment.GetEnvironmentVariable("WINHANCE_AUTOPILOT_FILE") is { Length: > 0 } file
             ? file
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "autopilot.json");
+            : Path.Combine(AppDataPaths.Root, "autopilot.json");
 
     /// <summary>Gets the background loop, once started (tests).</summary>
     internal Task? Loop => _loop;
@@ -215,6 +227,8 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     public Task<AutopilotChangeResult> SetEnabledAsync(string ruleId, bool enabled, CancellationToken cancellationToken = default) =>
         ChangeAsync(ruleId, cancellationToken, rule =>
         {
+            // The user's own switch is what leaving a profile puts back from now on.
+            ForgetProfileSnapshot(ruleId);
             if (enabled)
             {
                 // A rule that never watched starts its watch-only day now; one that did keeps it (it is the same rule).
@@ -255,6 +269,11 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
                 return (rule, "This rule restarts programs: tick \"Allow restarts\" first.", true);
             }
 
+            if (rule.Action == AutopilotActionKind.End && !rule.AllowRestart)
+            {
+                return (rule, "This rule ends programs: tick \"Allow ending programs\" first.", true);
+            }
+
             return (rule with { Acting = true }, null, true);
         });
 
@@ -262,9 +281,9 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     public Task<AutopilotChangeResult> SetAllowRestartAsync(string ruleId, bool allow, CancellationToken cancellationToken = default) =>
         ChangeAsync(ruleId, cancellationToken, rule =>
         {
-            if (rule.Action != AutopilotActionKind.Restart)
+            if (!AutopilotRules.Ends(rule.Action))
             {
-                return (rule, "Only a restart rule has this switch.", allow);
+                return (rule, "Only a rule that restarts or ends programs has this switch.", allow);
             }
 
             // Taking the permission back also stops the rule acting.
@@ -313,9 +332,10 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
                             Name = rule.Name,
                             Conditions = rule.Conditions,
                             Action = rule.Action,
+                            ActionValue = rule.ActionValue,
                             Enabled = true,
                             Acting = false,
-                            AllowRestart = rule.Action == AutopilotActionKind.Restart && old.AllowRestart,
+                            AllowRestart = rule.Action == old.Action && AutopilotRules.Ends(rule.Action) && old.AllowRestart,
                             WatchStartedUtc = now,
                             ReportShownUtc = null,
                         };
@@ -491,7 +511,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             if (record.UndoRequestedUtc == null)
             {
                 var original = record;
-                var optOut = OptOutKey(record.Action, record.ProcessId, record.CreateTime);
+                var optOut = UndoOptOutKey(record);
                 record = Replace(data, record with { UndoRequestedUtc = Now() });
                 bool added;
                 lock (_gate)
@@ -522,7 +542,13 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
                 }
             }
 
-            var step = Actuator.Restore(record.ProcessId, record.CreateTime, record.Action, record.PriorityBefore, record.EfficiencyBefore);
+            var step = record.Action switch
+            {
+                AutopilotActionKind.End => Actuator.Start(record.ProgramPath!, record.Arguments, record.WorkingFolder),
+                AutopilotActionKind.MemoryCap or AutopilotActionKind.CpuLimit => Actuator.Unlimit(record.ProcessId, record.CreateTime, record.Action),
+                AutopilotActionKind.BackgroundBalance => Actuator.RestoreBalance(record.ProcessId, record.CreateTime, record.PriorityBefore, record.IoPriorityBefore, record.MemoryPriorityBefore),
+                _ => Actuator.Restore(record.ProcessId, record.CreateTime, record.Action, record.PriorityBefore, record.EfficiencyBefore),
+            };
             record = Replace(data, step.Ok
                 ? record with { UndoneUtc = Now(), UndoResult = step.Message }
                 : record with { UndoResult = step.Message });
@@ -565,6 +591,8 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
                 // stopping
             }
         }
+
+        await PutBackOnStopAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Safe to call more than once (registered as itself and as a hosted service).</summary>
@@ -621,8 +649,27 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             }
 
             changed |= AdvanceWatches();
+            var battery = _onBattery();
+            var game = _gameInFront();
+            var frontPid = Actuator.ForegroundProcessId();
+            var front = frontPid > 0 ? Actuator.ProcessName(frontPid) : null;
+            changed |= SwitchProfile(battery, game, front);
+            if (!game)
+            {
+                // Balancing lasts while the game is in front: once it left, what was lowered is put back (plan G9).
+                changed |= PutBackBalances("the game left the front");
+            }
+
+            changed |= CheckResults();
             var look = await LookAsync(ct).ConfigureAwait(false);
             var done = 0;
+            if (look.Candidates.Count > 0)
+            {
+                var limited = await ApplyProgramLimitsAsync(look.Candidates, ct).ConfigureAwait(false);
+                done += limited;
+                changed |= limited > 0;
+            }
+
             foreach (var target in look.Targets)
             {
                 ct.ThrowIfCancellationRequested();
@@ -691,26 +738,22 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             return Outcome.Skipped;
         }
 
-        var before = rule.Action switch
-        {
-            AutopilotActionKind.Trim or AutopilotActionKind.Restart => $"{MemoryAdvisor.Format(look.WorkingSet)} in RAM ({MemoryAdvisor.Format(c.PrivateBytes)} private)",
-            AutopilotActionKind.EfficiencyMode => AutopilotActuator.PriorityName(look.Priority) + (look.Efficiency ? ", Efficiency mode on" : ", Efficiency mode off"),
-            _ => AutopilotActuator.PriorityName(look.Priority),
-        };
         if (!Enum.IsDefined(rule.Action))
         {
             return Outcome.Skipped; // never matched (LookAsync skips such rules); never dispatched either
         }
 
+        var why = rule.Conditions.Any(x => x.Kind == AutopilotConditionKind.GameInFront) ? $" while {_gameName() ?? "a game"} is in front" : string.Empty;
         var record = new AutopilotActionRecord(
             Guid.NewGuid().ToString("N"), now, rule.Id, rule.Name, rule.Action, c.Name, c.Id, c.CreateTime,
             acting ? AutopilotActionStatus.Pending : AutopilotActionStatus.WouldHave)
         {
-            Before = before,
+            Before = BeforeText(rule.Action, look, c.PrivateBytes),
             PriorityBefore = look.Priority,
             EfficiencyBefore = look.Efficiency,
             MemoryBefore = look.WorkingSet,
-            Result = acting ? "Starting" : $"Watch only: would have {AutopilotRules.Describe(rule.Action)}",
+            LimitValue = rule.ActionValue,
+            Result = acting ? "Starting" : $"Watch only: would have {AutopilotRules.Describe(rule.Action, rule.ActionValue)}{why}",
         };
 
         // The log as it was, so a failed save of the record takes nothing older with it (Add drops the oldest).
@@ -742,38 +785,71 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         var frontName = frontPid > 0 ? Actuator.ProcessName(frontPid) : null;
         var step = frontPid == c.Id || (frontName != null && string.Equals(frontName, c.Name, StringComparison.OrdinalIgnoreCase))
             ? new AutopilotStepResult(false, "Not done: it came to the front")
-            : rule.Action switch
-            {
-                AutopilotActionKind.Trim => Actuator.Trim(c.Id, c.CreateTime),
-                AutopilotActionKind.EfficiencyMode => Actuator.SetEfficiency(c.Id, c.CreateTime),
-                AutopilotActionKind.LowerPriority => Actuator.LowerPriority(c.Id, c.CreateTime),
-                AutopilotActionKind.Restart => await Actuator.RestartAsync(c.Id, c.CreateTime, ct).ConfigureAwait(false),
-                _ => new AutopilotStepResult(false, "Not done: Autopilot does not know that action"),
-            };
+            : await ActAsync(rule.Action, rule.ActionValue, c.Id, c.CreateTime, ct).ConfigureAwait(false);
 
+        Replace(data, Completed(record, step, why));
+        Save(); // when it fails, the result stays in memory and the next look saves it
+        _log?.Log(step.Ok ? LogLevel.Info : LogLevel.Warning, $"Autopilot ({rule.Name}): {Text(rule.Action)} for {c.Name} ({c.Id}): {step.Message}{why}");
+        return Outcome.Recorded;
+    }
+
+    /// <summary>The value before an action, in words.</summary>
+    private static string BeforeText(AutopilotActionKind action, AutopilotProcessLook look, ulong privateBytes) => action switch
+    {
+        AutopilotActionKind.Trim or AutopilotActionKind.Restart or AutopilotActionKind.End or AutopilotActionKind.MemoryCap or AutopilotActionKind.CpuLimit =>
+            $"{MemoryAdvisor.Format(look.WorkingSet)} in RAM ({MemoryAdvisor.Format(privateBytes)} private)",
+        AutopilotActionKind.EfficiencyMode => AutopilotActuator.PriorityName(look.Priority) + (look.Efficiency ? ", Efficiency mode on" : ", Efficiency mode off"),
+        _ => AutopilotActuator.PriorityName(look.Priority),
+    };
+
+    /// <summary>Runs one action on a process.</summary>
+    private async Task<AutopilotStepResult> ActAsync(AutopilotActionKind action, double value, int pid, long createTime, CancellationToken ct) => action switch
+    {
+        AutopilotActionKind.Trim => Actuator.Trim(pid, createTime),
+        AutopilotActionKind.EfficiencyMode => Actuator.SetEfficiency(pid, createTime),
+        AutopilotActionKind.LowerPriority => Actuator.LowerPriority(pid, createTime),
+        AutopilotActionKind.Restart => await Actuator.RestartAsync(pid, createTime, ct).ConfigureAwait(false),
+        AutopilotActionKind.End => await Actuator.EndAsync(pid, createTime, ct).ConfigureAwait(false),
+        AutopilotActionKind.MemoryCap => Actuator.Limit(pid, createTime, action, value * 1024 * 1024),
+        AutopilotActionKind.CpuLimit => Actuator.Limit(pid, createTime, action, value),
+        AutopilotActionKind.BackgroundBalance => Actuator.Balance(pid, createTime),
+        _ => new AutopilotStepResult(false, "Not done: Autopilot does not know that action"),
+    };
+
+    /// <summary>The log entry of an action once its result is known.</summary>
+    private static AutopilotActionRecord Completed(AutopilotActionRecord record, AutopilotStepResult step, string why)
+    {
+        var action = record.Action;
         var after = !step.Ok
             ? string.Empty
-            : rule.Action switch
+            : action switch
             {
                 AutopilotActionKind.Trim => $"{MemoryAdvisor.Format(step.MemoryAfter)} in RAM",
                 AutopilotActionKind.EfficiencyMode => AutopilotActuator.PriorityName(step.PriorityAfter) + (step.EfficiencyAfter ? ", Efficiency mode on" : ", Efficiency mode off"),
                 AutopilotActionKind.LowerPriority => AutopilotActuator.PriorityName(step.PriorityAfter),
+                AutopilotActionKind.BackgroundBalance => AutopilotActuator.PriorityName(step.PriorityAfter) + ", disk and memory priority lowered",
+                AutopilotActionKind.MemoryCap => $"Capped at {record.LimitValue:0.#} MB",
+                AutopilotActionKind.CpuLimit => $"At most {record.LimitValue:0.#} % CPU",
+                AutopilotActionKind.End => "Ended",
                 _ => "Started again",
             };
-        Replace(data, record with
+        var priorityKind = action is AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority or AutopilotActionKind.BackgroundBalance;
+        return record with
         {
             Status = step.Ok ? AutopilotActionStatus.Done : AutopilotActionStatus.Failed,
             After = after,
-            Result = step.Message,
+            Result = step.Message + why,
             PartlyDone = !step.Ok && step.PartlyDone,
-            PriorityBefore = (step.Ok || step.PartlyDone) && rule.Action is AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority ? step.PriorityBefore : record.PriorityBefore,
-            EfficiencyBefore = (step.Ok || step.PartlyDone) && rule.Action == AutopilotActionKind.EfficiencyMode ? step.EfficiencyBefore : record.EfficiencyBefore,
+            PriorityBefore = (step.Ok || step.PartlyDone) && priorityKind ? step.PriorityBefore : record.PriorityBefore,
+            EfficiencyBefore = (step.Ok || step.PartlyDone) && action == AutopilotActionKind.EfficiencyMode ? step.EfficiencyBefore : record.EfficiencyBefore,
+            IoPriorityBefore = step.Ok && action == AutopilotActionKind.BackgroundBalance ? step.IoPriorityBefore : record.IoPriorityBefore,
+            MemoryPriorityBefore = step.Ok && action == AutopilotActionKind.BackgroundBalance ? step.MemoryPriorityBefore : record.MemoryPriorityBefore,
             MemoryBefore = step.MemoryBefore != 0 ? step.MemoryBefore : record.MemoryBefore,
             MemoryAfter = step.MemoryAfter,
-        });
-        Save(); // when it fails, the result stays in memory and the next look saves it
-        _log?.Log(step.Ok ? LogLevel.Info : LogLevel.Warning, $"Autopilot ({rule.Name}): {Text(rule.Action)} for {c.Name} ({c.Id}): {step.Message}");
-        return Outcome.Recorded;
+            ProgramPath = step.ProgramPath ?? record.ProgramPath,
+            Arguments = step.Arguments ?? record.Arguments,
+            WorkingFolder = step.WorkingFolder ?? record.WorkingFolder,
+        };
     }
 
     /// <summary>Why a program is left as it is for this action (already so, or high priority on purpose), or null.</summary>
@@ -783,8 +859,8 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         return action switch
         {
             AutopilotActionKind.EfficiencyMode when look.Efficiency => "Efficiency mode is on already",
-            AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority when rank >= 4 => "it runs at high priority on purpose",
-            AutopilotActionKind.LowerPriority when rank <= 1 => "its priority is low already",
+            AutopilotActionKind.EfficiencyMode or AutopilotActionKind.LowerPriority or AutopilotActionKind.BackgroundBalance when rank >= 4 => "it runs at high priority on purpose",
+            AutopilotActionKind.LowerPriority or AutopilotActionKind.BackgroundBalance when rank <= 1 => "its priority is low already",
             _ => null,
         };
     }
@@ -797,7 +873,12 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     /// watched; would-have entries count only from the rule's current watch-only day on, and only the same action.
     /// </summary>
     private bool HandledBefore(Data data, AutopilotRule rule, AutopilotCandidate c, bool acting, DateTime now) => Read(_ =>
-        (acting && data.OptOuts.Contains(OptOutKey(rule.Action, c.Id, c.CreateTime))) || data.Actions.Any(a =>
+        (acting && (data.OptOuts.Contains(OptOutKey(rule.Action, c.Id, c.CreateTime)) || data.OptOuts.Contains(NameOptOutKey(rule.Action, c.Name))))
+        || (acting && rule.Action == AutopilotActionKind.BackgroundBalance
+            // A balance lasts while the game is in front: lowered once per process and game, again after it was put back.
+            ? data.Actions.Any(a => a.Action == AutopilotActionKind.BackgroundBalance && !a.WatchOnly && a.ProcessId == c.Id && a.CreateTime == c.CreateTime
+                && (a.CanUndo || (a.Status == AutopilotActionStatus.Failed && now - a.TimeUtc < RetryAfter)))
+            : data.Actions.Any(a =>
     {
         if (a.RuleId != rule.Id || a.Action != rule.Action || (a.Status == AutopilotActionStatus.WouldHave) == acting)
         {
@@ -809,7 +890,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             return false; // noted for an earlier version of the rule: its report does not show it
         }
 
-        if (rule.Action == AutopilotActionKind.Restart)
+        if (AutopilotRules.Ends(rule.Action))
         {
             return string.Equals(a.Program, c.Name, StringComparison.OrdinalIgnoreCase) && now - a.TimeUtc < RestartAgainAfter;
         }
@@ -824,27 +905,41 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             return now - a.TimeUtc < RetryAfter;
         }
 
-        return rule.Action != AutopilotActionKind.Trim || now - a.TimeUtc < TrimAgainAfter;
-    }));
+        return rule.Action is not (AutopilotActionKind.Trim or AutopilotActionKind.BackgroundBalance) || now - a.TimeUtc < TrimAgainAfter;
+    })));
 
     private sealed record Target(AutopilotRule Rule, AutopilotCandidate Candidate);
 
-    private sealed record LookResult(IReadOnlyList<AutopilotMatch> Matches, IReadOnlyList<Target> Targets);
+    private sealed record LookResult(IReadOnlyList<AutopilotMatch> Matches, IReadOnlyList<Target> Targets, IReadOnlyList<AutopilotCandidate> Candidates);
 
-    /// <summary>Reads the history and matches every switched-on rule; what may be handled and the preview.</summary>
-    private async Task<LookResult> LookAsync(CancellationToken ct)
+    /// <summary>
+    /// Reads the history and matches every switched-on rule; what may be handled and the preview. With
+    /// <paramref name="only"/> it matches just those rules (the editor's preview of a rule not saved yet) and changes
+    /// nothing: no status, no "last matched".
+    /// </summary>
+    private async Task<LookResult> LookAsync(CancellationToken ct, IReadOnlyList<AutopilotRule>? only = null)
     {
-        var empty = new LookResult(Array.Empty<AutopilotMatch>(), Array.Empty<Target>());
-        var rules = Read(d => d.Rules.Where(r => r.Enabled && AutopilotRules.Problem(r) == null).ToList());
-        if (rules.Count == 0)
+        var preview = only != null;
+        var empty = new LookResult(Array.Empty<AutopilotMatch>(), Array.Empty<Target>(), Array.Empty<AutopilotCandidate>());
+        var rules = only?.ToList() ?? Read(d => d.Rules.Where(r => r.Enabled && AutopilotRules.Problem(r) == null).ToList());
+        var limits = !preview && Read(d => d.Limits.Count > 0);
+        if (rules.Count == 0 && !limits)
         {
-            SetStatus("Every rule is off: Autopilot does nothing.");
+            if (!preview)
+            {
+                SetStatus("Every rule is off: Autopilot does nothing.");
+            }
+
             return empty;
         }
 
         if (_history == null)
         {
-            SetStatus("Autopilot needs memory history, which is not available here.");
+            if (!preview)
+            {
+                SetStatus("Autopilot needs memory history, which is not available here.");
+            }
+
             return empty;
         }
 
@@ -860,7 +955,11 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            SetStatus($"Autopilot could not read the memory history ({ex.Message}); it tries again in a minute.");
+            if (!preview)
+            {
+                SetStatus($"Autopilot could not read the memory history ({ex.Message}); it tries again in a minute.");
+            }
+
             return empty;
         }
 
@@ -869,11 +968,15 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         if (latest == DateTime.MinValue || nowLocal - latest > stale)
         {
             // Without fresh samples nothing is judged (and nothing is marked as checked).
-            SetStatus("Waiting for memory history: Autopilot works from its samples (Memory Cleaner > History records them).");
+            if (!preview)
+            {
+                SetStatus("Waiting for memory history: Autopilot works from its samples (Memory Cleaner > History records them).");
+            }
+
             return empty;
         }
 
-        if (leakDue)
+        if (leakDue && !preview)
         {
             _leaks = _history.FindLeaks(range)
                 .Where(l => l.Kind is LeakKind.Memory or LeakKind.Handles && l.Process != null)
@@ -885,7 +988,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         var context = new AutopilotContext(_onBattery(), _gameInFront());
         var foregroundPid = Actuator.ForegroundProcessId();
         var foregroundName = foregroundPid > 0 ? Actuator.ProcessName(foregroundPid) : null;
-        if (foregroundName != null)
+        if (foregroundName != null && !preview)
         {
             lock (_gate)
             {
@@ -922,13 +1025,19 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             }
         }
 
+        if (preview)
+        {
+            return new LookResult(matches, Array.Empty<Target>(), candidates);
+        }
+
+        NoteMatched(matches, now);
         var acting = rules.Count(r => r.Acting && MayAct(r, now));
         SetStatus(
             acting == 0
                 ? $"Watching with {rules.Count} rule(s), doing nothing yet. Last look {nowLocal:t}: {matches.Count} match(es)."
                 : $"{acting} of {rules.Count} rule(s) act. Last look {nowLocal:t}: {matches.Count} match(es).",
             $"look {acting}/{rules.Count}");
-        return new LookResult(matches, targets);
+        return new LookResult(matches, targets, candidates);
     }
 
     /// <summary>How long a program has not been in front, as far as Autopilot saw (never before it started watching).</summary>
@@ -955,6 +1064,27 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
     /// <summary>Why a matching program is left alone (Winhance, Windows' own, the program in front), or null.</summary>
     internal string? LeftAloneBecause(AutopilotRule rule, AutopilotCandidate c, int foregroundPid, string? foregroundName)
     {
+        if (GuardReason(c) is { } guard)
+        {
+            return guard;
+        }
+
+        if (c.Id == foregroundPid || (foregroundName != null && string.Equals(c.Name, foregroundName, StringComparison.OrdinalIgnoreCase)))
+        {
+            return "it is the program in front";
+        }
+
+        if (AutopilotRules.Ends(rule.Action) && NeverRestart.Contains(c.Name))
+        {
+            return rule.Action == AutopilotActionKind.End ? "the desktop is never ended" : "the desktop is never restarted";
+        }
+
+        return null;
+    }
+
+    /// <summary>Why a program is never touched at all (Winhance, Windows' own), or null.</summary>
+    private string? GuardReason(AutopilotCandidate c)
+    {
         if (c.Id <= 4 || c.Id == Environment.ProcessId || c.Name.StartsWith("Winhance", StringComparison.OrdinalIgnoreCase))
         {
             return "it is Winhance or Windows itself";
@@ -968,16 +1098,6 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         if (_knowledge.DescribeProcess(c.Name).Verdict == SafetyVerdict.Never)
         {
             return "Windows needs it (knowledge base)";
-        }
-
-        if (c.Id == foregroundPid || (foregroundName != null && string.Equals(c.Name, foregroundName, StringComparison.OrdinalIgnoreCase)))
-        {
-            return "it is the program in front";
-        }
-
-        if (rule.Action == AutopilotActionKind.Restart && NeverRestart.Contains(c.Name))
-        {
-            return "the desktop is never restarted";
         }
 
         return null;
@@ -1152,7 +1272,7 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         && AutopilotRules.Problem(rule) == null
         && rule.WatchStartedUtc is { } s && now >= s + WatchPeriod
         && ReportShownAfterWatch(rule)
-        && (rule.Action != AutopilotActionKind.Restart || rule.AllowRestart);
+        && (!AutopilotRules.Ends(rule.Action) || rule.AllowRestart);
 
     private bool ReportShownAfterWatch(AutopilotRule rule) =>
         rule.WatchStartedUtc is { } s && rule.ReportShownUtc is { } shown && shown >= s + WatchPeriod;
@@ -1172,11 +1292,23 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
 
     private static string OptOutKey(AutopilotActionKind action, int pid, long createTime) => $"{action}:{pid}:{createTime}";
 
+    /// <summary>An opt-out for a program by name: an ended program the user started again is not ended again.</summary>
+    private static string NameOptOutKey(AutopilotActionKind action, string program) => $"{action}:{program.ToLowerInvariant()}";
+
+    /// <summary>What an undo opts out of: that process, or for an end that program.</summary>
+    private static string UndoOptOutKey(AutopilotActionRecord record) => record.Action == AutopilotActionKind.End
+        ? NameOptOutKey(record.Action, record.Program)
+        : OptOutKey(record.Action, record.ProcessId, record.CreateTime);
+
     private static string Text(AutopilotActionKind action) => action switch
     {
         AutopilotActionKind.Trim => "trim",
         AutopilotActionKind.EfficiencyMode => "Efficiency mode",
         AutopilotActionKind.LowerPriority => "lower priority",
+        AutopilotActionKind.End => "end",
+        AutopilotActionKind.MemoryCap => "memory cap",
+        AutopilotActionKind.CpuLimit => "CPU limit",
+        AutopilotActionKind.BackgroundBalance => "balance",
         _ => "restart",
     };
 
@@ -1248,6 +1380,12 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         loaded.Actions ??= new List<AutopilotActionRecord>();
         loaded.Noticed ??= new List<string>();
         loaded.OptOuts ??= new List<string>();
+        loaded.Profiles ??= new List<AutopilotProfile>();
+        loaded.Limits ??= new List<AutopilotProgramLimit>();
+        loaded.BeforeProfile ??= new Dictionary<string, bool>();
+        loaded.LastMatched ??= new Dictionary<string, DateTime>();
+        loaded.Profiles = loaded.Profiles.Where(p => p != null && ProfileProblem(p) == null).Select(SnapshotProfile).ToList();
+        loaded.Limits = loaded.Limits.Where(l => l != null && LimitProblem(l) == null).ToList();
 
         // Each rule keeps a snapshot of its conditions; one that cannot be checked (an unknown action, a value out of
         // range) is switched off and never matched or acted on.
@@ -1262,6 +1400,9 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
             // are shown, switched off, and the file is read again next time.
             _loadFailed = true;
             loaded.Rules = AutopilotRules.BuiltIn.Select(r => r with { Enabled = false }).ToList();
+            loaded.Profiles = AutopilotRules.BuiltInProfiles.ToList();
+            loaded.Limits = new List<AutopilotProgramLimit>();
+            loaded.AutoSwitchProfiles = false;
             return loaded;
         }
 
@@ -1271,6 +1412,12 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         foreach (var builtIn in AutopilotRules.BuiltIn.Where(b => loaded.Rules.All(r => r.Id != b.Id)))
         {
             loaded.Rules.Add(builtIn with { WatchStartedUtc = now });
+        }
+
+        // Built-in profiles not in the file yet (first start, or a newer version added one).
+        foreach (var builtIn in AutopilotRules.BuiltInProfiles.Where(b => loaded.Profiles.All(p => p.Id != b.Id)))
+        {
+            loaded.Profiles.Add(builtIn);
         }
 
         // An action recorded but whose result was never saved: Winhance stopped in between. Its undo stays.
@@ -1361,7 +1508,27 @@ public sealed class AutopilotService : IAutopilotService, IHostedService, IDispo
         /// <summary>Watch-only days already announced ("rule@start ticks").</summary>
         public List<string> Noticed { get; set; } = new();
 
-        /// <summary>Changes the user undid ("action:pid:start time"): never applied to that process again.</summary>
+        /// <summary>Changes the user undid ("action:pid:start time", for an end "End:program"): never applied again.</summary>
         public List<string> OptOuts { get; set; } = new();
+
+        /// <summary>The profiles (plan G13), built-in ones included.</summary>
+        public List<AutopilotProfile> Profiles { get; set; } = new();
+
+        /// <summary>The profile in effect (null: none).</summary>
+        public string? ActiveProfile { get; set; }
+
+        /// <summary>The profile picked by hand (null: none).</summary>
+        public string? ChosenProfile { get; set; }
+
+        public bool AutoSwitchProfiles { get; set; } = true;
+
+        /// <summary>The switch each rule a profile changed had before any profile was in effect (put back when none is).</summary>
+        public Dictionary<string, bool> BeforeProfile { get; set; } = new();
+
+        /// <summary>Caps and limits per program (plan G12).</summary>
+        public List<AutopilotProgramLimit> Limits { get; set; } = new();
+
+        /// <summary>When each rule last matched a program (plan G14: rules that never matched).</summary>
+        public Dictionary<string, DateTime> LastMatched { get; set; } = new();
     }
 }

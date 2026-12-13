@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -26,8 +27,7 @@ namespace Winhance.Infrastructure.Features.Common.Services
         {
             _logService = logService;
             _settingsPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "theme-studio.json");
+                AppDataPaths.Root, "theme-studio.json");
 
             _palettes = InitializePalettes();
 

@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -38,7 +39,7 @@ public sealed class DriveCatalogStore
     public static string DefaultFolder() =>
         Environment.GetEnvironmentVariable("WINHANCE_FS_CATALOGS") is { Length: > 0 } custom
             ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(custom))
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "catalogs");
+            : Path.Combine(AppDataPaths.FsRoot, "catalogs");
 
     /// <summary>Gets a value indicating whether the engine has the catalog calls (checked once).</summary>
     public bool IsAvailable => _available ??= Probe();
@@ -54,7 +55,7 @@ public sealed class DriveCatalogStore
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            _log?.Log(LogLevel.Warning, $"Drive catalogs are off: the search engine is missing or out of date ({ex.Message})");
+            _log?.Log(LogLevel.Warning, $"Drive catalogs are off: {NexusEngineCheck.Describe(ex)} ({ex.Message})");
             return false;
         }
     }
@@ -155,6 +156,11 @@ public sealed class DriveCatalogStore
             throw new InvalidOperationException(Error(root));
         }
 
+        return ParseHits(root);
+    }
+
+    private static NexusSearchResult ParseHits(JsonElement root)
+    {
         var results = root.GetProperty("results").EnumerateArray().Select(r => new NexusFileEntry
         {
             Path = r.GetProperty("path").GetString() ?? string.Empty,
@@ -174,6 +180,34 @@ public sealed class DriveCatalogStore
             },
         }).ToList();
         return new NexusSearchResult(root.GetProperty("total").GetInt64(), root.GetProperty("ms").GetInt64(), results);
+    }
+
+    /// <summary>Imports an exported catalog file (plan H8) into <see cref="Folder"/>; the file is only read.</summary>
+    public DriveCatalog Import(string file)
+    {
+        using var doc = JsonDocument.Parse(Call(Native.nexus_catalog_import(JsonSerializer.Serialize(new { file, folder = Folder }))));
+        var root = doc.RootElement;
+        if (!(root.TryGetProperty("ok", out var ok) && ok.GetBoolean()))
+        {
+            throw new InvalidOperationException(Error(root));
+        }
+
+        return Parse(root);
+    }
+
+    /// <summary>Searches an exported catalog file read-only (plan H8). Hits are marked as on its drive, not
+    /// connected; an empty query sorted by relevance only reads the catalog's description.</summary>
+    public (DriveCatalog Catalog, NexusSearchResult Result) SearchFile(string file, string query, int limit, NexusSort sort)
+    {
+        var request = JsonSerializer.Serialize(new { file, query = query ?? string.Empty, limit, sort = sort.ToString().ToLowerInvariant() });
+        using var doc = JsonDocument.Parse(Call(Native.nexus_catalog_search_file(request)));
+        var root = doc.RootElement;
+        if (!(root.TryGetProperty("ok", out var ok) && ok.GetBoolean()))
+        {
+            throw new InvalidOperationException(Error(root));
+        }
+
+        return (Parse(root.GetProperty("catalog")), ParseHits(root));
     }
 
     /// <summary>
@@ -260,7 +294,7 @@ public sealed class DriveCatalogStore
         Catalog = source,
     };
 
-    private static DriveCatalog Parse(JsonElement r) => new(
+    internal static DriveCatalog Parse(JsonElement r) => new(
         r.GetProperty("serial").GetString() ?? string.Empty,
         r.TryGetProperty("label", out var l) ? l.GetString() ?? string.Empty : string.Empty,
         r.TryGetProperty("root", out var root) ? root.GetString() ?? string.Empty : string.Empty,
@@ -320,6 +354,12 @@ public sealed class DriveCatalogStore
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_catalog_forget([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_catalog_import([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_catalog_search_file([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);

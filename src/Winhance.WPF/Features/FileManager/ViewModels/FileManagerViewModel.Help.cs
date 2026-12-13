@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -18,7 +19,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
     {
         /// <summary>Gets or sets the file whose presence means the welcome was already shown (tests point it elsewhere).</summary>
         internal static string WelcomeMarkerFile { get; set; } = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "welcome-shown");
+            AppDataPaths.Root, "welcome-shown");
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsGuideOpen))]

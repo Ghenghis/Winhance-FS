@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -21,26 +22,37 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public static readonly string[] KindFilters =
         {
             "All kinds", "Documents (Office, PDF, RTF)", "PDF", "Pictures and scans (OCR)", "Text and code", "Web pages",
+            "Mail (.eml, .msg)", "Music and videos (tags)", "Zip archives (file names)",
         };
 
         public const string Help =
             "All words must appear (in the file or its name). \"Quotes\" find an exact phrase. A word of 3+ letters also finds " +
-            "longer words that start with it. Pictures and scanned PDFs are read with Windows' own OCR, on this PC.";
+            "longer words that start with it. invoice OR receipt finds either; !draft or NOT draft leaves files with it out; " +
+            "ext:pdf, folder:C:\\Docs, size:<1mb and dm:7d filter as in the name search. " +
+            "Pictures and scanned PDFs are read with Windows' own OCR, on this PC; " +
+            "mail, old Office files, the file names in zip archives, photo details and music tags are found too. " +
+            "With Search by meaning on, files that say the same thing in other words are listed under \"By meaning\".";
 
         private readonly IContentSearchService? _service;
         private CancellationTokenSource? _searchCts;
         private CancellationTokenSource? _buildCts;
         private int _searchGeneration;
-        private bool _loaded;
+        private Task? _loading;
 
         public ContentSearchViewModel()
             : this(null)
         {
         }
 
-        public ContentSearchViewModel(IContentSearchService? service)
+        public ContentSearchViewModel(IContentSearchService? service, ISemanticSearchService? meaning = null)
         {
             _service = service;
+            _meaning = meaning;
+            if (meaning != null)
+            {
+                // The model arrived or went, the switch changed, or vectors were updated in the background.
+                meaning.Changed += (_, _) => _ = LoadMeaningAsync();
+            }
         }
 
         public BulkObservableCollection<ContentRow> Results { get; } = new();
@@ -94,6 +106,14 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [ObservableProperty]
         private bool _useOcr = true;
 
+        /// <summary>Gets the OCR languages to pick from: Windows' default, then every OCR language installed (plan D1).</summary>
+        public ObservableCollection<OcrLanguageChoice> OcrLanguages { get; } = new();
+
+        [ObservableProperty]
+        private OcrLanguageChoice? _selectedOcrLanguage;
+
+        private bool _showingOcrLanguages;
+
         [ObservableProperty]
         [NotifyCanExecuteChangedFor(nameof(BuildCommand), nameof(CancelBuildCommand))]
         private bool _isBuilding;
@@ -123,17 +143,144 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         partial void OnKindFilterChanged(string value) => _ = SearchSoonAsync(immediately: true);
 
-        /// <summary>Reads the index status (once, when the panel is first shown).</summary>
-        public async Task LoadAsync(bool force = false)
+        partial void OnSelectedOcrLanguageChanged(OcrLanguageChoice? value)
         {
-            if (_service == null || (_loaded && !force))
+            if (_showingOcrLanguages || value == null || _service == null
+                || string.Equals(value.Tag, _service.OcrLanguage, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
-            _loaded = true;
-            var status = await _service.GetStatusAsync(checkOcr: true).ConfigureAwait(false);
+            _service.SetOcrLanguage(value.Tag);
+            StatusMessage = $"OCR language: {value.Label}. Click Build Index to read pictures and scans again in it.";
+        }
+
+        /// <summary>The picker's choices: Windows' default (named), the installed OCR languages, and a picked language
+        /// that is no longer installed (Windows' default is then used).</summary>
+        internal static IReadOnlyList<OcrLanguageChoice> OcrChoices(IReadOnlyList<string> installed, string? defaultLanguage, string? picked)
+        {
+            var choices = new List<OcrLanguageChoice>
+            {
+                new(null, defaultLanguage is { Length: > 0 } d ? $"Windows default: {LanguageName(d)}" : "Windows default (your languages)"),
+            };
+            choices.AddRange(installed.Select(tag => new OcrLanguageChoice(tag, LanguageName(tag))));
+            if (picked != null && !installed.Contains(picked, StringComparer.OrdinalIgnoreCase))
+            {
+                choices.Add(new OcrLanguageChoice(picked, $"{LanguageName(picked)}: not installed, Windows default is used"));
+            }
+
+            return choices;
+        }
+
+        internal static string LanguageName(string tag)
+        {
+            try
+            {
+                var culture = CultureInfo.GetCultureInfo(tag);
+                return string.Equals(culture.DisplayName, tag, StringComparison.OrdinalIgnoreCase) ? tag : $"{culture.DisplayName} ({tag})";
+            }
+            catch (CultureNotFoundException)
+            {
+                return tag;
+            }
+        }
+
+        private void ShowOcrLanguages(ContentIndexStatus status)
+        {
+            var picked = _service?.OcrLanguage;
+            _showingOcrLanguages = true;
+            try
+            {
+                OcrLanguages.Clear();
+                foreach (var choice in OcrChoices(status.OcrLanguages, status.OcrDefaultLanguage, picked))
+                {
+                    OcrLanguages.Add(choice);
+                }
+
+                SelectedOcrLanguage = OcrLanguages.FirstOrDefault(c => string.Equals(c.Tag, picked, StringComparison.OrdinalIgnoreCase))
+                    ?? OcrLanguages.FirstOrDefault();
+            }
+            finally
+            {
+                _showingOcrLanguages = false;
+            }
+        }
+
+        /// <summary>Reads the index status (once, when the panel is first shown). A second call while the first is
+        /// still reading waits for it.</summary>
+        public Task LoadAsync(bool force = false)
+        {
+            if (_service == null)
+            {
+                return Task.CompletedTask;
+            }
+
+            if (_loading != null && !force)
+            {
+                return _loading;
+            }
+
+            return _loading = LoadCoreAsync(_service);
+        }
+
+        private async Task LoadCoreAsync(IContentSearchService service)
+        {
+            var status = await service.GetStatusAsync(checkOcr: true).ConfigureAwait(false);
             Dispatch(() => ApplyStatus(status, replaceFolders: true));
+            await LoadMeaningAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Plan D7, "Search inside with Winhance-FS" in Explorer's right-click menu: searches inside
+        /// <paramref name="folder"/>. When the index holds it, the search box gets the folder filter and the words
+        /// typed after it search that folder; otherwise the folder is added to the list, to be read with Build Index.
+        /// The index status is read first, so the list keeps the folders already indexed.
+        /// </summary>
+        public async Task SearchInsideAsync(string folder)
+        {
+            try
+            {
+                await LoadAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // The status could not be read: the folder is still added below, to be read with Build Index.
+            }
+
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dispatch(() =>
+            {
+                try
+                {
+                    ApplySearchInside(folder);
+                }
+                finally
+                {
+                    done.TrySetResult();
+                }
+            });
+            await done.Task.ConfigureAwait(false);
+        }
+
+        internal void ApplySearchInside(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                return;
+            }
+
+            folder = folder.Length > 3 ? folder.TrimEnd('\\', '/') : folder;
+            if (_indexedFolders.Any(f => string.Equals(f.TrimEnd('\\', '/'), folder, StringComparison.OrdinalIgnoreCase) || IsInside(folder, f)))
+            {
+                Query = $"\"folder:{folder}\" ";
+                StatusMessage = $"Searching inside {folder}: type words after the folder filter to find the files there that contain them.";
+                return;
+            }
+
+            NewFolder = folder;
+            AddFolder();
+            NewFolder = string.Empty;
+            StatusMessage = $"{folder} is not in the index yet. Click Build Index to read it, then type words to find the files that contain them.";
         }
 
         private void ApplyStatus(ContentIndexStatus status, bool replaceFolders)
@@ -141,7 +288,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             _indexedFolders = status.Folders;
             if (replaceFolders && Folders.Count == 0)
             {
-                foreach (var f in status.Folders)
+                // No index yet (a new PC, an imported setup): the folders saved with the settings (plan D14).
+                var folders = status.Folders.Count > 0 ? status.Folders : _service?.SavedFolders ?? Array.Empty<string>();
+                foreach (var f in folders)
                 {
                     Folders.Add(f);
                 }
@@ -164,8 +313,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             if (status.OcrAvailable is { } ocr)
             {
                 OcrInfo = ocr
-                    ? $"OCR languages on this PC: {string.Join(", ", status.OcrLanguages)}"
+                    ? $"OCR languages on this PC: {string.Join(", ", status.OcrLanguages)}" +
+                      (status.OcrEngine is { Length: > 0 } engine ? $" ({engine})" : string.Empty) +
+                      (status.OcrEngineNote is { Length: > 0 } note ? $". {note}" : string.Empty)
                     : "Windows has no OCR language for your languages: pictures are skipped (Settings > Time & language > Language > add a language with OCR).";
+                ShowOcrLanguages(status);
             }
 
             if (replaceFolders && status.Exists && Results.Count == 0 && string.IsNullOrWhiteSpace(Query))
@@ -322,6 +474,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     StatusMessage = Describe(result);
                     if (result.Ok)
                     {
+                        // Plan D11: new and changed files get their search-by-meaning vectors (when it is on).
+                        _meaning?.RequestUpdate();
                         ApplyStatus(status, replaceFolders: false);
                         Notify?.Invoke(new Winhance.Core.Features.Common.Interfaces.Notice(
                             Winhance.Core.Features.Common.Interfaces.NoticeKind.ContentIndexBuilt,
@@ -462,6 +616,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     }
 
                     KeepResults(Array.Empty<ContentHit>(), Array.Empty<string>());
+                    _meaningHits = Array.Empty<ContentHit>();
                     Results.Clear();
                     Summary = string.Empty;
                 });
@@ -469,6 +624,10 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             }
 
             var result = await _service.SearchAsync(new ContentSearchQuery(text) { Kinds = kinds, Limit = 200, ReplacesPending = replacesPending }, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var byMeaning = result.Error == null && result.HasIndex
+                ? await SearchMeaningAsync(text, kinds, result.Hits, ct).ConfigureAwait(false)
+                : Array.Empty<ContentHit>();
             ct.ThrowIfCancellationRequested();
             Dispatch(() =>
             {
@@ -478,6 +637,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
 
                 KeepResults(Array.Empty<ContentHit>(), Array.Empty<string>());
+                _meaningHits = Array.Empty<ContentHit>();
                 Results.Clear();
                 if (!result.HasIndex && !result.EngineUnavailable)
                 {
@@ -494,12 +654,19 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 }
 
                 KeepResults(result.Hits, result.Words);
+                _meaningHits = byMeaning;
                 ShowResults();
-                Summary = result.Total == 0 ? "No files" : result.Total > Results.Count
-                    ? $"{Results.Count} of {result.Total:N0} files"
-                    : $"{result.Total:N0} file{(result.Total == 1 ? string.Empty : "s")}";
-                StatusMessage = result.Total == 0
-                    ? $"No indexed file contains {string.Join(" and ", result.Words.Select(w => $"\"{w}\""))}. " +
+                var wordRows = result.Hits.Count;
+                Summary = (result.Total == 0 ? "No files" : result.Total > wordRows
+                    ? $"{wordRows} of {result.Total:N0} files"
+                    : $"{result.Total:N0} file{(result.Total == 1 ? string.Empty : "s")}") +
+                    (byMeaning.Count > 0 ? $", {byMeaning.Count:N0} more by meaning" : string.Empty);
+                StatusMessage = result.Total == 0 && byMeaning.Count > 0
+                    ? $"No indexed file has these words; {byMeaning.Count:N0} file{(byMeaning.Count == 1 ? " is" : "s are")} about the same thing (By meaning)."
+                    : result.Total == 0 && result.Words.Count == 0
+                    ? "Type words to search inside files; filters such as ext: or dm: only narrow them down."
+                    : result.Total == 0
+                    ? $"No indexed file matches \"{text}\". " +
                       (FoldersChanged ? "The folder list changed: Build Index to read the new folders." : "Files changed since the last build? Click Build Index to update.")
                     : "Double-click a file to open it.";
             });
@@ -512,6 +679,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             3 => new[] { ContentKind.Image },
             4 => new[] { ContentKind.Text },
             5 => new[] { ContentKind.Html },
+            6 => new[] { ContentKind.Mail },
+            7 => new[] { ContentKind.Media },
+            8 => new[] { ContentKind.Archive },
             _ => Array.Empty<ContentKind>(),
         };
 
@@ -554,6 +724,12 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         }
     }
 
+    /// <summary>An OCR language to pick: its tag ("de-DE"), or null for Windows' default.</summary>
+    public sealed record OcrLanguageChoice(string? Tag, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     /// <summary>A file in the results.</summary>
     public sealed class ContentRow(ContentHit hit, IReadOnlyList<string>? words = null) : IListedFile
     {
@@ -567,6 +743,17 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public string? FolderHeader { get; init; }
 
         public bool HasFolderHeader => FolderHeader != null;
+
+        /// <summary>Gets the heading above the first file found by meaning only (plan D11), or null.</summary>
+        public string? GroupHeader { get; init; }
+
+        public bool HasGroupHeader => GroupHeader != null;
+
+        /// <summary>Gets whether this file was found by meaning, not by its words.</summary>
+        public bool IsByMeaning { get; init; }
+
+        /// <summary>Gets "  ·  72 % alike" for a file found by meaning, or nothing.</summary>
+        public string MeaningSuffix => IsByMeaning ? $"  ·  {Hit.Score:P0} alike" : string.Empty;
 
         /// <summary>Gets the snippet with the searched words marked.</summary>
         public IReadOnlyList<TextPart> SnippetParts => _parts ??= ContentSearchViewModel.Highlight(Hit.Snippet, words ?? Array.Empty<string>());
@@ -592,6 +779,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             ContentKind.Image => "Picture",
             ContentKind.Html => "Web page",
             ContentKind.Rtf => "RTF",
+            ContentKind.Mail => "Mail",
+            ContentKind.Archive => "Zip",
+            ContentKind.Media => Path.GetExtension(Hit.Name).ToLowerInvariant() is ".mp4" or ".m4v" or ".mov" or ".3gp" ? "Video" : "Music",
             _ => "Text",
         };
 

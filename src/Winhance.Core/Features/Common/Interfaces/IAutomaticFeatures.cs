@@ -21,6 +21,13 @@ public static class AutomaticFeatureIds
     public const string WeeklyReport = "weekly-report";        // Z14
     public const string SelfMaintenance = "self-maintenance";  // Z15
     public const string HealthWatch = "health-watch";          // Z16
+    public const string FolderRules = "folder-rules";          // D9
+    public const string SearchAlerts = "search-alerts";        // D13
+    public const string AssistantProposals = "assistant-proposals"; // D8
+
+    /// <summary>Plan G15: the "Show tray icon" setting on the Automatic page (not a feature of its own; on unless
+    /// turned off). Read and written with <see cref="IAutomaticFeatures.IsOn"/> and <see cref="IAutomaticFeatures.SetOn"/>.</summary>
+    public const string TrayIcon = "tray-icon";
 }
 
 /// <summary>One automatic feature as the Automatic page shows it.</summary>

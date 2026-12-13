@@ -9,7 +9,10 @@
 //! `WINHANCE_FUZZ_SEED` repeats a run. A failing input is kept in the temp folder and its path is printed.
 
 use super::extract::{self, Kind, Options};
+use super::mail::tests as mail_tests;
+use super::media::tests as media_tests;
 use super::name_index::{BuildControl, NameIndex};
+use super::ole::tests as ole_tests;
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -206,6 +209,18 @@ fn samples() -> Vec<(&'static str, Kind, Vec<u8>)> {
             ]),
         ),
         ("pdf", Kind::Pdf, pdf_of("The quarterly harbour ledger")),
+        // Plan D2: old Office, mail, archives, photo details and music tags.
+        ("doc", Kind::Office, ole_tests::word_doc(&[("Harbour ledger\r", true), ("caf\u{e9} \u{13}LINK x\u{14}shown\u{15}\r", false)])),
+        ("xls", Kind::Office, ole_tests::excel_xls("Sheet1", &["Zephyr", "caf\u{e9}"], "splitacross")),
+        ("ppt", Kind::Office, ole_tests::powerpoint_ppt("Pelican", "notes")),
+        ("msg", Kind::Mail, ole_tests::outlook_msg("Engine plans", "Review the gears")),
+        ("eml", Kind::Mail, mail_tests::SAMPLE.as_bytes().to_vec()),
+        ("zip", Kind::Archive, zip_of(&[("photos/2021/beach.jpg", "x"), ("notes.txt", "y")])),
+        ("jpg", Kind::Image, media_tests::jpeg_with_exif()),
+        ("tif", Kind::Image, media_tests::exif_block()),
+        ("mp3", Kind::Media, media_tests::mp3_with_id3()),
+        ("m4a", Kind::Media, media_tests::m4a_with_tags()),
+        ("flac", Kind::Media, media_tests::flac_with_comments()),
     ]
 }
 
@@ -280,6 +295,7 @@ fn run(kind_name: &str, pick: impl Fn(&(&'static str, Kind, Vec<u8>)) -> bool) {
     let opts = Options {
         ocr: false,
         max_ocr_pages: 0,
+        ocr_language: None,
     };
     let mut rng = Rng(seed);
     let started = Instant::now();
@@ -463,4 +479,22 @@ fn fuzz_readers_office() {
 #[ignore = "time-boxed; run by the nightly job or by hand"]
 fn fuzz_readers_pdf() {
     run("pdf", |s| s.1 == Kind::Pdf);
+}
+
+#[test]
+#[ignore = "time-boxed; run by the nightly job or by hand"]
+fn fuzz_readers_mail() {
+    run("mail", |s| s.1 == Kind::Mail);
+}
+
+#[test]
+#[ignore = "time-boxed; run by the nightly job or by hand"]
+fn fuzz_readers_archive() {
+    run("archive", |s| s.1 == Kind::Archive);
+}
+
+#[test]
+#[ignore = "time-boxed; run by the nightly job or by hand"]
+fn fuzz_readers_media() {
+    run("media", |s| s.1 == Kind::Media || s.1 == Kind::Image);
 }

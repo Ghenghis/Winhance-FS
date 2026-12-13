@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -42,11 +43,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         /// <inheritdoc />
         public event EventHandler<WatchErrorEventArgs>? ErrorOccurred;
 
+        /// <summary>Gets <c>WatchFolders.json</c> (the watch rules) in the app's roaming data folder.</summary>
+        public static string DefaultFile => Path.Combine(AppDataPaths.RoamingRoot, "WatchFolders.json");
+
         public WatchFolderService()
         {
-            _configPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "Winhance", "WatchFolders.json");
+            _configPath = DefaultFile;
         }
 
         /// <inheritdoc />

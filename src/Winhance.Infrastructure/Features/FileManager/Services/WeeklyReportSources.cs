@@ -77,17 +77,12 @@ public sealed class SpaceReportSource : IWeeklyReportSource
         foreach (var (root, samples) in history.OrderBy(d => d.Key, StringComparer.OrdinalIgnoreCase))
         {
             // The reading nearest the start (the last one before it, else the first in the week) and the last one.
-            var start = samples.LastOrDefault(s => s.Time <= fromUtc);
-            if (start == default)
-            {
-                start = samples.FirstOrDefault(s => ReportText.In(s.Time, fromUtc, toUtc));
-            }
-
-            var end = samples.LastOrDefault(s => s.Time <= toUtc);
-            if (start == default || end == default || end.Time <= start.Time || end.Time < fromUtc)
+            if (ReadingWindow.Pick(samples, s => s.Time, fromUtc, toUtc) is not { } pick)
             {
                 continue;
             }
+
+            var (start, end) = pick;
 
             var drive = root.TrimEnd('\\');
             var change = end.Free - start.Free;
@@ -480,8 +475,45 @@ public sealed class AutopilotReportSource : IWeeklyReportSource
             lines.Add(new WeeklyReportLine($"{ReportText.Plural(failed, "action", "actions")} did not complete", WeeklyReportLink.MemoryCleaner));
         }
 
+        // Plan G14: what the actions returned, from the check five minutes after each one.
+        var checkedActions = done.Where(a => a.CheckedUtc != null && (a.MemoryChecked > 0 || a.ReturnedBytes != 0) && ReturnsMemory(a.Action)).ToList();
+        if (checkedActions.Count > 0)
+        {
+            var returned = checkedActions.Sum(a => Math.Max(0, a.ReturnedBytes));
+            lines.Add(new WeeklyReportLine(
+                $"Memory returned, checked five minutes after each action: {ReportText.Size(returned)} ({ReportText.Plural(checkedActions.Count, "action", "actions")})",
+                WeeklyReportLink.MemoryCleaner));
+        }
+
+        var cameBack = done.Count(a => a.CameBack == true);
+        if (cameBack > 0)
+        {
+            lines.Add(new WeeklyReportLine(
+                $"{ReportText.Plural(cameBack, "program", "programs")} ended or restarted ran again five minutes later",
+                WeeklyReportLink.MemoryCleaner));
+        }
+
+        // Rules switched on that matched nothing all week: candidates to change or switch off.
+        var never = (_autopilot.Rules ?? Array.Empty<Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotRule>())
+            .Where(r => r.Enabled && (_autopilot.LastMatchedUtc(r.Id) is not { } last || last < fromUtc))
+            .Select(r => r.Name)
+            .ToList();
+        if (never.Count > 0)
+        {
+            lines.Add(new WeeklyReportLine(
+                $"{ReportText.Plural(never.Count, "rule", "rules")} never matched: {string.Join("; ", never.Take(5))}{(never.Count > 5 ? $" and {never.Count - 5} more" : string.Empty)}",
+                WeeklyReportLink.MemoryCleaner));
+        }
+
         return Task.FromResult<IReadOnlyList<WeeklyReportLine>>(lines);
     }
+
+    /// <summary>Actions whose point is to give memory back (the others change priority or CPU).</summary>
+    private static bool ReturnsMemory(Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind kind) =>
+        kind is Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.Trim
+            or Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.MemoryCap
+            or Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.Restart
+            or Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.End;
 
     private static string Describe(Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind kind) => kind switch
     {
@@ -489,6 +521,10 @@ public sealed class AutopilotReportSource : IWeeklyReportSource
         Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.EfficiencyMode => "Efficiency mode",
         Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.LowerPriority => "lower priority",
         Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.Restart => "restarted",
+        Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.End => "ended",
+        Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.MemoryCap => "memory capped",
+        Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.CpuLimit => "CPU limited",
+        Winhance.Core.Features.AdvancedTools.Interfaces.AutopilotActionKind.BackgroundBalance => "lowered while a game was in front",
         _ => kind.ToString(),
     };
 }

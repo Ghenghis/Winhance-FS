@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -61,7 +62,7 @@ public sealed class StartupWatchState
     public static string DefaultPath =>
         Environment.GetEnvironmentVariable("WINHANCE_STARTUP_WATCH_FILE") is { Length: > 0 } custom
             ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "startup-watch.json");
+            : Path.Combine(AppDataPaths.Root, "startup-watch.json");
 
     /// <summary>The saved state, or an empty one (no file, or a damaged file with no good copy).</summary>
     public static StartupWatchState Load(string path, ILogService? log = null)
@@ -72,7 +73,11 @@ public sealed class StartupWatchState
         // Item keys compare without case everywhere (the file's dictionaries come back case-sensitive).
         state.Boots = (state.Boots ?? new())
             .Where(b => b?.Costs != null)
-            .Select(b => b with { Costs = new Dictionary<string, StartupCost>(b.Costs, StringComparer.OrdinalIgnoreCase) })
+            .Select(b => b with
+            {
+                Costs = new Dictionary<string, StartupCost>(b.Costs, StringComparer.OrdinalIgnoreCase),
+                Use = b.Use == null ? null : new Dictionary<string, StartupUse>(b.Use, StringComparer.OrdinalIgnoreCase),
+            })
             .OrderBy(b => b.SignInUtc)
             .ToList();
         state.Changes ??= new();

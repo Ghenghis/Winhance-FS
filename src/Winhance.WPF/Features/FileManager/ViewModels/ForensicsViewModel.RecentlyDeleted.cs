@@ -132,6 +132,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
 
         private static string Key(DeletedRow row) => Key(row.Drive ?? string.Empty, row.File);
 
-        private static string Key(string drive, DeletedFile file) => $"{drive.ToUpperInvariant()}|{file.Record}|{file.Seq}";
+        private static string Key(string drive, DeletedFile file) =>
+            $"{drive.ToUpperInvariant()}|{(file.FoundBySignature ? "found:" : string.Empty)}{file.Record}|{file.Seq}";
     }
 }

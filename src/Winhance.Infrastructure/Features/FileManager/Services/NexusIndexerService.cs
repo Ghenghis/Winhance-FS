@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -41,8 +42,9 @@ public sealed class NexusIndexerService : INexusIndexerService
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            UnavailableReason = "The search engine (nexus_core.dll) is missing or does not match this version of Winhance-FS.";
-            _log?.Log(LogLevel.Warning, $"nexus_core unavailable: {ex.Message}");
+            // Plan E10: an engine built for another processor names both (read from the DLL's header).
+            UnavailableReason = NexusEngineCheck.Describe(ex);
+            _log?.Log(LogLevel.Warning, $"nexus_core unavailable: {UnavailableReason} ({ex.Message})");
         }
     }
 
@@ -369,7 +371,7 @@ public sealed class NexusIndexerService : INexusIndexerService
     public static string DefaultIndexPath() =>
         Environment.GetEnvironmentVariable("WINHANCE_FS_INDEX") is { Length: > 0 } custom
             ? Path.GetFullPath(Environment.ExpandEnvironmentVariables(custom))
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance-FS", "search-index.bin");
+            : Path.Combine(AppDataPaths.FsRoot, "search-index.bin");
 
     public Task<NexusIndexInfo?> LoadSavedIndexAsync(CancellationToken cancellationToken = default)
     {
@@ -598,6 +600,42 @@ public sealed class NexusIndexerService : INexusIndexerService
         return new NexusSearchResult(root.GetProperty("total").GetInt64(), root.GetProperty("ms").GetInt64(), results);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> MatchAsync(string query, IReadOnlyList<NexusMatchItem> items, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        EnsureAvailable();
+        if (string.IsNullOrWhiteSpace(query) || items.Count == 0)
+        {
+            return Array.Empty<int>();
+        }
+
+        var request = JsonSerializer.Serialize(new
+        {
+            query,
+            items = items.Select(i => new
+            {
+                path = i.Path,
+                isDir = i.IsFolder,
+                size = Math.Max(0, i.Size),
+                modified = i.Modified is { } m ? new DateTimeOffset(m.ToUniversalTime()).ToUnixTimeSeconds() : (long?)null,
+            }),
+        });
+        var reply = await Task.Run(() => Call(Native.nexus_query_match(request)), cancellationToken).ConfigureAwait(false);
+        return ParseMatches(reply);
+    }
+
+    internal static IReadOnlyList<int> ParseMatches(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        return doc.RootElement.GetProperty("matches").EnumerateArray().Select(m => m.GetInt32()).ToList();
+    }
+
     public async Task<NexusFolderReport> GetFolderSizesAsync(string? folder, bool largest = false, int limit = 100, CancellationToken cancellationToken = default)
     {
         EnsureAvailable();
@@ -659,6 +697,59 @@ public sealed class NexusIndexerService : INexusIndexerService
     }
 
     /// <inheritdoc />
+    public async Task<NexusProblemReport> GetProblemsAsync(string? folder, NexusProblemOptions options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        var request = JsonSerializer.Serialize(new
+        {
+            path = folder,
+            now = new DateTimeOffset(DateTime.SpecifyKind(options.NowUtc, DateTimeKind.Utc)).ToUnixTimeSeconds(),
+            limit = options.Limit,
+            longPath = options.LongPath,
+            crowded = options.Crowded,
+        });
+        var reply = await Task.Run(() => Call(Native.nexus_index_problems(request)), cancellationToken).ConfigureAwait(false);
+        return ParseProblems(reply);
+    }
+
+    /// <summary>Reads a <c>nexus_index_problems</c> reply; throws <see cref="InvalidOperationException"/> with the engine's error.</summary>
+    internal static NexusProblemReport ParseProblems(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        static long Num(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+        static string Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? string.Empty : string.Empty;
+        static IEnumerable<JsonElement> Items(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : Enumerable.Empty<JsonElement>();
+
+        var root = doc.RootElement;
+        var lists = Items(root, "lists").Select(l => new NexusProblemList(
+            Text(l, "kind"),
+            Num(l, "total"),
+            Items(l, "items").Select(i => new NexusProblemItem(
+                Text(i, "path"),
+                Num(i, "size"),
+                Num(i, "count"),
+                Num(i, "mtime") is var m and > 0 and < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(m).UtcDateTime : null,
+                Items(i, "names").Select(n => n.GetString() ?? string.Empty).ToList())).ToList())).ToList();
+        return new NexusProblemReport(
+            root.TryGetProperty("folder", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null,
+            lists,
+            !root.TryGetProperty("complete", out var c) || c.ValueKind != JsonValueKind.False,
+            Num(root, "ms"));
+    }
+
+    /// <inheritdoc />
     public IReadOnlyDictionary<string, string> GetKindTable()
     {
         if (!IsAvailable)
@@ -674,6 +765,131 @@ public sealed class NexusIndexerService : INexusIndexerService
         {
             return new Dictionary<string, string>();
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<NexusYearReport> GetYearsAsync(string? folder, string kinds, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        var request = JsonSerializer.Serialize(new { path = string.IsNullOrWhiteSpace(folder) ? null : folder, kinds = kinds ?? string.Empty });
+        var reply = await Task.Run(() => Call(Native.nexus_index_years(request)), cancellationToken).ConfigureAwait(false);
+        return ParseYears(reply);
+    }
+
+    /// <summary>Reads a <c>nexus_index_years</c> reply; throws <see cref="InvalidOperationException"/> with the engine's error.</summary>
+    internal static NexusYearReport ParseYears(string reply)
+    {
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var root = doc.RootElement;
+        static long Num(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+        var years = root.TryGetProperty("years", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(y => new NexusYearTotal(
+                (int)Num(y, "year"),
+                Num(y, "files"),
+                Num(y, "size"),
+                Num(y, "largest"),
+                y.TryGetProperty("largestPath", out var p) ? p.GetString() ?? string.Empty : string.Empty)).ToList()
+            : new List<NexusYearTotal>();
+        var kinds = root.TryGetProperty("kinds", out var k) && k.ValueKind == JsonValueKind.Array
+            ? k.EnumerateArray().Select(x => x.GetString() ?? string.Empty).ToList()
+            : new List<string>();
+        return new NexusYearReport(
+            root.TryGetProperty("folder", out var f) ? f.GetString() : null,
+            kinds,
+            Num(root, "files"),
+            Num(root, "size"),
+            Num(root, "undated"),
+            years,
+            Num(root, "ms"));
+    }
+
+    /// <inheritdoc />
+    public async Task<NexusCatalogExport> ExportCatalogAsync(string folder, string file, string? label = null, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        if (string.IsNullOrWhiteSpace(folder) || string.IsNullOrWhiteSpace(file))
+        {
+            throw new ArgumentException("Choose an indexed drive or folder and a file to export to.");
+        }
+
+        var request = JsonSerializer.Serialize(new { path = folder, file, label = string.IsNullOrWhiteSpace(label) ? null : label });
+        var reply = await Task.Run(() => Call(Native.nexus_index_export_catalog(request)), cancellationToken).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(reply);
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        var root = doc.RootElement;
+        var catalog = DriveCatalogStore.Parse(root.GetProperty("catalog"));
+        _log?.Log(LogLevel.Info, $"Catalog of {catalog.Root} exported: {catalog.Files:N0} files, {root.GetProperty("bytes").GetInt64():N0} bytes");
+        return new NexusCatalogExport(
+            catalog,
+            root.GetProperty("file").GetString() ?? file,
+            root.GetProperty("bytes").GetInt64(),
+            root.GetProperty("entries").GetInt64(),
+            root.GetProperty("ms").GetInt64());
+    }
+
+    /// <inheritdoc />
+    public async Task<NexusCsvExport> ExportCsvAsync(string? folder, string file, bool gzip, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+    {
+        EnsureAvailable();
+        if (_current == null)
+        {
+            throw new InvalidOperationException("No search index yet. Build one first.");
+        }
+
+        if (string.IsNullOrWhiteSpace(file))
+        {
+            throw new ArgumentException("Choose a file to export to.", nameof(file));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var request = JsonSerializer.Serialize(new { path = string.IsNullOrWhiteSpace(folder) ? null : folder, file, gzip, begun = true });
+        Native.nexus_export_begin();
+        var export = Task.Run(() => Call(Native.nexus_index_export_csv(request)), CancellationToken.None);
+        using (cancellationToken.Register(Native.nexus_export_cancel))
+        {
+            while (!export.IsCompleted)
+            {
+                await Task.WhenAny(export, Task.Delay(200, CancellationToken.None)).ConfigureAwait(false);
+                progress?.Report((long)Native.nexus_export_progress());
+            }
+        }
+
+        using var doc = JsonDocument.Parse(await export.ConfigureAwait(false));
+        var root = doc.RootElement;
+        if (root.TryGetProperty("cancelled", out var c) && c.ValueKind == JsonValueKind.True)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
+        if (!Ok(doc, out var error))
+        {
+            throw new InvalidOperationException(error);
+        }
+
+        return new NexusCsvExport(
+            root.GetProperty("file").GetString() ?? file,
+            root.GetProperty("rows").GetInt64(),
+            root.GetProperty("bytes").GetInt64(),
+            root.GetProperty("ms").GetInt64());
     }
 
     /// <summary>Reads a <c>nexus_kind_table</c> reply.</summary>
@@ -912,7 +1128,28 @@ public sealed class NexusIndexerService : INexusIndexerService
         public static extern IntPtr nexus_index_kinds([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_problems([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_kind_table();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_years([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_export_catalog([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_index_export_csv([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nexus_export_begin();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void nexus_export_cancel();
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern ulong nexus_export_progress();
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_index_size_groups([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
@@ -928,6 +1165,9 @@ public sealed class NexusIndexerService : INexusIndexerService
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr nexus_activity([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        public static extern IntPtr nexus_query_match([MarshalAs(UnmanagedType.LPUTF8Str)] string request);
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
         public static extern void nexus_free_string(IntPtr text);

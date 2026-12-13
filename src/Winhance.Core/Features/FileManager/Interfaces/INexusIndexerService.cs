@@ -91,6 +91,14 @@ public interface INexusIndexerService
     Task<NexusSearchResult> SearchAsync(string query, int limit = 200, CancellationToken cancellationToken = default, NexusSort sort = NexusSort.Relevance);
 
     /// <summary>
+    /// Which of <paramref name="items"/> the file-name query <paramref name="query"/> matches (the same rules as
+    /// <see cref="SearchAsync"/>), without an index: the positions of those that match. Saved-search alerts check new
+    /// files with it (plan D13). Throws <see cref="InvalidOperationException"/> when the query is not understood or the
+    /// engine is not available.
+    /// </summary>
+    Task<IReadOnlyList<int>> MatchAsync(string query, IReadOnlyList<NexusMatchItem> items, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Folder sizes from the index, without scanning the disk. With <paramref name="largest"/> false: what is
     /// directly inside <paramref name="folder"/> (files and subfolders, largest first), or the indexed drives
     /// and folders when <paramref name="folder"/> is null. With <paramref name="largest"/> true: the largest
@@ -127,7 +135,75 @@ public interface INexusIndexerService
     /// index; empty when the engine is not available.
     /// </summary>
     IReadOnlyDictionary<string, string> GetKindTable();
+
+    /// <summary>
+    /// Plan H10: problems Windows does not point out, from the index in one pass (no disk scan): paths too long, names
+    /// that differ only by case, empty folder trees, shortcuts (to check on disk), future dates, zero-byte files and
+    /// folders with very many files. Under <paramref name="folder"/>, or the whole index when null. Throws
+    /// <see cref="InvalidOperationException"/> when there is no index or the folder is not in it.
+    /// </summary>
+    Task<NexusProblemReport> GetProblemsAsync(string? folder, NexusProblemOptions options, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Plan H9: the files of some kinds (<paramref name="kinds"/>: "pictures", "photos;video", ...; all files when
+    /// empty) under <paramref name="folder"/> (or everything indexed), counted per year of their modified time, newest
+    /// year first. From the index; no file is opened. Throws <see cref="InvalidOperationException"/> when there is no
+    /// index, the folder is not in it or a kind is unknown.
+    /// </summary>
+    Task<NexusYearReport> GetYearsAsync(string? folder, string kinds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Plan H8: exports one indexed drive or folder as a catalog file (<c>.wfscatalog</c>): one compressed file that
+    /// "Catalogued drives" in Search can import and the MCP server can search read-only, on this PC or another. The
+    /// file is written in full or not at all. Throws <see cref="InvalidOperationException"/> when there is no index or
+    /// the folder is not in it.
+    /// </summary>
+    Task<NexusCatalogExport> ExportCatalogAsync(string folder, string file, string? label = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Plan H8: writes <c>path,size,modified,kind</c> for every file under <paramref name="folder"/> (or everything
+    /// indexed) to <paramref name="file"/>, streamed (a line per file, never one row per file in memory), gzip
+    /// compressed when <paramref name="gzip"/>. <paramref name="progress"/> gets entries gone through. Cancelling
+    /// leaves no file. Throws <see cref="InvalidOperationException"/> when there is no index or the folder is not in it.
+    /// </summary>
+    Task<NexusCsvExport> ExportCsvAsync(string? folder, string file, bool gzip, IProgress<long>? progress = null, CancellationToken cancellationToken = default);
 }
+
+/// <summary>What the problem finders look for (plan H10).</summary>
+/// <param name="NowUtc">Dates later than a day after this are "in the future".</param>
+/// <param name="Limit">Most items per list.</param>
+/// <param name="LongPath">Paths this long (characters) or longer are listed.</param>
+/// <param name="Crowded">Folders with more files than this directly inside are listed.</param>
+public sealed record NexusProblemOptions(DateTime NowUtc, int Limit = 500, int LongPath = 260, long Crowded = 100_000);
+
+/// <summary>One finding of the engine's problem finders.</summary>
+/// <param name="Size">Bytes; for long paths the path's length in characters.</param>
+/// <param name="Count">Long paths: entries at or under the path; empty trees: folders in the tree; crowded folders:
+/// files directly inside; case clashes: how many names clash.</param>
+/// <param name="ModifiedUtc">Future dates: the modified time.</param>
+/// <param name="Names">Case clashes: the names that differ only by case.</param>
+public sealed record NexusProblemItem(string Path, long Size, long Count, DateTime? ModifiedUtc, IReadOnlyList<string> Names);
+
+/// <summary>The findings of one kind: <c>longPaths</c>, <c>caseClashes</c>, <c>emptyFolders</c>, <c>shortcuts</c>,
+/// <c>futureDates</c>, <c>zeroByte</c>, <c>crowded</c>. <paramref name="Total"/> is how many there are.</summary>
+public sealed record NexusProblemList(string Kind, long Total, IReadOnlyList<NexusProblemItem> Items);
+
+/// <param name="Complete">False when some sizes or dates are not in the index.</param>
+public sealed record NexusProblemReport(string? Folder, IReadOnlyList<NexusProblemList> Lists, bool Complete, long Milliseconds);
+
+/// <summary>Plan H9: files of some kinds per year of their modified time.</summary>
+/// <param name="Undated">Files whose modified time the index does not have.</param>
+public sealed record NexusYearReport(string? Folder, IReadOnlyList<string> Kinds, long Files, long Size, long Undated, IReadOnlyList<NexusYearTotal> Years, long Milliseconds);
+
+/// <summary>One year of a <see cref="NexusYearReport"/>, with its largest file.</summary>
+public sealed record NexusYearTotal(int Year, long Files, long Size, long Largest, string LargestPath);
+
+/// <summary>Plan H8: an exported catalog file.</summary>
+/// <param name="Entries">Files and folders in it.</param>
+public sealed record NexusCatalogExport(DriveCatalog Catalog, string File, long Bytes, long Entries, long Milliseconds);
+
+/// <summary>Plan H8: an exported CSV file.</summary>
+public sealed record NexusCsvExport(string File, long Rows, long Bytes, long Milliseconds);
 
 /// <summary>Size and number of files of one kind ("documents", "pictures", ...).</summary>
 public sealed record NexusKindTotal(string Kind, long Size, long Files);
@@ -281,6 +357,10 @@ public sealed record NexusActivityReport(IReadOnlyList<NexusActivity> Events, in
 {
     public static NexusActivityReport Empty { get; } = new(Array.Empty<NexusActivity>(), 0, null, false);
 }
+
+/// <summary>A file or folder to check against a query with <see cref="INexusIndexerService.MatchAsync"/>.</summary>
+/// <param name="Modified">When it last changed (local time), or null when unknown.</param>
+public sealed record NexusMatchItem(string Path, bool IsFolder, long Size, DateTime? Modified);
 
 /// <summary>Search results; <see cref="Total"/> counts every match, <see cref="Results"/> the best ones.</summary>
 public sealed record NexusSearchResult(long Total, long Milliseconds, IReadOnlyList<NexusFileEntry> Results);

@@ -1,17 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["nexus_core"]
+members = ["nexus_core", "nexus_shell"]
 
 [workspace.package]
-version = "2.3.0"
+version = "2.3.1"
 edition = "2021"
 license = "MIT"
 authors = ["Ghenghis"]
 
 [workspace.dependencies]
-# Search
-tantivy = "0.22"
-
 # File System
 walkdir = "2.5"
 notify = "6.1"
@@ -24,6 +21,7 @@ windows = { version = "0.58", features = [
     "Win32_System_Ioctl",
     "Win32_Security",
     "Win32_System_WinRT",
+    "Win32_System_Com",
     "Foundation",
     "Foundation_Collections",
     "Globalization",

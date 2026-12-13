@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Winhance-FS MCP server: a standalone, read-only stdio server for AI assistants (Claude Desktop,
+  <!-- Winhance-FS MCP server: a standalone stdio server that never changes the user's files for AI assistants (Claude Desktop,
        Claude Code, VS Code, Windsurf...). It compiles only the File Manager services it exposes, so it does not
        pull in the WPF app or PowerShell. -->
   <PropertyGroup>
@@ -10,9 +10,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Winhance-FS-MCP</AssemblyName>
     <RootNamespace>Winhance.Mcp</RootNamespace>
-    <Version>2.3.0</Version>
-    <FileVersion>2.3.0.0</FileVersion>
-    <AssemblyVersion>2.3.0.0</AssemblyVersion>
+    <Version>2.3.1</Version>
+    <FileVersion>2.3.1.0</FileVersion>
+    <AssemblyVersion>2.3.1.0</AssemblyVersion>
     <Company>Ghenghis</Company>
     <Product>Winhance-FS MCP Server</Product>
     <Copyright>Copyright © 2026 Ghenghis</Copyright>
@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <Compile Include="..\Winhance.Core\Features\Common\Enums\LogLevel.cs" Link="Linked\LogLevel.cs" />
+    <!-- Plan D14: the one data-root helper, so the MCP server finds the index of a portable copy beside it. -->
+    <Compile Include="..\Winhance.Core\Features\Common\Helpers\AppDataPaths.cs" Link="Linked\AppDataPaths.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\INexusIndexerService.cs" Link="Linked\INexusIndexerService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IForensicsService.cs" Link="Linked\IForensicsService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDuplicateFinderService.cs" Link="Linked\IDuplicateFinderService.cs" />
@@ -28,8 +30,9 @@
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IContentSearchService.cs" Link="Linked\IContentSearchService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IBackgroundWork.cs" Link="Linked\IBackgroundWork.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\NexusIndexerService.cs" Link="Linked\NexusIndexerService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\NexusEngineCheck.cs" Link="Linked\NexusEngineCheck.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ForensicsService*.cs" Link="Linked\%(Filename)%(Extension)" />
-    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DuplicateFinderService.cs" Link="Linked\DuplicateFinderService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\DuplicateFinderService*.cs" Link="Linked\%(Filename)%(Extension)" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\FileIdentity.cs" Link="Linked\FileIdentity.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ExactPath.cs" Link="Linked\ExactPath.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\RecycleBinInfo.cs" Link="Linked\RecycleBinInfo.cs" />
@@ -44,9 +47,16 @@
     <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryCleanerService.cs" Link="Linked\IMemoryCleanerService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryNative.cs" Link="Linked\MemoryNative.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryCleanerService.cs" Link="Linked\MemoryCleanerService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\ProgramRestarter.cs" Link="Linked\ProgramRestarter.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\ProcessParameters.cs" Link="Linked\ProcessParameters.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\GpuMemoryReader.cs" Link="Linked\GpuMemoryReader.cs" />
     <Compile Include="..\Winhance.Core\Features\AdvancedTools\Interfaces\IMemoryHistoryService.cs" Link="Linked\IMemoryHistoryService.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\MemoryHistoryStore.cs" Link="Linked\MemoryHistoryStore.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\AdvancedTools\Services\LeakDetector.cs" Link="Linked\LeakDetector.cs" />
+    <!-- Plan D8: proposals of changes the user approves in the app (the server only writes the proposal). -->
+    <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IChangeProposals.cs" Link="Linked\IChangeProposals.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ChangeProposalRules.cs" Link="Linked\ChangeProposalRules.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ChangeProposalQueue.cs" Link="Linked\ChangeProposalQueue.cs" />
   </ItemGroup>
 
   <ItemGroup>

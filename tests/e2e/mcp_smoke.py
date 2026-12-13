@@ -1,8 +1,9 @@
 """Talks to Winhance-FS-MCP.exe over stdio exactly like an MCP client and checks every tool.
 
 usage: python mcp_smoke.py [path-to-Winhance-FS-MCP.exe]
-Works only in C:/Temp/fmtest/mcp, a temporary index file (WINHANCE_FS_INDEX) and a temporary drive catalog folder
-(WINHANCE_FS_CATALOGS); the user's real index and catalogs are untouched.
+Works only in C:/Temp/fmtest/mcp, a temporary index file (WINHANCE_FS_INDEX), a temporary drive catalog folder
+(WINHANCE_FS_CATALOGS) and a temporary proposal queue (WINHANCE_FS_PROPOSALS); the user's real index, catalogs and
+proposals are untouched.
 """
 import ctypes
 import json
@@ -19,6 +20,8 @@ import uuid
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'src', 'Winhance.Mcp', 'bin', 'Debug', 'net9.0-windows', 'Winhance-FS-MCP.exe')
 SB = r'C:\Temp\fmtest\mcp'
+PHOTO_2019 = time.mktime((2019, 7, 1, 12, 0, 0, 0, 0, -1))
+PHOTO_2021 = time.mktime((2021, 5, 2, 12, 0, 0, 0, 0, -1))
 results = []
 
 
@@ -56,6 +59,9 @@ def fixture():
             fh.write(data)
     with open(os.path.join(SB, r'Documents\Tax Return 2024.pdf:Zone.Identifier'), 'wb') as fh:
         fh.write(b'[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/tax.pdf\r\n')
+    # 2.4 (plan H9): photos from two years, by modified time.
+    os.utime(os.path.join(SB, r'Pictures\beach.jpg'), (PHOTO_2019, PHOTO_2019))
+    os.utime(os.path.join(SB, r'Backup\Pictures\beach (copy).jpg'), (PHOTO_2021, PHOTO_2021))
 
 
 def engine_dll():
@@ -73,7 +79,8 @@ def engine_dll():
 
 
 def catalog_call(name, request):
-    """Calls the engine's drive-catalog API directly (the MCP server only reads catalogs; the app builds them)."""
+    """Calls the engine's drive-catalog API directly (the MCP server only reads catalogs; the app builds them).
+    A str request is passed as it is (nexus_index_load takes a path)."""
     dll = ctypes.CDLL(engine_dll())
     fn = getattr(dll, name)
     fn.restype = ctypes.c_void_p
@@ -81,7 +88,7 @@ def catalog_call(name, request):
     dll.nexus_free_string.argtypes = [ctypes.c_void_p]
     if name == 'nexus_catalog_build':
         dll.nexus_catalog_begin()
-    ptr = fn(json.dumps(request).encode())
+    ptr = fn((request if isinstance(request, str) else json.dumps(request)).encode())
     try:
         return json.loads(ctypes.string_at(ptr).decode())
     finally:
@@ -120,11 +127,96 @@ class Client:
             return {'text': text, 'isError': r['result'].get('isError')}
 
 
+def snapshot(root):
+    """Every item below root with its size and modified time (folders: just there)."""
+    out = {}
+    for folder, dirs, files in os.walk(root):
+        for d in dirs:
+            out[os.path.join(folder, d)] = 'dir'
+        for f in files:
+            st = os.stat(os.path.join(folder, f))
+            out[os.path.join(folder, f)] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+def proposals_section(c, queue):
+    """Plan D8: the propose_ tools check requests and write proposals; they never change a file. The app's decision
+    (written into the proposal file) is what proposal_status reports; here the decision is written by hand."""
+    before = snapshot(SB)
+    user_queue = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance', 'proposals')
+    user_before = sorted(os.listdir(user_queue)) if os.path.isdir(user_queue) else []
+    notes = os.path.join(SB, r'Documents\notes.txt')
+    thesis = os.path.join(SB, r'Documents\thesis.docx')
+    backup = os.path.join(SB, 'Backup')
+
+    r = c.tool('propose_moves', paths=[notes, os.path.join(SB, 'Pictures'), os.path.join(SB, 'Backup'), os.path.join(SB, 'nope.txt')],
+               destinationFolder=backup, reason='Keep the notes with the backup')
+    reasons = {os.path.basename(x['path']): x['reason'] for x in r.get('refused', [])}
+    check('propose_moves queues the valid move and says nothing was changed',
+          r.get('status') == 'pending' and r.get('proposed') == 1 and r['items'][0]['to'] == os.path.join(backup, 'notes.txt')
+          and 'Nothing was changed' in r.get('note', ''), r)
+    check('propose_moves reports a name conflict, a folder into itself and a missing item',
+          reasons.get('Pictures', '').startswith('name conflict') and 'into itself' in reasons.get('Backup', '')
+          and reasons.get('nope.txt') == 'it does not exist', reasons)
+    move_id = r.get('proposalId')
+
+    r = c.tool('propose_renames', paths=[thesis, notes], newNames=['Thesis final.docx', 'bad:name.txt'], reason='Clearer names')
+    check('propose_renames queues the valid rename and refuses an invalid name',
+          r.get('proposed') == 1 and r['items'][0]['to'].endswith('Thesis final.docx')
+          and 'not a valid name' in r.get('refused', [{}])[0].get('reason', ''), r)
+    r = c.tool('propose_renames', paths=[thesis], newNames=['a', 'b'], reason='x')
+    check('propose_renames wants one new name per path', 'one new name per path' in r.get('error', ''), r)
+
+    windows = os.environ.get('SystemRoot', r'C:\Windows')
+    r = c.tool('propose_recycle', paths=[os.path.join(SB, r'Videos\holiday.mp4'), windows, 'C:\\'], reason='Free space')
+    check('propose_recycle queues the video and refuses Windows and a whole drive',
+          r.get('proposed') == 1 and len(r.get('refused', [])) == 2
+          and all(x['reason'].startswith('protected') for x in r['refused']), r)
+    recycle_id = r.get('proposalId')
+    r = c.tool('propose_recycle', paths=[windows], reason='nothing valid')
+    check('a request with nothing valid writes no proposal', 'Nothing to propose' in r.get('error', '') and 'proposalId' not in r, r)
+
+    check('no propose_ tool changed, moved or deleted a file', snapshot(SB) == before)
+    files = sorted(f for f in os.listdir(queue) if f.endswith('.json')) if os.path.isdir(queue) else []
+    check('three proposals were written to the WINHANCE_FS_PROPOSALS queue only',
+          len(files) == 3 and (sorted(os.listdir(user_queue)) if os.path.isdir(user_queue) else []) == user_before, files)
+
+    r = c.tool('proposal_status', id=move_id)
+    check('proposal_status: a new proposal is pending with its items',
+          r.get('status') == 'pending' and r.get('kind') == 'move' and len(r.get('changes', [])) == 1 and r.get('refused'), r)
+    r = c.tool('proposal_status')
+    check('proposal_status without an id lists the proposals', len(r.get('proposals', [])) == 3, r)
+    r = c.tool('proposal_status', id='..\\..\\secret')
+    check('proposal_status refuses an id that is not one', 'No proposal' in r.get('error', ''), r)
+
+    # The app writes the decision into the proposal file; proposal_status reports it. Expired is reported by time.
+    path = os.path.join(queue, recycle_id + '.json')
+    with open(path, encoding='utf-8-sig') as fh:
+        data = json.load(fh)
+    data['state'] = 'Rejected'
+    data['summary'] = 'Rejected; nothing was changed.'
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump(data, fh)
+    r = c.tool('proposal_status', id=recycle_id)
+    check('proposal_status reports a rejected proposal', r.get('status') == 'rejected' and 'nothing was changed' in (r.get('summary') or ''), r)
+    path = os.path.join(queue, move_id + '.json')
+    with open(path, encoding='utf-8-sig') as fh:
+        data = json.load(fh)
+    data['expiresUtc'] = '2020-01-01T00:00:00Z'
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump(data, fh)
+    r = c.tool('proposal_status', id=move_id)
+    check('proposal_status reports a proposal past its time as expired', r.get('status') == 'expired', r)
+    check('the files are still unchanged after every proposal tool', snapshot(SB) == before)
+
+
 def main():
     fixture()
     tmp = tempfile.mkdtemp(prefix='wfs-mcp-')
     catalogs = os.path.join(tmp, 'catalogs')
-    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'), WINHANCE_FS_CATALOGS=catalogs)
+    proposals = os.path.join(tmp, 'proposals')
+    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'), WINHANCE_FS_CATALOGS=catalogs,
+               WINHANCE_FS_PROPOSALS=proposals)
 
     if os.environ.get('WINHANCE_EXPECTED_VERSION'):
         check(f'src/Cargo.toml version {ENGINE_VERSION} matches the release {APP_VERSION}', ENGINE_VERSION == APP_VERSION)
@@ -143,10 +235,13 @@ def main():
     tools = {t['name']: t for t in c.request('tools/list')['result']['tools']}
     expected = {'search_files', 'largest_files', 'search_index_status', 'build_search_index', 'find_duplicates',
                 'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin', 'folder_sizes',
-                'deleted_files', 'recent_changes', 'search_file_contents', 'memory_status'}
+                'deleted_files', 'recent_changes', 'search_file_contents', 'memory_status',
+                'file_kinds', 'largest_of_kind', 'photos_by_year',
+                'propose_moves', 'propose_renames', 'propose_recycle', 'proposal_status'}
     check(f'tools/list has all {len(expected)} tools', set(tools) == expected, sorted(tools))
-    ro = [n for n, t in tools.items() if n != 'build_search_index' and not t.get('annotations', {}).get('readOnlyHint')]
-    check('every tool except build_search_index is marked read-only', not ro, ro)
+    writers = {'build_search_index', 'propose_moves', 'propose_renames', 'propose_recycle'}
+    ro = [n for n, t in tools.items() if n not in writers and not t.get('annotations', {}).get('readOnlyHint')]
+    check('every tool except build_search_index and the propose_ tools is marked read-only', not ro, ro)
     check('no tool is marked destructive', not any(t.get('annotations', {}).get('destructiveHint') for t in tools.values()))
     check('search_files documents the query rules', 'ext:pdf' in tools['search_files']['description'])
 
@@ -195,7 +290,10 @@ def main():
     r = c.tool('search_files', query='size:>4mb')
     check('search_files size:>4mb finds the video and its folder (by total size)',
           [os.path.basename(x['path']) for x in r.get('results', [])] == ['Videos', 'holiday.mp4'] and r['results'][0].get('bytes') == 5_000_000, r)
-    r = c.tool('search_files', query=r'regex:^beach.*\.jpg$ dm:today')
+    # The two pictures carry 2019 and 2021 dates (photos_by_year below); the rest were written today.
+    r = c.tool('search_files', query=r'regex:^beach.*\.jpg$ dm:2019..2021')
+    check('search_files regex: and dm:2019..2021', r.get('totalMatches') == 2, r)
+    r = c.tool('search_files', query=r'regex:^(holiday|thesis) dm:today')
     check('search_files regex: and dm:today', r.get('totalMatches') == 2, r)
     r = c.tool('search_files', query='regex:([')
     check('a bad regex gives a clear error', 'Regular expression' in r.get('error', ''), r)
@@ -207,6 +305,64 @@ def main():
     check('folder_sizes largest=true includes nested folders', 'Pictures' in [os.path.basename(x['path']) for x in r.get('items', [])] and len(r.get('items', [])) == 5, r)
     r = c.tool('folder_sizes', folder=r'C:\Windows')
     check('folder_sizes outside the index says so', 'not a folder in the search index' in r.get('error', ''), r)
+
+    # 2.4 (plan H9): catalog questions: what kinds of file, largest of a kind, photos by year.
+    r = c.tool('file_kinds', folder=SB)
+    place = (r.get('places') or [{}])[0]
+    kinds = {k['kind']: k for k in place.get('kinds', [])}
+    check('file_kinds: pictures, video and documents with their sizes, largest first',
+          list(kinds)[:2] == ['pictures', 'video'] and kinds['pictures']['files'] == 2 and kinds['pictures']['bytes'] == 6_000_000
+          and kinds['video']['files'] == 1 and kinds['documents']['files'] == 3 and place.get('files') == 6, r)
+    check('file_kinds lists the file types with their largest file',
+          place.get('topTypes', [{}])[0].get('extension') == '.jpg' and place['topTypes'][0]['largestFile'].endswith('.jpg'), r)
+    r = c.tool('file_kinds')
+    check('file_kinds without a folder covers each indexed place', len(r.get('places', [])) == 1, r)
+    r = c.tool('file_kinds', folder=r'C:\Windows')
+    check('file_kinds outside the index says so', 'not a folder in the search index' in r.get('error', ''), r)
+    r = c.tool('largest_of_kind', kind='video')
+    check('largest_of_kind video: the video', [os.path.basename(x['path']) for x in r.get('files', [])] == ['holiday.mp4']
+          and r.get('filesOfKind') == 1, r)
+    r = c.tool('largest_of_kind', kind='photos', folder=os.path.join(SB, 'Backup'))
+    check('largest_of_kind in one folder stays in that folder',
+          [os.path.basename(x['path']) for x in r.get('files', [])] == ['beach (copy).jpg'], r)
+    r = c.tool('largest_of_kind', kind='documents', count=2)
+    check('largest_of_kind documents, largest first', [os.path.basename(x['path']) for x in r.get('files', [])] == ['thesis.docx', 'Tax Return 2024.pdf'], r)
+    r = c.tool('largest_of_kind', kind='spaceships')
+    check('largest_of_kind names the kinds it knows', 'Kind not understood' in r.get('error', '') and 'pictures' in r.get('hint', ''), r)
+    r = c.tool('largest_of_kind', kind='video', folder=r'C:\Windows')
+    check('largest_of_kind outside the index says so', 'not in the search index' in r.get('error', ''), r)
+    r = c.tool('photos_by_year')
+    check('photos_by_year counts the pictures per year, newest first',
+          [(y['year'], y['files']) for y in r.get('years', [])] == [(2021, 1), (2019, 1)] and r.get('files') == 2
+          and r.get('dateUsed') == 'modified time', r)
+    r = c.tool('photos_by_year', year=2019)
+    check("photos_by_year 2019 lists that year's photo and its folder",
+          [os.path.basename(x['path']) for x in r.get('photos', [])] == ['beach.jpg'] and r.get('files') == 1
+          and r.get('mainFolders', [{}])[0].get('folder', '').endswith('Pictures'), r)
+    r = c.tool('photos_by_year', year=2005)
+    check('photos_by_year for a year without photos says which years have some', r.get('files') == 0 and '2019' in (r.get('note') or ''), r)
+    r = c.tool('photos_by_year', year=1800)
+    check('photos_by_year refuses a year that is not one', 'Not a year' in r.get('error', ''), r)
+    r = c.tool('search_files', query='kind:video')
+    check("search_files understands kind:", r.get('totalMatches') == 1, r)
+
+    # 2.4 (plan H8): a catalog exported in the app (here through the engine, from the temporary index) is searched
+    # read-only with catalogFile; nothing is imported into the catalog folder.
+    export = os.path.join(tmp, 'exports', 'pictures.wfscatalog')
+    loaded = catalog_call('nexus_index_load', env['WINHANCE_FS_INDEX'])
+    done = catalog_call('nexus_index_export_catalog', {'path': os.path.join(SB, 'Pictures'), 'file': export, 'label': 'Smoke export'})
+    catalogs_before = sorted(os.listdir(catalogs)) if os.path.isdir(catalogs) else []
+    r = c.tool('search_files', query='beach', catalogFile=export)
+    found = r.get('results', [])
+    check('search_files opens an exported catalog file read-only',
+          loaded.get('ok') and done.get('ok') and r.get('catalog', {}).get('drive') == 'Smoke export' and len(found) == 1
+          and found[0].get('notConnected') is True and found[0].get('bytes') == 3_000_000, [done, r])
+    check('opening an exported catalog writes nothing to the catalog folder',
+          (sorted(os.listdir(catalogs)) if os.path.isdir(catalogs) else []) == catalogs_before, catalogs_before)
+    r = c.tool('search_files', query='', sort='size', catalogFile=export)
+    check('an exported catalog answers size order with an empty query', r.get('totalMatches') == 1, r)
+    r = c.tool('search_files', query='beach', catalogFile=os.path.join(tmp, 'no-such.wfscatalog'))
+    check('a missing catalog file is named in the error', 'Catalog file not found' in r.get('error', ''), r)
 
     r = c.tool('search_index_status')
     check('search_index_status reports the root and counts', r.get('files') == 6 and r['roots'][0]['path'] == SB and r.get('engine') == ENGINE_VERSION, r)
@@ -251,6 +407,8 @@ def main():
     check('deleted_files wants a drive, not a folder', 'drive such as' in r.get('error', ''), r)
     r = c.tool('hidden_streams', path=r'C:\no\such\folder')
     check('bad paths give a clear error', r.get('error', '').startswith('Not found'), r)
+
+    proposals_section(c, proposals)
 
     # 1.6.0: build_search_index must not silently narrow the shared index.
     narrower = os.path.join(SB, 'Documents')

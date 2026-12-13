@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -47,8 +48,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         public QuickFilterService()
         {
             var appDataPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "Winhance");
+                AppDataPaths.RoamingRoot);
             _presetPath = Path.Combine(appDataPath, "filter_presets.json");
             _historyPath = Path.Combine(appDataPath, "filter_history.json");
 

@@ -14,7 +14,18 @@ public enum ContentKind
     Rtf,
     Office,
     Pdf,
+
+    /// <summary>Pictures: the text in them (OCR) and their details (camera, date taken, title).</summary>
     Image,
+
+    /// <summary>Mail saved as .eml or Outlook .msg.</summary>
+    Mail,
+
+    /// <summary>Zip archives: the names of the files inside.</summary>
+    Archive,
+
+    /// <summary>Music and videos: their tags (title, artist, album).</summary>
+    Media,
 }
 
 /// <summary>A file whose contents match.</summary>
@@ -76,6 +87,16 @@ public sealed record ContentIndexStatus(
     IReadOnlyList<string> OcrLanguages,
     string? Error)
 {
+    /// <summary>Gets the OCR language used when none is picked: the user's first Windows language that has OCR
+    /// (asked with <c>checkOcr</c>; null when OCR cannot run).</summary>
+    public string? OcrDefaultLanguage { get; init; }
+
+    /// <summary>Gets the OCR engine that reads pictures and scans (asked with <c>checkOcr</c>).</summary>
+    public string? OcrEngine { get; init; }
+
+    /// <summary>Gets why Windows' newer AI text recognition is not used (plan D1; null when it is, or not asked).</summary>
+    public string? OcrEngineNote { get; init; }
+
     public static ContentIndexStatus None(string? error = null) =>
         new(false, Array.Empty<string>(), 0, null, true, 0, 0, 0, null, Array.Empty<string>(), error);
 }
@@ -104,6 +125,11 @@ public sealed record ContentBuildResult(
     /// <summary>Gets how many of <see cref="Failed"/> are pictures and scans not read because Windows has no OCR
     /// language for the user; they are read at a later build once one is added.</summary>
     public long NoOcrLanguage { get; init; }
+
+    /// <summary>Gets the unchanged files of an index made by an earlier version that were given their word positions
+    /// (read again, or for PDFs and pictures taken from their stored text), so exact phrases are checked in the index.
+    /// Those read again are counted in <see cref="Read"/> too.</summary>
+    public long Upgraded { get; init; }
 }
 
 /// <summary>What the content index self-check found (plan B8, Z4).</summary>
@@ -123,6 +149,10 @@ public sealed record ContentIndexCheck(
 {
     public static ContentIndexCheck Unchecked { get; } = new("unchecked", Array.Empty<string>(), true, 0, null, null);
 
+    /// <summary>Gets, for a fine index made by an earlier version, what its next update adds (word positions for
+    /// exact phrases); null when it is current.</summary>
+    public string? Upgrade { get; init; }
+
     public bool IsDamaged => State == "damaged";
 }
 
@@ -137,6 +167,25 @@ public interface IContentSearchService
     string IndexFilePath { get; }
 
     bool IsBuilding { get; }
+
+    /// <summary>
+    /// Gets the OCR language picked for pictures and scans (a tag from <see cref="ContentIndexStatus.OcrLanguages"/>
+    /// such as "de-DE"), or null for Windows' default (the user's languages). Every build uses it.
+    /// </summary>
+    string? OcrLanguage => null;
+
+    /// <summary>Gets the folders of the last successful build, kept beside the index (plan D14: settings export and
+    /// import carry them, so a new PC knows what to index before it has an index).</summary>
+    IReadOnlyList<string> SavedFolders => Array.Empty<string>();
+
+    /// <summary>
+    /// Picks the OCR language for later builds (null for Windows' default) and saves it beside the index. Pictures and
+    /// scans read in another language are read again at the next build; a language no longer installed falls back
+    /// to Windows' default.
+    /// </summary>
+    void SetOcrLanguage(string? language)
+    {
+    }
 
     /// <param name="checkOcr">Also ask Windows whether OCR can run and in which languages (slower).</param>
     Task<ContentIndexStatus> GetStatusAsync(bool checkOcr = false, CancellationToken ct = default);

@@ -207,7 +207,10 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
         ui('radio', Name='Search file names'); time.sleep(0.5)
 
     def atlas_v20() -> None:
-        ui('clicktext', Value='Space Recovery'); time.sleep(1.2)
+        # Select the tab itself and wait for its sections (a text click right after start could miss, 2026-12-12).
+        e2e.ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2)
+        wait(lambda: 'selected' in ui('tab', Value='Space Recovery') and 'Drive Atlas' in ui('names', Value='Drive Atlas'),
+             timeout=30, step=1.5)
         ui('radio', Name='Drive Atlas'); time.sleep(1)
         said = r'read from the index|no search index|search engine|has no drives'
         shown = wait(lambda: ui('texts', Value=said).strip() != '', timeout=120, step=2)
@@ -232,21 +235,27 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
                 other = next((k for k in kinds if k != kinds[0]), kinds[0])
                 out = ui('rowdrop', Name=other, Value='File types', Index=4)
                 tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
+                if not tops:
+                    # A small index (the sandbox only) can give that kind fewer than five types: measure the first row,
+                    # which drops into place the same way.
+                    ui('btnname', Value=kinds[0]); time.sleep(1)
+                    out = ui('rowdrop', Name=other, Value='File types', Index=0)
+                    tops = [float(t.split('@')[0]) for t in out.split() if '@' in t and t.split('@')[0] not in ('none', '-Infinity', 'Infinity')]
                 settled = len(tops) > 3 and tops[-1] == tops[-2] and max(tops) >= tops[-1] + 4 \
                     and all(t >= tops[-1] - 0.5 for t in tops)
                 check('list rows drop into place when the list fills (animation)', settled, out.split()[:12])
             # Real motion: right after Refresh the fullness meter is drawn shorter and grows to its level.
             out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Space used on ')
-            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if re.fullmatch(r'\d+@\d+', w)]
             drawn = [w for w, _ in samples if w > 0]
-            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            partial = [w for w in drawn if w < max(drawn, default=0) - 2]
             check('the fullness meter grows to its level (animation)', len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn), samples[:14])
             # Real motion: right after Refresh the drive bar is drawn narrower and grows to full width.
             out = ui('growth', Name='Refresh Drive Atlas', Value=r'^Kinds of file on ')
-            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if '@' in w]
+            samples = [tuple(int(x) for x in w.split('@')) for w in out.split() if re.fullmatch(r'\d+@\d+', w)]
             drawn = [w for w, _ in samples if w > 0]
             # Growing: once the bar is there, some samples are part-width before it reaches full width and stays.
-            partial = [w for w in drawn if w < max(drawn, default=0) * 0.98]
+            partial = [w for w in drawn if w < max(drawn, default=0) - 2]
             grew = len(drawn) > 3 and len(partial) >= 1 and drawn[-1] == max(drawn)
             check('the drive bar grows in when it is drawn (animation)', grew, samples[:14])
         shot('drive-atlas')

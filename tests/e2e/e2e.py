@@ -22,12 +22,24 @@ os.makedirs(SHOTS, exist_ok=True)
 # The app under test keeps its own content index (Search > Inside files), never the user's.
 os.environ['WINHANCE_CONTENT_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.bin')
 os.environ['WINHANCE_CONTENT_AUTOUPDATE'] = '0'  # sweeps build the content index themselves
+# Plan D11: a search-by-meaning model is looked for (and could only be downloaded) in the sweep's own folder, never
+# the user's %LOCALAPPDATA%\Winhance\models. The cm mode begins with the switch as a new user has it (off).
+os.environ['WINHANCE_MODELS_DIR'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'models')
+if SWEEP == 'cm':
+    _switch = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'content-index.meaning.json')
+    if os.path.exists(_switch):
+        os.remove(_switch)
 os.environ['WINHANCE_DUPLICATE_WATCH'] = '0'  # no Downloads watching (or notices) during a sweep
 os.environ['WINHANCE_DELETED_WATCH'] = '0'  # no automatic deleted-file check during a sweep (Z8)
+os.environ['WINHANCE_SEARCH_ALERTS'] = '0'  # no saved-search notices during a sweep (D13)
 # What Space watch (Z5) and Duplicate watch (Z6) keep is the sweep's own in every mode, never the user's: Space watch
 # saves its drive readings and notice times, and opening the Duplicate Finder prunes (and saves) the list.
 _E2E_DIR = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e')
 os.environ['WINHANCE_SPACE_HISTORY'] = os.path.join(_E2E_DIR, 'space-history.json')
+# The Drive Atlas's all-drives history (H4) and space timeline readings (H7) are the sweep's own too.
+os.environ['WINHANCE_DRIVE_WEEKS'] = os.path.join(_E2E_DIR, 'drive-weeks.json')
+os.environ['WINHANCE_SPACE_TIMELINE_FILE'] = os.path.join(_E2E_DIR, 'space-timeline.json')
+os.environ['WINHANCE_SPACE_TIMELINE'] = '0'  # no daily timeline round during a sweep (the Atlas reads it on demand)
 _dup = os.path.join(_E2E_DIR, 'duplicate-watch')
 os.makedirs(_dup, exist_ok=True)
 _dup_list = os.path.join(_dup, 'list.json')
@@ -55,6 +67,9 @@ else:
                    'ModifiedUtc': _now, 'Copies': [os.path.join(_dup, 'report-original.pdf')], 'FoundUtc': _now,
                    'Dismissed': False}]}, _fh)
 os.environ['WINHANCE_DOWNLOADS_TIDY'] = '0'  # Downloads tidy never runs during a sweep (Z9)
+os.environ['WINHANCE_FOLDER_RULES'] = '0'  # folder rules never act in the background during a sweep (D9)
+os.environ['WINHANCE_FOLDER_RULES_FILE'] = os.path.join(_E2E_DIR, 'folder-rules.json')  # the sweep's own rules, never the user's
+os.environ['WINHANCE_FOLDER_SYNC_FILE'] = os.path.join(_E2E_DIR, 'folder-sync.json')  # the sweep's own sync list (D9)
 os.environ['WINHANCE_FOREGROUND_BOOST'] = '0'  # background work is never held for the window in front (Z11)
 os.environ['WINHANCE_WEEKLY_REPORT'] = '0'  # no weekly report (or its notice) during a sweep (Z14)
 os.environ['WINHANCE_WEEKLY_REPORT_FILE'] = os.path.join(_E2E_DIR, 'weekly-reports.json')
@@ -68,11 +83,16 @@ os.environ['WINHANCE_AUTOPILOT_FILE'] = os.path.join(_E2E_DIR, 'autopilot.json')
 os.environ['WINHANCE_SELF_MAINTENANCE'] = '0'  # the app's own logs and leftovers are not cleared during a sweep (Z15)
 os.environ['WINHANCE_HEALTH_WATCH'] = '0'  # no drive health check (or its note) during a sweep (Z16)
 os.environ['WINHANCE_AUTOMATIC_FILE'] = os.path.join(_E2E_DIR, 'automatic-features.json')  # the sweep's switches (Z17)
+# Assistant proposals (plan D8): the app watches the sweep's own queue, never the user's.
+os.environ['WINHANCE_FS_PROPOSALS'] = os.path.join(_E2E_DIR, 'proposals')
 # The file-name index too: the Search check deletes and rebuilds it, so a sweep must never touch the user's own
 # (2026-12-06: it did). Modes that need the real drives indexed (the drive colours) use the real one, read-only.
 REAL_INDEX_MODES = {'colours', 'c78'}  # neither deletes or rebuilds the index
 if SWEEP not in REAL_INDEX_MODES and 'WINHANCE_FS_INDEX' not in os.environ:
-    os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'search-index.bin')
+    # The cs mode rebuilds the index with five files of one kind: in its own file, so the shared one (built by v15,
+    # read by the atlas and ce modes) keeps its kinds (2026-12-12: atlas then had one kind to click and failed).
+    os.environ['WINHANCE_FS_INDEX'] = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e',
+                                                   'search-index-cs.bin' if SWEEP == 'cs' else 'search-index.bin')
 # Drive catalogs (2.1, plan Z7) a sweep makes of plugged-in USB drives go to its own folder, never the user's.
 # v21 seeds a catalog of its own: kept apart, so its file never shows up in another mode's search checks.
 if 'WINHANCE_FS_CATALOGS' not in os.environ:
@@ -81,9 +101,13 @@ if 'WINHANCE_FS_CATALOGS' not in os.environ:
 # An earlier v21 run (before it had its own folder) left its test catalog in the sweeps' default shared folder: drop
 # just that catalog (serial E2E0-0001, made by seed_drive_catalog), and only there, never in a folder set from outside.
 _shared = os.path.join(os.environ.get('TEMP', W), 'winhance-e2e', 'catalogs')
+# Every other sweep starts with that shared folder empty: a catalog left there (the ce import, 2026-12-12: a whole
+# drive) shows its files as extra "(not connected)" rows in every later search check. Only this folder, never one set
+# from outside or the user's.
 if SWEEP != 'v21' and os.path.normcase(os.environ['WINHANCE_FS_CATALOGS']) == os.path.normcase(_shared):
-    for _old in glob.glob(os.path.join(_shared, 'E2E0-0001.*')):
-        os.remove(_old)
+    for _old in glob.glob(os.path.join(_shared, '*')):
+        if os.path.splitext(_old)[1].lower() in ('.wfscat', '.json', '.lock'):
+            os.remove(_old)
 
 
 def seed_drive_catalog():
@@ -236,8 +260,48 @@ def build_fixture():
 
 
 # ---------------------------------------------------------------- app lifecycle
+# Every visible window of Winhance but its main one (a Save As, a rename or a confirmation dialog) gets WM_CLOSE, which
+# is Cancel for a dialog. A section that fails with a dialog open must not leave it: the app could not close then, and
+# the next mode's start found "Another instance of Winhance is already running" (2026-12-12).
+_CLOSE_DIALOGS = r'''
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class E2eDlg {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static int CloseOthers(int pid, IntPtr main) {
+    int n = 0;
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && h != main && IsWindowVisible(h)) { PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); n++; }
+      return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+}
+"@
+foreach ($p in @(Get-Process Winhance -ErrorAction SilentlyContinue)) { "closed $([E2eDlg]::CloseOthers($p.Id, $p.MainWindowHandle)) window(s) of $($p.Id)" }
+'''
+
+
+def close_dialogs():
+    """Closes any dialog Winhance has open (see _CLOSE_DIALOGS)."""
+    try:
+        r = subprocess.run(['powershell', '-NoProfile', '-Command', _CLOSE_DIALOGS], capture_output=True, text=True, timeout=60)
+        out = r.stdout.strip()
+        if out and not re.fullmatch(r'(closed 0 window\(s\) of \d+\s*)+', out):
+            print(f'  (left-over dialogs closed: {out})', flush=True)
+        time.sleep(1)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def restart_app():
     mark('app (re)start')
+    close_dialogs()  # a dialog left open stops the window from closing
     subprocess.run(['powershell', '-NoProfile', '-Command',
                     "$p=Get-Process Winhance -ErrorAction SilentlyContinue; if($p){[void]$p.CloseMainWindow(); [void]$p.WaitForExit(15000)}"],
                    capture_output=True)
@@ -248,9 +312,14 @@ def restart_app():
     def started():
         lines = open(startup, encoding='utf-8', errors='ignore').read().splitlines()[before:]
         return any('OnStartup method completed' in l or 'Error during startup' in l for l in lines)
-    ok = wait(started, timeout=120, step=1)
+    # 240 s: on a busy PC the start has taken over two minutes with no error (Software & Apps reading what is
+    # installed took 84 s on 2026-12-12); the check is about errors, the time is reported.
+    t0 = time.time()
+    ok = wait(started, timeout=240, step=1)
     lines = open(startup, encoding='utf-8', errors='ignore').read().splitlines()[before:]
-    check('app starts without startup errors', ok and not any('Error' in l for l in lines))
+    errors = [l for l in lines if 'Error' in l]
+    check('app starts without startup errors', ok and not errors,
+          ' || '.join(errors[:3])[:300] if errors else '' if ok else f'not started after {time.time() - t0:.0f} s')
     time.sleep(2)
 
 
@@ -492,6 +561,36 @@ if __name__ == '__main__':
         sections += e2e_v22.install(sys.modules[__name__])
         import e2e_v23
         sections += e2e_v23.install(sys.modules[__name__])
+        import e2e_complete_search
+        sections += e2e_complete_search.install(sys.modules[__name__])
+        if SWEEP == 'cq':
+            # G0: turns the automatic features on and restarts the app, so it runs in its own mode only.
+            import e2e_complete_quiet
+            sections += e2e_complete_quiet.install(sys.modules[__name__])
+        import e2e_complete_autopilot
+        sections += e2e_complete_autopilot.install(sys.modules[__name__])
+        import e2e_complete_atlas
+        sections += e2e_complete_atlas.install(sys.modules[__name__])
+        import e2e_complete_export
+        sections += e2e_complete_export.install(sys.modules[__name__])
+        import e2e_complete_formats
+        sections += e2e_complete_formats.install(sys.modules[__name__])
+        import e2e_complete_proposals
+        sections += e2e_complete_proposals.install(sys.modules[__name__])
+        if SWEEP == 'cd':
+            # D14, G8: runs a portable copy of the app (closing and restarting the sweep's own), so it has its own mode.
+            import e2e_complete_portable
+            sections += e2e_complete_portable.install(sys.modules[__name__])
+        import e2e_complete_recovery
+        sections += e2e_complete_recovery.install(sys.modules[__name__])
+        import e2e_complete_rules
+        sections += e2e_complete_rules.install(sys.modules[__name__])
+        import e2e_complete_meaning
+        sections += e2e_complete_meaning.install(sys.modules[__name__])
+        if SWEEP == 'cx':
+            # D7: starts second copies of the exe and restarts the app, so it runs in its own mode only.
+            import e2e_complete_explorer
+            sections += e2e_complete_explorer.install(sys.modules[__name__])
     only = {'v14': ('duplicates', 'forensics'), 'v15': ('search_tab',), 'browser': ('browser', 'browser_extras', 'browser_v18'),
             'v18': ('browser', 'browser_v18'), 'v19': ('browser', 'browser_v19', 'space_v19', 'duplicates_v19'),
             'v20': ('forensics_v20', 'activity_v20', 'palette_v20', 'content_v20', 'atlas_v20', 'selfcheck_v20', 'background_v20', 'errors_v20', 'help_v20', 'guide_a8'),
@@ -518,6 +617,20 @@ if __name__ == '__main__':
             'v21': ('space_watch_v21', 'duplicate_watch_v21', 'deleted_watch_v21', 'downloads_tidy_v21', 'drive_catalog_v21'),
             'v22': ('autopilot_v22', 'startup_v22', 'foreground_v22', 'tripwire_v22', 'weekly_report_v22'),
             'v23': ('automatic_v23', 'switch_v23', 'pause_v23'),
+            'cs': ('combined_cs',),
+            'cq': ('complete_quiet',),
+            'cg': ('autopilot_cg',),
+            'ca': ('drives_ca', 'timeline_ca', 'problems_ca', 'pieces_ca'),
+            'ce': ('export_catalog_ce', 'export_csv_ce', 'import_catalog_ce'),
+            'cf': ('formats_cf', 'ocr_language_cf'),
+            'cp': ('proposals_cp',),
+            'cd': ('portable_cd', 'services_cd'),
+            'cr': ('deleted_on_card_cr', 'found_by_type_cr'),
+            'cw': ('folder_rules_cw', 'folder_sync_cw', 'similar_pictures_cw'),
+            'cm': ('meaning_cm',),
+            # D7: Explorer's right-click menu requests (starts the app's exe with each switch; adds nothing to Explorer)
+            'cx': ('explorer_open_cx', 'explorer_drive_cx', 'explorer_search_cx', 'explorer_changes_cx', 'explorer_ignored_cx',
+                   'explorer_first_start_cx', 'explorer_settings_cx'),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)
@@ -528,6 +641,7 @@ if __name__ == '__main__':
             section()
         except Exception as ex:  # keep sweeping; record the crash as a failure
             check(f'{section.__name__} section ran to completion', False, repr(ex))
+            close_dialogs()  # never leave a dialog of a failed step open for the next section
     log_check(base)
     freeze_report()
     passed = sum(1 for _, ok, _ in results if ok)

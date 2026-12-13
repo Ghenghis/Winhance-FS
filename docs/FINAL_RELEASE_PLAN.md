@@ -97,6 +97,27 @@ right. High defects block every gate. Lower ones are listed in the release notes
 
 ---
 
+## Completion before 2.4 (owner, 2026-12-12)
+
+The owner's rule: every open item of Phases D, E, G and H is completed and working before 2.4 is even started. An
+audit of the code on 2026-12-12 (after 2.3.0) found these done: D12 (Z13), G6 (Z10), H5 (Z7), H11 (Z5), E1; G7 for
+the actions that exist. Partial: D9, D10, D13, D14, G0, G5, G9, G10, G11, G14, G15, H4, H7, E2, E3, E7, E8, E9, E10.
+Not started: D1 to D8 (except D12), D11, G8, G12, G13, H8, H9, H10, H12, E4, E5, E6. Each row below says what is
+still missing once it is worked on; it is marked Done only when its acceptance check passes.
+
+**Status 2026-12-12 (branch `claude/v2.3-complete`, PR #29):** every row of Phases D, E, G and H is built and merged.
+Each new screen has an on-screen check that passes on the real app (`e2e.py` cs 9/9, cf 15/15, ca 10/10, ce 16/16,
+cg 10/10, cq 9/9, cr 13/13, cp 15/15, cw 19/19, cm 7/7, cd 12/12, cx 14/14, v23 11/11), and the checks of the areas
+they touched were run again (memory 31/31, atlas 13/13, v15 25/25, c12 8/8, selfcheck 11/11, v18 46/46). The full
+sweep (S1) on the merged branch: 448/480; its 32 failures were a whole-drive catalog an earlier ce run left in the
+sweep's folder (17 search and list checks), sections that assumed the page the one before left open (cs, the four
+new Drive Atlas pages), and four real defects, all fixed (6c7dc5ee): faded search rows below 4.5:1, unnamed rule
+and sync expander buttons, Smart Organizer and Deleted files cut off on short windows. Each failed mode passes on
+its own after the fixes: v15 25/25, c13 10/10, c3 11/11, c4 6/6, c1 8/8, cs 9/9, ca 10/10, ce 16/16, cr 13/13,
+cw 19/19, atlas 13/13; MCP protocol check (`mcp_smoke.py`) passes. E2 and E3
+passed the 2.3.1 release gate on 2026-12-13 (results below). Still open: the D1 handwriting check needs a Copilot+ PC; the D7
+Windows 11 menu is checked by installing the Setup build; G8 needs three weeks of watching on a PC.
+
 ## Phase A: make everything say the truth (docs and help)
 
 | ID | Milestone | Done when |
@@ -157,20 +178,20 @@ right. High defects block every gate. Lower ones are listed in the release notes
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| D1 | Newer Windows OCR where present (handwriting, layout), falling back to the current engine; OCR language picker | A handwriting sample is read on a PC that has the newer engine |
-| D2 | More formats for Inside files: `.doc`, `.xls`, `.ppt` (old Office), `.msg` and `.eml` mail, `.zip` listing, image EXIF and audio/video tags | Each has a sample file test |
-| D3 | Search syntax in Inside files matching the name search: `ext:`, `folder:`, date and size filters, `NOT`, `OR` | The same query works in both modes |
-| D4 | One search box for names and contents, results in two groups | A single query shows both |
-| D5 | **risk** Undelete beyond NTFS: FAT32 and exFAT (USB sticks, SD cards) | A deleted photo on an SD card is listed and recovered |
-| D6 | **risk** File carving by signature (JPEG, PNG, PDF, DOCX, ZIP, MP4) for files whose table entry is gone | A wiped-entry test image yields its files |
-| D7 | Explorer right-click: "Search inside with Winhance-FS", "Open in Winhance-FS", "What changed here" | Works on Windows 11's new menu |
-| D8 | **risk** Assistant tools that propose changes (move, rename, delete to the Recycle Bin): the app shows the plan, the user approves, undo works | No tool changes a file without an approval in the app |
-| D9 | **risk** Watch-folder rules and folder compare / one-way sync (services exist; give them a UI with preview) | A rule "PDFs in Downloads go to Documents\PDF" runs with undo |
-| D10 | Duplicates: similar pictures (perceptual hash) and same-content-different-name; keep-newest and keep-in-folder rules | A folder of resized photos groups correctly |
-| D11 | Search by meaning (optional, on-device model): "rental contract" finds "tenancy agreement" | Off by default; model download is explicit |
-| D12 | **risk** Ransomware tripwire: many files rewritten with high entropy in a short time raises an alert and offers to end the program | A simulator triggers it; a backup program does not |
-| D13 | Saved searches and alerts: "tell me when a file matching X appears" | An alert fires from the Activity feed |
-| D14 | Portable mode and settings export/import | The app runs from a USB stick with its indexes beside it |
+| D1 | **Done 2026-12-12** (803c64e0, D7 merge: OCR language picker in Search; the newer Windows AI text recognizer is used when the app runs with package identity on a PC that has it, otherwise Windows.Media.Ocr. UI check `e2e.py cf` 15/15. **Hardware-dependent:** a handwriting sample has not been read on a Copilot+ PC; that half of the check stays open until one is available). Newer Windows OCR where present (handwriting, layout), falling back to the current engine; OCR language picker | A handwriting sample is read on a PC that has the newer engine |
+| D2 | **Done 2026-12-12** (803c64e0: `.doc`, `.xls`, `.ppt`, `.msg`, `.eml`, `.zip` listing, EXIF, audio and video tags, each with a sample-file test; `e2e.py cf` 15/15. HEIC details are not read). More formats for Inside files: `.doc`, `.xls`, `.ppt` (old Office), `.msg` and `.eml` mail, `.zip` listing, image EXIF and audio/video tags | Each has a sample file test |
+| D3 | **Done 2026-12-12** (3b6bdc7d: one parser, `name_index::apply_filter`, for names, Inside files and alerts; `OR`, `NOT`, `folder:`, `kind:`; `e2e.py cs` 9/9). Search syntax in Inside files matching the name search: `ext:`, `folder:`, date and size filters, `NOT`, `OR` | The same query works in both modes |
+| D4 | **Done 2026-12-12** (3b6bdc7d: "Names and contents" mode, two groups; its empty inside-files list fixed in `FastSearchView.xaml`; `e2e.py cs` 9/9). One search box for names and contents, results in two groups | A single query shows both |
+| D5 | **Done 2026-12-12** (6e77a33b: FAT32 and exFAT listing and recovery to another drive, card images too; `e2e.py cr` 13/13 on a card image. Limits: fragmented FAT32 files show as partial; FAT12/16 and GPT images not covered). **risk** Undelete beyond NTFS: FAT32 and exFAT (USB sticks, SD cards) | A deleted photo on an SD card is listed and recovered |
+| D6 | **Done 2026-12-12** (6e77a33b: "Find By File Type" carves JPEG, PNG, PDF, Office, ZIP and MP4 from free space, read-only; `e2e.py cr` 13/13. ZIP64 not covered). **risk** File carving by signature (JPEG, PNG, PDF, DOCX, ZIP, MP4) for files whose table entry is gone | A wiped-entry test image yields its files |
+| D7 | **Done 2026-12-12** (owner chose a self-signed sparse package: `nexus_shell` IExplorerCommand handler, the installer creates and trusts the certificate; classic menu entries otherwise; start-up arguments checked by `e2e.py cx` 14/14 without registering anything. **Install-dependent:** the Windows 11 menu itself is checked only by installing the Setup build). Explorer right-click: "Search inside with Winhance-FS", "Open in Winhance-FS", "What changed here" | Works on Windows 11's new menu |
+| D8 | **Done 2026-12-12** (6216d9e8: MCP `propose_moves`, `propose_renames`, `propose_recycle`, `proposal_status`; only approved items run, one Undo; on the Automatic page; `e2e.py cp` 15/15. The window's Undo works in the same session only). **risk** Assistant tools that propose changes (move, rename, delete to the Recycle Bin): the app shows the plan, the user approves, undo works | No tool changes a file without an approval in the app |
+| D9 | **Done 2026-12-12** (7dd645a7: Folder rules with a dry run and undo; Compare and sync with preview and undo; `e2e.py cw` 19/19. Rules look only at files directly in the watched folder). **risk** Watch-folder rules and folder compare / one-way sync (services exist; give them a UI with preview) | A rule "PDFs in Downloads go to Documents\PDF" runs with undo |
+| D10 | **Done 2026-12-12** (96d069c3: Similar pictures by perceptual hash, keep-largest suggestion; `e2e.py cw` 19/19). Duplicates: similar pictures (perceptual hash) and same-content-different-name; keep-newest and keep-in-folder rules | A folder of resized photos groups correctly |
+| D11 | **Done 2026-12-12** (b6aba4a4: off by default, pure-Rust MiniLM, explicit Get Model with pinned SHA-256; `e2e.py cm` 7/7 checks the switch and the prompt (answered No). The real 87 MB download has not been run). Search by meaning (optional, on-device model): "rental contract" finds "tenancy agreement" | Off by default; model download is explicit |
+| D12 | **Done 2026-12-11 as Z13** (`TripwireService`; `TripwireTests`: a scrambling simulator raises one alarm, a backup copy does not). **risk** Ransomware tripwire: many files rewritten with high entropy in a short time raises an alert and offers to end the program | A simulator triggers it; a backup program does not |
+| D13 | **Done 2026-12-12** (3b6bdc7d: alerts from saved searches, one quiet notice; on the Automatic page; `e2e.py cs` 9/9). Saved searches and alerts: "tell me when a file matching X appears" | An alert fires from the Activity feed |
+| D14 | **Done 2026-12-12** (7f43787a: `portable.marker` or `Winhance-FS.portable` puts every data file beside the program; settings export and import with a preview; `PortableModeTests`, `e2e.py cd` 12/12. The Portable zips ship without a marker (owner decision)). Portable mode and settings export/import | The app runs from a USB stick with its indexes beside it |
 
 ## Phase G: Memory Autopilot (G1 to G4 in 2.0.0; the rest planned)
 
@@ -180,22 +201,22 @@ rules the user can see and undo. Aim at real gains (leaks, background load, unus
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| G0 | Owner rule, 2026-12-05: Autopilot and every background job (history, leak detection, index updates, catalog scans) run hidden and silent: no popups, no console windows, no questions. Results show in the app and, at most, one quiet tray note | No window or dialog appears while a background job runs; a sweep checks it |
+| G0 | **Done 2026-12-12** (the quiet-background check `e2e.py cq` 9/9: no window or console appears while background jobs run). Owner rule, 2026-12-05: Autopilot and every background job (history, leak detection, index updates, catalog scans) run hidden and silent: no popups, no console windows, no questions. Results show in the app and, at most, one quiet tray note | No window or dialog appears while a background job runs; a sweep checks it |
 | G1 | **Done 2026-12-07:** sources, licences and coverage in `docs/KNOWLEDGE_BASE.md`. Catalog research: Microsoft's per-service guidance, WinUtil and Sophia Script presets (open source), Black Viper lists, publisher and description from program files | Design note lists each source, license and coverage. No authoritative database of memory leaks is known; the app measures them (G3) |
 | G2 | **Done 2026-12-07:** `Knowledge/processes.json` (327 programs) and `services.json` (317 services: every Windows service on a Windows 11 PC, checked by a test on the PC it runs on, plus 24H2 and common third-party ones), embedded; `ProgramKnowledgeService` (a newer file in `%LocalAppData%\Winhance\Knowledge` with a higher version adds and replaces rows; the guard lists always win; unknown items say unknown). Memory Cleaner shows "Safe to end?" / "Safe to stop?" in colour with what it is, what breaks and how to undo in the tooltip. Knowledge base shipped with the app and updatable: per process and service, what it is, who makes it, safe to end or stop, what breaks, how to undo | 300 most common processes and all Windows 11 services covered; unknown items say "unknown", never "safe" |
 | G3 | **Done 2026-12-06** (94e93606: every 30 s while the app is open, 7 days, about 11 MB a week; chart for any program). History: memory, CPU, handles, threads, GPU memory per process every 30 s, kept for 7 days in a compact file | A chart for any process; file under 20 MB a week |
 | G4 | **Done 2026-12-06** (94e93606, f65273e5: a 1 MB/min leak flagged at 30 minutes, a browser-like sawtooth not; kernel pools too; judged on continuous recording only). Leak detection by measurement: steady growth over hours without matching use; kernel pool growth for driver leaks | A test program that leaks 1 MB a minute is flagged within 30 minutes; a browser under use is not |
-| G5 | Rules: condition (memory over X, leaking, in background for Y, on battery) and action (trim, Efficiency mode, lower priority, memory cap, restart, end) | Rule editor with a preview of what it matches now |
-| G6 | Watch-only mode: every rule first runs as "would have done" for a day; the report shows it | No new rule can act before its dry run is shown |
-| G7 | Action log with undo: restart what was ended, start what was stopped, restore priority | Every automatic action is listed with its result and an Undo where one exists |
-| G8 | Service optimizer: services idle for weeks, explained from G2; "start only when needed" instead of disabled; restore point first; one click restores all | A profile is applied and fully reverted in a test VM |
-| G9 | Foreground and background balancing: background programs get lower CPU, disk and memory priority while a game or heavy app is in front | Measured frame-time or responsiveness gain in a test; each decision explained |
-| G10 | GPU memory: VRAM per program, programs holding VRAM while minimized, offer to close or restart them or restart the graphics driver | Per-process VRAM matches Task Manager within 5 % |
-| G11 | Startup control with measured impact: seconds and memory each startup item cost on the last boot, and whether it was used | Disabling an item is reverted in one click |
-| G12 | Memory caps and CPU limits per program with Windows job objects | A capped test program cannot pass its cap; the cap is removed cleanly |
-| G13 | Profiles: Gaming, Work, Battery, Quiet; switch by hand, by foreground app or by power state | Switching a profile changes only what it lists |
-| G14 | Validation report after every automatic action: what was done, what it returned five minutes later, whether the program came back | Weekly summary: memory returned, leaks found, rules that never matched |
-| G15 | Tray companion: live memory bar, last action, pause autopilot for an hour | Autopilot can be paused in two clicks |
+| G5 | **Done 2026-12-12** (0573a097: rule editor with a preview in Memory Cleaner > Autopilot; `e2e.py cg` 10/10). Rules: condition (memory over X, leaking, in background for Y, on battery) and action (trim, Efficiency mode, lower priority, memory cap, restart, end) | Rule editor with a preview of what it matches now |
+| G6 | **Done 2026-12-11 as part of Z10** (`AutopilotRuleState`: a rule cannot act until its dry-run day is over and the report was shown). Watch-only mode: every rule first runs as "would have done" for a day; the report shows it | No new rule can act before its dry run is shown |
+| G7 | **Done 2026-12-12** (0573a097 added End with an Undo that starts the program again; G8's Revert all covers services). Done 2026-12-11 for the actions that exist (priority and Efficiency mode undo; trim and restart say why they have none); restart and start come with the end and stop actions (G5, G8). Action log with undo: restart what was ended, start what was stopped, restore priority | Every automatic action is listed with its result and an Undo where one exists |
+| G8 | **Done 2026-12-12** (7f43787a: "Services idle for weeks", start only when needed, restore point first, Revert all; `e2e.py cd` 12/12 shows the finding without applying it. Needs three weeks of watching before it suggests anything on a new PC). Service optimizer: services idle for weeks, explained from G2; "start only when needed" instead of disabled; restore point first; one click restores all | A profile is applied and fully reverted in a test VM |
+| G9 | **Done 2026-12-12** (0573a097: background programs lowered while a game is in front and put back after, each decision logged; unit tests). Foreground and background balancing: background programs get lower CPU, disk and memory priority while a game or heavy app is in front | Measured frame-time or responsiveness gain in a test; each decision explained |
+| G10 | **Done 2026-12-12** (4d5ae17d, 60b3e90f: VRAM per program and in history, minimized holders, restart the graphics driver after asking). GPU memory: VRAM per program, programs holding VRAM while minimized, offer to close or restart them or restart the graphics driver | Per-process VRAM matches Task Manager within 5 % |
+| G11 | **Done 2026-12-12** (552c3108: startup cost and whether the program was used; disable reverts in one click). Startup control with measured impact: seconds and memory each startup item cost on the last boot, and whether it was used | Disabling an item is reverted in one click |
+| G12 | **Done 2026-12-12** (0573a097: job-object memory caps and CPU limits per program; a capped test program cannot pass its cap). Memory caps and CPU limits per program with Windows job objects | A capped test program cannot pass its cap; the cap is removed cleanly |
+| G13 | **Done 2026-12-12** (0573a097: Gaming, Work, Battery, Quiet; by hand, foreground app or power state; profiles switch rules only). Profiles: Gaming, Work, Battery, Quiet; switch by hand, by foreground app or by power state | Switching a profile changes only what it lists |
+| G14 | **Done 2026-12-12** (0573a097: every action checked five minutes later; weekly report). Validation report after every automatic action: what was done, what it returned five minutes later, whether the program came back | Weekly summary: memory returned, leaks found, rules that never matched |
+| G15 | **Done 2026-12-12** (552c3108: tray icon with memory bar, last action, pause for an hour; can be turned off; `e2e.py cq` 9/9). Tray companion: live memory bar, last action, pause autopilot for an hour | Autopilot can be paused in two clicks |
 
 ## Phase H: Drive Atlas, a colourful catalog of every drive (H1, H2, H3, H6 in 2.0.0; the rest planned)
 
@@ -207,30 +228,30 @@ colour, the way the Memory Cleaner shows memory, and makes the catalog smaller a
 | H1 | **Done 2026-12-05** (`search/kinds.rs`, `nexus_index_kinds`: 12 kinds and every file type per drive or folder; 65 ms for 6.16 million entries on the owner PC). App view: Space Recovery, Drive Atlas; UI check `e2e.py atlas` 7/7. Drive bar by kind: one coloured bar per drive (documents, pictures, video, music, archives, code, apps, games, system, other, free) with size and count; click a colour to list those files | Answered from the index in under a second for 1M files, no disk scan |
 | H2 | **Done 2026-12-05** (type table with search and CSV; "map" link still to do with H3). Type breakdown: every file type with count, total size, largest and newest; about 30 kinds with their own colours; one click to search, map or export | Totals equal the drive's used space within 1 % |
 | H3 | **Done 2026-12-07:** colour by kind, age, copies or safe to clean (one engine pass, `ScopeFacts` in `child_kind_report`); switching repaints the same boxes in place (no new layout, no new index pass: `SpaceMapTests.Switching_The_Colouring_*`); **Rings** (sunburst) beside the boxes; the map now redraws when a folder opens and uses its whole area. `e2e.py h3` 16/16. **Kind colouring done 2026-12-05**; 2026-12-06: shown from the start (drive bars by kind in the File Browser, file icons by kind in the browser and Search, Space Recovery opens on the Drive Atlas; one table from the engine, `nexus_kind_table`) (boxes coloured by what most of each is, legend, "Mostly" column; `child_kind_report` in one pass). Age, duplicates, safe-to-clean colouring and the sunburst are still to do. Space map coloured by kind, age, duplicates or "safe to clean"; a sunburst view beside the treemap | Switching colouring does not rebuild the map |
-| H4 | All-drives dashboard: every drive side by side, fullest first, with growth since last week | One screen answers "where is my space" |
-| H5 | Offline drive catalog: keep the catalog of USB drives, SD cards and external disks after they are unplugged; search says "on drive Backup-2 (not connected)" | A file on an unplugged disk is found with its drive's name and last-seen date |
+| H4 | **Done 2026-12-12** (fe618136: All drives page, fullest first, growth since last week; `e2e.py ca` 10/10). All-drives dashboard: every drive side by side, fullest first, with growth since last week | One screen answers "where is my space" |
+| H5 | **Done 2026-12-10 as Z7** (`DriveCatalogService`; search and MCP say "on drive X (not connected)"). Offline drive catalog: keep the catalog of USB drives, SD cards and external disks after they are unplugged; search says "on drive Backup-2 (not connected)" | A file on an unplugged disk is found with its drive's name and last-seen date |
 | H6 | **Done 2026-12-07:** index file format 3: the same header, then seven LZ4-compressed columns of varints (parent as distance back, times and file numbers as differences, name lengths, names back to back), 4 MB blocks unpacked in parallel. On the 7,274,481-entry index of this PC: 384.3 MB to 87.5 MB (4.4 times smaller), opens in 157 to 218 ms (format 2: 1,246 ms), saves in 0.5 s, every entry and seven searches identical (`examples/index_format.rs`). Formats 1 and 2 still load and are saved as 3. Not done: memory mapping (the tables stay in memory as before) and front-coded sorted names (not needed to reach the size). Compact catalog format: folder names stored once, names front-coded in sorted blocks, extension dictionary, sizes and dates as deltas, compressed columns, memory-mapped file | 3 to 5 times smaller than today's 320 MB with the same search speed; opens in under 200 ms |
-| H7 | Timeline: where space went, per week and per kind, from the Activity log and index snapshots | "Downloads grew 40 GB this month" is shown with the files |
-| H8 | Small exports: a compressed catalog another PC (or the MCP server) can open, and compact CSV; never one HTML row per file | A 6M-file catalog exports under 100 MB |
-| H9 | Catalog questions for assistants: "what kinds of file use this drive", "largest of kind X", "where are my photos from 2019" | Three new read-only MCP tools with smoke checks |
-| H10 | Problem finders Windows lacks: paths too long, names that differ only by case, empty folder trees, broken shortcuts, future dates, zero-byte files, folders with over 100,000 files | Each finder lists results with a safe fix or an explanation |
-| H11 | Folder growth alerts: "this folder grew 10 GB today" from the Activity feed | An alert names the files that caused it |
-| H12 | Physical view for hard disks: where a file's pieces lie and how fragmented it is (read-only) | A fragmented test file shows its pieces |
+| H7 | **Done 2026-12-12** (fe618136: Timeline per week and kind with the files; one reading a day while the index is loaded). Timeline: where space went, per week and per kind, from the Activity log and index snapshots | "Downloads grew 40 GB this month" is shown with the files |
+| H8 | **Done 2026-12-12** (291fdf6f: catalog file about 13 bytes per file, compact CSV, Import catalog; `e2e.py ce` 16/16). Small exports: a compressed catalog another PC (or the MCP server) can open, and compact CSV; never one HTML row per file | A 6M-file catalog exports under 100 MB |
+| H9 | **Done 2026-12-12** (f7791b0c: three read-only MCP tools with smoke checks in `mcp_smoke.py`). Catalog questions for assistants: "what kinds of file use this drive", "largest of kind X", "where are my photos from 2019" | Three new read-only MCP tools with smoke checks |
+| H10 | **Done 2026-12-12** (fe618136: seven finders with safe fixes or explanations; `e2e.py ca` 10/10. Not timed on the 7M-entry index). Problem finders Windows lacks: paths too long, names that differ only by case, empty folder trees, broken shortcuts, future dates, zero-byte files, folders with over 100,000 files | Each finder lists results with a safe fix or an explanation |
+| H11 | **Done 2026-12-10 as Z5** (`SpaceWatchService`, `FolderGrowthFinder`: a folder that grew 5 GB in a day, with the files that caused it). Folder growth alerts: "this folder grew 10 GB today" from the Activity feed | An alert names the files that caused it |
+| H12 | **Done 2026-12-12** (fe618136: Pieces of a file, read-only, with a fragmented test file). Physical view for hard disks: where a file's pieces lie and how fragmented it is (read-only) | A fragmented test file shows its pieces |
 
 ## Phase E: release engineering
 
 | ID | Milestone | Done when |
 |----|-----------|-----------|
-| E1 | Decided 2026-12-05: ship unsigned with a note. README and release notes explain the SmartScreen warning and list SHA-256 sums | The note is in README and in every release body; sums match the files |
-| E2 | Install paths: winget manifest, MSIX check, portable zip | Each installs and starts on a clean VM |
-| E3 | Upgrade from 1.9 and 2.0 betas keeps settings and indexes or rebuilds them with a message; clean uninstall | S6 passes |
-| E4 | CI links ARM64 on every PR | A PR that breaks ARM64 fails |
-| E5 | CI runs a UI smoke sweep on a Windows runner | The app starts and each tab opens in CI |
-| E6 | Performance budgets in CI: name search under 50 ms on 1M names, content search under 300 ms on 100k documents | A regression fails the build |
-| E7 | Dependencies: clear the 9 allowed audit warnings, add `cargo deny`, NuGet audit clean, licenses listed | `THIRD-PARTY-NOTICES` generated |
-| E8 | Release script: version, changelog date, notes, tag and asset check in one command | A dry run produces the release page text |
-| E9 | Update check in the app (off by default, no data sent beyond the version request) | The app says when a newer release exists |
-| E10 | Crash-free start guarantee: the installer checks .NET and the engine DLL architecture | A wrong-architecture DLL gives a clear message |
+| E1 | **Done** (README and every release body carry the SmartScreen note and the SHA-256 sums). Decided 2026-12-05: ship unsigned with a note. README and release notes explain the SmartScreen warning and list SHA-256 sums | The note is in README and in every release body; sums match the files |
+| E2 | **Done 2026-12-13** (7faceed9, d6419d13: winget manifest with the real installer and checksum, MSIX and Chocolatey start the right program, notices in every zip). The 2.3.1 release gate passed: winget manifest 8/8, Setup install, repair and uninstall, x64 and x86 portable copies start and find their engine (S6 75/75). Install paths: winget manifest, MSIX check, portable zip | Each installs and starts on a clean VM |
+| E3 | **Done 2026-12-13** (d6419d13: the gate's S6 also opens the previous version's search index after an upgrade). S6 passed 75/75 on the 2.3.1 build: upgrades from 1.9.0, 2.0.0 and 2.3.0 keep settings and open the old index, then uninstall cleanly. Upgrade from 1.9 and 2.0 betas keeps settings and indexes or rebuilds them with a message; clean uninstall | S6 passes |
+| E4 | **Done 2026-12-12** (CI job "ARM64 build & link" on every PR). CI links ARM64 on every PR | A PR that breaks ARM64 fails |
+| E5 | **Done 2026-12-12** (CI job "UI smoke (Windows desktop)", `tests/e2e/ci_smoke.py`). CI runs a UI smoke sweep on a Windows runner | The app starts and each tab opens in CI |
+| E6 | **Done 2026-12-12** (86fee9b7: CI job "Performance budgets"; exact phrases from word positions, about 0.1 s on 100k documents; the content index is 1.5 to 2.8 times larger). Performance budgets in CI: name search under 50 ms on 1M names, content search under 300 ms on 100k documents | A regression fails the build |
+| E7 | **Done 2026-12-12** (cargo deny, RustSec and NuGet audit jobs; Tantivy removed; `THIRD-PARTY-NOTICES.md`). Dependencies: clear the 9 allowed audit warnings, add `cargo deny`, NuGet audit clean, licenses listed | `THIRD-PARTY-NOTICES` generated |
+| E8 | **Done 2026-12-12** (8aabe6ba, `scripts/release.py <version> --dry-run` prints every version change and the release page text from the CHANGELOG; checked for 2.3.1). Release script: version, changelog date, notes, tag and asset check in one command | A dry run produces the release page text |
+| E9 | **Done 2026-12-12** (off by default; asks GitHub only for the latest version number). Update check in the app (off by default, no data sent beyond the version request) | The app says when a newer release exists |
+| E10 | **Done 2026-12-12** (a wrong-architecture engine DLL names the copy to download). Crash-free start guarantee: the installer checks .NET and the engine DLL architecture | A wrong-architecture DLL gives a clear message |
 
 ## Phase F: final overlapping sweeps
 
@@ -400,6 +421,21 @@ The tray note of G15 was not built; "Pause for an hour" on the Automatic page co
 the pause. "Run now" on the Automatic page is covered by unit tests, not by the screen check (it would start real work
 on the PC).
 
+v2.3.1 is the draft release built from `7cc548f3` on `claude/v2.3-complete` (PR #29): 64 files. It holds every row of
+Phases D, E, G and H that is built (see "Completion before 2.4"). The first draft (`da00e340`) failed the soak twice:
+handles stepped up 1,394 to 1,866 one minute after a remote-desktop connection (flat afterwards), and private memory
+peaked at 1,090 MB in one sample while the background check for recently deleted files ran. That check held the drive's
+cluster map up to four times over, every folder name separately and every match to the end: 292 MB on this 2 TB
+drive, now 185 MB with the same list (`7cc548f3`). The draft was rebuilt and the whole gate run again on it.
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `7cc548f3` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-13 |
+| winget | `7cc548f3` | 8/8: the manifest names the real Setup file and its checksum | None | 2026-12-13 |
+| S6 | `7cc548f3` | 75/75: Setup install, repair, uninstall; upgrades from 1.9.0, 2.0.0 and 2.3.0 keep settings and open the old index; x64 and x86 copies start, close cleanly, find their engine; ARM64 by file; MCP smoke test 82/82 | None | 2026-12-13 |
+| S4 | `7cc548f3` | 32/33, then the one case passed on its own twice: a copy without its engine says so on the Search tab (the test read the tab once, right after S6's uninstall; it now keeps reading for 30 s, f49fd800). Damaged settings, clock change, sleep and resume, full disk, OCR passed | None | 2026-12-13 |
+| S8 (8 h soak) | `7cc548f3` | 8/8: whole C: drive live; private memory 785 MB first hour, 798 MB last hour (peak 870 MB); handles 1,339 to 1,339; GDI and USER objects flat; the recently-deleted check ran twice (+18 MB while it ran); no error in the log; app answers at the end | None | 2026-12-13 |
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |
@@ -434,3 +470,10 @@ on the PC).
 2. Decided 2026-12-05: ship unsigned with a note (E1). Releases continue 2.0.0, 2.1.0, final 2.2.0 (2.3.0 if needed).
 3. Whether the app may check for updates (E9) and download OCR or search-by-meaning models (D1, D11).
 4. Test machines for S5: which Windows versions and whether an ARM64 PC is available.
+5. Decided 2026-12-12: Explorer's Windows 11 menu (D7), and the newer Windows text recognition that needs package
+   identity (D1), use a sparse package signed with a self-signed certificate that the installer creates and trusts.
+6. Decided 2026-12-12: every completed item up to 2.3 is verified end to end (UI checks on the real app) before 2.4
+   is even started.
+7. Decided 2026-12-12: keep the newer Windows text recognition (D1), whose bindings were generated from the
+   Microsoft.WindowsAppSDK.AI metadata (a package that asks for its licence to be accepted). Windows.Media.Ocr stays
+   the fallback.

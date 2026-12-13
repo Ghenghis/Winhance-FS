@@ -16,7 +16,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
     /// High-performance duplicate file finder.
     /// Uses multi-stage detection: size → quick hash → full hash → byte comparison.
     /// </summary>
-    public class DuplicateFinderService : IDuplicateFinderService
+    public partial class DuplicateFinderService : IDuplicateFinderService
     {
         private readonly ILogService _logService;
         private readonly INexusIndexerService? _nexusIndexer;
@@ -869,6 +869,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     continue;
                 }
 
+                if (group.IsSimilarPictures)
+                {
+                    DeleteSimilar(group, marked, useRecycleBin, result, ct);
+                    continue;
+                }
+
                 // Every group must keep at least one copy that still exists and still has the same content.
                 var keepers = group.Files.Where(f => !f.MarkedForDeletion && File.Exists(f.Path)).ToList();
                 if (keepers.Count == 0)
@@ -983,6 +989,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                 DuplicateKeepStrategy.KeepShortestPath => group.Files.OrderBy(f => f.Path.Length).First(),
                 DuplicateKeepStrategy.KeepLongestPath => group.Files.OrderByDescending(f => f.Path.Length).First(),
                 DuplicateKeepStrategy.KeepSelected => group.Files.FirstOrDefault(f => f.IsSelected) ?? group.Files.First(),
+                DuplicateKeepStrategy.KeepLargestPicture => group.Files.OrderByDescending(f => (long)f.Width * f.Height).ThenByDescending(f => f.Size).First(),
                 _ => group.Files.FirstOrDefault(f => f.IsOriginal) ?? group.Files.First(),
             };
         }

@@ -36,9 +36,16 @@ namespace Winhance.WPF
     {
         private IHost? _host;
         private Features.FileManager.Services.QuickSearchHotkey? _quickSearchHotkey;
+        private TrayIcon? _trayIcon;
         private BackupResult? _backupResult;
         private ScriptMigrationResult? _migrationResult;
         private Mutex? _singleInstanceMutex;
+
+        // Plan D7: a request from Explorer's right-click menu given at start, the pipe that takes later ones, and what
+        // carries them out.
+        private Winhance.Core.Features.FileManager.Models.ExplorerLaunchRequest? _explorerRequest;
+        private Winhance.Infrastructure.Features.FileManager.Services.ExplorerLaunchChannel? _explorerChannel;
+        private Features.FileManager.Services.ExplorerLaunchDispatcher? _explorerDispatcher;
         private const string MutexName = "Winhance_SingleInstance_Mutex_{B8F3E4D1-9A7C-4F2E-8D6B-1C3A5E7F9B2D}";
 
         /// <summary>
@@ -48,6 +55,19 @@ namespace Winhance.WPF
 
         public App()
         {
+            var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+
+            // Plans D7 and D1: the setup runs "Winhance.exe --explorer-package prepare" (and "remove" at uninstall) to
+            // sign and trust the Explorer package. That is all such a run does: no window, no single-instance check.
+            if (Winhance.Infrastructure.Features.FileManager.Services.ExplorerPackageSetup.RunIfAsked(args, AppContext.BaseDirectory) is { } setupCode)
+            {
+                Environment.Exit(setupCode);
+                return;
+            }
+
+            // Plan D7: "--open", "--search-inside" or "--what-changed" and a folder, from Explorer's right-click menu.
+            _explorerRequest = Winhance.Core.Features.FileManager.Models.ExplorerLaunchRequest.Parse(args);
+
             // DEBUG: Log constructor call with stack trace
             var stackTrace = new System.Diagnostics.StackTrace(true);
             LogStartupError($"App constructor called. Stack trace:\n{stackTrace}");
@@ -60,6 +80,15 @@ namespace Winhance.WPF
                 if (!createdNew)
                 {
                     LogStartupError("Another instance of Winhance is already running");
+                    if (_explorerRequest != null)
+                    {
+                        // Plan D7: the running instance shows the folder; this one only hands the request over.
+                        var handed = Winhance.Infrastructure.Features.FileManager.Services.ExplorerLaunchChannel.Send(_explorerRequest);
+                        LogStartupError(handed
+                            ? "Handed the Explorer request to the running instance"
+                            : "The running instance did not take the Explorer request");
+                    }
+
                     // Try to activate the existing instance
                     ActivateExistingInstance();
                     Environment.Exit(0);
@@ -95,6 +124,7 @@ namespace Winhance.WPF
                     {
                         UseShellExecute = true,
                         WorkingDirectory = Environment.CurrentDirectory,
+                        Arguments = _explorerRequest?.ToCommandLine() ?? string.Empty,
                         FileName = Process.GetCurrentProcess().MainModule?.FileName ?? throw new InvalidOperationException("MainModule is null"),
                         Verb = "runas"
                     };
@@ -215,6 +245,13 @@ namespace Winhance.WPF
                 if (_migrationResult != null)
                     startupNotifications.ShowMigrationNotification(_migrationResult);
 
+                // Plan D7: requests from Explorer's right-click menu, the one this start was given and later ones.
+                StartExplorerChannel(mainWindow);
+                if (_explorerRequest != null)
+                {
+                    await DispatchExplorerRequestAsync(_explorerRequest);
+                }
+
                 // Check for updates
                 await CheckForUpdatesAsync(mainWindow);
 
@@ -241,6 +278,8 @@ namespace Winhance.WPF
             try
             {
                 _quickSearchHotkey?.Dispose();
+                _trayIcon?.Dispose();
+                _explorerChannel?.Dispose();
 
                 // Live index updates save what changed since their last save.
                 try
@@ -565,6 +604,10 @@ namespace Winhance.WPF
                         _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.ISavedSearchStore>())),
                 _host.Services.GetService<ILogService>());
 
+            // Plan G15: the tray companion (memory bar, last automatic action, pause in two clicks), unless turned off
+            // on the Automatic page. It never opens a window by itself.
+            StartTrayIcon(mainWindow);
+
             // Automatic memory cleaning (when the user turned it on) runs while the app is open, page or not.
             try
             {
@@ -574,6 +617,88 @@ namespace Winhance.WPF
             {
                 LogStartupMessage($"Memory Cleaner background start failed: {ex.Message}");
             }
+        }
+
+        private void StartTrayIcon(MainWindow mainWindow)
+        {
+            try
+            {
+                if (_host.Services.GetService<IAutomaticFeatures>() is not { } features)
+                {
+                    return;
+                }
+
+                var model = new TrayCompanionViewModel(
+                    features,
+                    openApp: () =>
+                    {
+                        if (mainWindow.WindowState == System.Windows.WindowState.Minimized)
+                        {
+                            mainWindow.WindowState = System.Windows.WindowState.Normal;
+                        }
+
+                        mainWindow.Show();
+                        mainWindow.Activate();
+                    },
+                    exitApp: () => mainWindow.Close(),
+                    work: _host.Services.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>());
+                _trayIcon = new TrayIcon(model, _host.Services.GetService<ILogService>());
+            }
+            catch (Exception ex)
+            {
+                LogStartupMessage($"Tray icon could not be started: {ex.Message}");
+            }
+        }
+
+        /// <summary>Plan D7: listens for requests from Explorer's right-click menu while the app runs.</summary>
+        private void StartExplorerChannel(MainWindow mainWindow)
+        {
+            try
+            {
+                var navigation = _host.Services.GetService<INavigationService>();
+                _explorerDispatcher = new Features.FileManager.Services.ExplorerLaunchDispatcher(
+                    page => navigation?.NavigateTo(page) ?? false,
+                    () => _host.Services.GetService<Features.FileManager.ViewModels.FileManagerViewModel>(),
+                    () => BringToFront(mainWindow));
+                _explorerChannel = new Winhance.Infrastructure.Features.FileManager.Services.ExplorerLaunchChannel(
+                    request => Dispatcher.InvokeAsync(() => DispatchExplorerRequestAsync(request)));
+                _explorerChannel.Start();
+            }
+            catch (Exception ex)
+            {
+                LogStartupError("Requests from Explorer's right-click menu cannot be taken", ex);
+            }
+        }
+
+        private async Task DispatchExplorerRequestAsync(Winhance.Core.Features.FileManager.Models.ExplorerLaunchRequest request)
+        {
+            try
+            {
+                var shown = _explorerDispatcher != null && await _explorerDispatcher.DispatchAsync(request);
+                LogStartupMessage(shown
+                    ? $"Explorer request shown: {request.Action} {request.Path}"
+                    : $"Explorer request not shown (the File Manager did not open): {request.Action} {request.Path}");
+            }
+            catch (Exception ex)
+            {
+                LogStartupError($"Explorer request failed: {request.Action} {request.Path}", ex);
+            }
+        }
+
+        private static void BringToFront(Window window)
+        {
+            if (window.WindowState == System.Windows.WindowState.Minimized)
+            {
+                window.WindowState = System.Windows.WindowState.Normal;
+            }
+
+            window.Show();
+            window.Activate();
+
+            // Windows lets a window come to the front only in some cases; topmost for a moment does it.
+            window.Topmost = true;
+            window.Topmost = false;
+            window.Focus();
         }
 
         private static void CloseLoadingWindow(LoadingWindow? loadingWindow)
@@ -589,11 +714,15 @@ namespace Winhance.WPF
         {
             try
             {
-                LogStartupMessage("Checking for updates...");
+                // Plan E9: only when Settings → "Check for updates" is on (off by default: nothing is sent).
                 var versionService = _host.Services.GetRequiredService<IVersionService>();
-                var latestVersion = await versionService.CheckForUpdateAsync();
+                var latestVersion = await versionService.CheckForUpdateAtStartAsync();
 
-                if (latestVersion.IsUpdateAvailable)
+                if (latestVersion == null)
+                {
+                    LogStartupMessage("Update check at start is off (Settings > Check for updates)");
+                }
+                else if (latestVersion.IsUpdateAvailable)
                 {
                     LogStartupMessage($"Update available: {latestVersion.Version}");
                     await ShowUpdateDialog(versionService, latestVersion);
@@ -729,12 +858,7 @@ namespace Winhance.WPF
 
             try
             {
-                string logPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                    "Winhance",
-                    "Logs",
-                    "WinhanceStartupLog.txt"
-                );
+                string logPath = Path.Combine(Winhance.Core.Features.Common.Helpers.AppDataPaths.MainLogs, "WinhanceStartupLog.txt");
 
                 var logDir = Path.GetDirectoryName(logPath);
                 if (!string.IsNullOrEmpty(logDir))

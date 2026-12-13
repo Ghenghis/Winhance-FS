@@ -249,6 +249,74 @@
                 </Grid>
             </Border>
 
+            <!-- Plan E9: check for updates at start, off by default (nothing is sent to GitHub while it is off) -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,20" Padding="15,10"
+                    Visibility="{Binding HasUpdateCheck, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal">
+                        <iconPacks:PackIconMaterial Kind="Update" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center" MaxWidth="640">
+                            <TextBlock Text="{loc:Localize Settings_UpdateCheck_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_UpdateCheck_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_UpdateCheck_NotSaved}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
+                                       Visibility="{Binding UpdateCheckNotSaved, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <CheckBox Grid.Column="1" IsChecked="{Binding CheckForUpdatesAtStart}" VerticalAlignment="Center"
+                              AutomationProperties.Name="{loc:Localize Settings_UpdateCheck_Title}"/>
+                </Grid>
+            </Border>
+
+            <!-- Plan D7: Explorer's right-click menu entries for a portable copy (asks first, removable here) -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,20" Padding="15,10"
+                    Visibility="{Binding HasExplorerMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal">
+                        <iconPacks:PackIconMaterial Kind="MenuOpen" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center" MaxWidth="640">
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <TextBlock Text="{Binding ExplorerMenuStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
+                                       AutomationProperties.AutomationId="ExplorerMenuStatus"/>
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Failed}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
+                                       Visibility="{Binding ExplorerMenuFailed, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Command="{Binding AddExplorerMenuCommand}"
+                                Style="{StaticResource WizardActionButtonStyle}"
+                                AutomationProperties.AutomationId="AddExplorerMenu"
+                                Visibility="{Binding CanAddExplorerMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Add}"/>
+                        </Button>
+                        <Button Command="{Binding RemoveExplorerMenuCommand}"
+                                Style="{StaticResource WizardActionButtonStyle}"
+                                AutomationProperties.AutomationId="RemoveExplorerMenu"
+                                Visibility="{Binding CanRemoveExplorerMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Remove}"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <!-- Data & Config Group -->
             <TextBlock Text="{loc:Localize Category_Configuration}" 
                        FontSize="14" FontWeight="SemiBold" 
@@ -290,6 +358,48 @@
                             <StackPanel Orientation="Horizontal">
                                 <iconPacks:PackIconMaterial Kind="ContentSave" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{loc:Localize Button_Export}"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Plan D14: Winhance-FS settings export and import (not the indexes); import shows what changes and asks -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,10" Padding="15,10"
+                    Visibility="{Binding HasSettingsTransfer, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Effect>
+                    <DropShadowEffect ShadowDepth="1" BlurRadius="5" Opacity="0.1"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Orientation="Horizontal">
+                        <iconPacks:PackIconMaterial Kind="FileSwap" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center" MaxWidth="640">
+                            <TextBlock Text="{loc:Localize Settings_FsSettings_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_FsSettings_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <TextBlock Text="{Binding DataFolderText}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" Margin="0,4,0,0"/>
+                            <TextBlock Text="{Binding SettingsTransferStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,4,0,0"
+                                       AutomationProperties.Name="{loc:Localize Settings_FsSettings_Status}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Command="{Binding ImportFsSettingsCommand}" Style="{StaticResource WizardActionButtonStyle}" Margin="0,0,10,0"
+                                AutomationProperties.Name="{loc:Localize Settings_FsSettings_Import}">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconMaterial Kind="FolderOpen" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{loc:Localize Settings_FsSettings_Import}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding ExportFsSettingsCommand}" Style="{StaticResource WizardActionButtonStyle}"
+                                AutomationProperties.Name="{loc:Localize Settings_FsSettings_Export}">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconMaterial Kind="ContentSave" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{loc:Localize Settings_FsSettings_Export}"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>

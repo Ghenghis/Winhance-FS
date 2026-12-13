@@ -59,6 +59,13 @@ public partial class MemoryCleanerViewModel
     [ObservableProperty]
     private string _chartScale = string.Empty;
 
+    /// <summary>Plan G10: the selected program's graphics memory, on its own scale (empty when it held none).</summary>
+    [ObservableProperty]
+    private PointCollection _gpuChartPoints = new();
+
+    [ObservableProperty]
+    private string _gpuChartScale = string.Empty;
+
     [ObservableProperty]
     private PointCollection _poolPoints = new();
 
@@ -86,6 +93,7 @@ public partial class MemoryCleanerViewModel
     {
         SaveSettings();
         UpdateHistoryRecorder();
+        UpdateGpuWatch();
         UpdateHistoryStatus();
     }
 
@@ -236,6 +244,8 @@ public partial class MemoryCleanerViewModel
         {
             ChartPoints = new PointCollection();
             ChartScale = string.Empty;
+            GpuChartPoints = new PointCollection();
+            GpuChartScale = string.Empty;
             ChartTitle = SelectedHistory == null ? "Select a program to see its memory over time." : "Not enough samples yet for a chart.";
             return;
         }
@@ -245,6 +255,17 @@ public partial class MemoryCleanerViewModel
         ChartPoints = line;
         ChartTitle = $"{row.Name} ({row.Id}): memory over {Span(points[^1].Time - points[0].Time)}";
         ChartScale = $"{Size((ulong)low)} to {Size((ulong)high)}, {points[0].Time:g} to {points[^1].Time:t}";
+        if (points.Any(p => p.GpuMemory > 0))
+        {
+            var (gpu, gpuLow, gpuHigh) = Polyline(points.Select(p => (p.Time, (double)p.GpuMemory)).ToList());
+            GpuChartPoints = gpu;
+            GpuChartScale = $"Graphics memory (green): {Size((ulong)gpuLow)} to {Size((ulong)gpuHigh)}";
+        }
+        else
+        {
+            GpuChartPoints = new PointCollection();
+            GpuChartScale = string.Empty;
+        }
     }
 
     private void DrawPools()
@@ -320,6 +341,11 @@ public sealed class HistoryRow
 
     public string PeakText => MemoryCleanerViewModel.Size(History.Peak);
 
+    /// <summary>Plan G10: graphics memory at the last sample; empty when none.</summary>
+    public string GpuText => History.Points.Count == 0 || History.Points[^1].GpuMemory == 0 ? string.Empty : MemoryCleanerViewModel.Size(History.Points[^1].GpuMemory);
+
+    public ulong GpuPeak => History.Points.Count == 0 ? 0 : History.Points.Max(p => p.GpuMemory);
+
     public string GrowthText
     {
         get
@@ -336,5 +362,6 @@ public sealed class HistoryRow
         _ => string.Empty,
     };
 
-    public string Tooltip => Leak?.Detail ?? $"{History.Points.Count} samples";
+    public string Tooltip => (Leak?.Detail ?? $"{History.Points.Count} samples")
+        + (GpuPeak > 0 ? $"\nGraphics memory: {(GpuText.Length == 0 ? "none" : GpuText)} now, {MemoryCleanerViewModel.Size(GpuPeak)} at most" : string.Empty);
 }

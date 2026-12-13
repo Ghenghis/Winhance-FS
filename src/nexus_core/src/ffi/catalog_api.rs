@@ -3,16 +3,17 @@
 //! Same conventions as `search_api`: UTF-8 JSON in and out, replies released with `nexus_free_string`, panics become
 //! `{"ok":false,...}`. A catalog build has its own cancel control and never touches the main index.
 
-use super::search_api::{failure, guarded, input, read_json, reply};
-use crate::search::catalog::{self, BuildRequest};
+use super::search_api::{current_index, failure, guarded, input, read_json, reply};
+use crate::search::catalog::{self, BuildRequest, ExportRequest};
 use crate::search::name_index::{BuildControl, Query, SortBy};
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::io::{BufWriter, Write};
 use std::os::raw::c_char;
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 static CONTROL: Lazy<RwLock<Arc<BuildControl>>> =
@@ -251,6 +252,265 @@ pub unsafe extern "C" fn nexus_catalog_forget(request: *const c_char) -> *mut c_
     })
 }
 
+// ------------------------------------------------------------------ exports (plan H8)
+
+static EXPORT_CANCEL: AtomicBool = AtomicBool::new(false);
+static EXPORT_PROGRESS: AtomicU64 = AtomicU64::new(0);
+static EXPORTING: AtomicBool = AtomicBool::new(false);
+
+/// Starts an export: clears a cancel left from the last one. Call it before registering a cancel callback and pass
+/// `"begun":true` to the export, so a cancel that arrives before the engine starts is kept.
+#[no_mangle]
+pub extern "C" fn nexus_export_begin() {
+    EXPORT_CANCEL.store(false, Ordering::SeqCst);
+    EXPORT_PROGRESS.store(0, Ordering::Relaxed);
+}
+
+/// Cancels the running CSV export (its half-written file is removed).
+#[no_mangle]
+pub extern "C" fn nexus_export_cancel() {
+    EXPORT_CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// Entries the running CSV export has gone through.
+#[no_mangle]
+pub extern "C" fn nexus_export_progress() -> u64 {
+    EXPORT_PROGRESS.load(Ordering::Relaxed)
+}
+
+/// One export at a time; released when dropped.
+struct ExportTurn;
+
+impl ExportTurn {
+    fn take() -> Option<ExportTurn> {
+        (!EXPORTING.swap(true, Ordering::SeqCst)).then_some(ExportTurn)
+    }
+}
+
+impl Drop for ExportTurn {
+    fn drop(&mut self) {
+        EXPORTING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Exports one drive or folder of the loaded main index as a catalog file (`.wfscatalog`): one compressed file that
+/// "Catalogued drives" imports and the MCP server searches read-only, on this PC or another. Request:
+/// `{"path":"D:\\","file":"...\\D.wfscatalog","label":"Backup disk"}` (`label`, `serial` optional).
+/// Reply: `{"ok":true,"catalog":{serial,label,root,...},"file":..,"bytes":N,"entries":N,"ms":..}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_export_catalog(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ExportRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(index) = current_index() else {
+            return failure("No index yet");
+        };
+        let Some(_turn) = ExportTurn::take() else {
+            return failure("Another export is running");
+        };
+        match catalog::export(&index, &req) {
+            Ok(done) => with_ok(&done),
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CsvExport {
+    /// Folder or drive; absent or empty for the whole index.
+    #[serde(default)]
+    path: Option<String>,
+    file: String,
+    /// Write it gzip-compressed (`.csv.gz`).
+    #[serde(default)]
+    gzip: bool,
+    /// List folders too, not only files.
+    #[serde(default)]
+    folders: bool,
+    #[serde(default)]
+    begun: bool,
+}
+
+/// Writes `path,size,modified,kind` for every file of the loaded index (or of one folder or drive) to a CSV file,
+/// streamed, gzip-compressed when asked. Request: `{"path":"D:\\","file":"...\\D.csv.gz","gzip":true,"begun":true}`.
+/// Reply: `{"ok":true,"file":..,"rows":N,"bytes":N,"ms":..}`, or `cancelled:true` (no file is left).
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_index_export_csv(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: CsvExport = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let Some(index) = current_index() else {
+            return failure("No index yet");
+        };
+        let Some(_turn) = ExportTurn::take() else {
+            return failure("Another export is running");
+        };
+        if !req.begun {
+            nexus_export_begin();
+        }
+        let start = std::time::Instant::now();
+        let file = PathBuf::from(req.file.trim());
+        if req.file.trim().is_empty() {
+            return failure("No file to export to");
+        }
+        let tmp = file.with_extension(format!("csv.{}.tmp", std::process::id()));
+        let written = (|| -> crate::Result<u64> {
+            if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
+                std::fs::create_dir_all(dir)?;
+            }
+            let out = BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
+            let path = req.path.as_deref();
+            let (rows, mut out) = if req.gzip {
+                let mut z = flate2::write::GzEncoder::new(out, flate2::Compression::fast());
+                let rows =
+                    index.write_csv(path, req.folders, &mut z, &EXPORT_CANCEL, &EXPORT_PROGRESS)?;
+                (rows, z.finish()?)
+            } else {
+                let mut out = out;
+                let rows = index.write_csv(
+                    path,
+                    req.folders,
+                    &mut out,
+                    &EXPORT_CANCEL,
+                    &EXPORT_PROGRESS,
+                )?;
+                (rows, out)
+            };
+            out.flush()?;
+            out.get_ref().sync_all()?;
+            drop(out);
+            std::fs::rename(&tmp, &file)?;
+            Ok(rows)
+        })();
+        match written {
+            Ok(rows) => json!({
+                "ok": true,
+                "file": file.to_string_lossy(),
+                "rows": rows,
+                "bytes": std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0),
+                "ms": start.elapsed().as_millis() as u64,
+            }),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                if EXPORT_CANCEL.load(Ordering::SeqCst) {
+                    json!({ "ok": false, "cancelled": true, "error": e.to_string() })
+                } else {
+                    failure(e.to_string())
+                }
+            }
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportRequest {
+    /// The exported catalog file.
+    file: String,
+    /// The catalog folder to import it into.
+    folder: String,
+}
+
+/// Imports an exported catalog file into the catalog folder (it then searches with the catalogued drives; a catalog
+/// of the same drive is replaced). The file is only read. Request: `{"file":"...\\D.wfscatalog","folder":"..."}`.
+/// Reply: the catalog's description with `ok:true`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_catalog_import(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: ImportRequest = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        match catalog::import(Path::new(req.file.trim()), Path::new(&req.folder)) {
+            Ok(meta) => with_ok(&meta),
+            Err(e) => failure(e.to_string()),
+        }
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FileSearch {
+    file: String,
+    #[serde(default)]
+    query: String,
+    #[serde(default = "default_limit")]
+    limit: usize,
+    #[serde(default)]
+    sort: Option<String>,
+}
+
+/// Searches an exported catalog file read-only (nothing is imported or written). Request:
+/// `{"file":"...\\D.wfscatalog","query":"beach","limit":50,"sort":"size"}`; an empty query only reads the
+/// description. Reply: as `nexus_catalog_search`, plus `"catalog":{serial,label,root,files,...}`.
+///
+/// # Safety
+/// `request` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn nexus_catalog_search_file(request: *const c_char) -> *mut c_char {
+    let text = match input(request) {
+        Ok(t) => t.to_owned(),
+        Err(e) => return reply(e),
+    };
+    guarded(move || {
+        let req: FileSearch = match read_json(&text) {
+            Ok(r) => r,
+            Err(e) => return e,
+        };
+        let file = Path::new(req.file.trim());
+        let sort = SortBy::parse(req.sort.as_deref().unwrap_or(""));
+        let query = Query::parse(&req.query);
+        if let Some(error) = query.error {
+            return failure(error);
+        }
+        if query.is_empty() && sort == SortBy::Relevance {
+            return match catalog::describe_export(file) {
+                Ok(meta) => {
+                    json!({ "ok": true, "catalog": meta, "total": 0, "ms": 0, "catalogs": 1, "results": [] })
+                }
+                Err(e) => failure(e.to_string()),
+            };
+        }
+        match (
+            catalog::search_export(file, &query, req.limit, sort),
+            catalog::describe_export(file),
+        ) {
+            (Ok(outcome), Ok(meta)) => {
+                let mut out = with_ok(&outcome);
+                out["catalog"] = serde_json::to_value(meta).unwrap_or(Value::Null);
+                out
+            }
+            (Err(e), _) | (_, Err(e)) => failure(e.to_string()),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +590,56 @@ mod tests {
         let empty = call(nexus_catalog_list, &json!({ "folder": folder }));
         assert!(empty["catalogs"].as_array().unwrap().is_empty());
         assert!(drive.path().join("Music").join("song.mp3").is_file());
+    }
+
+    #[test]
+    fn an_exported_catalog_is_searched_in_place_and_imported_via_ffi() {
+        let drive = tempfile::tempdir().unwrap();
+        std::fs::write(drive.path().join("holiday.jpg"), vec![1u8; 77]).unwrap();
+        let index = crate::search::name_index::NameIndex::build(
+            &[drive.path().to_string_lossy().into_owned()],
+            &BuildControl::default(),
+        )
+        .unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let file = out.path().join("trip.wfscatalog");
+        catalog::export(
+            &index,
+            &ExportRequest {
+                path: drive.path().to_string_lossy().into_owned(),
+                file: file.to_string_lossy().into_owned(),
+                label: Some("Trip".into()),
+                serial: None,
+            },
+        )
+        .unwrap();
+
+        let head = call(nexus_catalog_search_file, &json!({ "file": file }));
+        assert_eq!(head["ok"], true, "{head}");
+        assert_eq!(head["catalog"]["label"], "Trip");
+        assert_eq!(head["catalog"]["files"], 1);
+        let found = call(
+            nexus_catalog_search_file,
+            &json!({ "file": file, "query": "kind:pictures", "sort": "size" }),
+        );
+        assert_eq!(found["total"], 1, "{found}");
+        assert_eq!(found["results"][0]["size"], 77);
+        assert_eq!(found["results"][0]["driveLabel"], "Trip");
+        let missing = call(
+            nexus_catalog_search_file,
+            &json!({ "file": out.path().join("none.wfscatalog"), "query": "x" }),
+        );
+        assert_eq!(missing["ok"], false);
+
+        let store = tempfile::tempdir().unwrap();
+        let imported = call(
+            nexus_catalog_import,
+            &json!({ "file": file, "folder": store.path() }),
+        );
+        assert_eq!(imported["ok"], true, "{imported}");
+        assert_eq!(imported["label"], "Trip");
+        let listed = call(nexus_catalog_list, &json!({ "folder": store.path() }));
+        assert_eq!(listed["catalogs"].as_array().unwrap().len(), 1);
     }
 
     #[test]

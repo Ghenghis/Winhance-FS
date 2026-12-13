@@ -110,6 +110,12 @@ public sealed class SearchIndexGuard : IHostedService, IDisposable
 
             if (!check.IsDamaged)
             {
+                if (check.Upgrade != null)
+                {
+                    _log?.Log(LogLevel.Info, $"Content index check at start: {check.Upgrade}.");
+                    return "fine (from an earlier version: its next update adds word positions for exact phrases)";
+                }
+
                 return check.TempBytesRemoved > 0 ? "fine (a half-written copy was removed)" : "fine";
             }
 

@@ -26,6 +26,13 @@ public interface IFileUndoService
 
     /// <summary>Reverses the most recent operation. Returns null when there is nothing to undo.</summary>
     Task<UndoResult?> UndoAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reverses one recorded operation wherever it is in the history (plan D8: undo of an approved assistant
+    /// proposal) and removes it from the history. Returns null when it is no longer there (already undone, or older
+    /// than the history keeps).
+    /// </summary>
+    Task<UndoResult?> UndoEntryAsync(UndoEntry entry, CancellationToken cancellationToken = default);
 }
 
 /// <summary>How one step of an operation is reversed.</summary>

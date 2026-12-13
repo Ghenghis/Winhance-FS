@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.3.1] - 2026-12-12
+
+Every open item of the plan's Phases D, E, G and H, built and checked before 2.4 is started (owner, 2026-12-12).
+
+### Search
+- One query syntax everywhere: search inside files understands `ext:`, `folder:`, `size:`, `dm:`, `regex:`, `!word`
+  and `kind:` like the name search; both gain `OR` and `NOT` (D3). A filter-only query such as `ext:pdf` in Inside
+  files now asks for words.
+- "Names and contents": one box, matching names and matching contents in two groups (D4).
+- Saved searches can tell you when a new matching file appears, with one quiet notice (D13).
+- Search inside files reads old Office files (.doc, .xls, .ppt), Outlook .msg and .eml mail, the names inside .zip
+  archives, photo details and music and video tags (D2). An OCR language picker (D1); on Copilot+ PCs with the Setup
+  install, Windows' newer text recognition is used, otherwise the built-in OCR, and the panel says which (D1).
+- Exact phrases are checked in the index: about 0.1 s on 100,000 documents, from 1.5 s. The index stores word
+  positions and is about 1.5 to 2.8 times larger; older indexes keep working until their next update (E6).
+- Search by meaning (optional, off by default): "rental contract" finds "tenancy agreement". It needs a small model
+  (all-MiniLM-L6-v2, 87 MB, Apache-2.0), downloaded only after you click Get Model and agree, checked against a
+  pinned SHA-256, run on your PC (D11).
+
+### Files and recovery
+- Deleted files on FAT32 and exFAT cards and sticks, "Find By File Type" for files whose entries are gone, and
+  "Open Disk Image..."; the drive or image is only read and files are recovered to another drive (D5, D6).
+- Folder rules (watch a folder; move, copy or recycle by type, name, age or size), each with a dry run first and undo;
+  compare and one-way sync of two folders with a preview and undo (D9).
+- Duplicate Finder: similar pictures (resized and re-encoded copies) with keep rules (D10).
+- Assistants can propose moves, renames and deletes through the MCP server; nothing changes until you approve them
+  in the app, and one Undo puts them back (D8).
+- Explorer right-click: "Open in Winhance-FS", "Search inside with Winhance-FS", "What changed here"; on Windows 11
+  in the new menu through a package signed on your PC by the setup (D7).
+- Portable mode (a marker beside Winhance.exe keeps everything in a Data folder) and Winhance-FS settings export and
+  import (D14).
+
+### Drive Atlas
+- All drives side by side with growth since last week (H4); a timeline of where space went (H7); problem finders
+  for long paths, case clashes, empty trees, broken shortcuts, future dates, empty files and crowded folders (H10);
+  pieces of a file (H12); catalog and CSV exports (H8); three MCP tools for kinds, largest of a kind and photos by
+  year (H9).
+
+### Memory
+- Autopilot rule editor; end, memory cap and CPU limit actions; game balancing; profiles (Gaming, Work, Battery,
+  Quiet); every action checked five minutes later; the weekly report shows memory returned (G5, G7, G9, G12-G14).
+- Graphics memory per program, programs holding it while minimized, restart of the graphics driver (G10); whether
+  startup programs are used (G11); services idle for weeks set to start when needed, never disabled, with a restore
+  point and Revert all (G8); a tray icon with memory, the last action and a pause (G15).
+- Saved-search alerts, assistant proposals and folder rules have their switches on the Automatic page.
+
+### Release engineering
+- The update check at start is off by default (Settings, "Check for updates") (E9).
+- A clear message when the search engine file is for another processor (E10); winget manifest, MSIX and Chocolatey
+  packages fixed (they started a program name that does not exist) (E2); third-party licences listed (E7);
+  ARM64 build, a real-app smoke test, speed budgets and cargo deny in CI (E4-E7); one release command (E8).
+
+### Fixed
+- Saving one settings file several times at once could fail on first start (favorites).
+- A late progress report could overwrite the result of a Drive Atlas export, a Cleanup scan or a Forensics scan.
+- OCR could crash when used again after its first worker thread had ended.
+- README licence: CC BY-NC-SA 4.0, as LICENSE.txt (inherited from Winhance).
+- "Names and contents" search showed no inside-file results and squeezed the name list to one row.
+- On a laptop-height window the "Recently deleted" list hid the Deleted Files scan results.
+- The one-time registry backups are kept: a second profile or a portable copy no longer exports over them.
+- A portable copy used the PC's own assistant proposal queue instead of its own data folder.
+- The background check for recently deleted files briefly used 290 MB on a 2 TB system drive; now 185 MB, with the same list (the drive's cluster map was held up to four times over, every folder name separately, and every match until the end).
+- Screen readers now read what the "Services idle for weeks" finding found.
+
 ## [2.3.0] - 2026-12-11
 
 Everything automatic on one page, with a switch and a pause, and two more automatic features. The release notes are

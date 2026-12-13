@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.IO;
 using System.Linq;
@@ -26,7 +27,7 @@ public sealed class BrowserSessionStore : IBrowserSessionStore
     /// <param name="path">The session file; defaults to the per-user Winhance folder.</param>
     public BrowserSessionStore(string? path = null)
     {
-        _path = path ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "browser-session.json");
+        _path = path ?? Path.Combine(AppDataPaths.Root, "browser-session.json");
     }
 
     /// <inheritdoc />

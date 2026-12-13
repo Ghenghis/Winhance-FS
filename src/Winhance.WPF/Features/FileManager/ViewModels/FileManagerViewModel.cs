@@ -145,6 +145,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             OrganizerViewModel = new OrganizerViewModel(_organizerService)
             {
                 DownloadsTidy = new DownloadsTidyViewModel(_serviceProvider?.GetService<IDownloadsTidyService>()),
+                FolderRules = new FolderRulesViewModel(_serviceProvider?.GetService<IFolderRulesService>()),
+                FolderSync = new FolderSyncViewModel(_serviceProvider?.GetService<IFolderSyncService>()),
             };
             SpaceRecoveryViewModel = new SpaceRecoveryViewModel(_organizerService)
             {
@@ -160,6 +162,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 Atlas = new DriveAtlasViewModel(_nexusIndexer)
                 {
                     Watch = _serviceProvider?.GetService<ISpaceWatchService>(),
+                    Dashboard = new AtlasDashboardViewModel(_serviceProvider?.GetService<IDriveDashboardService>()),
+                    Timeline = new AtlasTimelineViewModel(_serviceProvider?.GetService<ISpaceTimelineService>()),
+                    Problems = new AtlasProblemsViewModel(
+                        _serviceProvider?.GetService<IProblemFinderService>(),
+                        _serviceProvider?.GetService<IFileTransferService>(),
+                        _serviceProvider?.GetService<IFileUndoService>()),
+                    Pieces = new AtlasPiecesViewModel(_serviceProvider?.GetService<IFileExtentReader>()),
                     ShowInSearch = query =>
                     {
                         if (FastSearchViewModel != null)
@@ -176,7 +185,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>(), _serviceProvider?.GetService<IDeletedFileWatch>(), _serviceProvider?.GetService<IRansomwareTripwire>());
             FastSearchViewModel = new FastSearchViewModel(_nexusIndexer, _serviceProvider?.GetService<IDriveCatalogService>())
             {
-                Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>()),
+                Content = new ContentSearchViewModel(_serviceProvider?.GetService<IContentSearchService>(), _serviceProvider?.GetService<ISemanticSearchService>()),
             };
             FastSearchViewModel.Content.OpenInBrowser = folder =>
             {

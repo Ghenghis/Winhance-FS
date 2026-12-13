@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -542,7 +543,7 @@ namespace Winhance.Infrastructure.Features.Optimize.Services
 
         private async Task<PowerPlanImportResult> SimpleBackupRestore(PredefinedPowerPlan targetPlan)
         {
-            var backupDir = Environment.ExpandEnvironmentVariables(@"%LOCALAPPDATA%\Winhance\Backup\PowerPlans");
+            var backupDir = AppDataPaths.InRoot("Backup", "PowerPlans");
 
             try
             {

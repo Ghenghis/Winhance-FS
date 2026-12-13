@@ -1,3 +1,4 @@
+using Winhance.Core.Features.Common.Helpers;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -136,8 +137,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         public SortingService()
         {
             _preferencesPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Winhance", "FileManager", "sorting-preferences.json");
+                AppDataPaths.Root, "FileManager", "sorting-preferences.json");
         }
 
         /// <inheritdoc/>
