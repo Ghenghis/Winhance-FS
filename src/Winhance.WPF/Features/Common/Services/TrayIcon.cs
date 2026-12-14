@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Windows.Interop;
 using System.Windows.Threading;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
@@ -21,7 +20,8 @@ public sealed class TrayIcon : IDisposable
 
     private readonly TrayCompanionViewModel _model;
     private readonly ILogService? _log;
-    private readonly HwndSource _window;
+    private readonly MessageWindow _window;
+    private readonly Dispatcher _dispatcher;
     private readonly DispatcherTimer _timer;
     private readonly int _taskbarCreated;
     private IntPtr _icon;
@@ -34,18 +34,11 @@ public sealed class TrayIcon : IDisposable
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _log = log;
-        var parameters = new HwndSourceParameters("Winhance tray")
-        {
-            WindowStyle = unchecked((int)0x80000000), // WS_POPUP, never made visible
-            ExtendedWindowStyle = 0x00000080,         // WS_EX_TOOLWINDOW: not in Alt+Tab or the taskbar
-            Width = 0,
-            Height = 0,
-        };
-        _window = new HwndSource(parameters);
-        _window.AddHook(WndProc);
+        _dispatcher = Dispatcher.CurrentDispatcher;
         _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
-        _model.Changed += (_, _) => _window.Dispatcher.BeginInvoke(Update);
-        _timer = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background, (_, _) => Tick(), _window.Dispatcher);
+        _window = new MessageWindow("Winhance tray", WndProc);
+        _model.Changed += (_, _) => _dispatcher.BeginInvoke(Update);
+        _timer = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background, (_, _) => Tick(), _dispatcher);
         _timer.Start();
         Update();
     }
@@ -148,21 +141,21 @@ public sealed class TrayIcon : IDisposable
         InfoTitle = string.Empty,
     };
 
-    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private bool WndProc(int msg, IntPtr wParam, IntPtr lParam, out IntPtr result)
     {
+        result = IntPtr.Zero;
         if (msg == _taskbarCreated && _taskbarCreated != 0)
         {
             _shown = false;
             Update();
-            return IntPtr.Zero;
+            return false;
         }
 
         if (msg != CallbackMessage)
         {
-            return IntPtr.Zero;
+            return false;
         }
 
-        handled = true;
         var evt = (int)(lParam.ToInt64() & 0xFFFF);
         switch (evt)
         {
@@ -174,7 +167,7 @@ public sealed class TrayIcon : IDisposable
                 break;
         }
 
-        return IntPtr.Zero;
+        return true;
     }
 
     private void ShowMenu(int x, int y)
@@ -235,7 +228,6 @@ public sealed class TrayIcon : IDisposable
             _icon = IntPtr.Zero;
         }
 
-        _window.RemoveHook(WndProc);
         _window.Dispose();
     }
 

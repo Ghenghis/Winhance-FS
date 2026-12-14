@@ -29,6 +29,10 @@ Colour that organises the app (owner, 2026-12-13: stay on 2.3.1 and polish). Cat
 - Buttons that end, stop or delete are red: End process, End process tree, End all not responding, Stop and Force
   stop (Memory Cleaner), removing an Autopilot rule, Delete marked (Duplicates), removing hidden streams (Forensics),
   removing the meaning model, and the File Browser's delete button.
+- After a display change (a remote-desktop connection, a new monitor, a resolution change), the app kept its old
+  Direct3D graphics device. On AMD graphics that is about 512 extra handles. The tray icon's hidden window was a WPF
+  window that never redraws, so it held on to the old device. It is now a plain Windows message window, and handles
+  stay level across display changes. The 2.3.2 soak found this.
 
 ### Checks
 - Unit tests measure every catalog colour in each colour coding on both themes against every surface it sits on.
