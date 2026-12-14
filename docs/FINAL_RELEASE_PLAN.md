@@ -448,6 +448,11 @@ coding (PR #31, `docs/COLOURS.md`).
 | S6 | `79bf3078` | 75/75: Setup install, repair, uninstall; upgrades from 1.9.0, 2.0.0 and 2.3.1; portable copies; MCP smoke test | None | 2026-12-13 |
 | S4 | `79bf3078` | 33/33 in one run | None | 2026-12-13 |
 | S8 (8 h soak) | `79bf3078` | 7/8: whole C: drive live; private memory 782 MB first hour, 813 MB last hour (peak 860 MB); GDI and USER objects flat; no error in the log; app answers at the end. The one failure: handles 1,332 first hour, 1,862 last hour. They were flat for five hours, stepped up about 525 at minute 306 (22:39), and were flat for the three hours after | One extra Direct3D device kept after a display change (low; fixed, draft rebuilt) | 2026-12-14 |
+| Download | rebuilt `53114bd8` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-14 |
+| winget | `53114bd8` | 8/8: the manifest names the real Setup file and its checksum | None | 2026-12-14 |
+| S6 | `53114bd8` | 75/75: Setup install, repair, uninstall; upgrades from 1.9.0, 2.0.0 and 2.3.1; portable copies; MCP smoke test 82/82 | None | 2026-12-14 |
+| S4 | `53114bd8` | 33/33 in one run | None | 2026-12-14 |
+| S8 (8 h soak) | `53114bd8` | 8/8: whole C: drive live; private memory 783 MB first hour, 820 MB last hour (peak 1,005 MB in one sample at minute 356, back to 816 MB the next minute); handles 1,345 first hour, 1,329 last hour (range 1,287 to 1,372, no step); GDI and USER objects flat; no error in the log; app answers at the end | None | 2026-12-14 |
 
 **Cause of the S8 handle step (found 2026-12-14).** The step is one Direct3D 9 device that WPF keeps after a display
 change, not a leak.
@@ -465,7 +470,7 @@ change, not a leak.
   like the cause only because that tab redraws by itself; with a forced redraw any page showed the step.
 - **Fixed** (same day): the tray window is now a plain Win32 message window (`MessageWindow`, unit-tested). Four
   display resets, each followed by a redraw, leave handles level (1,285 to 1,407-1,424; before: +580 on the first);
-  the tray menu still opens and closes. The draft is rebuilt and the gate run again.
+  the tray menu still opens and closes. The draft was rebuilt from `53114bd8` and passed the whole gate again (rows above), the soak with no handle step.
 - **What changed the display:** in the first 2.3.1 draft, a remote-desktop connection did. Windows logged no reason
   for the change at 22:39.
 
