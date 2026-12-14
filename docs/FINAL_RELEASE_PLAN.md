@@ -438,6 +438,32 @@ drive, now 185 MB with the same list (`7cc548f3`). The draft was rebuilt and the
 | S4 | `7cc548f3` | 32/33, then the one case passed on its own twice: a copy without its engine says so on the Search tab (the test read the tab once, right after S6's uninstall; it now keeps reading for 30 s, f49fd800). Damaged settings, clock change, sleep and resume, full disk, OCR passed | None | 2026-12-13 |
 | S8 (8 h soak) | `7cc548f3` | 8/8: whole C: drive live; private memory 785 MB first hour, 798 MB last hour (peak 870 MB); handles 1,339 to 1,339; GDI and USER objects flat; the recently-deleted check ran twice (+18 MB while it ran); no error in the log; app answers at the end | None | 2026-12-13 |
 
+v2.3.2 is the draft release built from `79bf3078` on `claude/v2.3.2-release` (PR #32): 64 files. It holds the colour
+coding (PR #31, `docs/COLOURS.md`).
+
+| Sweep | Build | Result | Open defects (severity) | Date |
+|-------|-------|--------|-------------------------|------|
+| Download | `79bf3078` | 3/3: every file downloads and matches its SHA-256 | None | 2026-12-13 |
+| winget | `79bf3078` | 8/8: the manifest names the real Setup file and its checksum | None | 2026-12-13 |
+| S6 | `79bf3078` | 75/75: Setup install, repair, uninstall; upgrades from 1.9.0, 2.0.0 and 2.3.1; portable copies; MCP smoke test | None | 2026-12-13 |
+| S4 | `79bf3078` | 33/33 in one run | None | 2026-12-13 |
+| S8 (8 h soak) | `79bf3078` | 7/8: whole C: drive live; private memory 782 MB first hour, 813 MB last hour (peak 860 MB); GDI and USER objects flat; no error in the log; app answers at the end. The one failure: handles 1,332 first hour, 1,862 last hour. They were flat for five hours, stepped up about 525 at minute 306 (22:39), and were flat for the three hours after | One extra Direct3D device kept after a display change (low) | 2026-12-14 |
+
+**Cause of the S8 handle step (found 2026-12-14).** The step is one Direct3D 9 device that WPF keeps after a display
+change, not a leak.
+- **Reproduced:** resetting the display mode on the 2.3.2 copy, with the same index and settings, added 505 to 515
+  handles each time on three fresh starts. Every one was an unnamed Event, plus two threads.
+- **Bounded:** four more display resets on the same run added nothing.
+- **Where the handles come from:** handle tracing (`!htrace`) shows 512 of them created by the AMD display driver
+  (`AMDXN64`) inside `d3d9!CreateDeviceEx`, called by WPF's render thread
+  (`wpfgfx_cor3!CD3DDeviceManager::CreateNewDevice`). WPF makes a new device when the display changes. This driver
+  creates 512 events for each device.
+- **Not WPF itself:** a bare .NET 9 WPF window gave back its old device: 925 handles before, 920 after.
+- **What keeps the old device in Winhance:** something in the app holds it. The app has hidden WPF windows (the tray
+  window and two unnamed `HwndWrapper` windows), and one of them is the likely holder; this is not yet pinned down.
+- **What changed the display:** in the first 2.3.1 draft, a remote-desktop connection did. Windows logged no reason
+  for the change at 22:39.
+
 ## Coverage matrix (which sweeps cover what)
 
 | Feature | S1 | S2 | S3 | S4 | S5 | S7 | S8 |
