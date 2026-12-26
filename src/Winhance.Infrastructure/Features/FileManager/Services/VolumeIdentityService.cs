@@ -321,6 +321,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
             {
                 Root = known?.Root,
                 Generation = Math.Max(volume.Generation, known?.Generation ?? 0),
+                Mount = known?.Generation > volume.Generation ? known.Mount : volume.Mount,
                 HasClone = volume.HasClone || known?.HasClone == true,
             };
         }
@@ -361,7 +362,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
 
         foreach (var gone in _volumes.Values.Where(v => v.IsOnline && !online.Contains(v.Id)).ToList())
         {
-            _volumes[gone.Id] = gone with { Root = null, LastSeenUtc = now };
+            _volumes[gone.Id] = gone with { Root = null, Mount = null, LastSeenUtc = now };
             changed = true;
         }
 
@@ -387,7 +388,9 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
                 : moved
                     ? (VolumeMatch.Ambiguous, "It has a known identity but a different partition size, so it may be a copy.")
                     : (VolumeMatch.Unique, (string?)null);
-        var attached = known?.Root == null || !SameRoot(known.Root, o.Root);
+        // One attachment seen by the app, the MCP server or the app after a restart is still one attachment.
+        var same = known?.Mount != null && known.Mount == o.Mount && SameRoot(known.LastRoot, o.Root);
+        var attached = !same && (known?.Root == null || !SameRoot(known.Root, o.Root) || known.Mount != o.Mount);
         var next = new KnownVolume(id, (known?.Generation ?? 0) + (attached ? 1 : 0), match)
         {
             Root = o.Root,
@@ -403,6 +406,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
             LastSeenUtc = now,
             IsExternal = o.IsExternal,
             HasClone = hasClone,
+            Mount = o.Mount,
             Problem = problem,
         };
         _volumes[id] = next;

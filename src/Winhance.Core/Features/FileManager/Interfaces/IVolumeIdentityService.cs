@@ -57,6 +57,10 @@ public sealed record VolumeObservation(string Root)
 
     /// <summary>Gets a value indicating whether it is on a USB, FireWire, SD or MMC bus.</summary>
     public bool IsExternal { get; init; }
+
+    /// <summary>Gets a mark of this attachment: the same for every program until the volume is unplugged or the PC restarts;
+    /// null when Windows gives none.</summary>
+    public string? Mount { get; init; }
 }
 
 /// <summary>Reads the mounted volumes (the system, or a fake in tests).</summary>
@@ -105,6 +109,10 @@ public sealed record KnownVolume(string Id, int Generation, VolumeMatch Match)
     /// <summary>Gets a value indicating whether a second volume with this identity was ever seen connected with it.
     /// It stays set until the user forgets the volume, since either copy may come back alone.</summary>
     public bool HasClone { get; init; }
+
+    /// <summary>Gets the attachment <see cref="Generation"/> counted last, so that the app and the MCP server, and the app
+    /// before and after a restart, give one attachment one number.</summary>
+    public string? Mount { get; init; }
 
     /// <summary>Gets why it is not <see cref="VolumeMatch.Unique"/>; null when it is.</summary>
     public string? Problem { get; init; }
