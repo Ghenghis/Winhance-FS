@@ -82,6 +82,9 @@
 <tr><td><code>%LOCALAPPDATA%\Winhance\FileManager\rename-transactions\</code></td><td>Batch Rename undo records: old and new names</td><td>Delete the folder; earlier batches can no longer be undone</td></tr>
 <tr><td><code>%LOCALAPPDATA%\Winhance\FileManager\organize-transactions\</code></td><td>Smart Organizer undo records: where files were moved from and to</td><td>Delete the folder; earlier moves can no longer be undone</td></tr>
 <tr><td><code>%LOCALAPPDATA%\Winhance\EnvironmentBackups\</code></td><td>Environment Doctor backups of your environment variables, with their values (treat this folder like the variables themselves)</td><td>Delete the folder; earlier repairs can no longer be rolled back from the app</td></tr>
+<tr><td><code>%LOCALAPPDATA%\Winhance-FS\agent\</code></td><td>What the Projects tab keeps: plans you or an assistant made and what became of them (with the paths and the text of settings they change), results of checks, jobs, notes you wrote, short names for folders. Plans and what was run are removed after 180 days.</td><td>Close the app and any assistant running the MCP server, then delete the folder; earlier repairs can no longer be undone</td></tr>
+<tr><td><code>%LOCALAPPDATA%\Winhance-FS\drives\</code></td><td>The drives this PC has seen (identity, name, size, letters they had) and the projects you pinned</td><td>Forget drives and unpin projects on the Drive library page, or delete the folder</td></tr>
+<tr><td><code>%ProgramData%\Winhance-FS\repair.key</code></td><td>A random key that marks the records of repairs as written by this Winhance-FS. Only administrators can read it.</td><td>Delete the file; earlier repairs can no longer be continued or undone</td></tr>
 </tbody></table></div>
 <p>Settings and state files are saved in one step with the previous copy kept as <code>.bak</code>; a damaged file is set aside as <code>.damaged</code> and the last good copy is used. Other parts of the app keep small preference files under <code>%LOCALAPPDATA%\Winhance</code> and <code>%APPDATA%\Winhance</code>.</p>
 
@@ -107,7 +110,7 @@
 <ul>
   <li><strong>The Rust engine</strong>: no sockets or HTTP library; its dependency lock file has no HTTP or TLS client. OCR uses <code>Windows.Media.Ocr</code>, which runs on the PC.</li>
   <li><strong>The MCP server</strong>: no HTTP client and no sockets. It talks to the assistant over standard input and output.</li>
-  <li><strong>Every File Manager feature that ships</strong> (Search, Inside files, Activity, File Browser, Batch Rename, Smart Organizer, Space Recovery, Duplicates, Forensics, Deleted Files, Environment Doctor) and <strong>the Memory Cleaner</strong>.</li>
+  <li><strong>Every File Manager feature that ships</strong> (Search, Inside files, Activity, File Browser, Batch Rename, Smart Organizer, Space Recovery, Duplicates, Forensics, Deleted Files, Environment Doctor, Projects) and <strong>the Memory Cleaner</strong>.</li>
 </ul></div>
 <div class="table-wrap"><table>
 <thead><tr><th>Where network code exists</th><th>What it does</th><th>When</th></tr></thead>
@@ -125,11 +128,12 @@
 <p><code>Winhance-FS-MCP.exe</code> makes no network connection, but your AI assistant receives what its tools return: file and folder names and full paths; text around a match from inside your documents; recent file activity; hashes, original paths of deleted items and the download source addresses Windows records on downloaded files; running programs and services. Most assistants send tool results to their provider's servers as part of the conversation. If that matters for some folders, do not index them, or do not connect the server. The server never changes, moves or deletes files; the only file it writes is the search index, when asked to build it.</p>
 
 <h2 id="remove">Remove everything</h2>
-<p>Close the app and any assistant that runs the MCP server, then delete these four folders. Deleting the portable app folder does not remove them.</p>
+<p>Close the app and any assistant that runs the MCP server, then delete these five folders. Deleting the portable app folder does not remove them.</p>
 <pre><code>%LOCALAPPDATA%\Winhance-FS
 %LOCALAPPDATA%\Winhance
 %APPDATA%\Winhance
-%ProgramData%\Winhance</code></pre>
+%ProgramData%\Winhance
+%ProgramData%\Winhance-FS</code></pre>
 
 <!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="performance.html"><span class="dir">Previous</span>Performance and memory</a><a class="next" href="troubleshooting.html"><span class="dir">Next</span>Troubleshooting</a></nav><!--/pager-->
 </main>

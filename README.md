@@ -26,8 +26,9 @@ everything stock Winhance does (software install/removal, Optimize, Customize, A
 **instant search across whole drives** (a Rust engine that reads the NTFS file table directly), batch rename, a
 folder organizer, space recovery and a duplicate finder, plus an **Environment Doctor** for PATH and environment
 variables and **Forensics** tools (hidden streams, encrypted or disguised files, previous versions, Recycle Bin
-recovery), all with previews, confirmations and undo. A standalone, read-only **MCP server** brings the search
-and inspection tools to AI assistants such as Claude.
+recovery), all with previews, confirmations and undo. The **Projects** tab knows drives and projects by what they are
+and not by their letter, and is the one place where changes proposed by you or an AI assistant are reviewed, run and
+undone. A standalone **MCP server** brings all of it to AI assistants such as Claude; it can propose, never change.
 
 > **Illustrated guide:** [`docs/index.html`](docs/index.html) is the full user guide for 2.0, with a screenshot of
 > every feature, colour legends, diagrams and step-by-step instructions. Download or clone the repository and open
@@ -44,6 +45,16 @@ operations use a throwaway sandbox folder; the Environment Doctor runs on a **de
 (`tests/e2e/demo-environment.json`, a fictional `C:\Users\Demo` machine) so no real variables are shown. Pictures
 of whole drives are cropped so no personal paths show. The [illustrated guide](docs/index.html) has every picture
 with its explanation, in light and dark.
+
+### New in 2.4: Projects
+
+| Assistants: connect or repair with one press | Agents: who works on what, and what is stuck |
+|:---:|:---:|
+| ![Assistants](docs/images/projects-assistants.png) | ![Agents](docs/images/projects-agents.png) |
+| **Repairs: every step before it happens** | **Drive library: drives by what they are** |
+| ![Repairs](docs/images/projects-repairs.png) | ![Drive library](docs/images/projects-drives.png) |
+
+Everything on this tab: [docs/guide/projects.html](docs/guide/projects.html).
 
 ### New in 2.0
 
@@ -195,6 +206,7 @@ Winhance is useful to you, please support its developer:
 | [Duplicate Finder](#duplicate-finder--available) | ✅ Available |
 | [Forensics](#forensics--available): hidden streams, content/entropy check, previous versions, Recycle Bin restore, deleted files from the drive table | ✅ Available |
 | [AI model relocation](#space-recovery--available) | ✅ Available (Space Recovery → Relocate Selected) |
+| [Projects](docs/guide/projects.html): drives by identity, copies and unique work, path fixes, access problems, verified copies, storage plans, repairs with undo, agents, assistants | ✅ Available |
 | [MCP server for AI assistants](#mcp-server-for-ai-assistants--available) | ✅ Available (`Winhance-FS-MCP.exe`) |
 | [Memory Cleaner](#memory-cleaner--available): free RAM, end hung programs, stop stuck services | ✅ Available (Advanced Tools) |
 
@@ -503,17 +515,21 @@ which Winhance has.
 
 ## MCP server for AI assistants ✅ Available
 
-`Winhance-FS-MCP.exe` (one self-contained file from the release zip) is a read-only
-[Model Context Protocol](https://modelcontextprotocol.io) server. It gives Claude Desktop, Claude Code, VS Code,
-Windsurf, Cursor and other assistants these tools: `search_files`, `largest_files`, `search_index_status`,
-`build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions`,
-`recycle_bin`, `deleted_files`, `recent_changes`, `folder_sizes`, `search_file_contents` and `memory_status`. It shares the app's search index and never changes, moves or deletes files; it
-writes only that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`) and
-change proposals: `propose_moves`, `propose_renames` and `propose_recycle` change nothing, they ask you in the app
-("An assistant proposes N changes"), where only the items you tick and approve run, with undo (`proposal_status`
-tells the assistant what you decided).
-Results can include file names, paths, hashes, original paths of deleted items and the download source URLs
-that Windows records on downloaded files.
+`Winhance-FS-MCP.exe` (one self-contained file from the release zip) is a
+[Model Context Protocol](https://modelcontextprotocol.io) server with 36 tools for Claude Desktop, Claude Code, Codex, VS Code,
+Windsurf, Cursor and other assistants:
+
+- **Find and inspect:** search by name and inside files, recent changes, what takes the space, duplicates, hidden streams, disguised files,
+  previous versions, deleted files, memory.
+- **Work with projects:** where a project is now whatever letter its drive has, who works on it, why a file will not save, which copy holds
+  work that exists only once, what a move left behind, whether a test has to run again.
+- **Ready-made workflows** (MCP prompts): start work, move a project to another drive, free space safely, hand over to another PC...
+
+It never changes, moves or deletes your files. An assistant can only **propose**; you see every step in the app, approve or reject it, and
+can undo it. It makes no network connection. Results can include file names, paths, hashes, original paths of deleted items and the
+download source URLs that Windows records on downloaded files.
+
+Connect an assistant with one press in **File Manager → Projects → Assistants**, or by hand:
 
 ```json
 { "mcpServers": { "winhance-fs": { "command": "C:\\Tools\\Winhance-FS-MCP\\Winhance-FS-MCP.exe" } } }
