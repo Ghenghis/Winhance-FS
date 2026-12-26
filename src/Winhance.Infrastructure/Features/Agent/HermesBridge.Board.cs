@@ -74,9 +74,11 @@ public sealed partial class HermesBridge
                 var read = ReadBoard(empty, files, CheckLedger(ledger, ledgerStamp, root, cancellationToken));
 
                 // A task moves from one folder to the next while it is read, so what was read counts only when nothing moved.
-                var isSame = new HermesFiles(folder, BoardParts).Stamp == files.Stamp;
+                var after = new HermesFiles(folder, BoardParts);
+                var isSame = after.Stamp == files.Stamp && after.IsSettled;
                 if (!isSame && attempt < 3)
                 {
+                    cancellationToken.WaitHandle.WaitOne(HermesFiles.Tick);
                     continue;
                 }
 

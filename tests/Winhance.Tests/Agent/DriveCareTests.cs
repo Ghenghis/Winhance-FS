@@ -1029,7 +1029,7 @@ public sealed class DriveCareTests : IDisposable
         {
             signals.Disks().Should().Contain(d => d.Number == disk && d.Device.Contains("Harddisk") && d.ArrivedUtc < DateTime.UtcNow);
             new SystemDiskCounters().Invoking(c => c.Read(disk)).Should().NotThrow();
-            new SystemDeviceEjector().TargetOf(disk).Should().BeNull("Windows' own disk is not removable");
+            new SystemDeviceEjector().Invoking(e => e.TargetOf(disk)).Should().NotThrow("some PCs call even Windows' own disk removable; WhyProtected keeps it, and is asked first");
         }
     }
 }

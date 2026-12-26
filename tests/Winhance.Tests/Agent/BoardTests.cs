@@ -271,7 +271,7 @@ public sealed class BoardTests : IDisposable
         }
 
         await agent;
-        reads.Should().BeGreaterThan(5);
+        reads.Should().BeGreaterThan(2, "each waits for a quiet moment that never comes");
         moves.Should().BeGreaterThan(5);
     }
 

@@ -26,6 +26,9 @@ internal sealed class HermesFiles
     private const int MaxFile = 1024 * 1024;
     private const long MaxBytes = 32L * 1024 * 1024;
 
+    /// <summary>Longer than a tick of Windows' clock.</summary>
+    public static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(50);
+
     private readonly string _folder;
     private readonly Dictionary<string, List<FileInfo>> _parts = new(StringComparer.Ordinal);
     private readonly List<(string Part, string Text)> _problems = new();
@@ -49,6 +52,10 @@ internal sealed class HermesFiles
 
     /// <summary>Gets what was not read, a sentence each.</summary>
     public IReadOnlyList<string> Problems => _problems.Select(p => p.Text).Distinct().ToList();
+
+    /// <summary>Gets a value indicating whether the last change is long enough ago to show in the times. Windows' clock stands
+    /// still for up to 16 ms: what comes and goes within one tick leaves the same times behind.</summary>
+    public bool IsSettled => _parts.Keys.Select(p => Path.Combine(_folder, p)).Append(_folder).All(f => DateTime.UtcNow - Directory.GetLastWriteTimeUtc(f) is var ago && (ago > Tick || ago < TimeSpan.Zero));
 
     /// <summary>What was not read of one part; null when all of it was.</summary>
     public string? ProblemOf(string part) => _problems.Where(p => p.Part == part).Select(p => p.Text).FirstOrDefault();
