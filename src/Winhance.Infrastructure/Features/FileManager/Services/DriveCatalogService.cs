@@ -6,9 +6,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
+using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -41,13 +43,15 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
     private readonly DriveCatalogTimings _timings;
     private readonly IBackgroundWork? _work;
     private readonly IAutomaticFeatures? _features;
+    private readonly IVolumeLeases? _leases;
+    private readonly IVolumeIdentityService? _identity;
     private readonly Func<DateTime> _clock;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Dictionary<string, Connected> _connected = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _inMainIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<RemovableVolume> _queue = new();
-    // Drives whose last build failed (serial → when), tried again while they stay plugged in.
+    // Drives whose last build failed or was not started (serial → when), tried again while they stay plugged in.
     private readonly Dictionary<string, DateTime> _failedAt = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<DriveCatalog> _catalogs = Array.Empty<DriveCatalog>();
     private bool _listRead;
@@ -67,9 +71,13 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
         DriveCatalogTimings? timings = null,
         IBackgroundWork? work = null,
         Func<DateTime>? clock = null,
-        IAutomaticFeatures? features = null)
+        IAutomaticFeatures? features = null,
+        IVolumeLeases? leases = null,
+        IVolumeIdentityService? identity = null)
     {
         _features = features;
+        _leases = leases;
+        _identity = identity;
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _volumes = volumes ?? throw new ArgumentNullException(nameof(volumes));
         _mainIndex = mainIndex;
@@ -470,13 +478,10 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
             foreach (var c in _connected.Values)
             {
                 var catalog = _catalogs.FirstOrDefault(k => SameSerial(k.Serial, c.Volume.Serial));
-                if (catalog != null && NeedsBuild(catalog, now, _timings.RefreshWhileConnected))
+                var failed = _failedAt.TryGetValue(c.Volume.Serial, out var at);
+                if (failed ? now - at >= _timings.RebuildAfter : catalog != null && NeedsBuild(catalog, now, _timings.RefreshWhileConnected))
                 {
-                    rebuild.Add(c.Volume);
-                }
-                else if (catalog == null && _failedAt.TryGetValue(c.Volume.Serial, out var failed) && now - failed >= _timings.RebuildAfter)
-                {
-                    rebuild.Add(c.Volume); // the last build failed (e.g. the catalog folder could not be written): try again
+                    rebuild.Add(c.Volume); // too old, or the last build failed (e.g. the catalog folder could not be written): try again
                 }
             }
         }
@@ -594,8 +599,27 @@ public sealed class DriveCatalogService : IDriveCatalogService, IHostedService, 
     /// <summary>Builds one drive's catalog; returns true when Pause stopped it (to be built again after Resume).</summary>
     private async Task<bool> BuildAsync(RemovableVolume volume, CancellationToken ct)
     {
+        DriveWork drive;
+        try
+        {
+            // Agent contract WF-09: not started on a drive that had errors, ended when it has some, and eject waits for it.
+            var id = _leases == null ? null : _identity?.Current().Volumes.FirstOrDefault(v => v.Root != null && string.Equals(Norm(v.Root), Norm(volume.Root), StringComparison.OrdinalIgnoreCase))?.Id;
+            drive = new DriveWork(_leases, new[] { id }, VolumeLeaseKind.Read, "Drive catalog", ct);
+        }
+        catch (IOException ex)
+        {
+            lock (_gate)
+            {
+                _failedAt[volume.Serial] = _clock();
+            }
+
+            _log?.Log(LogLevel.Info, $"Drive {Describe(volume)} is not catalogued now: {ex.Message}");
+            return false;
+        }
+
+        using var held = drive;
         using var job = _work?.Begin($"Cataloguing drive {Describe(volume)}");
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct, job?.Paused ?? CancellationToken.None);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(drive.Token, job?.Paused ?? CancellationToken.None);
         lock (_gate)
         {
             _buildCancel = cancel;

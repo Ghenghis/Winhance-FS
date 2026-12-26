@@ -135,7 +135,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
 
             // 2.1 (plan Z7): USB disks, SD cards and external drives are catalogued when plugged in and stay searchable.
             services.TryAddSingleton<IRemovableVolumeSource>(_ => new SystemRemovableVolumeSource());
-            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
+            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>(), leases: sp.GetService<IVolumeLeases>(), identity: sp.GetService<IVolumeIdentityService>()));
             services.TryAddSingleton<IDriveCatalogService>(sp => sp.GetRequiredService<DriveCatalogService>());
             services.AddHostedService(sp => sp.GetRequiredService<DriveCatalogService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));

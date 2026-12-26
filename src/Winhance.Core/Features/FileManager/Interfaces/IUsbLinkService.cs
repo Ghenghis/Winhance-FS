@@ -46,7 +46,7 @@ public interface IUsbLinkSource
 /// <param name="Bottleneck">"none", "slower_path" (the enclosure can do more than the link runs at), "enclosure" (it runs
 /// at the enclosure's own limit), "not_usb" or "unknown".</param>
 /// <param name="Recommendation">One thing to try, or why there is nothing to do.</param>
-/// <param name="SharedWith">Names of other connected drives on the same external hub.</param>
+/// <param name="SharedWith">Names of other connected drives behind one of the same external hubs.</param>
 public sealed record UsbDiagnosis(
     string Controller,
     IReadOnlyList<UsbHubStep> Hubs,

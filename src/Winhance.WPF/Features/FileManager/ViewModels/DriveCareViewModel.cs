@@ -247,6 +247,9 @@ public sealed partial class DriveCareViewModel : ObservableObject
     /// <summary>Puts a prepared plan on the review page; answers what is against it, or null. Without it the plan is only saved.</summary>
     public Func<RepairPlan, string?>? Propose { get; init; }
 
+    /// <summary>Opens a folder in Explorer.</summary>
+    public Action<string>? OpenFolder { get; set; }
+
     /// <summary>Asks for a folder (replaced in tests); null when none was chosen.</summary>
     internal Func<string, string?> PickFolder { get; set; } = title =>
     {
@@ -472,6 +475,26 @@ public sealed partial class DriveCareViewModel : ObservableObject
         {
             Status = string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_DriveCare_Named", "@{0} now means {1}, under any letter the drive gets."), AliasName.Trim().TrimStart('@'), folder);
             AliasName = string.Empty;
+        }
+    }
+
+    /// <summary>Opens what a short name stands for at this moment, whatever the list still shows.</summary>
+    [RelayCommand]
+    private void OpenAlias(PathAliasRow? row)
+    {
+        if (row == null)
+        {
+            return;
+        }
+
+        var now = _aliases.Resolve(row.Name);
+        if (now.Path is { } folder)
+        {
+            OpenFolder?.Invoke(folder);
+        }
+        else
+        {
+            Status = now.Problem ?? string.Empty;
         }
     }
 

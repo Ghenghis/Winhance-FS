@@ -12,6 +12,13 @@ internal static class ProjectMarkers
 {
     private const int MaxRead = 256 * 1024;
 
+    /// <summary>The files in a project's own folder that say what it is built from.</summary>
+    private static readonly string[] DependencyFiles =
+    {
+        @"Packages\manifest.json", @"Packages\packages-lock.json", @"ProjectSettings\ProjectVersion.txt", ".gitmodules", "global.json", "Directory.Packages.props",
+        "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "Cargo.toml", "Cargo.lock", "pyproject.toml", "requirements.txt", "poetry.lock", "uv.lock", "go.mod", "go.sum",
+    };
+
     /// <summary>The kind of project, and one hash of what identifies it (stays the same as its files are edited).</summary>
     public static (string Engine, string Marker) Read(string folder)
     {
@@ -57,6 +64,10 @@ internal static class ProjectMarkers
         var index = GitFolder(folder) is { } git ? Path.Combine(git, "index") : null;
         return index != null && File.Exists(index) ? File.GetLastWriteTimeUtc(index) : null;
     }
+
+    /// <summary>What the files that name its packages, engine and submodules look like now: which there are, their size and time.</summary>
+    public static string Dependencies(string folder) =>
+        string.Join('|', DependencyFiles.Select(f => new FileInfo(Path.Combine(folder, f))).Where(f => f.Exists).Select(f => $"{f.Name}:{f.Length}:{f.LastWriteTimeUtc.Ticks}"));
 
     /// <summary>The checkout's Git folder; for a linked worktree, the one its <c>.git</c> file names.</summary>
     private static string? GitFolder(string folder)

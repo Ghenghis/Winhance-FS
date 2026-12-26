@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text;
 using ModelContextProtocol.Server;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
@@ -17,19 +18,25 @@ public sealed class VolumeTools(
     IUsbLinkService usb,
     IDriveCatalogService catalogs,
     IEvidenceStore evidence,
+    SearchIndexHolder index,
     IVolumeHealth? health = null,
     IPortGuide? ports = null,
     ISpeedTest? speeds = null,
     IPathAliases? names = null) : IAgentTools
 {
+    /// <summary>The most a project brief takes, whatever its names are (agent contract WF-04).</summary>
+    private const int MaxBriefBytes = 2048;
+
     [McpServerTool(Name = "volume_list", Title = "Drives by identity, connected and offline", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the user's drives by what they are, not by their letter: connected drives, and drives seen before that are " +
                  "not connected now, with when and where they were last seen and the projects the user pinned on them. match says how " +
                  "certain the identity is: unique, weak (no usable identity), ambiguous (a clone or copy) or unconfirmed (known only " +
                  "from an old catalog). Only a unique drive can hold a project you may work on. generation goes up each time a drive " +
-                 "is attached or changes letter: paths read under an older number are out of date. health tells for each connected " +
-                 "drive whether it may be read: healthy, watch, stop (leave it alone, it has errors) or unknown. pathAliases are the " +
-                 "user's short names for folders; they stay right when the letter changes.")]
+                 "is attached or changes letter: paths read under an older number are out of date. role is windows, internal or external. " +
+                 "health tells for each connected drive whether it may be read: healthy, watch, stop (leave it alone, it has errors) or " +
+                 "unknown. pathAliases are the user's short names for folders; they stay right when the letter changes, and " +
+                 "access_diagnose, project_inventory and storage_plan take them in place of a rootRef (@games/Harbor). The first page also " +
+                 "tells what this server may do (permissions), what is turned off (disabled) and which services are missing.")]
     public async Task<string> VolumeList(
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("connected, offline or all.")] string scope,
@@ -73,6 +80,9 @@ public sealed class VolumeTools(
             return new Row(v.Id, v.Generation, v.IsOnline, Reply.Snake(v.Match), v.DisplayName, v.Root, v.LastRoot, v.LastSeenUtc, v.FileSystem, v.TotalBytes, v.Problem, catalog,
                 now.Projects.Where(p => p.VolumeId == v.Id).Select(p => new { projectId = p.Id, name = p.Name, engine = p.Engine }).ToArray<object>())
             {
+                Role = v.Role,
+                Device = v.Model,
+                LastFour = v.LastFour,
                 Health = v.IsOnline ? health?.Of(v.Id) : null,
                 Aliases = aliases.Where(a => a.VolumeId == v.Id).ToList(),
             };
@@ -80,7 +90,7 @@ public sealed class VolumeTools(
         rows.AddRange(known
             .Where(c => !now.Volumes.Any(v => string.Equals(v.Serial, c.Serial, StringComparison.OrdinalIgnoreCase)))
             .Select(c => new Row("cat-" + VolumeIdentityService.Hash(c.Serial.ToUpperInvariant()), 0, false, Reply.Snake(VolumeMatch.Unconfirmed), c.Label.Length > 0 ? c.Label : "Drive", null, c.Root, c.LastSeenUtc, c.FileSystem, c.TotalBytes,
-                "Known only from an older catalog.", c, Array.Empty<object>())));
+                "Known only from an older catalog.", c, Array.Empty<object>()) { LastFour = c.Serial.Length >= 4 ? c.Serial[^4..] : null }));
         rows = rows.Where(r => scope == "all" || r.Online == (scope == "connected")).ToList();
 
         var token = VolumeIdentityService.Hash(scope + string.Join('|', rows.Select(r => $"{r.Id},{r.Generation},{r.Online},{r.Match},{r.Name},{r.Catalog?.BuiltUtc.Ticks},{r.Projects.Length},{r.Health?.State},{r.Health?.RetryEvents},{r.Health?.ErrorEvents},{string.Join(';', r.Aliases.Select(a => a.Name + a.RelativePath))}")));
@@ -92,6 +102,7 @@ public sealed class VolumeTools(
         var unchanged = since == token;
         var size = Math.Clamp(limit, 1, 100);
         var page = unchanged ? new List<Row>() : rows.Skip(offset).Take(size).ToList();
+        var first = offset == 0 && !unchanged;
         if (health == null)
         {
             warnings.Add("Drive health is not watched by this version, so ioState is unknown.");
@@ -114,6 +125,9 @@ public sealed class VolumeTools(
                     root = r.Root,
                     lastRoot = r.Online ? null : r.LastRoot,
                     lastSeen = Reply.Iso(r.LastSeen),
+                    role = Reply.Snake(r.Role),
+                    device = r.Device.Length > 0 ? r.Device : null,
+                    lastFour = r.LastFour,
                     fileSystem = r.FileSystem,
                     size = r.TotalBytes > 0 ? Out.Size(r.TotalBytes) : null,
                     catalogFiles = r.Catalog?.Files,
@@ -134,6 +148,14 @@ public sealed class VolumeTools(
                 }),
                 capabilities = AgentToolCatalog.On,
                 disabled = AgentToolCatalog.Off.Count > 0 ? AgentToolCatalog.Off : null,
+                permissions = !first ? null : new
+                {
+                    administrator = Environment.IsPrivilegedProcess,
+                    changesFiles = false,
+                    proposes = AgentToolCatalog.Proposals,
+                    approval = "Only the user approves, in the Winhance-FS app.",
+                },
+                missing = first && Missing() is { } service ? new[] { service } : null,
             },
             source: known.Count > 0 ? "mixed" : "live",
             warnings: warnings,
@@ -142,11 +164,19 @@ public sealed class VolumeTools(
             deltaToken: token);
     }
 
+    /// <summary>What the search tools lack, so that a client does not take their silence for "nothing there".</summary>
+    private object? Missing() =>
+        !index.Engine.IsAvailable ? new { service = "search_engine", means = "nexus_core.dll is not beside the server: the search tools and the drive catalogs give nothing." }
+        : !File.Exists(index.Engine.IndexFilePath) ? new { service = "search_index", means = "No drive is indexed yet: search_files finds only files of catalogued drives, and folder_sizes and largest_files have nothing. The user builds it in Winhance-FS > File Manager > Search." }
+        : null;
+
     [McpServerTool(Name = "project_brief", Title = "Where a pinned project stands", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Finds a project the user pinned in Winhance-FS, on whatever letter its drive has now, and says whether it can be " +
                  "worked on: its path, branch, commit, what stops it and the next step. A path is only given when the drive and the " +
-                 "project are certain; never use a remembered path when there is none. Get project ids from volume_list. Small and " +
-                 "fast: no folder is scanned.")]
+                 "project are certain and the drive may be used; never use a remembered path when there is none. checks is the last " +
+                 "result of its newest checks (evidence_lookup says whether one still holds). With since, changed names what differs: the " +
+                 "drive, location, branch, commit, staged files, dependency files, recorded checks and drive health; edits that are not " +
+                 "staged are not looked at. Get project ids from volume_list. Small and fast: no folder is scanned.")]
     public string Brief(
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("The projectId from volume_list.")] string projectId,
@@ -164,40 +194,70 @@ public sealed class VolumeTools(
         }
 
         var now = volumes.Current();
-        if (ProjectBrief.Read(volumes, projectId, since) is not { } brief)
+        if (ProjectBrief.Read(volumes, projectId, since, health, evidence) is not { } brief)
         {
             return Reply.Fail(requestId, volumes.Current(), "unknown_project", "No pinned project has that id. volume_list shows them; the user pins projects in Winhance-FS > Drive library.");
         }
 
-        var at = brief.Location;
-        return Reply.Of(
-            requestId,
-            now,
-            new
+        // Long names leave room for less: first the checks go, then the path, which is the drive's root and rootRef together.
+        foreach (var checks in new[] { 5, 0 })
+        {
+            if (Answer(checks, withPath: true) is var text && Encoding.UTF8.GetByteCount(text) <= MaxBriefBytes)
             {
-                status = Reply.Snake(at.State),
-                name = at.Project.Name,
-                engine = at.Project.Engine,
-                rootRef = $"{at.Project.VolumeId}:{at.Project.RelativePath.Replace('\\', '/')}",
-                path = at.Path,
-                branch = brief.Branch,
-                commit = brief.Commit?[..Math.Min(brief.Commit.Length, 12)],
-                changed = brief.Changed,
-                blockers = at.Problem == null ? Array.Empty<string>() : new[] { at.Problem },
-                nextAction = brief.NextAction,
-                evidenceRefs = evidence.Of(projectId).Where(r => r.Outcome == EvidenceOutcome.Passed).Take(5).Select(r => r.Id),
-            },
-            status: at.State switch
+                return text;
+            }
+        }
+
+        return Answer(0, withPath: false);
+
+        string Answer(int checks, bool withPath)
+        {
+            var at = brief.Location;
+            var recent = brief.Checks.Take(checks).ToList();
+            var warnings = new List<string>();
+            if (!brief.IsCompared && (since != null || detail == "delta"))
             {
-                ProjectState.Ready => "ok",
-                ProjectState.Offline => "offline",
-                ProjectState.Ambiguous => "ambiguous",
-                _ => "blocked",
-            },
-            source: at.State == ProjectState.Offline ? "cache" : "live",
-            volumeId: at.Project.VolumeId,
-            reasonCode: at.State == ProjectState.Ready ? null : Reply.Snake(at.State),
-            deltaToken: brief.Token);
+                warnings.Add("since is not the deltaToken of an earlier brief, so what changed is not known.");
+            }
+
+            if (!withPath && at.Path != null)
+            {
+                warnings.Add("The path is too long for a brief: it is root of volume_list and the folder in rootRef.");
+            }
+
+            return Reply.Of(
+                requestId,
+                now,
+                new
+                {
+                    status = brief.Paused == null ? Reply.Snake(at.State) : "paused",
+                    name = Short(at.Project.Name, 60),
+                    engine = at.Project.Engine,
+                    rootRef = $"{at.Project.VolumeId}:{at.Project.RelativePath.Replace('\\', '/')}",
+                    path = withPath && brief.Paused == null ? at.Path : null,
+                    branch = brief.Branch == null ? null : Short(brief.Branch, 100),
+                    commit = brief.Commit?[..Math.Min(brief.Commit.Length, 12)],
+                    changed = brief.Changed,
+                    blockers = (at.Problem ?? brief.Paused) is { } problem ? new[] { Short(problem, 300) } : Array.Empty<string>(),
+                    nextAction = brief.NextAction,
+                    evidenceRefs = recent.Where(r => r.Outcome == EvidenceOutcome.Passed).Select(r => r.Id),
+                    checks = recent.Count == 0 ? null : recent.Select(r => new { check = Short(r.CheckId, 60), outcome = Reply.Snake(r.Outcome), at = Reply.Iso(r.EndedUtc) }),
+                },
+                status: at.State switch
+                {
+                    ProjectState.Ready => brief.Paused == null ? "ok" : "blocked",
+                    ProjectState.Offline => "offline",
+                    ProjectState.Ambiguous => "ambiguous",
+                    _ => "blocked",
+                },
+                source: at.State == ProjectState.Offline ? "cache" : "live",
+                volumeId: at.Project.VolumeId,
+                warnings: warnings,
+                reasonCode: brief.Paused != null ? "pause_io" : at.State == ProjectState.Ready ? null : Reply.Snake(at.State),
+                deltaToken: brief.Token);
+        }
+
+        static string Short(string text, int most) => text.Length <= most ? text : text[..(most - 3)] + "...";
     }
 
     [McpServerTool(Name = "usb_diagnose", Title = "Why an external drive is slow", ReadOnly = true, Idempotent = true, OpenWorld = false)]
@@ -219,7 +279,9 @@ public sealed class VolumeTools(
         var volume = now.Volumes.FirstOrDefault(v => v.Id == volumeId);
         if (volume == null)
         {
-            return Reply.Fail(requestId, volumes.Current(), "unknown_volume", "No drive has that id. Get ids from volume_list.");
+            return volumeId?.StartsWith("cat-", StringComparison.Ordinal) == true
+                ? Reply.Fail(requestId, volumes.Current(), "offline", "That drive is known only from its catalog and is not connected.", "offline")
+                : Reply.Fail(requestId, volumes.Current(), "unknown_volume", "No drive has that id. Get ids from volume_list.");
         }
 
         if (!volume.IsOnline)
@@ -262,6 +324,12 @@ public sealed class VolumeTools(
 
     private sealed record Row(string Id, int Generation, bool Online, string Match, string Name, string? Root, string LastRoot, DateTime LastSeen, string FileSystem, long TotalBytes, string? Problem, DriveCatalog? Catalog, object[] Projects)
     {
+        public VolumeRole Role { get; init; } = VolumeRole.External; // only such drives are catalogued
+
+        public string Device { get; init; } = string.Empty;
+
+        public string? LastFour { get; init; }
+
         public VolumeHealth? Health { get; init; }
 
         public IReadOnlyList<PathAlias> Aliases { get; init; } = Array.Empty<PathAlias>();

@@ -122,8 +122,17 @@ public sealed partial class ReleaseBundles(ReleaseDrafts drafts, IVolumeIdentity
         var tests = new List<ReleaseTest>();
         foreach (var receipt in receipts)
         {
-            var decision = await checks.LookAsync(projectId, receipt.CheckId, cancellationToken: cancellationToken).ConfigureAwait(false);
-            tests.Add(new ReleaseTest(receipt.CheckId, receipt.Id, receipt.Outcome, decision.Decision, receipt.EndedUtc, receipt.Numbers, EvidenceStore.Digest(receipt)));
+            string decision;
+            try
+            {
+                decision = (await checks.LookAsync(projectId, receipt.CheckId, cancellationToken: cancellationToken).ConfigureAwait(false)).Decision;
+            }
+            catch (IOException)
+            {
+                decision = "invalidate"; // the drive went, or is left alone: what cannot be looked at does not hold
+            }
+
+            tests.Add(new ReleaseTest(receipt.CheckId, receipt.Id, receipt.Outcome, decision, receipt.EndedUtc, receipt.Numbers, EvidenceStore.Digest(receipt)));
         }
 
         var drill = tests.FirstOrDefault(t => t.CheckId == IReleaseBundles.DrillCheck);

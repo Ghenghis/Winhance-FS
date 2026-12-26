@@ -18,7 +18,7 @@ namespace Winhance.Infrastructure.Features.Agent;
 /// item, the item itself, what the operation needs, and only then who holds it. When the cause can be removed by a change
 /// Winhance can make, that change is saved as a plan the user can approve in the app.
 /// </summary>
-internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRepairPlans plans, IAccessProbe probe, ILockOwners owners) : IAccessDiagnosis
+internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRepairPlans plans, IAccessProbe probe, ILockOwners owners, IVolumeHealth? health = null, IPathAliases? names = null) : IAccessDiagnosis
 {
     /// <summary>With less room than this, saving fails sooner or later (or 5% of a small drive).</summary>
     private const long LittleSpace = 64L * 1024 * 1024;
@@ -37,6 +37,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
 
     public AccessReport Diagnose(string targetRef, AccessOperation operation, CancellationToken cancellationToken = default)
     {
+        targetRef = names?.RootRef(targetRef) ?? targetRef;
         if (AgentFiles.IsId(targetRef, "prj-"))
         {
             return Project(targetRef, operation, cancellationToken);
@@ -66,7 +67,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             return Refused("invalid_target", help);
         }
 
-        if (AgentFiles.IsId(text, "prj-") || text.IndexOf(':') > 1)
+        if (AgentFiles.IsId(text, "prj-") || text.IndexOf(':') > 1 || text.StartsWith('@'))
         {
             return Diagnose(text, operation, cancellationToken);
         }
@@ -109,7 +110,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
                 Cause = AccessCause.Unknown,
                 IsCertain = false,
                 Summary = at.Problem,
-                NextStep = at.State == ProjectState.Ambiguous ? "Ask the user to disconnect the copy and forget one of the two drives in Winhance-FS > Drive library." : "Ask the user which project belongs there, and to pin it again.",
+                NextStep = at.State == ProjectState.Ambiguous ? "Ask the user to disconnect the copy and then forget the drive that is away in Winhance-FS > Projects > Drive library." : "Ask the user which project belongs there, and to pin it again.",
             }
             : report;
     }
@@ -145,6 +146,18 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
         if (report.Cause == AccessCause.OfflineVolume)
         {
             return report;
+        }
+
+        // Nothing refuses it, but the drive had errors: "try again" would be the wrong advice.
+        if (report.Cause == AccessCause.None && volume != null && health?.Of(volume.Id) is { State: VolumeIoState.Stop } trouble)
+        {
+            report = report with
+            {
+                Cause = AccessCause.DamagedStorage,
+                Summary = $"{volume.DisplayName} is left alone for now. {trouble.Reason}",
+                NextStep = "Do not write to it. Copy what is important to another drive first, then look at Drive care in Winhance-FS.",
+                Options = new[] { "check_drive_health" },
+            };
         }
 
         if ((volumes.WhyNotWritable(path) ?? volume?.Problem) is { } doubt)

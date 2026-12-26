@@ -10,7 +10,7 @@ namespace Winhance.Mcp;
 /// freed, backed up, retired or moved. A plan changes nothing; what comes of it goes through propose_recycle.
 /// </summary>
 [McpServerToolType]
-public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService volumes, IStorageMeter meter, IAgentJobs jobs, ICopyPlanner copies) : IAgentTools
+public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService volumes, IStorageMeter meter, IAgentJobs jobs, ICopyPlanner copies, IPathAliases names) : IAgentTools
 {
     private const int MaxReasons = 20;
     private const int MaxModels = 25;
@@ -29,7 +29,7 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
     public string Plan(
         McpServer server,
         [Description(Reply.RequestIdHelp)] string requestId,
-        [Description("Where to look: rootRef from volume_list or project_brief, 'volumeId:folder/on/the/drive'. 'volumeId:' is the whole drive.")] string rootRef,
+        [Description("Where to look: rootRef from volume_list or project_brief, 'volumeId:folder/on/the/drive', or a short name (@games/below). 'volumeId:' is the whole drive.")] string rootRef,
         [Description("inspect, backup, retire or relocate.")] string goal,
         [Description("nextCursor of a finished plan, for more of it. Give the same rootRef and goal; nothing is read again.")] string? cursor = null,
         [Description("Most candidates or omissions per answer, 1-100 (default 20).")] int limit = 20,
@@ -46,13 +46,13 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
             return Reply.Fail(requestId, now, "invalid_goal", "goal is inspect, backup, retire or relocate.");
         }
 
-        var place = Place(now, rootRef);
+        var place = Place(now, names.RootRef(rootRef));
         if (place.Folder is not { } folder || place.Volume is not { Root: { } root } volume)
         {
             return Reply.Fail(requestId, now, place.Code!, place.Problem!, place.Status);
         }
 
-        var target = string.IsNullOrEmpty(copyTo) ? place : Place(now, copyTo);
+        var target = string.IsNullOrEmpty(copyTo) ? place : Place(now, names.RootRef(copyTo));
         if (target.Folder == null)
         {
             return Reply.Fail(requestId, now, target.Code == "invalid_root_ref" ? "invalid_copy_to" : target.Code!, "copyTo: " + target.Problem, target.Status);

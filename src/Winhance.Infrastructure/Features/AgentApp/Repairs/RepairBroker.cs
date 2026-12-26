@@ -558,7 +558,7 @@ public sealed class RepairBroker : IRepairBroker
         }
 
         // Its paths have letters in them: they mean the same files only while the drives have the letters they had at its end.
-        var moved = _operations[plan.Operation] is ILongRepairOperation ? null
+        var moved = _operations[plan.Operation] is ILongRepairOperation or { WorksUnderAnyLetter: true } ? null
             : now.Volumes.FirstOrDefault(v => run.Roots.TryGetValue(v.Id, out var root) && !string.Equals(root, v.Root, StringComparison.OrdinalIgnoreCase));
         return moved == null ? null : $"{moved.DisplayName} had the letter {run.Roots[moved.Id]} then. Give it that letter to undo this.";
     }

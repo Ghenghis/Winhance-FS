@@ -60,6 +60,10 @@ public interface IRepairOperation
     /// for changes that are fully undone and touch nothing of Windows.</summary>
     bool OnByDefault { get; }
 
+    /// <summary>Gets a value indicating whether its steps find their drive by its identity and not by a letter, so that undo
+    /// also works after the drive got another one.</summary>
+    bool WorksUnderAnyLetter => false;
+
     /// <summary>Why the step may not run now; null when it may. Called for the review and again right before it runs.</summary>
     string? Check(RepairPlan plan, RepairStep step);
 

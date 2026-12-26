@@ -67,6 +67,7 @@ def run(c, env, check, folder):
     p = subprocess.run([c.p.args[0], '--check-backup', 'grd-none'], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     check('an unknown backup guard never passes', p.returncode == 1, p.returncode)
     # health.json: only when Windows logged something against a drive of this PC in the last day.
-    check('the server leaves no ports, speeds or leases behind', set(os.listdir(os.path.join(data, 'drivecare'))) - {'health.json'} == {'aliases.json'} and not os.path.exists(os.path.join(data, 'leases')),
+    leases = os.path.join(data, 'leases')
+    check('the server leaves no ports, speeds or leases behind', set(os.listdir(os.path.join(data, 'drivecare'))) - {'health.json'} == {'aliases.json'} and not (os.path.isdir(leases) and os.listdir(leases)),
           os.listdir(data))
     os.remove(os.path.join(data, 'drivecare', 'aliases.json'))
