@@ -27,7 +27,7 @@ internal sealed class TomlServerList : ServerList
         Entries = Servers().GroupBy(s => s.Name).Select(Entry).ToList();
     }
 
-    public override bool IsSame(ServerEntry a, ServerEntry b) => Plain(a.Text) == Plain(b.Text);
+    public override bool IsSame(ServerEntry a, ServerEntry b) => Written(a) == Written(b);
 
     protected override ServerList Again(string text) => new TomlServerList(text);
 
@@ -57,7 +57,8 @@ internal sealed class TomlServerList : ServerList
         return rest.ToString();
     }
 
-    private static string Plain(string text) => string.Join('\n', text.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0));
+    /// <summary>Without empty lines: they count as part of a server or not, by what stands before and after them.</summary>
+    protected override string Written(ServerEntry entry) => string.Join('\n', entry.Text.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0));
 
     /// <summary>A table can always follow at the end; what is there keeps its place.</summary>
     private string Behind(string block) => _lines.Any(l => l is { Path: [Section] } && (l.Value != null || l.IsList))
@@ -94,16 +95,18 @@ internal sealed class TomlServerList : ServerList
         };
     }
 
-    /// <summary>The whole lines that are about one server only, those that follow each other as one piece.</summary>
+    /// <summary>The whole lines that are about one server only, those that follow each other as one piece. A comment above
+    /// another of its tables is no part of it: it can be a server somebody turned off.</summary>
     private IReadOnlyList<(int Start, int End)> Blocks(string name)
     {
         var blocks = new List<(int Start, int End)>();
-        var isGoingOn = false;
+        var (isGoingOn, end) = (false, 0);
         foreach (var line in _lines)
         {
             var isIts = line.Path.Count > 1 && line.Path[0] == Section && line.Path[1] == name;
             if (isIts)
             {
+                isGoingOn &= line.Value != null || !Text.AsSpan(end, line.Start - end).Contains('#');
                 blocks.Add(isGoingOn ? (blocks[^1].Start, line.End) : (line.Start, line.End));
                 if (isGoingOn)
                 {
@@ -111,7 +114,7 @@ internal sealed class TomlServerList : ServerList
                 }
             }
 
-            isGoingOn = isIts;
+            (isGoingOn, end) = (isIts, line.End);
         }
 
         return blocks;
@@ -131,7 +134,10 @@ internal sealed class TomlServerList : ServerList
     /// <summary>Reads TOML just far enough to know what belongs where. Throws <see cref="FormatException"/>.</summary>
     private sealed class Reader(string text)
     {
+        private const int MaxDepth = 100;
+
         private int _at;
+        private int _depth;
 
         private char Now => _at < text.Length ? text[_at] : '\0';
 
@@ -281,12 +287,14 @@ internal sealed class TomlServerList : ServerList
         private void Each(char close, Action one)
         {
             _at++;
+            _depth = _depth < MaxDepth ? _depth + 1 : throw Wrong(); // a damaged file must not use up the stack
             while (true)
             {
                 Blank(lineEnds: true);
                 if (Now == close)
                 {
                     _at++;
+                    _depth--;
                     return;
                 }
 

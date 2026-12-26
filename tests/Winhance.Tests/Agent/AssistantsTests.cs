@@ -135,6 +135,8 @@ public sealed class AssistantsTests : IDisposable
         _pc.Look("codex").Problem.Should().Contain("mcp_servers.a twice");
         _pc.Put("codex", "model = \"o9\"\nbroken\n");
         _pc.Look("codex").Problem.Should().Contain("line 2");
+        _pc.Put("codex", "a = " + new string('[', 200_000));
+        _pc.Look("codex").State.Should().Be(AssistantState.Damaged, "a damaged file must not end the app");
     }
 
     [Fact]
@@ -228,6 +230,10 @@ public sealed class AssistantsTests : IDisposable
         { "cursor", AssistantChange.Disconnect, "{\n  \"mcpServers\": {\n    \"winhance-fs\": { \"command\": \"" + Written + "\" }, // ours\n    \"b\": {}\n  }\n}\n", "{\n  \"mcpServers\": { // ours\n    \"b\": {}\n  }\n}\n" },
         { "claude_code", AssistantChange.Disconnect, "{\"mcpServers\":{\"winhance-fs\":{\"command\":\"" + Written + "\"}},\"n\":1}", "{\"mcpServers\":{},\"n\":1}" },
         { "codex", AssistantChange.Disconnect, "a = 1\n\n[mcp_servers.winhance-fs]\ncommand = '" + AssistantsBench.Server + "'\n# why\nenabled = true\n\n[mcp_servers.winhance-fs.env]\nK = 'sk-1'\n\n# about b\n[mcp_servers.b]\ncommand = 'x'\n", "a = 1\n\n# about b\n[mcp_servers.b]\ncommand = 'x'\n" },
+
+        // Between its two tables somebody turned another server off, and it stands between the tables of a third one.
+        { "codex", AssistantChange.Disconnect, "[mcp_servers.b]\ncommand = 'x'\n\n[mcp_servers.winhance-fs]\ncommand = '" + AssistantsBench.Server + "'\n\n# [mcp_servers.old]\n# command = 'y'\n\n[mcp_servers.winhance-fs.env]\nK = 'sk-1'\n\n[mcp_servers.b.env]\nL = 'z'\n", "[mcp_servers.b]\ncommand = 'x'\n\n# [mcp_servers.old]\n# command = 'y'\n\n[mcp_servers.b.env]\nL = 'z'\n" },
+        { "codex", AssistantChange.Disconnect, "[mcp_servers.b]\ncommand = 'x'\n\n[mcp_servers.winhance-fs]\ncommand = '" + AssistantsBench.Server + "'\n[mcp_servers.b.env]\nL = 'z'\n", "[mcp_servers.b]\ncommand = 'x'\n\n[mcp_servers.b.env]\nL = 'z'\n" },
     };
 
     [Theory]
@@ -262,6 +268,7 @@ public sealed class AssistantsTests : IDisposable
     [InlineData("cursor", AssistantChange.Connect, "{ \"mcpServers\": { \"a\": {} } }", "\"a\": {}", "\"a\": {}, \"new\": { \"command\": \"y\" }")]
     [InlineData("cursor", AssistantChange.Repair, "{ \"mcpServers\": { \"winhance-fs\": { \"command\": \"C:\\\\Gone\\\\Winhance-FS-MCP.exe\" } }, \"n\": 1 }", "\"n\": 1", "\"n\": 2")]
     [InlineData("cursor", AssistantChange.Disconnect, "{ \"n\": 1, \"mcpServers\": { \"winhance-fs\": { \"command\": \"X:\\\\Tools\\\\Winhance-FS-MCP.exe\", \"env\": { \"K\": \"1\" } } } }", "\"n\": 1", "\"n\": 2")]
+    [InlineData("cursor", AssistantChange.Disconnect, "{ \"n\": 1, \"mcpServers\": { \"winhance-fs\": { \"command\": \"old\", \"command\": \"X:\\\\Tools\\\\Winhance-FS-MCP.exe\" } } }", "\"n\": 1", "\"n\": 2")]
     [InlineData("codex", AssistantChange.Connect, "a = 1\n", "a = 1", "a = 2")]
     [InlineData("codex", AssistantChange.Disconnect, "a = 1\n\n[mcp_servers.winhance-fs]\ncommand = 'X:\\Tools\\Winhance-FS-MCP.exe'\n", "a = 1", "a = 2")]
     public async Task Undo_Puts_Only_The_Entry_Back_When_The_Rest_Changed_Since_And_Refuses_When_The_Entry_Did(string assistant, AssistantChange change, string before, string part, string other)
@@ -319,6 +326,8 @@ public sealed class AssistantsTests : IDisposable
         }
 
         await Refuses("changed since", () => File.WriteAllText(file, "{ \"a\": 2 }"));
+        _pc.Put("vscode", "{ \"servers\": { \"b\": {}, // x\n\"winhance-fs\": {\"command\": \"" + Written + "\"} } }");
+        _pc.Connections.Propose("vscode", AssistantChange.Disconnect).Should().Contain("unusual way", "the file itself is fine; without the entry the comment would swallow its end");
         await Refuses("connected already", () => File.WriteAllText(file, Servers(Entry(AssistantsBench.Server))));
         _pc.Servers[@"X:\Other\Winhance-FS-MCP.exe"] = "2.4.0";
         await Refuses("not the one this was prepared for", () => _pc.Beside = @"X:\Other\Winhance-FS-MCP.exe", () => _pc.Beside = AssistantsBench.Server);

@@ -49,7 +49,7 @@ internal static class AgentPrompts
         $"Start work on {Named(project, "the project the user names")}. Do this before you read or change a file of it.",
         new("volume_list", "scope all. Find the project and its projectId. If it is not there, ask the user to pin it in Winhance-FS > File Manager > Projects > Drive library, and stop."),
         new("project_brief", "detail summary. Work only in the path it returns, never in one you remember. If it gives none, tell the user what it says is in the way, and stop."),
-        new("work_board", "See what is open, who has it and which files are taken. Do not touch files another agent has; ask the user when your task needs them."),
+        new("work_board", "See what is open, who has it and which files are taken. Do not touch files another agent has: ask for them in HermesProof, or ask the user. Where hermesProof is true, claim your task and lock its files there before you edit; this server gives no locks."),
         new("evidence_lookup", "For each check you will need (knownChecks in its reply names them). reuse: do not run it again. join: follow the running one. rerun_affected: run it when your change is ready."),
         new(null, "Tell the user in a few lines: the folder and branch, what others work on, which results still hold, and what you do first."));
 
