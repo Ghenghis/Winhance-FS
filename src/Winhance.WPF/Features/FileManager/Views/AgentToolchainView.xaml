@@ -1,0 +1,229 @@
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.AgentToolchainView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:agent="clr-namespace:Winhance.WPF.Features.FileManager.Agent"
+  d:DataContext="{d:DesignInstance Type=agent:ToolchainPageModel}" mc:Ignorable="d">
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <Style x:Key="Section" TargetType="Expander">
+        <Setter Property="Margin" Value="0,0,8,10" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </Style>
+      <Style x:Key="Said" TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Margin" Value="0,4,0,4" />
+        <Setter Property="Foreground" Value="{DynamicResource SubTextColor}" />
+      </Style>
+      <Style x:Key="Label" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,6,0,2" />
+        <Setter Property="Foreground" Value="{DynamicResource SubTextColor}" />
+      </Style>
+      <Style x:Key="Small" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="Margin" Value="0,4,6,2" />
+        <Setter Property="FontWeight" Value="Normal" />
+      </Style>
+      <!-- A name, how it stands in words, why, and what to do. -->
+      <DataTemplate DataType="{x:Type agent:ToolchainRow}">
+        <StackPanel Margin="0,0,0,8">
+          <WrapPanel>
+            <TextBlock Margin="0,0,10,0" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Title}" />
+            <TextBlock Foreground="{DynamicResource AccentBrush}" FontWeight="Normal" Text="{Binding State}" />
+          </WrapPanel>
+          <TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
+          <TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Next}" Visibility="{Binding HasNext, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </StackPanel>
+      </DataTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <WrapPanel Grid.Row="0">
+      <ComboBox x:Name="ToolchainProject" MinWidth="180" MaxWidth="340" Height="30" Margin="0,0,8,6" ItemsSource="{Binding Projects}" SelectedItem="{Binding Project}" ToolTip="{loc:Localize FM_Toolchain_ProjectTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_ProjectName}" />
+      <Button x:Name="ToolchainCheck" Content="{loc:Localize FM_Toolchain_Check}" Height="30" Padding="12,0" Margin="0,0,8,6" IsEnabled="{Binding HasProject}" Command="{Binding CheckCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_Toolchain_CheckTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_Check}" />
+      <Button Content="{loc:Localize FM_Toolchain_StopChecking}" Height="30" Padding="12,0" Margin="0,0,8,6" Command="{Binding CheckCancelCommand}" Visibility="{Binding CheckCommand.IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Toolchain_StopChecking}" AutomationProperties.Name="{loc:Localize FM_Toolchain_StopChecking}" />
+    </WrapPanel>
+    <TextBlock x:Name="ToolchainStatus" Grid.Row="1" Margin="0,0,0,8" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Status}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
+
+    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel IsEnabled="{Binding HasProject}">
+
+        <Expander Style="{StaticResource Section}" Header="{loc:Localize FM_Toolchain_Gates}" IsExpanded="True" AutomationProperties.Name="{loc:Localize FM_Toolchain_Gates}">
+          <StackPanel Margin="18,4,0,0">
+            <TextBlock x:Name="ToolchainDecision" Style="{StaticResource Said}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Decision}" AutomationProperties.Name="{Binding Decision}" AutomationProperties.LiveSetting="Polite" />
+            <ItemsControl x:Name="ToolchainGates" ItemsSource="{Binding Gates}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Toolchain_Gates}" />
+          </StackPanel>
+        </Expander>
+
+        <Expander Style="{StaticResource Section}" Header="{loc:Localize FM_Toolchain_Feedback}" IsExpanded="True" AutomationProperties.Name="{loc:Localize FM_Toolchain_Feedback}">
+          <StackPanel Margin="18,4,0,0">
+            <TextBlock Style="{StaticResource Said}" Text="{loc:Localize FM_Toolchain_FeedbackIntro}" />
+            <TextBlock Style="{StaticResource Label}" Text="{loc:Localize FM_Toolchain_NewFeedback}" />
+            <TextBox x:Name="ToolchainNewFeedback" Style="{DynamicResource RoundedTextBoxStyle}" FontWeight="Normal" MinHeight="30" MaxLength="2000" TextWrapping="Wrap" AcceptsReturn="True" VerticalContentAlignment="Center" Text="{Binding NewFeedback, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Toolchain_NewFeedback}" AutomationProperties.Name="{loc:Localize FM_Toolchain_NewFeedback}" />
+            <ItemsControl ItemsSource="{Binding Parts}" Focusable="False" Margin="0,6,0,0" AutomationProperties.Name="{loc:Localize FM_Toolchain_About}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <CheckBox Margin="0,0,14,4" FontWeight="Normal" Content="{Binding Name}" IsChecked="{Binding IsChosen}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{Binding Name}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding NewLinks}" Focusable="False">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <WrapPanel>
+              <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_AddLink}" Command="{Binding AddLinkCommand}" ToolTip="{loc:Localize FM_Toolchain_AddLinkTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_AddLink}" />
+              <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_AddFeedback}" Command="{Binding AddFeedbackCommand}" ToolTip="{loc:Localize FM_Toolchain_AddFeedbackTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_AddFeedback}" />
+            </WrapPanel>
+            <ItemsControl x:Name="ToolchainFeedback" ItemsSource="{Binding Feedback}" Focusable="False" Margin="0,8,0,0" AutomationProperties.Name="{loc:Localize FM_Toolchain_FeedbackList}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
+                    <StackPanel>
+                      <TextBlock TextWrapping="Wrap" FontWeight="Normal" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Text}" />
+                      <TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:LocFormat FM_Toolchain_AboutParts, Path=About}" />
+                      <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Text="{Binding State}" />
+                      <ItemsControl ItemsSource="{Binding Item.Links}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <DockPanel>
+                              <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Height="24" Content="{loc:Localize FM_Toolchain_ShowFile}" Command="{Binding DataContext.ShowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{loc:Localize FM_Toolchain_ShowFileTip}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_ShowFileName}" />
+                              <TextBlock VerticalAlignment="Center" FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding}" />
+                            </DockPanel>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <TextBlock Style="{StaticResource Label}" Text="{loc:Localize FM_Toolchain_Note}" />
+                      <TextBox Style="{DynamicResource RoundedTextBoxStyle}" FontWeight="Normal" MinHeight="28" MaxLength="2000" TextWrapping="Wrap" VerticalContentAlignment="Center" Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Toolchain_Note}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_NoteName, Path=Text}" />
+                      <WrapPanel>
+                        <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_Accept}" Command="{Binding DataContext.AcceptCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{loc:Localize FM_Toolchain_AcceptTip}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_AcceptName, Path=Text}" />
+                        <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_AskChanges}" Command="{Binding DataContext.AskForChangesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{loc:Localize FM_Toolchain_AskChangesTip}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_AskChangesName, Path=Text}" />
+                        <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_Later}" Command="{Binding DataContext.ContinueMeanwhileCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding CanContinue, Converter={StaticResource BooleanToVisibilityConverter}}" ToolTip="{loc:Localize FM_Toolchain_LaterTip}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_LaterName, Path=Text}" />
+                        <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_Remove}" Command="{Binding DataContext.RemoveFeedbackCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{loc:Localize FM_Toolchain_RemoveTip}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_RemoveName, Path=Text}" />
+                      </WrapPanel>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Expander>
+
+        <Expander Style="{StaticResource Section}" Header="{loc:Localize FM_Toolchain_Tools}" IsExpanded="True" AutomationProperties.Name="{loc:Localize FM_Toolchain_Tools}">
+          <StackPanel Margin="18,4,0,0">
+            <TextBlock Style="{StaticResource Said}" Text="{loc:Localize FM_Toolchain_ToolsIntro}" />
+            <ItemsControl x:Name="ToolchainTools" ItemsSource="{Binding Tools}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Toolchain_Tools}" />
+            <TextBlock Style="{StaticResource Said}" Text="{Binding Editors}" />
+          </StackPanel>
+        </Expander>
+
+        <Expander Style="{StaticResource Section}" Header="{loc:Localize FM_Toolchain_Exports}" IsExpanded="True" AutomationProperties.Name="{loc:Localize FM_Toolchain_Exports}">
+          <StackPanel Margin="18,4,0,0">
+            <TextBlock Style="{StaticResource Said}" Text="{loc:Localize FM_Toolchain_ExportsIntro}" />
+            <TextBlock Style="{StaticResource Label}" Text="{loc:Localize FM_Toolchain_TargetName}" />
+            <WrapPanel>
+              <ComboBox MinWidth="130" Height="28" Margin="0,4,6,2" FontWeight="Normal" ItemsSource="{Binding ExportTargets}" SelectedItem="{Binding ExportTarget}" ToolTip="{loc:Localize FM_Toolchain_TargetTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_TargetName}" />
+              <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_ChooseFolder}" Command="{Binding ChooseExportFolderCommand}" ToolTip="{loc:Localize FM_Toolchain_ChooseFolderTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_ChooseFolderTip}" />
+            </WrapPanel>
+            <TextBlock Style="{StaticResource Said}" Text="{Binding ExportFolder}" />
+            <ItemsControl x:Name="ToolchainExports" ItemsSource="{Binding Exports}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Toolchain_Exports}" />
+          </StackPanel>
+        </Expander>
+
+        <Expander Style="{StaticResource Section}" Header="{loc:Localize FM_Toolchain_App}" AutomationProperties.Name="{loc:Localize FM_Toolchain_App}">
+          <StackPanel Margin="18,4,0,0">
+            <TextBlock Style="{StaticResource Said}" Text="{loc:Localize FM_Toolchain_AppIntro}" />
+            <TextBlock x:Name="ToolchainApp" Style="{StaticResource Said}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding App}" />
+            <WrapPanel>
+              <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_ChooseApp}" Command="{Binding ChooseAppCommand}" ToolTip="{loc:Localize FM_Toolchain_ChooseAppTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_ChooseApp}" />
+              <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_ChooseLog}" Command="{Binding ChooseLogCommand}" ToolTip="{loc:Localize FM_Toolchain_ChooseLogTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_ChooseLog}" />
+              <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_ChooseSamples}" Command="{Binding ChooseSamplesCommand}" ToolTip="{loc:Localize FM_Toolchain_ChooseSamplesTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_ChooseSamples}" />
+            </WrapPanel>
+          </StackPanel>
+        </Expander>
+
+        <Expander Style="{StaticResource Section}" Header="{loc:Localize FM_Toolchain_Performance}" AutomationProperties.Name="{loc:Localize FM_Toolchain_Performance}">
+          <StackPanel Margin="18,4,0,0">
+            <TextBlock Style="{StaticResource Said}" Text="{loc:Localize FM_Toolchain_PerformanceIntro}" />
+            <TextBlock Style="{StaticResource Label}" Text="{loc:Localize FM_Toolchain_Before}" />
+            <ComboBox HorizontalAlignment="Stretch" MaxWidth="560" Height="28" FontWeight="Normal" ItemsSource="{Binding Runs}" SelectedItem="{Binding Before}" ToolTip="{loc:Localize FM_Toolchain_Before}" AutomationProperties.Name="{loc:Localize FM_Toolchain_Before}" />
+            <TextBlock Style="{StaticResource Label}" Text="{loc:Localize FM_Toolchain_After}" />
+            <ComboBox HorizontalAlignment="Stretch" MaxWidth="560" Height="28" FontWeight="Normal" ItemsSource="{Binding Runs}" SelectedItem="{Binding After}" ToolTip="{loc:Localize FM_Toolchain_After}" AutomationProperties.Name="{loc:Localize FM_Toolchain_After}" />
+            <WrapPanel>
+              <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_Compare}" Command="{Binding CompareCommand}" ToolTip="{loc:Localize FM_Toolchain_CompareTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_Compare}" />
+              <Button Style="{StaticResource Small}" Content="{loc:Localize FM_Toolchain_Baseline}" Command="{Binding UseAsBaselineCommand}" ToolTip="{loc:Localize FM_Toolchain_BaselineTip}" AutomationProperties.Name="{loc:Localize FM_Toolchain_Baseline}" />
+            </WrapPanel>
+            <TextBlock x:Name="ToolchainComparison" Style="{StaticResource Said}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Comparison}" AutomationProperties.LiveSetting="Polite" />
+            <ItemsControl ItemsSource="{Binding Metrics}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Toolchain_Performance}" />
+          </StackPanel>
+        </Expander>
+
+        <Expander Style="{StaticResource Section}" Header="{loc:Localize FM_Toolchain_Replays}" AutomationProperties.Name="{loc:Localize FM_Toolchain_Replays}">
+          <StackPanel Margin="18,4,0,0">
+            <TextBlock Style="{StaticResource Said}" Text="{loc:Localize FM_Toolchain_ReplaysIntro}" />
+            <ItemsControl ItemsSource="{Binding Replays}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Toolchain_Replays}" />
+          </StackPanel>
+        </Expander>
+
+        <Expander Style="{StaticResource Section}" Header="{loc:Localize FM_Toolchain_Assets}" AutomationProperties.Name="{loc:Localize FM_Toolchain_Assets}">
+          <StackPanel Margin="18,4,0,0">
+            <TextBlock Style="{StaticResource Said}" Text="{loc:Localize FM_Toolchain_AssetsIntro}" />
+            <TextBlock x:Name="ToolchainAssetsText" Style="{StaticResource Said}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding AssetsText}" />
+            <ListBox x:Name="ToolchainAssets" MaxHeight="420" ItemsSource="{Binding Assets}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="{loc:Localize FM_Toolchain_Assets}">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="0,0,0,10">
+                    <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding File}" />
+                    <TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
+                    <WrapPanel>
+                      <StackPanel Margin="0,0,6,0">
+                        <TextBlock Style="{StaticResource Label}" Text="{loc:Localize FM_Toolchain_Source}" />
+                        <TextBox Style="{DynamicResource RoundedTextBoxStyle}" FontWeight="Normal" Width="180" Height="28" Margin="0,2,0,0" VerticalContentAlignment="Center" MaxLength="300" Text="{Binding Source, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Toolchain_Source}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_SourceName, Path=File}" />
+                      </StackPanel>
+                      <StackPanel Margin="0,0,6,0">
+                        <TextBlock Style="{StaticResource Label}" Text="{loc:Localize FM_Toolchain_Licence}" />
+                        <TextBox Style="{DynamicResource RoundedTextBoxStyle}" FontWeight="Normal" Width="150" Height="28" Margin="0,2,0,0" VerticalContentAlignment="Center" MaxLength="300" Text="{Binding Licence, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Toolchain_Licence}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_LicenceName, Path=File}" />
+                      </StackPanel>
+                      <StackPanel Margin="0,0,6,0">
+                        <TextBlock Style="{StaticResource Label}" Text="{loc:Localize FM_Toolchain_ChangesMade}" />
+                        <TextBox Style="{DynamicResource RoundedTextBoxStyle}" FontWeight="Normal" Width="150" Height="28" Margin="0,2,0,0" VerticalContentAlignment="Center" MaxLength="300" Text="{Binding Changes, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Toolchain_ChangesMade}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_ChangesMadeName, Path=File}" />
+                      </StackPanel>
+                      <Button Style="{StaticResource Small}" VerticalAlignment="Bottom" Content="{loc:Localize FM_Toolchain_SaveAsset}" Command="{Binding DataContext.SaveAssetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{loc:Localize FM_Toolchain_SaveAssetTip}" AutomationProperties.Name="{loc:LocFormat FM_Toolchain_SaveAssetName, Path=File}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+        </Expander>
+
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

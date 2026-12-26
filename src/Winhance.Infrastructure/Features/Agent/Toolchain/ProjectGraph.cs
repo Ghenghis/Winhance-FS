@@ -1,0 +1,356 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+namespace Winhance.Infrastructure.Features.Agent.Toolchain;
+
+/// <summary>
+/// Which file of a project uses which, read from the files themselves: names of classes, scenes and prefabs in code,
+/// Unity's file ids, Godot's res:// paths, Unreal's /Game/ paths and plain file names. A name that is only mentioned
+/// counts as a use: that keeps a file or repeats a test too often, never too rarely.
+/// </summary>
+internal sealed partial class ProjectGraph
+{
+    private const long MaxFile = 16L * 1024 * 1024;
+    private const long MaxTotal = 600L * 1024 * 1024;
+    private const string OutsideNames = "\"\r\n*?<>|";
+    private static readonly char[] Before = "'=,;:[{( \t".ToCharArray();
+
+    public static readonly IReadOnlySet<string> Models = Set(".fbx", ".obj", ".gltf", ".glb", ".blend", ".dae", ".max", ".ma", ".mb", ".stl", ".usd", ".usdz", ".3ds");
+    public static readonly IReadOnlySet<string> Textures = Set(".png", ".jpg", ".jpeg", ".tga", ".psd", ".exr", ".hdr", ".dds", ".tif", ".tiff", ".bmp", ".webp", ".ktx", ".ktx2", ".svg");
+    public static readonly IReadOnlySet<string> Sounds = Set(".wav", ".ogg", ".mp3", ".flac", ".aif", ".aiff", ".mid", ".midi", ".m4a", ".opus");
+    public static readonly IReadOnlySet<string> Animations = Set(".anim", ".bvh", ".abc", ".spine", ".skel");
+
+    private static readonly IReadOnlySet<string> Code = Set(".cs", ".gd", ".cpp", ".h", ".hpp", ".inl", ".c", ".cc", ".js", ".ts", ".lua", ".py");
+    private static readonly IReadOnlySet<string> Scenes = Set(".unity", ".prefab", ".tscn", ".umap");
+    private static readonly IReadOnlySet<string> Data = Set(".asset", ".mat", ".controller", ".overridecontroller", ".playable", ".spriteatlas", ".anim", ".inputactions", ".physicmaterial", ".tres", ".godot", ".cfg", ".ini", ".json", ".mtl", ".gltf", ".xml", ".html", ".css", ".uasset", ".shader", ".gdshader");
+
+    private readonly Dictionary<string, HashSet<string>> _uses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<string>> _usedBy = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<string>> _names = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _tests = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ProjectFile> _files = new(StringComparer.OrdinalIgnoreCase);
+
+    private ProjectGraph(ProjectListing listing)
+    {
+        Listing = listing;
+        Problem = listing.Problem;
+    }
+
+    public ProjectListing Listing { get; }
+
+    /// <summary>Gets why a use may be missing; null when everything was read.</summary>
+    public string? Problem { get; private set; }
+
+    /// <summary>Gets the code, scenes and data that decide how a game behaves (not how it looks).</summary>
+    public IEnumerable<ProjectFile> Behaviour => Listing.Files.Where(f => !f.Generated && Behaves(f.Relative));
+
+    public static ProjectGraph Read(ProjectListing listing, CancellationToken ct)
+    {
+        var graph = new ProjectGraph(listing);
+        foreach (var file in listing.Files)
+        {
+            graph._files.TryAdd(file.Relative, file);
+        }
+
+        graph.Link(ct);
+        return graph;
+    }
+
+    public ProjectFile? File(string relative) => _files.GetValueOrDefault(relative);
+
+    /// <summary>The files that use a file, by name.</summary>
+    public IReadOnlyList<string> UsedBy(string file) => _usedBy.TryGetValue(file, out var users) ? users : Array.Empty<string>();
+
+    /// <summary>The files a class, script path or Unreal test is written in; none when it is not found.</summary>
+    public IReadOnlyList<string> Homes(string name)
+    {
+        var plain = name.StartsWith("res://", StringComparison.Ordinal) ? name[6..] : name;
+        return _files.TryGetValue(plain, out var file) ? new[] { file.Relative }
+            : _tests.TryGetValue(name, out var test) ? new[] { test }
+            : _names.TryGetValue(plain.Split('.', '+', '/')[^1], out var homes) ? homes
+            : Array.Empty<string>();
+    }
+
+    /// <summary>The files something depends on, however far away, without those that only change how it looks.</summary>
+    public IReadOnlyCollection<string> DependsOn(IEnumerable<string> start)
+    {
+        var found = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var next = new Stack<string>(start.Where(_files.ContainsKey));
+        while (next.TryPop(out var file))
+        {
+            if (Behaves(file) && found.Add(_files[file].Relative) && _uses.TryGetValue(file, out var uses))
+            {
+                foreach (var use in uses)
+                {
+                    next.Push(use);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    private static bool Behaves(string file)
+    {
+        var extension = Path.GetExtension(file).ToLowerInvariant();
+        return !Textures.Contains(extension) && !Sounds.Contains(extension) && extension is not (".mat" or ".shader" or ".gdshader" or ".mtl")
+            && (Code.Contains(extension) || Scenes.Contains(extension) || Data.Contains(extension) || Models.Contains(extension));
+    }
+
+    private void Link(CancellationToken ct)
+    {
+        var byId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var resources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var read = new List<ProjectFile>();
+        long total = 0;
+        foreach (var file in Listing.Files)
+        {
+            ct.ThrowIfCancellationRequested();
+            var extension = file.Extension;
+            if (file.Generated)
+            {
+                continue; // made from the project's own files: it can be used, but what it uses says nothing
+            }
+
+            if (extension == ".meta" && IdPattern().Match(Text(file) ?? string.Empty) is { Success: true } id)
+            {
+                byId[id.Groups[1].Value] = file.Relative[..^5];
+            }
+
+            if (file.Relative.IndexOf("/Resources/", StringComparison.OrdinalIgnoreCase) is var at and >= 0)
+            {
+                resources.TryAdd(Path.ChangeExtension(file.Relative[(at + 11)..], null), file.Relative);
+            }
+
+            if (Scenes.Contains(extension))
+            {
+                Name(Path.GetFileNameWithoutExtension(file.Name), file.Relative);
+            }
+
+            if (!Code.Contains(extension) && !Scenes.Contains(extension) && !Data.Contains(extension))
+            {
+                continue;
+            }
+
+            total += Math.Min(file.Size, MaxFile);
+            if (file.Size > MaxFile && extension != ".uasset")
+            {
+                Problem ??= $"{file.Relative} is too large to be read for what it uses.";
+                continue;
+            }
+
+            if (total > MaxTotal)
+            {
+                Problem ??= "The project is too large to read what every file uses.";
+                break;
+            }
+
+            read.Add(file);
+            if (Code.Contains(extension) && Text(file) is { } code)
+            {
+                if (extension != ".gd")
+                {
+                    Name(Path.GetFileNameWithoutExtension(file.Name), file.Relative); // a Godot script is used by its path or class_name
+                }
+
+                foreach (Match type in TypePattern().Matches(code))
+                {
+                    Name(type.Groups[1].Value, file.Relative);
+                }
+
+                foreach (Match test in UnrealTestPattern().Matches(code))
+                {
+                    _tests.TryAdd(test.Groups[1].Value, file.Relative);
+                }
+            }
+        }
+
+        foreach (var file in read)
+        {
+            ct.ThrowIfCancellationRequested();
+            Uses(file, byId, resources);
+        }
+    }
+
+    private void Uses(ProjectFile file, Dictionary<string, string> byId, Dictionary<string, string> resources)
+    {
+        if (Text(file) is not { } text)
+        {
+            Problem ??= $"{file.Relative} could not be read.";
+            return;
+        }
+
+        var extension = file.Extension;
+        if (extension is ".unity" or ".prefab" && text.Length > 0 && !text.StartsWith("%YAML", StringComparison.Ordinal))
+        {
+            Problem ??= $"{file.Relative} is saved in Unity's binary form, so what it uses cannot be read.";
+            return;
+        }
+
+        if (Code.Contains(extension))
+        {
+            foreach (var word in Words(text))
+            {
+                foreach (var home in _names.TryGetValue(word, out var homes) ? homes : Enumerable.Empty<string>())
+                {
+                    Use(file, home);
+                }
+            }
+
+            // Code that uses an interface runs the classes that implement it.
+            foreach (var name in BasePattern().Matches(text).SelectMany(m => InterfacePattern().Matches(m.Groups[1].Value)).Select(m => m.Value).Distinct())
+            {
+                foreach (var home in _names.TryGetValue(name, out var homes) ? homes : Enumerable.Empty<string>())
+                {
+                    Use(_files[home], file.Relative);
+                }
+            }
+
+            foreach (Match load in ResourcePattern().Matches(text))
+            {
+                Use(file, resources.GetValueOrDefault(load.Groups[1].Value));
+            }
+        }
+
+        foreach (Match id in ReferencePattern().Matches(text))
+        {
+            Use(file, byId.GetValueOrDefault(id.Groups[1].Value));
+        }
+
+        foreach (Match path in GodotPathPattern().Matches(text))
+        {
+            Use(file, path.Groups[1].Value);
+        }
+
+        foreach (Match path in UnrealPathPattern().Matches(text))
+        {
+            var package = "Content/" + path.Groups[1].Value.Split('.')[0];
+            Use(file, package + ".uasset");
+            Use(file, package + ".umap");
+        }
+
+        var folder = file.Relative.Contains('/') ? file.Relative[..(file.Relative.LastIndexOf('/') + 1)] : string.Empty;
+        foreach (Match ending in EndingPattern().Matches(text))
+        {
+            // From the ending back to the double quote or line start. Names may hold brackets, blanks and apostrophes, so
+            // the whole is tried first, then what follows the last of them.
+            var start = ending.Index;
+            while (start > 0 && ending.Index - start < 200 && !OutsideNames.Contains(text[start - 1]))
+            {
+                start--;
+            }
+
+            var whole = text[start..(ending.Index + ending.Length)];
+            foreach (var name in new[] { whole, whole[(whole.LastIndexOf('\'') + 1)..], whole[(whole.LastIndexOfAny(Before) + 1)..] }.Distinct())
+            {
+                var path = name.Trim().Replace('\\', '/').TrimStart('/');
+                path = path.StartsWith("./", StringComparison.Ordinal) ? path[2..] : path;
+                Use(file, new[] { path, folder + path, "Assets/" + path, "Assets/StreamingAssets/" + path, "Content/" + path }.FirstOrDefault(_files.ContainsKey));
+            }
+        }
+    }
+
+    private void Use(ProjectFile from, string? to)
+    {
+        if (to == null || !_files.TryGetValue(to, out var target) || target.Relative.Equals(from.Relative, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!_uses.TryGetValue(from.Relative, out var uses))
+        {
+            _uses[from.Relative] = uses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        if (uses.Add(target.Relative))
+        {
+            if (!_usedBy.TryGetValue(target.Relative, out var users))
+            {
+                _usedBy[target.Relative] = users = new List<string>();
+            }
+
+            users.Add(from.Relative);
+        }
+    }
+
+    private void Name(string name, string file)
+    {
+        if (name.Length < 3)
+        {
+            return;
+        }
+
+        if (!_names.TryGetValue(name, out var homes))
+        {
+            _names[name] = homes = new List<string>();
+        }
+
+        if (!homes.Contains(file))
+        {
+            homes.Add(file);
+        }
+    }
+
+    private static HashSet<string> Words(string text) => WordPattern().Matches(text).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
+
+    private string? Text(ProjectFile file)
+    {
+        var path = Path.Combine(Listing.Root, file.Relative.Replace('/', '\\'));
+        if (file.Extension is not (".uasset" or ".umap"))
+        {
+            return ProjectFiles.Text(path);
+        }
+
+        // An Unreal package names what it uses near its start, as plain text between binary data.
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var bytes = new byte[Math.Min(stream.Length, 2 * 1024 * 1024)];
+            return Encoding.Latin1.GetString(bytes, 0, stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static HashSet<string> Set(params string[] values) => new(values, StringComparer.OrdinalIgnoreCase);
+
+    [GeneratedRegex(@"^guid:\s*([0-9a-f]{32})", RegexOptions.Multiline)]
+    private static partial Regex IdPattern();
+
+    [GeneratedRegex(@"\bguid:\s*([0-9a-f]{32})")]
+    private static partial Regex ReferencePattern();
+
+    [GeneratedRegex(@"\b(?:(?:enum|record)\s+(?:class|struct)|class|struct|interface|enum|record|class_name)\s+(?:[A-Z]+_API\s+)?([A-Z]\w+)")]
+    private static partial Regex TypePattern();
+
+    [GeneratedRegex(@"\b(?:class|struct|record)\s+\w+(?:<[^>\r\n]{1,100}>)?\s*:\s*([^{\r\n]{1,300})")]
+    private static partial Regex BasePattern();
+
+    [GeneratedRegex(@"\bI[A-Z]\w+")]
+    private static partial Regex InterfacePattern();
+
+    [GeneratedRegex(@"IMPLEMENT_\w*AUTOMATION_TEST\s*\([^""]{1,200}""([^""]+)""")]
+    private static partial Regex UnrealTestPattern();
+
+    [GeneratedRegex(@"[A-Za-z_]\w{2,}")]
+    private static partial Regex WordPattern();
+
+    [GeneratedRegex(@"Load(?:All|Async)?(?:<[^>]{1,80}>)?\(\s*""([^""]{1,200})""")]
+    private static partial Regex ResourcePattern();
+
+    [GeneratedRegex(@"res://([^""'\r\n]{1,300}?)(?=[""'\r\n)]|::|$)")]
+    private static partial Regex GodotPathPattern();
+
+    [GeneratedRegex(@"/Game/([\w/.-]{1,300})")]
+    private static partial Regex UnrealPathPattern();
+
+    [GeneratedRegex(@"\.(?:png|jpe?g|tga|psd|exr|hdr|dds|tiff?|bmp|webp|ktx2?|svg|fbx|obj|gltf|glb|blend|dae|stl|usdz?|wav|ogg|mp3|flac|aiff?|midi?|m4a|opus|anim|bvh|abc|mtl)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex EndingPattern();
+}
