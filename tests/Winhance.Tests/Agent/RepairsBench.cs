@@ -51,7 +51,7 @@ internal sealed class RepairsBench : IDisposable, IVolumeObservationSource
             return Task.FromResult(new RecycleResult(paths, Array.Empty<string>(), null));
         });
         Runtimes = new FakeRuntimes();
-        Copy = new CopyVerifiedOperation(Volumes, transfers.Object, Runtimes, Evidence, folder: Copies, chunkBytes: 64 * 1024, freeBytes: _ => Free);
+        Copy = new CopyVerifiedOperation(Volumes, transfers.Object, Runtimes, Evidence, Seal, folder: Copies, chunkBytes: 64 * 1024, freeBytes: _ => Free);
         Models = new ModelRelocation(Copy, Runtimes, Proposals, () => Now);
     }
 

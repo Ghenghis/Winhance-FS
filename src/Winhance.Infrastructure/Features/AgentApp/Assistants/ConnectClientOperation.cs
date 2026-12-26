@@ -250,7 +250,7 @@ public sealed class ConnectClientOperation(AssistantConnections connections) : I
             return $"{kind.Name} is not installed any more, or uses another settings file now.";
         }
 
-        asked = new Asked(settings, file, change, step.Data.GetValueOrDefault(ProgramKey), before, after);
+        asked = new Asked(step, settings, file, change, step.Data.GetValueOrDefault(ProgramKey), before, after);
         return connections.CloseFirst(kind) ?? connections.WhyNotChanged(settings.Place);
     }
 
@@ -261,9 +261,10 @@ public sealed class ConnectClientOperation(AssistantConnections connections) : I
         return work == null ? problem
             : asked.Before != (work.Settings.Text == null ? NoFile : AgentFiles.Hash(work.Settings.Text.Text)) ? "The settings file changed since this was prepared. " + Again
             : asked.Program != work.Program || asked.After != AgentFiles.Hash(work.Next) ? "The server program is not the one this was prepared for. " + Again
+            : !asked.Step.ReadsLike(Step(work)) ? RepairStep.Unlike
             : null;
     }
 
     /// <summary>A plan's step, and its file as it is now.</summary>
-    private sealed record Asked(AssistantSettings Settings, string File, AssistantChange Change, string? Program, string Before, string After);
+    private sealed record Asked(RepairStep Step, AssistantSettings Settings, string File, AssistantChange Change, string? Program, string Before, string After);
 }

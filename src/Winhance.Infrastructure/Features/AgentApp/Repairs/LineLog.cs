@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace Winhance.Infrastructure.Features.AgentApp.Repairs;
@@ -25,6 +26,16 @@ internal sealed class LineLog : IDisposable
 
     /// <summary>Gets the lines it had when it was opened.</summary>
     public IReadOnlyList<string> Lines { get; }
+
+    /// <summary>Takes the lines after the first <paramref name="count"/> away: nobody vouches for them.</summary>
+    public void Keep(int count)
+    {
+        if (count < Lines.Count)
+        {
+            _file.SetLength(Lines.Take(count).Sum(l => (long)Encoding.UTF8.GetByteCount(l) + 1));
+            _file.Position = _file.Length;
+        }
+    }
 
     /// <param name="onDisk">Returns only when the line is on the disk itself, not in Windows' memory.</param>
     public void Add(string line, bool onDisk = true)

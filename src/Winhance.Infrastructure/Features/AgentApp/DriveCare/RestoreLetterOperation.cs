@@ -53,7 +53,7 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
             return new DriveProposal(code, reason);
         }
 
-        var step = new RepairStep("change letter", drive.Volume.DisplayName, drive.Root.TrimEnd('\\'), $"{letter}:")
+        var step = Words(drive, letter) with
         {
             Data = new Dictionary<string, string>
             {
@@ -85,6 +85,11 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
         if (!Fits(drive, step, out var letter))
         {
             return "The plan does not fit the drive any more. Prepare it again.";
+        }
+
+        if (!step.ReadsLike(Words(drive, letter)))
+        {
+            return RepairStep.Unlike;
         }
 
         if (settings.Enrolment(drive.Volume.Id)?.Letter != letter)
@@ -133,6 +138,8 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
 
         static Task<RepairStepResult> Refused(string why) => Task.FromResult(RepairStepResult.Refused(why));
     }
+
+    private static RepairStep Words(PlannedDrive drive, char letter) => new("change letter", drive.Volume.DisplayName, drive.Root.TrimEnd('\\'), $"{letter}:");
 
     private (string Code, string Reason) Judge(PlannedDrive drive, char letter)
     {

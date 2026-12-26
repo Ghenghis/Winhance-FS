@@ -28,6 +28,11 @@ internal sealed class GitIndexFile
 {
     private const long MostBytes = 1L << 30;
 
+    /// <summary>The most that all paths together may take, and the longest one. Version 4 writes only what differs from the path
+    /// before, so a small file can stand for any number of long ones.</summary>
+    private const long MostNames = 256L << 20;
+    private const int LongestName = 32 * 1024;
+
     public List<GitIndexEntry> Entries { get; } = new();
 
     /// <summary>Gets the tree of everything staged, when Git had written it down and nothing was staged since.</summary>
@@ -92,6 +97,7 @@ internal sealed class GitIndexFile
         var count = BinaryPrimitives.ReadInt32BigEndian(body[8..]);
         var at = 12;
         var path = Array.Empty<byte>();
+        long names = 0;
         for (var i = 0; i < count; i++)
         {
             var start = at;
@@ -127,6 +133,12 @@ internal sealed class GitIndexFile
 
                 path = body.Slice(at, length).ToArray();
                 at = start + ((at - start + length + 8) & ~7);
+            }
+
+            names += path.Length;
+            if (path.Length > LongestName || names > MostNames)
+            {
+                return "Its list of tracked files is too large to read.";
             }
 
             Entries.Add(new GitIndexEntry(

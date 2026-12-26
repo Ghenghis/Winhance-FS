@@ -36,7 +36,7 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
     /// Winhance runs as administrator, and a plan file that names a program is not trusted.</summary>
     internal Func<string, string?> WhyNotChecker { get; init; } = file =>
     {
-        if (!string.Equals(Path.GetFileName(file), CheckerName, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)
+        if (!string.Equals(Path.GetFileName(file), CheckerName, StringComparison.OrdinalIgnoreCase) || file.StartsWith(@"\\", StringComparison.Ordinal) || !File.Exists(file)
             || FileVersionInfo.GetVersionInfo(file) is not { ProductName: "Winhance-FS MCP Server" } version)
         {
             return $"{file} is not there, or it is another program.";
@@ -85,14 +85,13 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
             return new DriveProposal("refused", overlap);
         }
 
-        var step = new RepairStep("make backup guard", guard.Name, null, CommandFile(guard.Id))
+        var step = Words(guard) with
         {
             Data = new Dictionary<string, string> { [GuardKey] = JsonSerializer.Serialize(guard, AgentFiles.Json) },
         };
         return new DriveProposal("ready", "The guard is ready to approve.", plans.Save(Name, $"Guard the backup {guard.Name}", new[] { step }, p => p with
         {
-            Notes = guard.Sources.Select(s => $"May read {s.Path} on {s.Drive}").Concat(guard.Destinations.Select(d => $"May write {d.Path} on {d.Drive}"))
-                .Append($"Your scheduled task is not changed. Put this before its command yourself: call \"{CommandFile(guard.Id)}\" && ...").ToList(),
+            Notes = Places(guard).Append($"Your scheduled task is not changed. Put this before its command yourself: call \"{CommandFile(guard.Id)}\" && ...").ToList(),
         }));
     }
 
@@ -106,6 +105,11 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
         if (plan.Operation != Name || Read(step) is not { } guard)
         {
             return "The plan is not a backup guard.";
+        }
+
+        if (!step.ReadsLike(Words(guard)) || !plan.Notes.Take(guard.Sources.Count + guard.Destinations.Count).SequenceEqual(Places(guard)))
+        {
+            return RepairStep.Unlike;
         }
 
         if (WhyNotChecker(guard.Checker!) is { } unfit)
@@ -171,6 +175,12 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
         Remove(guard.Id);
         return Task.FromResult(RepairStepResult.Done);
     }
+
+    private RepairStep Words(BackupGuard guard) => new("make backup guard", guard.Name, null, CommandFile(guard.Id));
+
+    /// <summary>What the backup may read and write: the notes of the plan, since a step has no room for it.</summary>
+    private static IEnumerable<string> Places(BackupGuard guard) =>
+        guard.Sources.Select(s => $"May read {s.Path} on {s.Drive}").Concat(guard.Destinations.Select(d => $"May write {d.Path} on {d.Drive}"));
 
     private void Remove(string id)
     {

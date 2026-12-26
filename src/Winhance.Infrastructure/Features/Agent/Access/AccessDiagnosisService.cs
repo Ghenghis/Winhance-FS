@@ -497,7 +497,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
         }
 
         var target = AccessTarget.Of(volume.Id, root, path);
-        RepairStep Step(string verb, LockOwner owner, string kind) => new(verb, $"{owner.Name} (process {owner.ProcessId}{(kind == "app" && owner.Windows > 1 ? $", all {owner.Windows} windows" : string.Empty)})", "It has the file open", "It has let go of the file")
+        RepairStep Step(LockOwner owner, string kind) => CloseWords(owner, owner.Name, owner.Windows, kind == "service") with
         {
             Data = new Dictionary<string, string>
             {
@@ -520,7 +520,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             {
                 PlanOperation = "request_close",
                 PlanTitle = title,
-                PlanId = Offer("request_close", title, apps.Select(o => Step("ask to close", o, "app")).ToList(), volume, null, principal, false, new[]
+                PlanId = Offer("request_close", title, apps.Select(o => Step(o, "app")).ToList(), volume, null, principal, false, new[]
                 {
                     "All windows of the program are asked to close, not only the one with this file. Other files open in them close too, without a question when they are saved.",
                     "Each is asked the way its own close button asks. The program can ask you to save, and it can stay open: nothing is forced.",
@@ -535,7 +535,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             report = report with
             {
                 ServicePlanTitle = title,
-                ServicePlanId = Offer("request_close", title, services.Select(o => Step("restart service", o, "service")).ToList(), volume, null, principal, false, new[]
+                ServicePlanId = Offer("request_close", title, services.Select(o => Step(o, "service")).ToList(), volume, null, principal, false, new[]
                 {
                     "The service is stopped the ordinary way and started again. What it was doing is interrupted.",
                     "If it does not stop by itself, it is left alone.",
@@ -560,10 +560,8 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             return report with { Notes = report.Notes.Append($"Winhance cannot repair this: {char.ToLowerInvariant(problem![0])}{problem[1..].TrimEnd('.')}.").ToList() };
         }
 
-        var rights = AccessRights.Words(AccessRights.Grant(operation), change.IsFolder);
-        var title = $"Let your account {string.Join(" and ", rights)}: {Name(path)}";
-        var had = AccessRights.Words(change.HadRights, change.IsFolder);
-        var step = new RepairStep("add permission", path, had.Count == 0 ? "Your account has no access" : "Your account may " + string.Join(", ", had), $"Your account may also {string.Join(", ", rights)}")
+        var title = $"Let your account {string.Join(" and ", AccessRights.Words(AccessRights.Grant(operation), change.IsFolder))}: {Name(path)}";
+        var step = PermissionWords(change, operation) with
         {
             Data = new Dictionary<string, string>
             {
@@ -590,6 +588,25 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             PlanId = Offer("repair_acl", title, new[] { step }, volume, change.Project.Id, principal, true, notes),
         };
     }
+
+    /// <summary>What the user reads of a permission change.</summary>
+    internal static RepairStep PermissionWords(AclChange change, AccessOperation operation)
+    {
+        var had = AccessRights.Words(change.HadRights, change.IsFolder);
+        return new RepairStep(
+            "add permission",
+            change.Path,
+            had.Count == 0 ? "Your account has no access" : "Your account may " + string.Join(", ", had),
+            $"Your account may also {string.Join(", ", AccessRights.Words(AccessRights.Grant(operation), change.IsFolder))}");
+    }
+
+    /// <summary>What the user reads of a program or service that is asked to let go.</summary>
+    /// <param name="name">Its own name or that of its file; both are true.</param>
+    internal static RepairStep CloseWords(LockOwner owner, string name, int windows, bool service) => new(
+        service ? "restart service" : "ask to close",
+        $"{name} (process {owner.ProcessId}{(!service && windows > 1 ? $", all {windows} windows" : string.Empty)})",
+        "It has the file open",
+        "It has let go of the file");
 
     private string Offer(string operation, string title, IReadOnlyList<RepairStep> steps, KnownVolume volume, string? projectId, string? principal, bool reversible, IReadOnlyList<string> notes)
     {

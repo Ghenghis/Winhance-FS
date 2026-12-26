@@ -110,6 +110,7 @@ internal sealed class RepairAclOperation(IVolumeIdentityService volumes) : IRepa
         var (change, why) = AclPlanner.Plan(volumes, path, operation);
         return change == null ? (null, why)
             : change.Before.GetSddlForm(AclPlanner.Parts) != step.Data.GetValueOrDefault("before") ? (null, "The permissions changed since the plan was made. Check the item again.")
+            : !step.ReadsLike(AccessDiagnosisService.PermissionWords(change, operation)) ? (null, RepairStep.Unlike)
             : (change, null);
     }
 }

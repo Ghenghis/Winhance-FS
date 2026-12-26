@@ -12,8 +12,16 @@ namespace Winhance.Core.Features.Agent;
 /// <param name="After">The state it leaves.</param>
 public sealed record RepairStep(string Verb, string Target, string? Before, string? After)
 {
-    /// <summary>Gets what the operation needs to run the step (its own keys; shown under Details).</summary>
+    /// <summary>Why a step cannot run whose words are not those of <see cref="Data"/>.</summary>
+    public const string Unlike = "What this plan says is not what it would do, so it does not run. Reject it and make a new one.";
+
+    /// <summary>Gets what the operation needs to run the step (its own keys). The page does not show it, so an operation
+    /// compares the words with it (<see cref="ReadsLike"/>): any program of the user can write a plan file.</summary>
     public IReadOnlyDictionary<string, string> Data { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Whether the user reads the same in both steps: what is done to what, and how it is before and after.</summary>
+    public bool ReadsLike(RepairStep other) =>
+        other != null && (Verb, Target, Before, After) == (other.Verb, other.Target, other.Before, other.After);
 }
 
 /// <summary>A frozen plan of one operation. Made by an inspection, reviewed by the user, run by the app.</summary>
@@ -64,7 +72,8 @@ public interface IRepairOperation
     /// also works after the drive got another one.</summary>
     bool WorksUnderAnyLetter => false;
 
-    /// <summary>Why the step may not run now; null when it may. Called for the review and again right before it runs.</summary>
+    /// <summary>Why the step may not run now; null when it may. Called for the review and again right before it runs. A step
+    /// whose words say something else than its data does may never run.</summary>
     string? Check(RepairPlan plan, RepairStep step);
 
     Task<RepairStepResult> RunAsync(RepairPlan plan, RepairStep step, CancellationToken cancellationToken);

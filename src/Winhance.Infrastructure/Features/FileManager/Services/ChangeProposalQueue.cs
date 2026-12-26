@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -82,7 +83,11 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
         }
 
         var changes = accepted
-            .Select((c, i) => new ProposedChange(i + 1, kind, c.Path, c.To, c.Target, c.IsFolder))
+            .Select((c, i) => new ProposedChange(i + 1, kind, c.Path, c.To, c.Target, c.IsFolder)
+            {
+                RealPath = ChangeProposalRules.Behind(c.Path),
+                RealTarget = c.Target == null ? null : ChangeProposalRules.Behind(c.Target),
+            })
             .ToList();
         if (changes.Count == 0)
         {
@@ -226,9 +231,10 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
         try
         {
             var proposal = JsonSerializer.Deserialize<ChangeProposal>(File.ReadAllText(file), Json);
-            return proposal is { Changes: not null } && IsId(proposal.Id)
+            proposal = proposal == null ? null : proposal with { Refused = proposal.Refused ?? Array.Empty<RefusedChange>() };
+            return proposal != null && WholeValue.Is(proposal) && IsId(proposal.Id)
                 && string.Equals(proposal.Id, Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase)
-                ? proposal with { Refused = proposal.Refused ?? Array.Empty<RefusedChange>() }
+                ? proposal
                 : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException)

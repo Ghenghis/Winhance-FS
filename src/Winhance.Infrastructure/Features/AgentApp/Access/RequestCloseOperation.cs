@@ -96,6 +96,11 @@ internal sealed class RequestCloseOperation(IVolumeIdentityService volumes, ILoc
             return No("The plan does not name a program.");
         }
 
+        if (plan.Reversible)
+        {
+            return No(RepairStep.Unlike); // a closed program is not started again
+        }
+
         var (path, _, problem) = AccessTarget.Resolve(volumes, step.Data.GetValueOrDefault("target"), plan.Volumes);
         if (path == null)
         {
@@ -117,6 +122,12 @@ internal sealed class RequestCloseOperation(IVolumeIdentityService volumes, ILoc
                     : look.Missed != null
                         ? No("The program was not found any more, but not everything in the folder could be looked at. Check the folder again.")
                         : (path, null, null);
+        }
+
+        // An assistant's server and the app do not always get the same name for a program from Windows.
+        if (!new[] { owner.Name, owner.Program, $"Process {pid}" }.Any(n => n != null && step.ReadsLike(AccessDiagnosisService.CloseWords(owner, n, windows, service))))
+        {
+            return No(RepairStep.Unlike);
         }
 
         return service

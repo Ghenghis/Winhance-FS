@@ -18,11 +18,12 @@ public sealed class RepairsAppModule : IAgentModule
             return;
         }
 
+        services.TryAddSingleton(_ => new RepairSeal());
         services.TryAddSingleton<IModelRuntimes, ModelRuntimes>();
-        services.AddSingleton(sp => new CopyVerifiedOperation(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IFileTransferService>(), sp.GetRequiredService<IModelRuntimes>(), sp.GetRequiredService<IEvidenceStore>(), sp.GetService<ILogService>()));
+        services.AddSingleton(sp => new CopyVerifiedOperation(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IFileTransferService>(), sp.GetRequiredService<IModelRuntimes>(), sp.GetRequiredService<IEvidenceStore>(), sp.GetRequiredService<RepairSeal>(), sp.GetService<ILogService>()));
         services.AddSingleton<IRepairOperation>(sp => sp.GetRequiredService<CopyVerifiedOperation>());
         services.AddSingleton(sp => new ModelRelocation(sp.GetRequiredService<CopyVerifiedOperation>(), sp.GetRequiredService<IModelRuntimes>(), sp.GetRequiredService<IChangeProposalQueue>()));
-        services.TryAddSingleton<IRepairBroker>(sp => new RepairBroker(sp.GetRequiredService<IRepairQueue>(), sp.GetRequiredService<IRepairPlans>(), sp.GetRequiredService<IVolumeIdentityService>(), sp.GetServices<IRepairOperation>(), new RepairSeal(), sp.GetService<ILogService>(), leases: sp.GetService<IVolumeLeases>(), coordinator: sp.GetService<IHermesBridge>()));
+        services.TryAddSingleton<IRepairBroker>(sp => new RepairBroker(sp.GetRequiredService<IRepairQueue>(), sp.GetRequiredService<IRepairPlans>(), sp.GetRequiredService<IVolumeIdentityService>(), sp.GetServices<IRepairOperation>(), sp.GetRequiredService<RepairSeal>(), sp.GetService<ILogService>(), leases: sp.GetService<IVolumeLeases>(), coordinator: sp.GetService<IHermesBridge>()));
         services.AddSingleton(sp => new RepairWatchService(sp.GetRequiredService<IRepairQueue>(), sp.GetService<INoticeService>(), sp.GetService<IAutomaticFeatures>(), sp.GetService<ILogService>()));
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<RepairWatchService>());
     }

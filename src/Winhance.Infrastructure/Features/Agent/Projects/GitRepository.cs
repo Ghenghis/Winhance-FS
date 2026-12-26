@@ -133,7 +133,8 @@ internal sealed class GitStore
     /// <summary>The first commit of the history that leads to a commit; null when it is not all here.</summary>
     public GitId? First(GitId id, CancellationToken cancellationToken)
     {
-        while (true)
+        // Bounded: in a damaged or made-up repository a commit can be its own ancestor.
+        for (var n = 0; n <= _mostCommits; n++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_shallow.Contains(id) || Commit(id) is not { } commit)
@@ -148,6 +149,8 @@ internal sealed class GitStore
 
             id = commit.Parents[0];
         }
+
+        return null;
     }
 
     /// <summary>A commit's parents, except where a shallow clone was cut off.</summary>

@@ -37,7 +37,7 @@ public sealed class ModelRelocation(CopyVerifiedOperation copies, IModelRuntimes
 
         try
         {
-            var logs = run.Plan!.Steps.Select(s => CopyLog.Read(copies.LogFile(copies.Job(run.Plan, s)))).ToList();
+            var logs = run.Plan!.Steps.Select(s => copies.ReadLog(copies.Job(run.Plan, s))).ToList();
             return new ModelCopyState(logs.TrueForAll(l => l.Loads != null) ? logs[^1].Loads : null, StillStands(logs[0].Retired));
         }
         catch (CopyStoppedException)
@@ -64,7 +64,7 @@ public sealed class ModelRelocation(CopyVerifiedOperation copies, IModelRuntimes
             var (total, done) = (jobs.Sum(j => j.Manifest.Bytes), 0L);
             foreach (var (job, step) in jobs.Zip(plan.Steps))
             {
-                using var log = CopyLog.Open(copies.LogFile(job));
+                using var log = copies.OpenLog(job);
                 var hashes = log.Done.ToDictionary(d => job.Manifest.Files[d.Key].Path, d => d.Value.Hash ?? string.Empty, StringComparer.OrdinalIgnoreCase);
                 var model = step.Data[CopyManifests.Model];
                 if (ModelStores.LoadProblem(job.TargetRoot, model, hashes, n => progress?.Report(new RepairProgress(plan.Id, Math.Min(done += n, total), total, model)), cancellationToken) is { } problem)
@@ -98,7 +98,7 @@ public sealed class ModelRelocation(CopyVerifiedOperation copies, IModelRuntimes
         try
         {
             var jobs = plan.Steps.Select(s => copies.Job(plan, s)).ToList();
-            var logs = jobs.Select(j => CopyLog.Read(copies.LogFile(j))).ToList();
+            var logs = jobs.Select(j => copies.ReadLog(j)).ToList();
             if (logs.Exists(l => l.Loads == null))
             {
                 return (null, "Check the copied models first.");
@@ -153,7 +153,7 @@ public sealed class ModelRelocation(CopyVerifiedOperation copies, IModelRuntimes
                 return (null, "The originals cannot go to the Recycle Bin: " + (result.Refused.FirstOrDefault()?.Reason ?? "nothing is left of them") + ".");
             }
 
-            using (var log = CopyLog.Open(copies.LogFile(jobs[0])))
+            using (var log = copies.OpenLog(jobs[0]))
             {
                 log.Add(new CopyMark("retired") { Text = result.Proposal.Id });
             }

@@ -202,7 +202,7 @@ internal sealed class ToolLocator(ToolMachine pc)
     {
         var version = ToolPins.FirstLine(Path.Combine(root, ".python-version")) ?? ToolPins.FirstLine(Path.Combine(pyenv, "version"));
         return version == null ? (null, "pyenv has no version chosen.")
-            : Directory.Exists(Path.Combine(pyenv, "versions", version)) ? (version, null)
+            : version.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && Directory.Exists(Path.Combine(pyenv, "versions", version)) ? (version, null)
             : (null, $"pyenv is asked for {Short(version)}, which is not installed.");
     }
 

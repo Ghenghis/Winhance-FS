@@ -77,7 +77,7 @@ internal static partial class PathFields
     /// <summary>The fields in the order they are written. Throws <see cref="FormatException"/> when the text is not in the format.</summary>
     public static IReadOnlyList<PathField> Read(PathFormat format, string text)
     {
-        var fields = new List<PathField>();
+        var fields = new FieldList();
         switch (format)
         {
             case PathFormat.Json:
@@ -112,7 +112,7 @@ internal static partial class PathFields
         return fields;
     }
 
-    private static void Json(PathField outer, string prefix, List<PathField> fields, int depth)
+    private static void Json(PathField outer, string prefix, FieldList fields, int depth)
     {
         var text = outer.Value;
         byte[] bytes;
@@ -193,15 +193,15 @@ internal static partial class PathFields
     }
 
     /// <summary>Adds a string value, or what is inside when it is JSON itself.</summary>
-    private static void Value(PathField field, List<PathField> fields, int depth)
+    private static void Value(PathField field, FieldList fields, int depth)
     {
         if (depth < MaxNested && field.Value.AsSpan().TrimStart() is ['{' or '[', ..])
         {
-            var inside = new List<PathField>();
+            var inside = new FieldList();
             try
             {
                 Json(field, field.Address + "~json", inside, depth + 1);
-                fields.AddRange(inside);
+                inside.ForEach(fields.Add);
                 return;
             }
             catch (FormatException)
@@ -270,7 +270,7 @@ internal static partial class PathFields
         return written.ToString();
     }
 
-    private static void Ini(string text, List<PathField> fields)
+    private static void Ini(string text, FieldList fields)
     {
         var section = "[]";
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -322,7 +322,7 @@ internal static partial class PathFields
     }
 
     /// <summary>Attribute values and element texts of well-formed XML without a DTD.</summary>
-    private static void Xml(string text, List<PathField> fields)
+    private static void Xml(string text, FieldList fields)
     {
         var lines = LineStarts(text);
         var levels = new Stack<XmlLevel>();
@@ -420,6 +420,25 @@ internal static partial class PathFields
 
     [GeneratedRegex("\r\n|\r|\n")]
     private static partial Regex LineBreak();
+
+    /// <summary>The fields of one text. A long name comes back in the address of every field below it, so a small file could fill
+    /// the memory: what the addresses take together has a limit.</summary>
+    private sealed class FieldList : List<PathField>
+    {
+        private const long MaxAddresses = 100_000_000;
+        private long _addresses;
+
+        public new void Add(PathField field)
+        {
+            _addresses += field.Address.Length;
+            if (_addresses > MaxAddresses)
+            {
+                throw new FormatException("It has names that are too long to be checked.");
+            }
+
+            base.Add(field);
+        }
+    }
 
     private sealed class JsonLevel(string address)
     {

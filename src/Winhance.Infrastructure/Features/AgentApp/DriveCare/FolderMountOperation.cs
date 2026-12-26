@@ -55,7 +55,7 @@ public sealed class FolderMountOperation(IVolumeIdentityService volumes, IVolume
             return new DriveProposal("refused", reason);
         }
 
-        var step = new RepairStep("mount in folder", folder, null, drive.Volume.DisplayName)
+        var step = Words(drive, folder) with
         {
             Data = new Dictionary<string, string> { [PlannedDrive.VolumeKey] = volumeId, [PlannedDrive.NameKey] = drive.Seen.VolumeName!, [Folder] = folder },
         };
@@ -77,6 +77,11 @@ public sealed class FolderMountOperation(IVolumeIdentityService volumes, IVolume
         if (folder == null || step.Data.GetValueOrDefault(PlannedDrive.NameKey) != drive.Seen.VolumeName || !DrivePaths.SameRoot(Path.GetDirectoryName(folder), settings.LibraryFolder))
         {
             return "The plan does not fit the drive or the library folder any more. Prepare it again.";
+        }
+
+        if (!step.ReadsLike(Words(drive, folder)))
+        {
+            return RepairStep.Unlike;
         }
 
         return InLibrary(drive) is { } there ? $"The drive is already at {there}." : Blocker(drive, folder) ?? mounter.Problem;
@@ -141,6 +146,8 @@ public sealed class FolderMountOperation(IVolumeIdentityService volumes, IVolume
         RemoveEmpty(folder);
         return Task.FromResult(RepairStepResult.Done);
     }
+
+    private static RepairStep Words(PlannedDrive drive, string folder) => new("mount in folder", folder, null, drive.Volume.DisplayName);
 
     private static Task<RepairStepResult> Refused(string why) => Task.FromResult(RepairStepResult.Refused(why));
 

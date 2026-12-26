@@ -11,7 +11,7 @@ using Winhance.Infrastructure.Features.Agent;
 namespace Winhance.Infrastructure.Features.AgentApp.Repairs;
 
 /// <summary>
-/// Shows that a journal or a switch was written by this Winhance running as administrator. Those files are in the
+/// Shows that a journal, the record of a copy or a switch was written by this Winhance running as administrator. Those files are in the
 /// user's own folder, where any program of the user can write; the key is not. Without it a program could have the app
 /// "undo" something that never happened.
 /// </summary>
@@ -23,9 +23,12 @@ public sealed class RepairSeal
         new(WellKnownSidType.LocalSystemSid, null),
     };
 
+    private const int KeyLength = 32;
+
     private readonly string? _file;
     private readonly bool _adminOnly;
     private byte[]? _key;
+    private byte[]? _kept;
 
     /// <summary>The key of this PC in <c>%ProgramData%\Winhance-FS</c>, for administrators only. A portable copy, which
     /// leaves nothing on the PC and may be on a drive without permissions, keeps an unprotected one beside its data.</summary>
@@ -55,13 +58,40 @@ public sealed class RepairSeal
     public bool Fits(string text, string? seal) =>
         seal != null && (_key ??= Read()) != null && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Of(text)), Encoding.ASCII.GetBytes(seal));
 
+    /// <summary>Remembers which text of its kind is the last one, beside the key: a seal alone also fits an older text.</summary>
+    public void Keep(string text)
+    {
+        _key ??= Read() ?? Create();
+        _kept = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        if (_file != null)
+        {
+            using var file = new FileStream(_file, FileMode.Open, FileAccess.Write, FileShare.Read, 1, FileOptions.WriteThrough);
+            file.Position = KeyLength;
+            file.Write(_kept);
+        }
+    }
+
+    /// <summary>Whether this is the text that was kept last; null when none ever was.</summary>
+    /// <param name="text">Null when there is no such text any more.</param>
+    public bool? IsKept(string? text)
+    {
+        _key ??= _file == null ? null : Read();
+        return _kept == null ? null : text != null && _kept.AsSpan().SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
     private byte[]? Read()
     {
         try
         {
-            using var file = new FileStream(_file!, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var key = new byte[32];
-            return (!_adminOnly || IsAdminOnly(file.GetAccessControl())) && file.Length == key.Length && file.ReadAtLeast(key, key.Length, throwOnEndOfStream: false) == key.Length ? key : null;
+            using var file = new FileStream(_file!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var all = new byte[2 * KeyLength];
+            if ((_adminOnly && !IsAdminOnly(file.GetAccessControl())) || file.Length is not (KeyLength or 2 * KeyLength) || file.ReadAtLeast(all, all.Length, throwOnEndOfStream: false) != file.Length)
+            {
+                return null;
+            }
+
+            _kept = file.Length > KeyLength ? all[KeyLength..] : null;
+            return all[..KeyLength];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -71,7 +101,7 @@ public sealed class RepairSeal
 
     private byte[] Create()
     {
-        var key = RandomNumberGenerator.GetBytes(32);
+        var key = RandomNumberGenerator.GetBytes(KeyLength);
         Directory.CreateDirectory(Path.GetDirectoryName(_file!)!);
         File.Delete(_file!); // one that could not be read above was not made by Winhance as administrator
         if (!_adminOnly)

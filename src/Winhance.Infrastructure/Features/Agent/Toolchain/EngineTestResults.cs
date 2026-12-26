@@ -31,6 +31,9 @@ internal static class EngineTestResults
     private const int MaxFiles = 200;
     private const long MaxSize = 64L * 1024 * 1024;
 
+    /// <summary>How many suites around a test are asked for its categories.</summary>
+    private const int MaxDepth = 100;
+
     private static readonly string[] Places = { "testresults", "test-results", "test_results", "test-reports", "tests", "test", "reports", "report", "results", "artifacts", "logs", "automation", "coverage", "junit", "saved" };
 
     public static EngineTestRuns Read(ProjectListing listing)
@@ -85,7 +88,7 @@ internal static class EngineTestResults
             (string?)t.Attribute("fullname") ?? (string?)t.Attribute("name") ?? string.Empty,
             (string?)t.Attribute("classname") ?? string.Empty,
             (string?)t.Attribute("result") switch { "Passed" => "passed", "Failed" => "failed", "Skipped" => "skipped", _ => "unfinished" },
-            t.AncestorsAndSelf().Elements("properties").Elements("property").Where(p => (string?)p.Attribute("name") == "Category").Select(p => (string?)p.Attribute("value") ?? string.Empty).Distinct().ToList(),
+            t.AncestorsAndSelf().Take(MaxDepth).Elements("properties").Elements("property").Where(p => (string?)p.Attribute("name") == "Category").Select(p => (string?)p.Attribute("value") ?? string.Empty).Distinct().ToList(),
             started,
             ended,
             file.Relative)).ToList();

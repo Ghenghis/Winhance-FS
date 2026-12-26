@@ -131,7 +131,11 @@ internal sealed class TomlServerList : ServerList
     /// <summary>Reads TOML just far enough to know what belongs where. Throws <see cref="FormatException"/>.</summary>
     private sealed class Reader(string text)
     {
+        /// <summary>More brackets inside each other than any settings have. Each one goes deeper into the program's own memory.</summary>
+        private const int MaxDepth = 64;
+
         private int _at;
+        private int _depth;
 
         private char Now => _at < text.Length ? text[_at] : '\0';
 
@@ -281,12 +285,18 @@ internal sealed class TomlServerList : ServerList
         private void Each(char close, Action one)
         {
             _at++;
+            if (++_depth > MaxDepth)
+            {
+                throw Wrong();
+            }
+
             while (true)
             {
                 Blank(lineEnds: true);
                 if (Now == close)
                 {
                     _at++;
+                    _depth--;
                     return;
                 }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -40,6 +41,10 @@ public sealed class RepairBroker : IRepairBroker
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly object _gate = new();
     private readonly Dictionary<string, RepairApproval> _approvals = new(StringComparer.Ordinal);
+
+    /// <summary>What each plan was when it was first shown. The files are the user's own: one exchanged for another while the
+    /// page is open would put new steps under the button.</summary>
+    private readonly ConcurrentDictionary<string, string> _shown = new(StringComparer.Ordinal);
 
     /// <param name="root">The agent contract's data folder (tests).</param>
     /// <param name="user">The Windows user the app runs as (tests).</param>
@@ -92,6 +97,7 @@ public sealed class RepairBroker : IRepairBroker
         {
             var text = JsonSerializer.Serialize(new Dictionary<string, bool>(Switches()) { [operation] = on });
             AgentFiles.Write(SwitchFile, new Sealed(text, _seal.Of(text)));
+            _seal.Keep(text);
         }
 
         _log?.Log(LogLevel.Info, $"Repairs: {operation} turned {(on ? "on" : "off")} by the user");
@@ -332,7 +338,7 @@ public sealed class RepairBroker : IRepairBroker
     private RepairReview Review(RepairProposal proposal)
     {
         var plan = _plans.Load(proposal.PlanId);
-        if (plan == null || RepairPlanStore.Digest(plan) != proposal.PlanDigest || plan.Operation != proposal.Operation)
+        if (plan == null || RepairPlanStore.Digest(plan) != proposal.PlanDigest || plan.Operation != proposal.Operation || _shown.GetOrAdd(plan.Id, proposal.PlanDigest) != proposal.PlanDigest)
         {
             return new RepairReview(proposal, null, Array.Empty<string?>(), new RepairRuling(RepairDecision.Replan, "The plan was changed after it was proposed, so it cannot run. Reject it and make a new one."));
         }
@@ -629,7 +635,7 @@ public sealed class RepairBroker : IRepairBroker
 
     private RepairOutcome Finished(RepairPlan plan)
     {
-        var run = Find(RunId(plan.Id))!;
+        var run = Find(RepairJournal.RunId(plan.Id))!;
         var made = run.Steps.Count(s => s.State == RepairStepState.Verified);
         var (state, summary) = run.State switch
         {
@@ -677,17 +683,20 @@ public sealed class RepairBroker : IRepairBroker
         }
     }
 
-    private static string RunId(string planId) => "run-" + planId["plan-".Length..];
-
-    private string FileOf(string planId) => Path.Combine(RunsFolder, RunId(planId) + ".jsonl");
+    private string FileOf(string planId) => Path.Combine(RunsFolder, RepairJournal.RunId(planId) + ".jsonl");
 
     private static bool IsOn(IRepairOperation operation, IReadOnlyDictionary<string, bool> saved) => saved.TryGetValue(operation.Name, out var on) ? on : operation.OnByDefault;
 
-    /// <summary>What the user chose; nothing when the file was not written by the app.</summary>
-    private IReadOnlyDictionary<string, bool> Switches() =>
-        AgentFiles.Read<Sealed>(SwitchFile) is { Text: not null } saved && _seal.Fits(saved.Text, saved.Seal) && JsonSerializer.Deserialize<Dictionary<string, bool>>(saved.Text) is { } on
-            ? on
+    /// <summary>What the user chose. When the file is not the one the app wrote last (gone, changed, or an older one put back),
+    /// that is not known any more, so every kind is off until the user chooses again.</summary>
+    private IReadOnlyDictionary<string, bool> Switches()
+    {
+        var saved = AgentFiles.Read<Sealed>(SwitchFile);
+        var fits = saved != null && _seal.Fits(saved.Text, saved.Seal);
+        return _seal.IsKept(fits ? saved!.Text : null) == false ? _operations.Keys.ToDictionary(k => k, _ => false)
+            : fits && JsonSerializer.Deserialize<Dictionary<string, bool>>(saved!.Text) is { } on ? on
             : new Dictionary<string, bool>();
+    }
 
     private sealed record Sealed(string Text, string Seal);
 }

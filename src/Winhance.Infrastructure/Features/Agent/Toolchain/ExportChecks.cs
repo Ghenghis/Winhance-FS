@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Projects;
 
 namespace Winhance.Infrastructure.Features.Agent.Toolchain;
 
@@ -112,8 +113,9 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
         var platform = preset.GetValueOrDefault("platform", string.Empty);
         if (preset.GetValueOrDefault("custom_template/release") is { Length: > 0 } custom)
         {
-            var file = custom.StartsWith("res://", StringComparison.Ordinal) ? Path.Combine(root, custom[6..]) : custom;
-            return File.Exists(file)
+            return SharedFile.FullPath(custom.StartsWith("res://", StringComparison.Ordinal) ? custom[6..] : custom, root) is not { } file
+                    ? new PreflightCheck("template", PreflightState.Unknown, $"The preset's own template for {platform} is on another PC, so it was not looked for.")
+                : File.Exists(file)
                 ? new PreflightCheck("template", PreflightState.Ok, $"The preset's own template for {platform} is there.")
                 : new PreflightCheck("template", PreflightState.Stop, $"The preset's own template for {platform} is missing: {Path.GetFileName(custom)}.", "Put the file back, or clear Custom Template in the preset.");
         }
@@ -196,6 +198,7 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
         var locks = locked == null ? null : ToolPins.Object(locked.RootElement, "dependencies");
         var gone = new List<string>();
         var open = new List<string>();
+        var away = new List<string>();
         var count = 0;
         var cache = ProjectFiles.Folders(Path.Combine(root, "Library", "PackageCache")).Select(f => Path.GetFileName(f)).ToList();
         foreach (var package in wanted.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String && !p.Name.StartsWith("com.unity.modules.", StringComparison.Ordinal)))
@@ -204,9 +207,9 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
             var version = package.Value.GetString()!;
             if (version.StartsWith("file:", StringComparison.Ordinal))
             {
-                if (!IsThere(packages, version))
+                if (IsThere(packages, version) != true)
                 {
-                    gone.Add(package.Name);
+                    (IsThere(packages, version) == null ? away : gone).Add(package.Name);
                 }
             }
             else if (locks == null || ToolPins.Object(locks.Value, package.Name) is not { } entry || !IsSettled(packages, package.Name, version, entry, cache))
@@ -217,6 +220,8 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
 
         return gone.Count > 0
                 ? new PreflightCheck("packages", PreflightState.Stop, $"Packages on this PC that the project points to are missing: {Few(gone)}.", "Put them back, or fix their path in Packages/manifest.json.")
+            : away.Count > 0
+                ? new PreflightCheck("packages", PreflightState.Unknown, $"Packages on another PC were not looked for: {Few(away)}.")
             : open.Count > 0
                 ? new PreflightCheck("packages", PreflightState.Unknown, $"Unity still has to download or settle {open.Count} of {count} packages: {Few(open)}.", "Open the project once in Unity while online, before a long build.")
                 : new PreflightCheck("packages", PreflightState.Ok, $"All {count} packages are settled and downloaded.");
@@ -235,7 +240,7 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
 
         if (locked.StartsWith("file:", StringComparison.Ordinal))
         {
-            return IsThere(packages, locked);
+            return IsThere(packages, locked) == true;
         }
 
         // The cached folder ends in the version, or in a hash (newer editors, and packages from Git).
@@ -252,8 +257,9 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
             || (order == 0 && (!version.Contains('-') || (wanted.Contains('-') && VersionRule.Compare(Preview(version), Preview(wanted)) >= 0)));
     }
 
-    /// <summary>Whether the folder or archive a "file:" version names is there. It is written from the Packages folder.</summary>
-    private static bool IsThere(string packages, string version) => Path.Combine(packages, version[5..].Replace('/', '\\')) is var path && (File.Exists(path) || Directory.Exists(path));
+    /// <summary>Whether the folder or archive a "file:" version names is there; null when it is on another PC. It is written from
+    /// the Packages folder.</summary>
+    private static bool? IsThere(string packages, string version) => SharedFile.FullPath(version[5..], packages) is not { } path ? null : File.Exists(path) || Directory.Exists(path);
 
     private static PreflightCheck GodotAddons(string root)
     {
@@ -432,6 +438,6 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
     [GeneratedRegex("\"res://([^\"]+)\"")]
     private static partial Regex AddonPattern();
 
-    [GeneratedRegex(@"scriptingBackend:\s*\n(?:\s+\w[\w ]*: \d+\s*\n)*?\s+Standalone: 1\b")]
+    [GeneratedRegex(@"scriptingBackend:[ \t\r]*\n(?:[ \t]+\w[\w ]*: \d+[ \t\r]*\n)*?[ \t]+Standalone: 1\b")]
     private static partial Regex Il2CppPattern();
 }

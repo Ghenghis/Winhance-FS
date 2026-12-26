@@ -40,7 +40,7 @@ public sealed record CopyManifest(IReadOnlyList<CopyFile> Files, IReadOnlyList<s
 public static class CopyManifests
 {
     /// <summary>The keys of a copy_verified step (<c>RepairStep.Data</c>).</summary>
-    public const string Source = "source", Target = "target", Manifest = "manifest", ManifestDigest = "manifestDigest", Store = "store", Model = "model";
+    public const string Source = "source", Target = "target", Manifest = "manifest", ManifestDigest = "manifestDigest", Store = "store", Model = "model", Shared = "shared";
 
     /// <summary>The check whose receipt says that a project was copied and came back from the copy.</summary>
     public const string RestoreCheck = "restore-check";
@@ -91,7 +91,8 @@ public static class CopyManifests
     }
 
     /// <summary>"4.2 GB".</summary>
-    public static string Size(long bytes)
+    /// <param name="culture">How numbers are written; the user's way when null.</param>
+    public static string Size(long bytes, CultureInfo? culture = null)
     {
         string[] units = { "bytes", "KB", "MB", "GB", "TB" };
         double size = bytes;
@@ -101,11 +102,11 @@ public static class CopyManifests
             size /= 1024;
         }
 
-        return size.ToString("0.##", CultureInfo.CurrentCulture) + " " + units[unit];
+        return size.ToString("0.##", culture ?? CultureInfo.CurrentCulture) + " " + units[unit];
     }
 
     /// <summary>"1 file", "3 files".</summary>
-    public static string Count(int n, string one, string? many = null) => $"{n.ToString("N0", CultureInfo.CurrentCulture)} {(n == 1 ? one : many ?? one + "s")}";
+    public static string Count(int n, string one, string? many = null, CultureInfo? culture = null) => $"{n.ToString("N0", culture ?? CultureInfo.CurrentCulture)} {(n == 1 ? one : many ?? one + "s")}";
 
     private static string FileOf(string folder, string id) => Path.Combine(folder, id + ".json");
 }

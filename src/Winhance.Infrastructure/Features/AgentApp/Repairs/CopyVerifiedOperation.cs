@@ -32,6 +32,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
     private readonly IFileTransferService _transfers;
     private readonly IModelRuntimes _runtimes;
     private readonly IEvidenceStore _evidence;
+    private readonly RepairSeal _seal;
     private readonly ILogService? _log;
     private readonly string _folder;
     private readonly int _chunk;
@@ -41,9 +42,9 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
     /// <param name="folder">Where manifests and checkpoints are (tests).</param>
     /// <param name="chunkBytes">See <see cref="ChunkBytes"/> (tests).</param>
     /// <param name="freeBytes">The free space of a drive (tests).</param>
-    public CopyVerifiedOperation(IVolumeIdentityService volumes, IFileTransferService transfers, IModelRuntimes runtimes, IEvidenceStore evidence, ILogService? log = null, string? folder = null, int chunkBytes = ChunkBytes, Func<string, long>? freeBytes = null)
+    public CopyVerifiedOperation(IVolumeIdentityService volumes, IFileTransferService transfers, IModelRuntimes runtimes, IEvidenceStore evidence, RepairSeal seal, ILogService? log = null, string? folder = null, int chunkBytes = ChunkBytes, Func<string, long>? freeBytes = null)
     {
-        (_volumes, _transfers, _runtimes, _evidence, _log) = (volumes, transfers, runtimes, evidence, log);
+        (_volumes, _transfers, _runtimes, _evidence, _seal, _log) = (volumes, transfers, runtimes, evidence, seal, log);
         _folder = folder ?? CopyManifests.DefaultFolder();
         _chunk = chunkBytes;
         _free = freeBytes ?? (root => new DriveInfo(root).AvailableFreeSpace);
@@ -69,11 +70,17 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
         try
         {
             var job = Job(plan, step);
-            var log = CopyLog.Read(LogFile(job));
+            var log = ReadLog(job);
             var goesOn = log.Folders.Count + log.Done.Count > 0 || log.Part != null;
             if (log.Invalid != null)
             {
                 return log.Invalid;
+            }
+
+            // Once it began, the drives may have other letters than in its words, which the user read then.
+            if (!goesOn && (!step.ReadsLike(job.Words()) || (plan.Reversible && !RecycleBinInfo.Available(job.TargetRoot))))
+            {
+                return RepairStep.Unlike;
             }
 
             if (job.LinkProblem(all: true) is { } moved)
@@ -133,7 +140,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
         }
 
         const int most = 2000;
-        var log = CopyLog.Read(LogFile(id!));
+        var log = CopyLog.Read(LogFile(id!), _seal);
         string NameOf(int i) => manifest.Files[i].Path.Length == 0 ? Path.GetFileName(step.Target) : manifest.Files[i].Path;
         var lost = log.Done.OrderBy(d => d.Key).Where(d => d.Value.Lost != null).Select(d => (Path: NameOf(d.Key), Lost: d.Value.Lost!)).Concat(log.LostOfFolders.Select(f => (Path: f.Key.Length == 0 ? "the folder itself" : f.Key, Lost: f.Value))).ToList();
         var lines = log.Failed.OrderBy(f => f.Key).Select(f => $"Not copied: {NameOf(f.Key)}: {f.Value}")
@@ -160,7 +167,10 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
     /// <summary>The step's files and checkpoints, for what is offered after a copy of models.</summary>
     internal CopyJob Job(RepairPlan plan, RepairStep step) => new(plan, step, _folder, _volumes, _runtimes, Manifest(step));
 
-    internal string LogFile(CopyJob job) => LogFile(job.Id);
+    internal CopyLog ReadLog(CopyJob job) => CopyLog.Read(LogFile(job.Id), _seal);
+
+    /// <summary>The same to add to it.</summary>
+    internal CopyLog OpenLog(CopyJob job) => CopyLog.Open(LogFile(job.Id), _seal);
 
     private static RepairStepResult Stoppable(Func<RepairStepResult> work)
     {
@@ -202,7 +212,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
     private RepairStepResult Copy(RepairPlan plan, RepairStep step, CancellationToken cancellationToken)
     {
         var job = Job(plan, step);
-        using var log = CopyLog.Open(LogFile(job));
+        using var log = OpenLog(job);
         RequireValid(log);
         var files = job.Manifest.Files;
         var (total, done, told) = (job.Manifest.Bytes, 0L, DateTime.MinValue);
@@ -302,7 +312,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
     private RepairStepResult Verify(RepairPlan plan, RepairStep step, CancellationToken cancellationToken)
     {
         var job = Job(plan, step);
-        using var log = CopyLog.Open(LogFile(job));
+        using var log = OpenLog(job);
         RequireValid(log);
         var files = job.Manifest.Files;
         var missing = Enumerable.Range(0, files.Count).Where(i => !log.Done.TryGetValue(i, out var mark) || !job.IsCopy(i, mark, strict: false)).ToList();
@@ -450,7 +460,12 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
         try
         {
             var job = Job(plan, step);
-            using var log = CopyLog.Open(LogFile(job));
+            using var log = OpenLog(job);
+            if (log.IsEmpty)
+            {
+                return RepairStepResult.Refused($"Its own record of what it copied is not there or was changed by another program, so nothing in {job.TargetRoot} was taken back. Look at it yourself.");
+            }
+
             var kept = new List<string>();
             var remove = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var i in Left(job, log))

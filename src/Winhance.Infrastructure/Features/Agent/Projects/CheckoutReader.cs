@@ -37,6 +37,10 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
     private const int MostShown = 200;
     private const int MostDepth = 6;
 
+    /// <summary>How many patterns of .gitignore and .gitattributes files are used in one checkout: preparing one takes about a
+    /// millisecond, and a file of a few hundred KB can hold more than anyone would wait for.</summary>
+    private const int MostWildRules = 20_000;
+
     /// <summary>How many repositories stay open at once: the indexes of large ones take much memory.</summary>
     private const int MostOpen = 8;
 
@@ -240,6 +244,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
             }
         }
 
+        var wild = 0;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var exclude = repository == null ? null : Rules(Path.Combine(repository.Store.Folder, "info", "exclude"), "info/exclude");
         var folders = new Stack<Place>();
@@ -374,6 +379,16 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
         string? Rules(string file, string name)
         {
             var text = SharedFile.Text(file, out var isUnread, 1 << 20);
+            foreach (var line in text.AsSpan().EnumerateLines())
+            {
+                wild += GitPattern.IsWild(line) ? 1 : 0;
+            }
+
+            if (wild > MostWildRules)
+            {
+                (text, isUnread) = (null, true);
+            }
+
             if (isUnread)
             {
                 tally.Unknown.Add($"{name} could not be read, so what Git ignores or changes there cannot be told.");

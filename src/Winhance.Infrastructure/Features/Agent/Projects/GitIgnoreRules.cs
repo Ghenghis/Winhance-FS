@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -10,25 +11,41 @@ namespace Winhance.Infrastructure.Features.Agent.Projects;
 /// <summary>A name pattern as .gitignore and .gitattributes write it.</summary>
 internal sealed class GitPattern
 {
+    private static readonly SearchValues<char> Wild = SearchValues.Create(@"*?[\");
+
     private readonly Regex? _regex;
+    private readonly string? _plain;
     private readonly bool _wholePath;
 
     /// <param name="pattern">Without a leading "!" or a trailing "/".</param>
     public GitPattern(string pattern)
     {
         _wholePath = pattern.Contains('/');
+        if (!IsWild(pattern))
+        {
+            _plain = pattern.TrimStart('/');
+            return;
+        }
+
         try
         {
             _regex = new Regex(@"\A" + Translate(pattern.TrimStart('/')) + @"\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
         {
-            _regex = null; // a pattern Git would not match either
+            _regex = null; // a pattern Git would not match either, or one no file name is long enough for
         }
     }
 
+    /// <summary>Whether a pattern stands for more than one name. Those take time to prepare, so there is a limit to them.</summary>
+    public static bool IsWild(ReadOnlySpan<char> pattern) => pattern.ContainsAny(Wild);
+
     /// <param name="path">Relative to the folder of the file the pattern is in, with forward slashes.</param>
-    public bool Matches(string path) => _regex?.IsMatch(_wholePath ? path : path[(path.LastIndexOf('/') + 1)..]) == true;
+    public bool Matches(string path)
+    {
+        var name = _wholePath ? path : path[(path.LastIndexOf('/') + 1)..];
+        return _plain?.Equals(name, StringComparison.OrdinalIgnoreCase) ?? _regex?.IsMatch(name) == true;
+    }
 
     private static string Translate(string glob)
     {
