@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent.Repairs;
+using Winhance.Infrastructure.Features.Agent.Storage;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.Infrastructure.Features.AgentApp.Repairs;
@@ -83,8 +84,8 @@ public sealed class ModelRelocation(CopyVerifiedOperation copies, IModelRuntimes
     }, cancellationToken);
 
     /// <summary>
-    /// Proposes the originals of checked models for the Recycle Bin. Parts another model still uses, and originals that
-    /// changed since, are not proposed.
+    /// Proposes the originals of checked models for the Recycle Bin. Parts another model still uses, originals that changed
+    /// since, and what a storage plan never offers either (databases, scripts, adapters) are not proposed.
     /// </summary>
     public Task<(string? ProposalId, string Text)> ProposeOriginalsAsync(RepairRun run) => Task.Run(() =>
     {
@@ -140,8 +141,10 @@ public sealed class ModelRelocation(CopyVerifiedOperation copies, IModelRuntimes
             }
 
             var used = now.Models.Where(m => !names.Contains(m.Name)).SelectMany(m => m.Files).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var files = jobs.SelectMany(j => j.Manifest.Files).Select(f => f.Path).Where(f => !used.Contains(f)).ToList();
-            var shared = jobs.Sum(j => j.Manifest.Files.Count) - files.Count;
+            var unused = jobs.SelectMany(j => j.Manifest.Files).Select(f => f.Path).Where(f => !used.Contains(f)).ToList();
+            var shared = jobs.Sum(j => j.Manifest.Files.Count) - unused.Count;
+            var files = unused.Where(f => StorageRules.ProtectedKind(Path.GetFileName(f)) == null).ToList();
+            var own = unused.Count - files.Count;
             var items = store == ModelStores.Ollama ? files : names.SelectMany(n => WholeOrFiles(root, n.Replace('/', '\\'), files)).ToList();
             var result = proposals.Submit(ProposedChangeKind.Recycle, items.Select(f => new ProposedItem(Path.Combine(root, f))).ToList(),
                 $"{CopyManifests.Count(names.Count, "model")} copied to {jobs[0].TargetRoot} and checked. Make sure your app uses that folder before you approve this.", "Winhance-FS Repairs");
@@ -157,6 +160,7 @@ public sealed class ModelRelocation(CopyVerifiedOperation copies, IModelRuntimes
 
             return (result.Proposal.Id, $"{CopyManifests.Count(result.Accepted.Count, "item")} proposed for the Recycle Bin; nothing is removed until you approve that proposal."
                                         + (shared > 0 ? $" {CopyManifests.Count(shared, "part")} stay because other models use them." : string.Empty)
+                                        + (own > 0 ? $" {CopyManifests.Count(own, "file")} stay because they may be your own work (scripts, databases, adapters)." : string.Empty)
                                         + (result.Refused.Count > 0 ? $" {CopyManifests.Count(result.Refused.Count, "item")} could not be proposed." : string.Empty)
                                         + " The space is free only when the Recycle Bin is emptied.");
         }

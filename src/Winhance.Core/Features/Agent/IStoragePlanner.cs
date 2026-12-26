@@ -103,6 +103,9 @@ public interface IModelProgramProbe
 {
     /// <summary>"Ollama", "LM Studio"...</summary>
     IReadOnlyList<string> Running();
+
+    /// <summary>The folders LM Studio keeps its models in, also one the user chose in it.</summary>
+    IReadOnlyList<string> LmStudioFolders() => Array.Empty<string>();
 }
 
 /// <param name="Roots">Full paths of folders. One inside another is counted once.</param>

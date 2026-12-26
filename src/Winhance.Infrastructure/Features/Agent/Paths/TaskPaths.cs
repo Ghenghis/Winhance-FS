@@ -38,7 +38,7 @@ internal static partial class TaskPaths
 
     private static BrokenPath Tell(ScheduledTaskText task, string path, string? script, KnownVolume home, string root, KnownVolume? holder, VolumeSnapshot now)
     {
-        var there = holder != null && (Directory.Exists(path) || File.Exists(path));
+        var there = holder != null && path.Length > root.Length && (Directory.Exists(path) || File.Exists(path)); // a whole drive says nothing
 
         // Drives take turns at a letter: the task can be for another one that is unplugged now.
         var last = holder != null ? null : now.Volumes.Where(v => v.Id != home.Id && PathMoves.Same(v.LastRoot, root)).MaxBy(v => v.LastSeenUtc);
@@ -87,16 +87,16 @@ internal static partial class TaskPaths
 
         foreach (var action in All("Actions").Elements().Where(e => e.Name.LocalName == "Exec"))
         {
-            var words = new[] { One(action, "Command"), One(action, "WorkingDirectory") }.OfType<string>().Select(w => w.Trim().Trim('"'))
-                .Concat(Words(One(action, "Arguments") ?? string.Empty)).ToList();
-            foreach (var path in words.Select(PathIn).OfType<string>())
+            var words = Words($"\"{One(action, "Command")?.Trim().Trim('"')}\" {One(action, "Arguments")}")
+                .Append(One(action, "WorkingDirectory")?.Trim().Trim('"') ?? string.Empty).ToList();
+            foreach (var path in words.SelectMany(PathsIn))
             {
                 yield return (path, null);
             }
 
-            foreach (var script in words.Select(w => PathIn(Environment.ExpandEnvironmentVariables(w))).OfType<string>().Where(w => Scripts.Contains(Path.GetExtension(w), StringComparer.OrdinalIgnoreCase)))
+            foreach (var script in words.SelectMany(w => PathsIn(Environment.ExpandEnvironmentVariables(w))).Where(w => Scripts.Contains(Path.GetExtension(w), StringComparer.OrdinalIgnoreCase)))
             {
-                foreach (var path in Lines(script).SelectMany(Words).Select(PathIn).OfType<string>())
+                foreach (var path in Lines(script).SelectMany(Words).SelectMany(PathsIn))
                 {
                     yield return (path, script);
                 }
@@ -119,15 +119,23 @@ internal static partial class TaskPaths
         }
     }
 
-    private static IEnumerable<string> Words(string line) => Word().Matches(line).Select(m => m.Value.Replace("\"", string.Empty, StringComparison.Ordinal));
+    /// <summary>The words of a command line. A command handed on to a shell in quotes (<c>cmd /c "robocopy C:\Data D:\Copies"</c>)
+    /// is taken apart like a line of its own.</summary>
+    private static IEnumerable<string> Words(string line) => ShellCommand().Match(line).Groups[1] is { Success: true } inner
+        ? Words(line[..(inner.Index - 1)]).Concat(Words(inner.Value.Replace("\\\"", "\"", StringComparison.Ordinal))).Concat(Words(line[(inner.Index + inner.Length + 1)..]))
+        : Word().Matches(line).Select(w => w.Value.Replace("\"", string.Empty, StringComparison.Ordinal));
 
-    /// <summary>The full path in a word such as <c>/log:D:\Logs\a.txt</c>; null when there is none.</summary>
-    private static string? PathIn(string word) => FullPath().Match(word) is { Success: true } m ? m.Value.TrimEnd('\\', '/') : null;
+    /// <summary>The full paths in a word such as <c>/log:D:\Logs\a.txt</c>, and drives named by their letter alone
+    /// (<c>-backupTarget:D:</c>).</summary>
+    private static IEnumerable<string> PathsIn(string word) => FullPath().Matches(word).Select(m => m.Value.TrimEnd('\\', '/'));
 
-    [GeneratedRegex("(?:\"[^\"]*\"|[^\\s\"])+")]
+    [GeneratedRegex("\\b(?:cmd|powershell|pwsh|bash)(?:\\.exe)?\"?\\s(?:[^\"]*\\s)?(?:/[ck]|-c|-command)\\s+\"(.+)\"", RegexOptions.IgnoreCase)]
+    private static partial Regex ShellCommand();
+
+    [GeneratedRegex("(?:\"[^\"]*\"|'[^']*'|[^\\s\"])+")]
     private static partial Regex Word();
 
-    [GeneratedRegex("(?<![A-Za-z0-9])[A-Za-z]:[\\\\/][^\"'<>|?*;,=\\r\\n]*")]
+    [GeneratedRegex("(?<![A-Za-z0-9])[A-Za-z]:(?:[\\\\/][^\"'<>|?*;,=\\r\\n]*|(?=[\\s\"';,)]|\\z))")]
     private static partial Regex FullPath();
 
     [GeneratedRegex("^\\s*(@?rem\\b|::|#)", RegexOptions.IgnoreCase)]

@@ -36,6 +36,8 @@ public sealed record ProjectBrief(
             : new List<string>();
         var next = at.State switch
         {
+            ProjectState.Ready when changed.Contains("location") && at.Volume?.PastRoots.Contains(';') == true =>
+                "Work in the path given here. Its drive had another letter before: path_audit finds what still names the old one, such as a backup.",
             ProjectState.Ready => "Work in the path given here.",
             ProjectState.Offline => $"Ask the user to connect {at.Volume?.DisplayName ?? "its drive"}. Do not use the old path.",
             ProjectState.Ambiguous => "Ask the user to disconnect the copy and forget one of the two drives in Winhance-FS > Drive library.",

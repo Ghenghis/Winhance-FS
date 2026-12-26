@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Storage;
 
 namespace Winhance.Infrastructure.Features.Agent.Repairs;
 
@@ -52,6 +53,11 @@ public sealed partial class RepairQueue(IRepairPlans plans, IVolumeIdentityServi
         if (_isOff(operation))
         {
             return Refuse("operation_off", $"{operation} is turned off on this PC.");
+        }
+
+        if (AgentFiles.IsId(planId, StoragePlanStore.Prefix))
+        {
+            return Refuse("not_a_repair_plan", "That is a storage plan: it changes nothing by itself. Give the paths of its candidates to propose_recycle, or call storage_plan with copyTo and give the planId of its copy here.");
         }
 
         if (plans.Load(planId) is not { } plan)

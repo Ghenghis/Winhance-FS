@@ -136,7 +136,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
                     places.Insert(0, around); // a folder in a checkout: what was committed stays in its repository
                 }
 
-                var result = new CoverageReader(reader, _oneFolder, cancellationToken).Check(full, places);
+                var result = new CoverageReader(reader, _oneFolder, cancellationToken).Check(full, places, _oneFolder.LocalFiles); // a storage plan asks about every file
                 alive();
                 progress?.Report(1, 1, "projects");
                 return result;

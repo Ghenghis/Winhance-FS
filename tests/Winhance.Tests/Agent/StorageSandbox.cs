@@ -71,6 +71,8 @@ internal sealed class StorageSandbox : IDisposable, IVolumeObservationSource, IM
 
     public void SwapDrive() => _drive = "gpt:bbbbbbbb11112222333344445555bbbb";
 
+    public void SwapBack() => _drive = "gpt:aaaaaaaa11112222333344445555aaaa";
+
     public string At(string relative) => Path.Combine(Place, relative);
 
     public string Write(string relative, byte[] bytes)

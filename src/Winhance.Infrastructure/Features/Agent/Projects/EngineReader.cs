@@ -117,13 +117,18 @@ internal static partial class EngineReader
         var settings = Path.Combine(folder, "ProjectSettings");
         var main = SharedFile.Text(Path.Combine(settings, "ProjectSettings.asset")) ?? string.Empty;
         var scenes = new List<string>();
+        var guids = new Dictionary<string, string>(StringComparer.Ordinal);
         var enabled = false;
         foreach (var line in Lines(Path.Combine(settings, "EditorBuildSettings.asset")))
         {
             enabled = line.StartsWith("- enabled:", StringComparison.Ordinal) ? line.EndsWith('1') : enabled;
             if (enabled && line.StartsWith("path:", StringComparison.Ordinal))
             {
-                scenes.Add(line["path:".Length..].Trim());
+                scenes.Add(line["path:".Length..].Trim().Trim('"', '\''));
+            }
+            else if (enabled && line.StartsWith("guid:", StringComparison.Ordinal) && scenes.Count > 0)
+            {
+                guids[scenes[^1]] = line["guid:".Length..].Trim();
             }
         }
 
@@ -131,6 +136,13 @@ internal static partial class EngineReader
         foreach (var scene in scenes)
         {
             Check(missing, "scene of the build", folder, scene);
+        }
+
+        // Unity finds a scene that was moved by its GUID, whatever path the build still has for it.
+        if (missing.Count > 0)
+        {
+            var here = ExactPath.Files(Path.Combine(folder, "Assets"), "*.unity.meta").Select(f => After(Start(f.FullName), "guid:")).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            missing.RemoveAll(m => guids.TryGetValue(m.Target, out var guid) && here.Contains(guid));
         }
 
         var roots = new List<string> { "Assets" };
