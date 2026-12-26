@@ -20,14 +20,14 @@
   <p class="eyebrow">Reference</p>
   <h1><span class="grad-text">MCP server</span> for AI assistants</h1>
   <p class="lede">One small program, <code>Winhance-FS-MCP.exe</code>, gives Claude Desktop, Claude Code, VS Code, Windsurf, Cursor and other assistants the same search and inspection tools as the app. It is read-only and stays on your PC.</p>
-  <div class="meta"><span class="badge ok">Available in 2.0</span><span class="badge info">24 tools</span><span class="badge info">Read-only</span><span class="badge info">No network</span></div>
+  <div class="meta"><span class="badge ok">Available in 2.0</span><span class="badge info">36 tools</span><span class="badge info">Read-only</span><span class="badge info">No network</span></div>
 </header>
 
 <ul class="toc">
   <li><a href="#what">What it is</a></li>
   <li><a href="#download">Download</a></li>
   <li><a href="#connect">Connect your assistant</a></li>
-  <li><a href="#tools">The 24 tools</a></li>
+  <li><a href="#tools">The 36 tools</a></li>
   <li><a href="#index">The search index</a></li>
   <li><a href="#privacy">What the assistant sees</a></li>
   <li><a href="#trouble">Troubleshooting</a></li>
@@ -47,7 +47,7 @@
   <text class="small" x="119" y="154" text-anchor="middle">Cursor and others</text>
   <rect class="box hl" x="322" y="70" width="230" height="104" rx="14"/>
   <text class="title" x="437" y="112" text-anchor="middle">Winhance-FS-MCP.exe</text>
-  <text class="small" x="437" y="136" text-anchor="middle">24 read-only tools</text>
+  <text class="small" x="437" y="136" text-anchor="middle">36 read-only tools</text>
   <text class="small" x="437" y="154" text-anchor="middle">engine built in</text>
   <rect class="box" x="650" y="20" width="196" height="88" rx="14"/>
   <text class="title" x="748" y="56" text-anchor="middle">search-index.bin</text>
@@ -80,6 +80,7 @@
 </ol>
 
 <h2 id="connect">Connect your assistant</h2>
+<div class="callout tip"><p class="title">The easy way</p><p>In Winhance-FS, open <strong>File Manager → Projects → Assistants</strong>. It finds the assistants on this PC, says which are connected and what is wrong, and <strong>Connect</strong> or <strong>Repair</strong> changes only the Winhance-FS entry in that assistant's settings, after you approve it. Undo puts it back. See <a href="projects.html#assistants">Projects</a>.</p></div>
 <p>Replace the path with the folder you unzipped to. In JSON, every backslash is doubled. Restart the assistant after you change its configuration.</p>
 
 <h3>Claude Desktop</h3>
@@ -104,7 +105,7 @@
 <h3>Windsurf and Cursor</h3>
 <p>Windsurf (<code>%USERPROFILE%\.codeium\windsurf\mcp_config.json</code>) and Cursor (<code>%USERPROFILE%\.cursor\mcp.json</code>) use the same <code>mcpServers</code> block as Claude Desktop.</p>
 
-<h2 id="tools">The 24 tools</h2>
+<h2 id="tools">The 36 tools</h2>
 <p>No tool changes, moves or deletes your files. To delete duplicates, remove hidden streams, restore or recover files, use the app (Duplicates and Forensics tabs): it previews, asks first and uses the Recycle Bin.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Tool</th><th>What it does</th><th>Try asking</th></tr></thead>
@@ -130,10 +131,41 @@
 <tr><td><code>propose_renames</code></td><td>Proposes new names in the same folder. Changes nothing until you approve.</td><td>"Rename the scans to 'Invoice &lt;date&gt;.pdf'"</td></tr>
 <tr><td><code>propose_recycle</code></td><td>Proposes sending files or folders to the Recycle Bin, never a permanent delete. Changes nothing until you approve.</td><td>"Delete the installers I already installed"</td></tr>
 <tr><td><code>proposal_status</code></td><td>What happened to a proposal: <code>pending</code>, <code>done</code> with each item's outcome, <code>rejected</code>, <code>expired</code> or <code>undone</code>.</td><td>"Did I approve the clean-up?"</td></tr>
-<tr><td><code>volume_list</code></td><td>The drives this PC knows, by identity and not by letter: which one is connected, where, and whether two of them could be mistaken for each other. Serials are shown by their last four digits.</td><td>"Is my games SSD plugged in, and which letter does it have?"</td></tr>
-<tr><td><code>project_brief</code></td><td>The projects pinned to a drive: where each one is now, or which drive to plug in.</td><td>"Where is my Atlas project?"</td></tr>
-<tr><td><code>usb_diagnose</code></td><td>How a USB drive is connected: the speed it runs at, what it could do, the port and hub, and what to try. Reads only; it never resets a device.</td><td>"Why is my external SSD so slow?"</td></tr>
 </tbody></table></div>
+
+<h3 id="project-tools">For projects, drives and coding agents</h3>
+<p>For the projects you pin on the <a href="projects.html">Projects tab</a>. A project belongs to its drive and not to a letter, so these tools give the folder as it is now, or say which drive is missing.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Tool</th><th>What it does</th><th>Try asking</th></tr></thead>
+<tbody>
+<tr><td><code>volume_list</code></td><td>The drives this PC knows, by identity and not by letter: connected or not, current letter, health, projects on them, and any two that could be mistaken for each other. Serials show their last four digits only.</td><td>"Is my games SSD plugged in, and which letter does it have?"</td></tr>
+<tr><td><code>project_brief</code></td><td>Where a pinned project is now, or which drive to plug in; branch, last checks, what changed since the last call and the next safe step, in under 2 KB.</td><td>"Where is my Atlas project?"</td></tr>
+<tr><td><code>work_board</code></td><td>Who works on what in all your pinned projects: agents, tasks, file locks, requests without an answer, and what is stuck (from HermesProof). Says whether one file may be edited now, and by whom.</td><td>"Is another agent working on the dock scene?"</td></tr>
+<tr><td><code>evidence_lookup</code></td><td>Whether the last result of a test or check still holds, or what changed since. Saves running it again for nothing.</td><td>"Do I have to run the physics tests again?"</td></tr>
+<tr><td><code>access_diagnose</code></td><td>Why a file cannot be read, saved, renamed or moved: who has it open, which permission is missing, a locked or missing drive, no room, and the least drastic next step.</td><td>"Why can I not save scene.tscn?"</td></tr>
+<tr><td><code>usb_diagnose</code></td><td>How a USB drive is connected: the speed it runs at, what it could do, the port and hub, and what to try. Reads only; it never resets a device.</td><td>"Why is my external SSD so slow?"</td></tr>
+<tr><td><code>project_inventory</code></td><td>Projects in a folder or on a drive (Git, Unity, Godot, Unreal), which copy to work in, and work that exists in one copy only. Runs no Git command and nothing of the project.</td><td>"Can I delete this old copy of my game?"</td></tr>
+<tr><td><code>path_audit</code></td><td>What a moved project left behind: settings, shortcuts, links and backups that still name the old folder or letter, and missing Unity and Godot assets.</td><td>"What still points to the old D: drive?"</td></tr>
+<tr><td><code>storage_plan</code></td><td>What takes the space in a folder or drive, what is protected and why, and what could go. With <code>copyTo</code> it also prepares a copy to another drive that is checked file by file.</td><td>"What on E: can go without losing anything?"</td></tr>
+<tr><td><code>toolchain_check</code></td><td>Which Node, Python, .NET, Rust, Java and Git a project really gets, whether that is the version it asks for, and what would stop an export.</td><td>"Why does my build use the wrong Node?"</td></tr>
+<tr><td><code>gate_summary</code></td><td>A game's own test results, replays, performance and your feedback. Tells what is missing or out of date, and never counts silence as approval.</td><td>"Can we go on to the art now?"</td></tr>
+<tr><td><code>agent_handoff</code></td><td>A preview of a packet for another PC: state of the project, results and what is open, without paths, names or keys. You export it in the app.</td><td>"Get this project ready for my laptop"</td></tr>
+<tr><td><code>job_status</code></td><td>How far a long search or plan is, and its result. Two assistants that ask for the same get one run.</td><td>"How far is the plan?"</td></tr>
+<tr><td><code>job_unsubscribe</code></td><td>Leaves a job. It goes on while somebody else waits for it.</td><td>"Never mind the drive scan"</td></tr>
+<tr><td><code>propose_repair</code></td><td>Puts a plan that one of these tools made on the Repairs page. <strong>Changes nothing</strong>: you see every step, approve or reject it, and can undo it.</td><td>"Fix those paths"</td></tr>
+</tbody></table></div>
+
+<h3 id="workflows">Ready-made workflows</h3>
+<p>Assistants that support MCP prompts offer these in their prompt menu. Each leads through the tools in the right order.</p>
+<ul>
+  <li><code>start_work</code>: before the first change in a project</li>
+  <li><code>before_running_checks</code>: whether a build or test has to run at all</li>
+  <li><code>file_will_not_save</code>: find out why, the gentle way</li>
+  <li><code>move_project_to_another_drive</code>: nothing left behind, copy checked, settings fixed</li>
+  <li><code>free_space_safely</code>: only what can go without loss</li>
+  <li><code>check_a_game_build</code>: judge a game from its own results and your feedback</li>
+  <li><code>hand_over_to_another_pc</code>: a packet without secrets</li>
+</ul>
 
 <h2 id="index">The search index</h2>
 <p>The server and the app share one index file: <code>%LOCALAPPDATA%\Winhance-FS\search-index.bin</code>. The fastest way to build it is in the app: <strong>File Manager → Search → Build Index</strong>. The app runs as Administrator, so whole NTFS drives are read straight from the drive's file table: seconds for millions of files (see <a href="performance.html">Performance</a>).</p>

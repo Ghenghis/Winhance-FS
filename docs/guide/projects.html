@@ -48,11 +48,12 @@
 <div class="callout tip"><p class="title">Nothing runs by itself</p><p>The pages read. Whatever changes something is written down as a plan, waits on <a href="#repairs">Repairs</a>, and runs only when you press <strong>Approve and run</strong>.</p></div>
 
 <h2 id="assistants">Assistants</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-assistants.png"><picture><source srcset="../images/projects-assistants-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-assistants.png" alt="The Assistants page: Claude Desktop, Claude Code, Codex and Cursor, each with its state in words and the button that helps." loading="lazy"></picture></a><figcaption><strong>Assistants.</strong> What works, what does not, and the one button that helps.</figcaption></figure>
 <p>Which AI assistants on this PC are connected to Winhance-FS, and whether the connection still works: a server that was moved, an older version, a drive that has another letter now. <strong>Connect</strong> and <strong>Repair</strong> change only the Winhance-FS entry in that assistant's own settings file, keep a copy, and can be undone. Other entries stay exactly as they are, and what they contain is never shown.</p>
 <p>What an assistant can then do is on <a href="mcp.html">MCP server for AI assistants</a>.</p>
 
 <h2 id="drives">Drive library</h2>
-<figure class="shot"><a class="zoom" href="../images/projects-drives.png"><img src="../images/projects-drives.png" alt="The Drive library page: each drive by name with its state and letter, and the pinned projects with their folder below." loading="lazy"></a><figcaption><strong>Drive library.</strong> Known drives, connected or not, and the projects pinned to them.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/projects-drives.png"><picture><source srcset="../images/projects-drives-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-drives.png" alt="The Drive library page: each drive by name with its state and letter, and the pinned projects with their folder below." loading="lazy"></picture></a><figcaption><strong>Drive library.</strong> Known drives, connected or not, and the projects pinned to them.</figcaption></figure>
 <ul>
   <li>Every drive this PC has seen, connected or not, with the names you give it. Two drives in the same kind of case are told apart by what is on them, never by the letter, the label or the case's serial number.</li>
   <li>When two connected drives cannot be told apart (one is a clone of the other), Winhance-FS says so and does not guess.</li>
@@ -60,19 +61,20 @@
 </ul>
 
 <h2 id="projects">Projects</h2>
-<figure class="shot"><a class="zoom" href="../images/projects-copies.png"><img src="../images/projects-copies.png" alt="The Projects page: a project with the copy to work in, and a copy with work that is only there." loading="lazy"></a><figcaption><strong>Projects.</strong> Which copy to work in, and what exists only once.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/projects-copies.png"><picture><source srcset="../images/projects-copies-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-copies.png" alt="The Projects page: a project with the copy to work in, and a copy with work that is only there." loading="lazy"></picture></a><figcaption><strong>Projects.</strong> Which copy to work in, and what exists only once.</figcaption></figure>
 <p>Finds projects in a folder or on a drive (Git, Unity, Godot, Unreal) and puts copies of the same one together. For each copy it says what is <em>only there</em>: changed and new files, stashes, commits that were never pushed, work in a submodule or worktree. A copy counts as <strong>verified</strong> only when every commit and file was found elsewhere; the same address on GitHub is not proof.</p>
 <p>Git itself is never started, so nothing in a project can run by being looked at. An exported game is listed as a build, never as a project.</p>
 
 <h2 id="paths">Path fixes</h2>
-<figure class="shot"><a class="zoom" href="../images/projects-paths.png"><img src="../images/projects-paths.png" alt="The Path fixes page: settings files that name the old folder, with the value now and after." loading="lazy"></a><figcaption><strong>Path fixes.</strong> What still names the old folder, now and after.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/projects-paths.png"><picture><source srcset="../images/projects-paths-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-paths.png" alt="The Path fixes page: settings files that name the old folder, with the value now and after." loading="lazy"></picture></a><figcaption><strong>Path fixes.</strong> What still names the old folder, now and after.</figcaption></figure>
 <p>After a project moved or its drive got another letter: which settings, recent-project lists, shortcuts, links and scheduled tasks still name the old place. It finds the backup that would tonight write to another drive that has the letter now. Only exact mentions can be fixed; a folder called <code>Game 2</code> is not <code>Game</code>. In Unity and Godot projects it also names missing assets and where they went.</p>
 
 <h2 id="access">Access problems</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-access.png"><picture><source srcset="../images/projects-access-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-access.png" alt="The Access problems page: a file in use by a program, the next step, and who has it open." loading="lazy"></picture></a><figcaption><strong>Access problems.</strong> What is in the way, and the next step.</figcaption></figure>
 <p>Paste the path of a file that will not save, open, rename or move. The page says in one sentence what is in the way: a program that has it open (and which), missing permission, a full or read-only drive, a drive locked by BitLocker, a broken link, a file that is only in the cloud. Then the least drastic next step. A file in use is never answered with changed permissions, no program is ever ended by force, and Winhance-FS never sees a BitLocker password or key.</p>
 
 <h2 id="care">Drive care</h2>
-<figure class="shot"><a class="zoom" href="../images/projects-drive-care.png"><img src="../images/projects-drive-care.png" alt="The Drive care page: connected drives with their state and actions, USB sockets, short names for folders and backup guards." loading="lazy"></a><figcaption><strong>Drive care.</strong> Health, sockets, letters, folders and backup guards.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/projects-drive-care.png"><picture><source srcset="../images/projects-drive-care-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-drive-care.png" alt="The Drive care page: connected drives with their state and actions, USB sockets, short names for folders and backup guards." loading="lazy"></picture></a><figcaption><strong>Drive care.</strong> Health, sockets, letters, folders and backup guards.</figcaption></figure>
 <ul>
   <li><strong>State:</strong> what Windows logged against each disk in the last day. A drive with errors is left alone: no speed test, no long reading, no letter change.</li>
   <li><strong>Watch it</strong> shows what the drive does now without reading from it; <strong>Measure speed</strong> reads a limited amount of files already there and never writes.</li>
@@ -84,12 +86,12 @@
 </ul>
 
 <h2 id="storage">Storage plan</h2>
-<figure class="shot"><a class="zoom" href="../images/projects-storage.png"><img src="../images/projects-storage.png" alt="The Storage page: four numbers for verified, likely, selected and measured space, what could go, and what is protected and why." loading="lazy"></a><figcaption><strong>Storage.</strong> Four numbers that never overlap.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/projects-storage.png"><picture><source srcset="../images/projects-storage-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-storage.png" alt="The Storage page: four numbers for verified, likely, selected and measured space, what could go, and what is protected and why." loading="lazy"></picture></a><figcaption><strong>Storage.</strong> Four numbers that never overlap.</figcaption></figure>
 <p>A plan for a folder or drive: see what could be freed, what a backup must hold, what would be lost if the drive were erased, or what can move. Sparse files, hard links and cloud files are counted for the room they really take. AI models of Ollama and LM Studio are listed with the parts they share, and your own adapters, templates and scripts are kept.</p>
 <p><strong>Verified</strong> means compared in full. <strong>Likely</strong> depends on something the reason names, such as building the project again. What is not known is kept and listed. What you tick goes to the usual proposal, and from there to the Recycle Bin.</p>
 
 <h2 id="repairs">Repairs</h2>
-<figure class="shot"><a class="zoom" href="../images/projects-repairs.png"><img src="../images/projects-repairs.png" alt="The Repairs page: plans waiting for approval with every step, what it needs and how to undo it, and what was done before." loading="lazy"></a><figcaption><strong>Repairs.</strong> Every step before it happens, and Undo afterwards.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/projects-repairs.png"><picture><source srcset="../images/projects-repairs-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-repairs.png" alt="The Repairs page: plans waiting for approval with every step, what it needs and how to undo it, and what was done before." loading="lazy"></picture></a><figcaption><strong>Repairs.</strong> Every step before it happens, and Undo afterwards.</figcaption></figure>
 <p>The one place where changes are approved. Each plan shows what is there now, what will be there after, what it needs, and whether it can be undone. It is checked again right before every step, runs once, and stops when something is not as it was planned.</p>
 <ul>
   <li><strong>Copy and check files:</strong> copies a folder or project to another drive and reads every file back. Unplugged halfway, it goes on where it stopped, but only on the same two drives. The originals stay.</li>
@@ -99,10 +101,11 @@
 <p>Most kinds are <strong>off</strong> until you turn them on under <strong>Kinds of repair</strong>. If Winhance-FS or the PC stops in the middle, the page shows what was done and offers to continue or to undo.</p>
 
 <h2 id="agents">Agents</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-agents.png"><picture><source srcset="../images/projects-agents-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-agents.png" alt="The Agents page: what needs you first, such as an agent that went silent while it holds a lock, each with a message ready to copy." loading="lazy"></picture></a><figcaption><strong>Agents.</strong> What needs you comes first, with a message ready to copy.</figcaption></figure>
 <p>For projects that are coordinated with <a href="https://github.com/Ghenghis/HermesProof">HermesProof</a>: what every agent is doing, over all your pinned projects at once, with its tasks and file locks. It finds what goes wrong between agents: one that went silent while it holds files, a lock that ran out, a task that waits for something finished long ago, two copies of a project whose agents do not see each other. New findings come as one quiet notice; the switch is on the Automatic page. Winhance-FS only reads HermesProof's folder. Tasks and locks stay with HermesProof.</p>
 
 <h2 id="tools">Tools and builds</h2>
-<figure class="shot"><a class="zoom" href="../images/projects-tools.png"><img src="../images/projects-tools.png" alt="The Tools and builds page: gates with their state, feedback, tools with their version and path, and what would stop an export." loading="lazy"></a><figcaption><strong>Tools and builds.</strong> What passed, what is out of date, and what would stop an export.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/projects-tools.png"><picture><source srcset="../images/projects-tools-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-tools.png" alt="The Tools and builds page: gates with their state, feedback, tools with their version and path, and what would stop an export." loading="lazy"></picture></a><figcaption><strong>Tools and builds.</strong> What passed, what is out of date, and what would stop an export.</figcaption></figure>
 <ul>
   <li><strong>Tools:</strong> which Node, Python, .NET, Rust, Java and Git a terminal would really start, and whether it is the version the project asks for.</li>
   <li><strong>Gates</strong> of a game (input, controls, camera, geometry, collision, physics, core loop) from the results your test runs wrote. A result goes out of date when a file it depends on changes, and only then.</li>
@@ -112,7 +115,7 @@
 </ul>
 
 <h2 id="evidence">Evidence and jobs</h2>
-<figure class="shot"><a class="zoom" href="../images/projects-evidence.png"><img src="../images/projects-evidence.png" alt="The Evidence page: jobs, check results that still hold, a handoff for another PC and what a release still needs." loading="lazy"></a><figcaption><strong>Evidence.</strong> Which results still hold, and what a release still needs.</figcaption></figure>
+<figure class="shot"><a class="zoom" href="../images/projects-evidence.png"><picture><source srcset="../images/projects-evidence-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-evidence.png" alt="The Evidence page: jobs, check results that still hold, a handoff for another PC and what a release still needs." loading="lazy"></picture></a><figcaption><strong>Evidence.</strong> Which results still hold, and what a release still needs.</figcaption></figure>
 <p>The last result of each check and whether it still holds, so that nothing is run twice for no reason. <strong>Handoff</strong> writes a small file for another PC with the project, its results and what is open, without paths, names or keys; what it says is never run there. <strong>Release evidence</strong> lists what is still missing before a release may be called ready, including a way back that was really tried.</p>
 
 <h2 id="off">Turning things off</h2>

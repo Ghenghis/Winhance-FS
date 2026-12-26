@@ -7,7 +7,7 @@ files with the same tools as the Winhance-FS app.
 - **One file, nothing to install.** A self-contained exe with the Rust search engine inside. No Python, no
   .NET install needed.
 - **Read-only.** It never changes, moves or deletes your files. It writes only the search index
-  (`build_search_index`) and change proposals (`propose_moves`, `propose_renames`, `propose_recycle`).
+  (`build_search_index`), change proposals (the `propose_` tools), and its own notes: plans, jobs and what it found.
   A proposal changes nothing until you approve it in the Winhance-FS app (see below).
 - **Local.** It talks to your assistant over stdio on your PC and makes no network connections.
 
@@ -25,7 +25,11 @@ Double-clicking the exe (or running it with `--help`) prints a ready-to-paste co
 
 ## Connect your assistant
 
-Replace the path with where you unzipped it. In JSON, backslashes are doubled.
+**The easy way:** in Winhance-FS, **File Manager → Projects → Assistants**. It finds the assistants on this PC, says which are connected
+and what is wrong, and **Connect** or **Repair** changes only the Winhance-FS entry in that assistant's settings, after you approve it on
+the Repairs page. Undo puts it back.
+
+**By hand:** replace the path with where you unzipped it. In JSON, backslashes are doubled.
 
 **Claude Desktop**: Settings → Developer → Edit Config (`%APPDATA%\Claude\claude_desktop_config.json`):
 
@@ -85,9 +89,46 @@ Every argument of every tool: [MCP_TOOLS.md](MCP_TOOLS.md), generated from the p
 | `propose_renames` | Proposes new names (same folder). **Changes nothing** until you approve. | "Rename the scans to 'Invoice <date>.pdf'" |
 | `propose_recycle` | Proposes sending files or folders to the Recycle Bin (never a permanent delete). **Changes nothing** until you approve. | "Delete the installers I already installed" |
 | `proposal_status` | What happened to a proposal: `pending`, `done` (with each item's outcome: `done`, `skipped`, `failed`, `notTicked`), `rejected`, `expired` or `undone`. Without an id, the latest proposals. | "Did I approve the clean-up?" |
-| `volume_list` | The drives this PC knows, by identity (partition ID and file-system serial, not letter or label): connected or not, current letter, projects on it, and any two that could be mistaken for each other. Serials show their last four digits only. | "Is my games SSD plugged in, and which letter does it have?" |
-| `project_brief` | The projects pinned to a drive in the app (Projects tab): where each one is now, or which drive to plug in. | "Where is my Atlas project?" |
+
+### For projects, drives and coding agents
+
+New in 2.4, for the projects you pin in the app (File Manager → Projects). A project belongs to its drive and not to a letter, so
+these tools give the folder as it is now, or say which drive is missing. They answer in one form (`status`, `warnings`, `data`), need a
+`requestId` the assistant chooses, and long ones answer with a `jobId` to ask `job_status` about.
+
+| Tool | What it does | Try asking |
+|------|--------------|------------|
+| `volume_list` | The drives this PC knows, by identity and not by letter: connected or not, current letter, health, projects on them, and any two that could be mistaken for each other. Serials show their last four digits only. | "Is my games SSD plugged in, and which letter does it have?" |
+| `project_brief` | Where a pinned project is now, or which drive to plug in; branch, last checks, what changed since the last call and the next safe step, in under 2 KB. | "Where is my Atlas project?" |
+| `work_board` | Who works on what in all your pinned projects: agents, tasks, file locks, requests without an answer, and what is stuck (from HermesProof). Says whether one file may be edited now, and by whom. | "Is another agent working on the dock scene?" |
+| `evidence_lookup` | Whether the last result of a test or check still holds, or what changed since. Saves running it again for nothing. | "Do I have to run the physics tests again?" |
+| `access_diagnose` | Why a file cannot be read, saved, renamed or moved: who has it open, which permission is missing, a locked or missing drive, no room, and the least drastic next step. | "Why can I not save scene.tscn?" |
 | `usb_diagnose` | How a USB drive is connected: the speed it runs at, what it and the port could do, the hubs between, and what to try. Never resets or ejects anything. | "Why is my external SSD so slow?" |
+| `project_inventory` | Projects in a folder or on a drive (Git, Unity, Godot, Unreal), which copy to work in, and work that exists in one copy only. Runs no Git command and nothing of the project. | "Can I delete this old copy of my game?" |
+| `path_audit` | What a moved project left behind: settings, shortcuts, links and backups that still name the old folder or letter, and missing Unity and Godot assets. | "What still points to the old D: drive?" |
+| `storage_plan` | What takes the space in a folder or drive, what is protected and why, and what could go. With `copyTo` it also prepares a copy to another drive that is checked file by file. | "What on E: can go without losing anything?" |
+| `toolchain_check` | Which Node, Python, .NET, Rust, Java and Git a project really gets, whether that is the version it asks for, and what would stop an export. | "Why does my build use the wrong Node?" |
+| `gate_summary` | A game's own test results, replays, performance and your feedback. Tells what is missing or out of date, and never counts silence as approval. | "Can we go on to the art now?" |
+| `agent_handoff` | A preview of a packet for another PC: state of the project, results and what is open, without paths, names or keys. You export it in the app. | "Get this project ready for my laptop" |
+| `job_status` | How far a long search or plan is, and its result. Two assistants that ask for the same get one run. | "How far is the plan?" |
+| `job_unsubscribe` | Leaves a job. It goes on while somebody else waits for it. | "Never mind the drive scan" |
+| `propose_repair` | Puts a plan that one of these tools made on the Repairs page. **Changes nothing**: you see every step, approve or reject it, and can undo it. | "Fix those paths" |
+
+`WINHANCE_FS_AGENT_OFF` in the server's environment turns these off: `all`, or names separated by commas
+(`"env": { "WINHANCE_FS_AGENT_OFF": "storage_plan,propose_repair" }`).
+
+### Ready-made workflows
+
+Assistants that support MCP prompts offer these in their prompt menu (in Claude Code: `/mcp__winhance-fs__start_work`). Each leads through
+the tools in the right order:
+
+- `start_work`: before the first change in a project
+- `before_running_checks`: whether a build or test has to run at all
+- `file_will_not_save`: find out why, the gentle way
+- `move_project_to_another_drive`: nothing left behind, copy checked, settings fixed
+- `free_space_safely`: only what can go without loss
+- `check_a_game_build`: judge a game from its own results and your feedback
+- `hand_over_to_another_pc`: a packet without secrets
 
 To delete duplicates, remove hidden streams, restore or recover files, use the Winhance-FS app (Duplicates and
 Forensics tabs). It previews, asks first and uses the Recycle Bin.
