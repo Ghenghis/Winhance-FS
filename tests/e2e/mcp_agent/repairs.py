@@ -96,6 +96,9 @@ def run(c, env, check, folder):
     other = _plan(env, 'patch_refs')
     check('a request id used with other arguments is refused', propose('rep-1', other, 'patch_refs').get('reasonCode') == 'request_id_reused')
     check('an operation that does not exist is refused', propose('rep-2', other, 'run_shell').get('reasonCode') == 'unknown_operation')
+    r = propose('rep-10', _plan(env, 'connect_client'), 'connect_client')
+    check('connecting an assistant is only made in the app: a plan for it is refused, and it is not named as a choice',
+          r.get('reasonCode') == 'unknown_operation' and 'connect_client' not in json.dumps(r.get('data')), r)
     check('an operation the plan is not for is refused', propose('rep-3', other, 'eject').get('reasonCode') == 'operation_mismatch')
     r = propose('rep-4', 'plan-none', 'patch_refs')
     check('a plan that is not there is stale', r.get('status') == 'stale' and r.get('reasonCode') == 'plan_unavailable', r)

@@ -100,6 +100,8 @@ public sealed class SystemPathSources : IPathSources
         }
     }
 
+    public string? Variable(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
+
     private static string Folder(string variable, Environment.SpecialFolder folder) =>
         Environment.GetEnvironmentVariable(variable) is { Length: > 0 } set && Path.IsPathFullyQualified(set) ? Path.GetFullPath(set) : Environment.GetFolderPath(folder);
 

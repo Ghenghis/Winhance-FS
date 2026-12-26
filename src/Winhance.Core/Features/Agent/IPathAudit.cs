@@ -128,4 +128,7 @@ public interface IPathSources
 
     /// <summary>Whether a program is running. A name ending in <c>*</c> stands for every name that starts so.</summary>
     bool IsRunning(string program);
+
+    /// <summary>An environment variable that moves an app's settings; null when it is not set (or not known here).</summary>
+    string? Variable(string name) => null;
 }

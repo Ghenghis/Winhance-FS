@@ -44,9 +44,10 @@ public sealed partial class RepairQueue(IRepairPlans plans, IVolumeIdentityServi
             return new RepairProposeResult(again, null, null);
         }
 
-        if (!RepairOperations.Names.Contains(operation, StringComparer.Ordinal))
+        var known = principal == null ? RepairOperations.Names : RepairOperations.ForAssistants;
+        if (!known.Contains(operation, StringComparer.Ordinal))
         {
-            return Refuse("unknown_operation", "There is no such operation. It is one of: " + string.Join(", ", RepairOperations.Names) + ".");
+            return Refuse("unknown_operation", "There is no such operation. It is one of: " + string.Join(", ", known) + ".");
         }
 
         if (_isOff(operation))
@@ -75,15 +76,15 @@ public sealed partial class RepairQueue(IRepairPlans plans, IVolumeIdentityServi
         }
 
         var digest = RepairPlanStore.Digest(plan);
-        if (Load(IdOf(planId)) is { } known)
+        if (Load(IdOf(planId)) is { } before)
         {
-            if (known.State != RepairProposalState.Waiting || known.PlanDigest != digest)
+            if (before.State != RepairProposalState.Waiting || before.PlanDigest != digest)
             {
                 return Refuse("plan_used", "That plan was decided on already. Run the inspection again for a new plan.");
             }
 
             Create(requestFile, new Request(planId, operation, _clock()));
-            return new RepairProposeResult(known, null, null);
+            return new RepairProposeResult(before, null, null);
         }
 
         if (List().Count(p => p.State == RepairProposalState.Waiting) >= MaxWaiting)

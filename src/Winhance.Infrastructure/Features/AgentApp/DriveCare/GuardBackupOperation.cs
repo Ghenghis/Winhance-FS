@@ -46,12 +46,11 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
             : $"{file} is of another version that does not know this check. Choose the {CheckerName} that came with this version of Winhance-FS.";
     };
 
-    /// <summary>The checker beside the app, where a portable copy or a full install has it; null when it is elsewhere.</summary>
-    public string? FindChecker()
-    {
-        var app = AppContext.BaseDirectory;
-        return new[] { Path.Combine(app, CheckerName), Path.Combine(app, "mcp", CheckerName), Path.GetFullPath(Path.Combine(app, "..", "mcp", CheckerName)) }.FirstOrDefault(f => WhyNotChecker(f) == null);
-    }
+    /// <summary>Gets the places beside the app where a portable copy or a full install has the MCP server, which is the checker.</summary>
+    public static IReadOnlyList<string> PlacesBesideApp { get; } = new[] { ".", "mcp", @"..\mcp" }.Select(f => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, f, CheckerName))).ToList();
+
+    /// <summary>The checker beside the app; null when it is elsewhere.</summary>
+    public string? FindChecker() => PlacesBesideApp.FirstOrDefault(f => WhyNotChecker(f) == null);
 
     /// <summary>The command file of a guard.</summary>
     public string CommandFile(string guardId) => Path.Combine(guards.Folder, guardId + ".cmd");

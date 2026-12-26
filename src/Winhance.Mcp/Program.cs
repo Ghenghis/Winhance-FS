@@ -49,6 +49,8 @@ if (args.Any(a => a is "--help" or "-h" or "/?" or "--config") || !Console.IsInp
                propose_moves, propose_renames, propose_recycle, proposal_status,
                {string.Join(", ", AgentToolCatalog.On.Select(t => t.Split('@')[0]))}
 
+        Prompts (ready-made workflows): {string.Join(", ", AgentPrompts.On)}
+
         Add it to your client's MCP configuration (for Claude Desktop: Settings > Developer > Edit Config):
 
         {config}
@@ -120,6 +122,7 @@ builder.Services
             "never counts silence as approval. agent_handoff gives a redacted packet for another PC. " +
             "propose_repair puts a plan one of them made (planId) before the user, who reviews every step, runs it and can undo it in " +
             "the app; no tool approves or runs anything. " +
+            "The prompts of this server are ready-made workflows that chain these tools for one purpose. " +
             "Paths are Windows paths such as C:\\Users\\Name\\Documents.";
     })
     .WithStdioServerTransport()
@@ -129,7 +132,8 @@ builder.Services
     .WithTools<ContentTools>()
     .WithTools<SystemTools>()
     .WithTools<ProposalTools>()
-    .WithAgentTools();
+    .WithAgentTools()
+    .WithAgentPrompts();
 
 await builder.Build().RunAsync();
 return 0;
