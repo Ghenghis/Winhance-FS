@@ -116,7 +116,7 @@ internal sealed class GitObjects
     {
         if (PackOf(id) is { } at)
         {
-            if (!_checkedPacks.TryGetValue(at.Pack.File, out var pack) && (pack = at.Pack.Check(budget, cancellationToken)) != GitBytes.NotRead)
+            if (!_checkedPacks.TryGetValue(at.Pack.File, out var pack) && (pack = CheckPack(at.Pack, budget, cancellationToken)) != GitBytes.NotRead)
             {
                 _checkedPacks[at.Pack.File] = pack; // another comparison may have more left to read
             }
@@ -409,6 +409,18 @@ internal sealed class GitObjects
         var data = new byte[size];
         content.ReadExactly(data);
         return (kind, data);
+    }
+
+    private static GitBytes CheckPack(Pack pack, ReadBudget budget, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return pack.Check(budget, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return GitBytes.Damaged; // cut short, or on a bad part of the disk
+        }
     }
 
     private GitBytes CheckLoose(GitId id, ReadBudget budget, CancellationToken cancellationToken)

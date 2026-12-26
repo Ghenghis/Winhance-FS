@@ -126,7 +126,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
                     }
 
                     var mine = KeysOf(reader, Probe(full, cancellationToken), cancellationToken);
-                    places = places.Distinct(StringComparer.OrdinalIgnoreCase).Where(p => Directory.Exists(p) && KeysOf(reader, Probe(p, cancellationToken), cancellationToken).Overlaps(mine)).ToList();
+                    places = places.Distinct(StringComparer.OrdinalIgnoreCase).Where(p => Directory.Exists(p) && AreTied(KeysOf(reader, Probe(p, cancellationToken), cancellationToken), mine)).ToList();
                 }
 
                 if (CheckoutAround(full, Path.GetPathRoot(full)!) is { } around)
@@ -187,7 +187,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
             {
                 var elsewhere = Probe(pin.Path!, cancellationToken);
                 elsewhere.Keys.UnionWith(KeysOf(reader, elsewhere, cancellationToken));
-                if (places.Any(p => p.Keys.Overlaps(elsewhere.Keys)))
+                if (places.Any(p => AreTied(p.Keys, elsewhere.Keys)))
                 {
                     elsewhere.OutsideRoot = true;
                     places.Add(place = elsewhere);
@@ -201,7 +201,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
         }
 
         var families = new List<ProjectFamily>();
-        var groups = Families(places);
+        var groups = Families(places).Where(g => g.Any(p => !p.OutsideRoot)).ToList();
         var done = 0;
         foreach (var group in groups)
         {
@@ -285,7 +285,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
 
     /// <summary>The places a checkout is compared with: those with a repository or files of their own, the best first.</summary>
     private static List<string> Others(Row row, IEnumerable<Row> ranked) => ranked
-        .Where(o => o != row && o.Place.Found.Build == null && (row.Repository == null || o.Repository?.Store != row.Repository.Store))
+        .Where(o => o != row && !o.Place.IsBuild && (row.Repository == null || o.Repository?.Store != row.Repository.Store))
         .DistinctBy(o => o.Repository?.Store.Folder ?? o.Place.Found.Folder, StringComparer.OrdinalIgnoreCase)
         .Take(MostCompared).Select(o => o.Place.Found.Folder).ToList();
 
@@ -295,7 +295,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
         var others = all.Where(o => o.Repository is { Head: not null } r && r.Store != repository?.Store).ToList();
         return new CheckoutFacts(row.Id)
         {
-            Fixed = row.Place.Found.Build != null ? CheckoutKind.PlayerBuild : repository?.IsBare == true ? CheckoutKind.BareRepository : repository?.IsSubmodule == true ? CheckoutKind.Submodule : null,
+            Fixed = row.Place.IsBuild ? CheckoutKind.PlayerBuild : repository?.IsBare == true ? CheckoutKind.BareRepository : repository?.IsSubmodule == true ? CheckoutKind.Submodule : null,
             IsPinned = row.Place.PinnedId != null,
             VolumeCertain = row.Volume?.Match == VolumeMatch.Unique,
             HasHistory = repository != null,
@@ -342,15 +342,29 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
         return matches;
     }
 
-    /// <summary>Puts places that share a key together. An exported game joins a project by name only when one has that name.</summary>
+    /// <summary>Whether two places may be one project. A name alone does not tie two histories that begin differently.</summary>
+    private static bool AreTied(HashSet<string> a, HashSet<string> b) =>
+        a.Overlaps(b) && (a.Any(k => !IsName(k) && b.Contains(k)) || !a.Any(IsFirst) || !b.Any(IsFirst));
+
+    private static bool IsName(string key) => key.StartsWith("name:", StringComparison.Ordinal);
+
+    private static bool IsFirst(string key) => key.StartsWith("first:", StringComparison.Ordinal);
+
+    /// <summary>Puts the places of one project together: those that share a repository, first commit, GUID or remote, then
+    /// those that share a name. A copy without Git or an exported game joins by name only when one project has that name.</summary>
     private static List<List<Place>> Families(List<Place> places)
     {
         var groups = new List<List<Place>>();
         foreach (var place in places.Where(p => p.Found.Build == null || p.Found.IsRepository))
         {
-            var same = groups.Where(g => g.Any(p => p.Keys.Overlaps(place.Keys))).ToList();
-            groups.RemoveAll(same.Contains);
-            groups.Add(same.SelectMany(g => g).Append(place).ToList());
+            Join(groups.Where(g => g.Any(p => p.Keys.Any(k => !IsName(k) && place.Keys.Contains(k)))).Append(new List<Place> { place }).ToList());
+        }
+
+        foreach (var name in groups.SelectMany(g => g).SelectMany(p => p.Keys).Where(IsName).Distinct().Order(StringComparer.Ordinal).ToList())
+        {
+            var named = groups.Where(g => g.Any(p => p.Keys.Contains(name))).ToList();
+            var histories = named.Where(g => g.Any(p => p.Keys.Any(IsFirst))).ToList();
+            Join(histories.Count < 2 ? named : named.Except(histories).ToList());
         }
 
         foreach (var place in places.Where(p => p.Found.Build != null && !p.Found.IsRepository))
@@ -370,6 +384,15 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
         }
 
         return groups;
+
+        void Join(List<List<Place>> some)
+        {
+            groups.RemoveAll(some.Contains);
+            if (some.Count > 0)
+            {
+                groups.Add(some.SelectMany(g => g).ToList());
+            }
+        }
     }
 
     /// <summary>What ties a place to its copies: its repository and first commit, project GUIDs, names and remote.</summary>
@@ -520,6 +543,10 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
         public FoundPlace Found { get; } = found;
 
         public List<EngineProject> Engines { get; } = found.Engine == null ? new() : new() { found.Engine };
+
+        /// <summary>Gets a value indicating whether it is an exported game and nothing else: a repository may keep one beside
+        /// the project it was made from.</summary>
+        public bool IsBuild => Found.Build != null && Engines.Count == 0;
 
         public HashSet<string> Keys { get; } = new(StringComparer.Ordinal);
 

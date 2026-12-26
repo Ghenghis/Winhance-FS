@@ -32,8 +32,11 @@ internal sealed record CoverageFacts(bool Untracked = false, bool LocalDelta = f
 internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, CancellationToken cancellationToken)
 {
     private const int MostChecks = 40;
+    private const string Leftover = "It has this only as a leftover that no branch, tag, stash or worktree leads to, and Git deletes those by itself.";
+    private const string NotTold = "Whether a branch, tag, stash or worktree there leads to it cannot be told, so Git may delete it.";
 
     private readonly Dictionary<(string Path, int IdSize), FileContent?> _contents = new();
+    private readonly Dictionary<(GitStore Store, string? Without), GitReachable> _reachable = new();
     private readonly Dictionary<(GitStore Store, GitStore There, bool OwnsStore), Followed> _followed = new();
     private readonly Dictionary<string, Dictionary<(string Name, long Length), List<string>>?> _listed = new(StringComparer.OrdinalIgnoreCase);
 
@@ -89,16 +92,18 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
         }
         else
         {
+            // What only this worktree is on does not stay in its repository once the worktree is gone.
+            var there = theirs == null ? null : Reachable(theirs.Store, repository is { IsLinked: true } && repository.Store == theirs.Store ? repository.GitFolder : null);
             if (repository != null)
             {
-                CompareCommits(repository, theirs, found);
+                CompareCommits(repository, there, found);
                 CompareLfs(folder, repository, state, theirs, found);
             }
 
             foreach (var file in state.Files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                CompareFile(folder, file, other, theirs, found);
+                CompareFile(folder, file, other, there, found);
             }
 
             if (state.Work.InProgress is { } step)
@@ -113,9 +118,14 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
 
             foreach (var inner in state.Inner)
             {
-                var place = Path.Combine(other, inner.Replace('/', '\\'));
-                var result = Check(Path.Combine(folder, inner.Replace('/', '\\')), Directory.Exists(place) ? new[] { place } : Array.Empty<string>());
-                found.Add("submodule", inner, result.Decision switch { CoverageDecision.VerifiedCopy => true, CoverageDecision.ProtectUnique => false, _ => null }, result.Reason);
+                var place = PlaceOf(inner, repository, other, theirs);
+                var result = Check(inner.Folder, Directory.Exists(place) ? new[] { place } : Array.Empty<string>());
+                found.Add("submodule", inner.Name, result.Decision switch { CoverageDecision.VerifiedCopy => true, CoverageDecision.ProtectUnique => false, _ => null }, result.Reason);
+            }
+
+            foreach (var unread in state.Work.Attached.Where(a => a.State == "unknown" && a.Relation != "worktree" && state.Inner.All(i => i.Name != a.Name)))
+            {
+                found.Unknown("submodule", unread.Name, unread.Detail);
             }
 
             if (repository is { IsLinked: false })
@@ -129,7 +139,9 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
             }
         }
 
-        var facts = new CoverageFacts(found.Untracked, found.LocalDelta, found.VerifiedBytes && found.Complete, dependent == null && found.SharedFile == null, found.Complete, sameRemote);
+        // Nothing missing is not enough: something must have been found there.
+        var isVerified = found.VerifiedBytes && found.Complete && found.Checks.Any(c => c.Result == "same");
+        var facts = new CoverageFacts(found.Untracked, found.LocalDelta, isVerified, dependent == null && found.SharedFile == null, found.Complete, sameRemote);
         var decision = facts.Decide();
         var comparison = new CopyComparison(other, decision, decision switch
         {
@@ -137,7 +149,7 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
             _ when dependent != null => dependent,
             _ when found.SharedFile != null => $"Both share the same file on the disk ({found.SharedFile}), so there is one copy and not two.",
             _ when found.Checks.FirstOrDefault(c => c.Result != "same") is { } first => first.Detail != null ? $"{first.Name}: {first.Detail}" : first.Result == "missing" ? $"It does not have {first.Name}." : $"{first.Name} could not be compared.",
-            _ => sameRemote ? "It has the same remote address, which proves nothing by itself." : "It was not shown to hold the same work.",
+            _ => "There was nothing to compare.",
         })
         {
             SameRemote = sameRemote,
@@ -149,8 +161,33 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
         return (comparison, found.Work);
     }
 
+    /// <summary>Where the other place has an inner repository: in the same folder, or as what Git keeps for a submodule
+    /// whose files are not there.</summary>
+    private string PlaceOf(InnerRepository inner, GitRepository? repository, string other, GitRepository? theirs)
+    {
+        var place = Path.Combine(other, inner.Name.Replace('/', '\\'));
+        if (repository != null && theirs != null && reader.Repository(place, out _) == null
+            && reader.Repository(inner.Folder, out _) is { } own && SharedFile.IsAtOrInside(own.GitFolder, repository.GitFolder))
+        {
+            var kept = Path.Combine(theirs.GitFolder, Path.GetRelativePath(repository.GitFolder, own.GitFolder));
+            return Directory.Exists(kept) ? kept : place;
+        }
+
+        return place;
+    }
+
+    private GitReachable Reachable(GitStore store, string? without)
+    {
+        if (!_reachable.TryGetValue((store, without), out var reachable))
+        {
+            _reachable[(store, without)] = reachable = new GitReachable(store, without, limits.Objects, cancellationToken);
+        }
+
+        return reachable;
+    }
+
     /// <summary>Whether the other store has every commit named here, with all it leads to, and whether its bytes are whole.</summary>
-    private void CompareCommits(GitRepository repository, GitRepository? theirs, Findings found)
+    private void CompareCommits(GitRepository repository, GitReachable? theirs, Findings found)
     {
         var store = repository.Store;
         var tips = new List<(string Kind, string Name, GitId Id)>();
@@ -168,7 +205,7 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
         }
 
         tips = tips.DistinctBy(t => (t.Kind, t.Id)).ToList();
-        var there = theirs != null && theirs.Store.IdSize == store.IdSize ? theirs.Store : null;
+        var there = theirs?.Store.IdSize == store.IdSize ? theirs.Store : null;
         var pushed = store.Pushed(cancellationToken).Commits;
         foreach (var (kind, name, id) in tips.Where(t => there?.Objects.Has(t.Id) != true))
         {
@@ -177,16 +214,22 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
             found.Missing(kind, name, isWork, there == null ? "It has no such history." : null, isUntracked: false);
         }
 
-        var present = tips.Where(t => there?.Objects.Has(t.Id) == true).ToList();
-        if (there == null || present.Count == 0)
+        var present = tips.Where(t => there?.Objects.Has(t.Id) == true).ToLookup(t => theirs!.HasCommit(t.Id));
+        foreach (var (kind, name, id) in present.Where(p => p.Key != true).SelectMany(p => p))
+        {
+            found.Unknown(kind, name, theirs!.HasCommit(id) == false ? Leftover : NotTold);
+        }
+
+        var held = present[true].ToList();
+        if (there == null || held.Count == 0)
         {
             return;
         }
 
-        var followed = Follow(store, there, present.Select(t => t.Id), !repository.IsLinked);
+        var followed = Follow(store, there, held.Select(t => t.Id), !repository.IsLinked);
         found.VerifiedBytes &= followed.Problem == null;
         found.SharedFile ??= followed.SharedFile;
-        var what = present.Count == 1 ? $"{present[0].Name} with all its history" : $"{present.Count:N0} branches, tags and stashes with all their history";
+        var what = held.Count == 1 ? $"{held[0].Name} with all its history" : $"{held.Count:N0} branches, tags and stashes with all their history";
         if (followed.Problem != null)
         {
             found.Unknown("commits", what, followed.Problem);
@@ -389,7 +432,7 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
         return line?.Length == prefix.Length + 64 && line.AsSpan(prefix.Length).IndexOfAnyExcept("0123456789abcdef") < 0 ? line[prefix.Length..] : null;
     }
 
-    private void CompareFile(string folder, LocalDelta file, string other, GitRepository? theirs, Findings found)
+    private void CompareFile(string folder, LocalDelta file, string other, GitReachable? theirs, Findings found)
     {
         var kind = ToolFolders.IsAsset(file.Path) ? "asset" : "file";
         var isUntracked = file.Kind is LocalFileKind.Untracked or LocalFileKind.Ignored;
@@ -402,8 +445,8 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
 
         if (file.Staged is { } staged)
         {
-            var result = theirs?.Store.Objects.Check(staged, reader.Budget, cancellationToken) ?? GitBytes.Missing;
-            Tell(result == GitBytes.Intact || (File.Exists(place) && Content(place, theirs?.Store.IdSize ?? 20) is { } its && (its.Id == staged || its.UnixId == staged)) ? true : result == GitBytes.NotRead ? null : false, null);
+            var (isHeld, why) = Holds(theirs, staged);
+            Tell(isHeld == true || (File.Exists(place) && Content(place, theirs?.Store.IdSize ?? 20) is { } its && (its.Id == staged || its.UnixId == staged)) ? true : isHeld, why);
             return;
         }
 
@@ -420,7 +463,7 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
             return;
         }
 
-        bool? answer = false;
+        var (answer, unknown) = ((bool?)false, "A file there that may be the same could not be read.");
         foreach (var candidate in Candidates(place, Path.GetFileName(source), content.Length, other).Where(c => !SharedFile.IsAtOrInside(c, folder)))
         {
             if (Content(candidate, 20) is not { } its)
@@ -439,19 +482,19 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
             }
         }
 
-        if (theirs != null)
+        foreach (var id in new[] { content.Id, content.UnixId }.Distinct())
         {
-            var inHistory = new[] { content.Id, content.UnixId }.Select(id => theirs.Store.Objects.Check(id, reader.Budget, cancellationToken)).ToList();
-            if (inHistory.Contains(GitBytes.Intact))
+            var (isHeld, why) = Holds(theirs, id);
+            if (isHeld == true)
             {
                 found.SameFiles++;
                 return;
             }
 
-            answer = inHistory.Contains(GitBytes.NotRead) ? null : answer;
+            (answer, unknown) = isHeld == null ? (null, why ?? unknown) : (answer, unknown);
         }
 
-        Tell(answer, answer == null ? "A file there that may be the same could not be read." : null);
+        Tell(answer, answer == null ? unknown : null);
 
         void Tell(bool? same, string? detail)
         {
@@ -469,6 +512,16 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
             }
         }
     }
+
+    /// <summary>Whether the content of a file is whole in a repository's history and there to stay; null with the reason
+    /// when that is not certain.</summary>
+    private (bool? IsHeld, string? Why) Holds(GitReachable? there, GitId id) =>
+        (there?.Store.Objects.Check(id, reader.Budget, cancellationToken) ?? GitBytes.Missing) switch
+        {
+            GitBytes.Intact => there!.HasFile(id) switch { true => (true, null), false => (null, Leftover), null => (null, NotTold) },
+            GitBytes.NotRead => (null, null),
+            _ => (false, null),
+        };
 
     private void CompareWorktrees(GitRepository repository, CheckoutState state, Findings found)
     {

@@ -60,8 +60,9 @@ public sealed record WorkCoverage(string Folder, CoverageDecision Decision, stri
 /// <summary>
 /// Compares a folder with other places that may hold the same work: exact commits with all their objects, Git LFS
 /// objects, submodules and files by content (agent contract WF-15). Only reads; no Git command, hook or project code runs.
-/// Empty folders, hidden data streams of files, and what engines and build tools write themselves are not compared. The
-/// answer is about the moment it was given: check again right before anything is removed.
+/// Empty folders, hidden data streams of files, and files Git ignores that engines and build tools write themselves are not
+/// compared. What the other place's Git keeps only until it cleans up does not count. The answer is about the moment it was
+/// given: check again right before anything is removed.
 /// </summary>
 public interface IWorkCoverage
 {

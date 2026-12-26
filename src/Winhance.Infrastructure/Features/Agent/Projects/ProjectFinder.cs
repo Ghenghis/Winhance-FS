@@ -18,7 +18,8 @@ internal sealed record FoundPlaces(IReadOnlyList<FoundPlace> Places, int Folders
 
 /// <summary>
 /// Looks through folders for repositories, projects and exported games by the names in them. Links, Windows' own
-/// folders and the folders tools fill are not entered; an exported game is one place and is not looked into.
+/// folders, the folders tools fill and those that belong to an exported game are not entered. What lies beside or below an
+/// exported game is looked at like everything else.
 /// </summary>
 internal static class ProjectFinder
 {
@@ -69,7 +70,7 @@ internal static class ProjectFinder
                 places.Add(new FoundPlace(folder, isRepository || isBare, engine, build));
             }
 
-            if (isBare || (build != null && !isRepository))
+            if (isBare)
             {
                 continue;
             }
@@ -77,6 +78,7 @@ internal static class ProjectFinder
             foreach (var item in items.OfType<DirectoryInfo>().Reverse())
             {
                 if (item.Name.Equals(".git", StringComparison.OrdinalIgnoreCase) || ToolFolders.IsToolFolder(item.Name, names)
+                    || build?.Folders.Contains(item.Name, StringComparer.OrdinalIgnoreCase) == true
                     || (isDrive && folders == 1 && SystemFolders.Contains(item.Name, StringComparer.OrdinalIgnoreCase)))
                 {
                     continue;

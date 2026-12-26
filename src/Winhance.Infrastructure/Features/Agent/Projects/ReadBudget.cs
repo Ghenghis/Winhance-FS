@@ -43,17 +43,18 @@ internal static class SharedFile
         new(FileManager.Services.ExactPath.For(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
 
     /// <summary>A small text file, or null when it is missing, unreadable or larger than <paramref name="most"/>.</summary>
-    public static string? Text(string path, int most = 8 << 20)
+    public static string? Text(string path, int most = 8 << 20) => File.Exists(path) ? Text(path, out _, most) : null;
+
+    /// <summary>The same for a file whose absence means something.</summary>
+    /// <param name="isUnread">The file is there, but it could not be read or is too large.</param>
+    public static string? Text(string path, out bool isUnread, int most = 8 << 20)
     {
+        isUnread = false;
         try
         {
-            if (!File.Exists(path))
-            {
-                return null;
-            }
-
             using var stream = Open(path);
-            if (stream.Length > most)
+            isUnread = stream.Length > most;
+            if (isUnread)
             {
                 return null;
             }
@@ -63,6 +64,7 @@ internal static class SharedFile
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            isUnread = ex is not (FileNotFoundException or DirectoryNotFoundException);
             return null;
         }
     }

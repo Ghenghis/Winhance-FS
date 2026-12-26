@@ -15,9 +15,14 @@ internal sealed record LocalDelta(string Path, LocalFileKind Kind, long Bytes, G
 
 /// <summary>What was read of one checkout or folder.</summary>
 /// <param name="Files">Every local file, unless <paramref name="FilesCut"/>.</param>
-/// <param name="Inner">The submodules and separate repositories inside it, by their path in it.</param>
+/// <param name="Inner">The submodules and separate repositories inside it.</param>
 /// <param name="LfsPointers">Its Git LFS files and the staged pointer of each.</param>
-internal sealed record CheckoutState(LocalWork Work, IReadOnlyList<LocalDelta> Files, bool FilesCut, IReadOnlyList<string> Inner, IReadOnlyList<(string Path, GitId Pointer)> LfsPointers);
+internal sealed record CheckoutState(LocalWork Work, IReadOnlyList<LocalDelta> Files, bool FilesCut, IReadOnlyList<InnerRepository> Inner, IReadOnlyList<(string Path, GitId Pointer)> LfsPointers);
+
+/// <summary>A repository inside a checkout.</summary>
+/// <param name="Name">Its path in the checkout, or the submodule's name when only its repository is here.</param>
+/// <param name="Folder">Its working folder, or the repository Git keeps for it.</param>
+internal sealed record InnerRepository(string Name, string Folder);
 
 /// <summary>
 /// Reads what exists only in a checkout: edits, staged and untracked files, ignored files, stashes, commits no remote
@@ -111,12 +116,9 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
 
             tally.CommitsRead = repository.Store.RefsRead;
             tally.InProgress = InProgress(repository.GitFolder);
-            if (!repository.IsBare)
-            {
-                ReadFiles(repository, tally, depth);
-            }
-
+            ReadFiles(repository, tally, depth);
             ReadCommits(repository, tally, depth);
+            ReadSubmodulesWithoutFiles(repository, tally, depth);
         }
 
         return _states[folder] = tally.Done();
@@ -136,7 +138,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
                 return;
             }
         }
-        else if (repository.Head != null)
+        else if (!repository.IsBare && (repository.Head != null || repository.Store.Problems.Count > 0))
         {
             tally.FilesRead = false;
             tally.Unknown.Add("Its list of tracked files (the Git index) is missing, so changes cannot be told.");
@@ -148,12 +150,22 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
             CompareWithCommit(repository, index, tally);
         }
 
-        Walk(tally, repository, index, depth);
+        if (!repository.IsBare)
+        {
+            Walk(tally, repository, index, depth);
+        }
     }
 
     /// <summary>Counts what is staged: how the index differs from the commit checked out.</summary>
     private void CompareWithCommit(GitRepository repository, GitIndexFile index, Tally tally)
     {
+        if (repository.Head == null && repository.Store.Problems.Count > 0)
+        {
+            tally.StagedRead = false;
+            tally.Unknown.Add("The commit it is on could not be read, so what is staged cannot be told.");
+            return;
+        }
+
         var staged = new Dictionary<string, GitIndexEntry>(StringComparer.Ordinal);
         foreach (var entry in index.Entries.Where(e => e.Stage == 0 && !e.OnlyAnnounced))
         {
@@ -229,7 +241,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
         }
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var exclude = repository == null ? null : SharedFile.Text(Path.Combine(repository.Store.Folder, "info", "exclude"), 1 << 20);
+        var exclude = repository == null ? null : Rules(Path.Combine(repository.Store.Folder, "info", "exclude"), "info/exclude");
         var folders = new Stack<Place>();
         folders.Push(new Place(tally.Folder, string.Empty, exclude == null ? null : new GitIgnoreRules(null, string.Empty, exclude), null, false, false));
         var (files, unread, complete) = (0, 0, true);
@@ -315,25 +327,31 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
                 }
                 else
                 {
-                    var ignored = at.Ignored || ignore?.Ignores(path, false) == true;
-                    if (!ToolFolders.IsOriginal(file.Name) && (at.Tool || ((ignored || repository == null) && ToolFolders.IsToolFile(file.Name, names))))
+                    // What Git does not ignore is work, whatever the folder is called.
+                    var ignored = repository != null && (at.Ignored || ignore?.Ignores(path, false) == true);
+                    if ((ignored || repository == null) && !ToolFolders.IsOriginal(file.Name) && (at.Tool || ToolFolders.IsToolFile(file.Name, names)))
                     {
                         tally.ToolFiles++;
                         tally.ToolBytes += file.Length;
                     }
                     else
                     {
-                        tally.Add(new LocalDelta(path, ignored || at.Tool ? LocalFileKind.Ignored : LocalFileKind.Untracked, file.Length));
+                        tally.Add(new LocalDelta(path, ignored ? LocalFileKind.Ignored : LocalFileKind.Untracked, file.Length));
                     }
                 }
             }
 
-            string? Own(string name) => names.Contains(name, StringComparer.OrdinalIgnoreCase) ? SharedFile.Text(Path.Combine(at.Folder, name), 1 << 20) : null;
+            string? Own(string name) => names.Contains(name, StringComparer.OrdinalIgnoreCase) ? Rules(Path.Combine(at.Folder, name), at.Prefix + name) : null;
         }
 
         if (unread > 0)
         {
             tally.Unknown.Add(unread == 1 ? "One folder in it could not be read." : $"{unread:N0} folders in it could not be read.");
+        }
+
+        if (repository == null && tally.ToolFiles > 0)
+        {
+            tally.Unknown.Add($"{tally.ToolFiles:N0} files that tools may have written were not compared. Without Git, nothing shows that they can be made again.");
         }
 
         if (index == null || !complete || unread > 0)
@@ -345,12 +363,23 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
         {
             if (entry.Mode == GitIndexEntry.Repository)
             {
-                tally.Attached.Add(new AttachedCheckout(entry.Path, "submodule", "not_here", "Its folder is not here."));
+                tally.WithoutFiles.Add((entry.Path, "Its folder is not here."));
             }
             else
             {
                 tally.Add(new LocalDelta(entry.Path, entry.Stage > 0 ? LocalFileKind.Conflict : LocalFileKind.Deleted, 0));
             }
+        }
+
+        string? Rules(string file, string name)
+        {
+            var text = SharedFile.Text(file, out var isUnread, 1 << 20);
+            if (isUnread)
+            {
+                tally.Unknown.Add($"{name} could not be read, so what Git ignores or changes there cannot be told.");
+            }
+
+            return text;
         }
     }
 
@@ -431,7 +460,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
     {
         if (!File.Exists(Path.Combine(folder, ".git")) && !Directory.Exists(Path.Combine(folder, ".git")))
         {
-            tally.Attached.Add(new AttachedCheckout(entry.Path, "submodule", "not_here", "It was not downloaded."));
+            tally.WithoutFiles.Add((entry.Path, "It was not downloaded."));
             return;
         }
 
@@ -442,7 +471,92 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
         }
     }
 
-    private void Attach(Tally tally, GitRepository? repository, string folder, string name, string relation, int depth)
+    /// <summary>Submodules whose files are not here: those Git still keeps a repository for (after <c>git submodule
+    /// deinit</c>, or on a branch without them) are read like the others, for commits may be only there.</summary>
+    private void ReadSubmodulesWithoutFiles(GitRepository repository, Tally tally, int depth)
+    {
+        var kept = ReadKept(tally, repository.GitFolder, string.Empty, depth);
+        if (tally.WithoutFiles.Count == 0)
+        {
+            return;
+        }
+
+        var modules = GitConfigFile.Parse(SharedFile.Text(Path.Combine(tally.Folder, ".gitmodules")) ?? string.Empty);
+        foreach (var (path, detail) in tally.WithoutFiles)
+        {
+            if (!kept.Contains(modules.Names("submodule").FirstOrDefault(n => modules.Get("submodule", "path", n) == path) ?? path))
+            {
+                tally.Attached.Add(new AttachedCheckout(path, "submodule", "not_here", detail));
+            }
+        }
+    }
+
+    /// <summary>Reads the repositories below <c>modules</c> in a Git folder that no working folder led to.</summary>
+    /// <param name="prefix">Goes before each name.</param>
+    /// <returns>The names of all that are there.</returns>
+    private HashSet<string> ReadKept(Tally tally, string gitFolder, string prefix, int depth)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var top = Path.Combine(gitFolder, "modules");
+        var folders = new Stack<string>();
+        if (Directory.Exists(top))
+        {
+            folders.Push(top);
+        }
+
+        while (folders.TryPop(out var at))
+        {
+            if (ExactPath.IsLink(new DirectoryInfo(at)))
+            {
+                tally.Unknown.Add("A repository Git keeps for a submodule is a link to another place, which is not followed.");
+                continue;
+            }
+
+            DirectoryInfo[] inside;
+            try
+            {
+                inside = new DirectoryInfo(at).GetDirectories();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                alive();
+                tally.Unknown.Add("Part of the repositories Git keeps for submodules could not be read.");
+                continue;
+            }
+
+            // A submodule's name may have slashes, so its repository can lie further in.
+            if (at == top || !(File.Exists(Path.Combine(at, "HEAD")) || inside.Any(d => d.Name == "objects")))
+            {
+                foreach (var folder in inside)
+                {
+                    folders.Push(folder.FullName);
+                }
+
+                continue;
+            }
+
+            var name = Path.GetRelativePath(top, at).Replace('\\', '/');
+            names.Add(name);
+            if (tally.GitFolders.Contains(at))
+            {
+                continue; // read with its files
+            }
+
+            if (Repository(at, out _) == null)
+            {
+                tally.Attached.Add(new AttachedCheckout(prefix + name, "submodule", "unknown", "The repository Git keeps for it could not be read."));
+            }
+            else
+            {
+                Attach(tally, null, at, prefix + name, "submodule", depth, "Git still keeps its repository, without its files. ");
+            }
+        }
+
+        return names;
+    }
+
+    /// <param name="before">A sentence to tell first.</param>
+    private void Attach(Tally tally, GitRepository? repository, string folder, string name, string relation, int depth, string before = "")
     {
         if (relation == "nested" && repository?.Store.Worktrees.Any(w => w.Folder?.Equals(folder, StringComparison.OrdinalIgnoreCase) == true) == true)
         {
@@ -455,9 +569,15 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
             return;
         }
 
-        tally.Inner.Add(name);
+        tally.Inner.Add(new InnerRepository(name, folder));
         var work = Read(folder, depth + 1).Work;
-        tally.Attached.Add(new AttachedCheckout(name, relation, work.State, Sentence(work)) { Branch = Repository(folder, out _)?.Branch });
+        var inner = Repository(folder, out _);
+        if (inner != null)
+        {
+            tally.GitFolders.Add(inner.GitFolder);
+        }
+
+        tally.Attached.Add(new AttachedCheckout(name, relation, work.State, before + Sentence(work)) { Branch = inner?.Branch });
     }
 
     /// <summary>Commits and stashes that no remote has. A linked worktree only answers for the branch it is on.</summary>
@@ -494,7 +614,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
                     Count("detached HEAD of " + worktree.Name, its, local);
                 }
 
-                ReadWorktree(tally, worktree, depth);
+                ReadWorktree(tally, store, worktree, depth);
             }
 
             tally.Stashes = store.Stashes.Count;
@@ -523,12 +643,13 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
         }
     }
 
-    private void ReadWorktree(Tally tally, GitWorktree worktree, int depth)
+    private void ReadWorktree(Tally tally, GitStore store, GitWorktree worktree, int depth)
     {
         if (worktree.Folder is not { } folder || !Directory.Exists(folder))
         {
             var gone = worktree.Folder is { } place && Directory.Exists(Path.GetPathRoot(place));
             tally.Attached.Add(new AttachedCheckout(worktree.Name, "worktree", gone ? "not_here" : "unknown", gone ? "Its folder is gone." : "It is on a drive that is not connected.") { Branch = worktree.Branch });
+            ReadKept(tally, Path.Combine(store.Folder, "worktrees", worktree.Name), worktree.Name + "/", depth);
         }
         else if (depth >= MostDepth || !mayRead(folder))
         {
@@ -586,7 +707,13 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
 
         public List<UnpushedCommits> Unpushed { get; } = new();
 
-        public List<string> Inner { get; } = new();
+        public List<InnerRepository> Inner { get; } = new();
+
+        /// <summary>Gets Git's own folders of the repositories inside it that were read.</summary>
+        public HashSet<string> GitFolders { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Gets the submodules without files here, by path, and what to say when their repository is not here either.</summary>
+        public List<(string Path, string Detail)> WithoutFiles { get; } = new();
 
         public List<(string Path, GitId Pointer)> LfsPointers { get; } = new();
 

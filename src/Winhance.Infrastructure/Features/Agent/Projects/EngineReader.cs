@@ -13,7 +13,8 @@ namespace Winhance.Infrastructure.Features.Agent.Projects;
 
 /// <param name="Engine">"Unity", "Godot" or "Unreal".</param>
 /// <param name="Name">The game's name as the build says it.</param>
-internal sealed record PlayerBuild(string Engine, string Name);
+/// <param name="Folders">The folders beside its program that belong to it, by name.</param>
+internal sealed record PlayerBuild(string Engine, string Name, IReadOnlyList<string> Folders);
 
 /// <summary>
 /// Recognises Unity, Godot and Unreal projects by their own project files, and exported games by what an export leaves
@@ -23,25 +24,39 @@ internal static partial class EngineReader
 {
     private const int MostUidFiles = 50_000;
 
-    /// <summary>The project whose project file lies in this folder; null when there is none or it belongs to an export.</summary>
+    /// <summary>The project whose project file lies in this folder; null when there is none or it belongs to an export. A file
+    /// that makes no sense is told as a missing link of its project.</summary>
     /// <param name="folder">The project's folder.</param>
     /// <param name="names">The names of everything in it.</param>
     public static EngineProject? Read(string folder, IReadOnlyCollection<string> names, CancellationToken cancellationToken)
     {
         if (names.Contains("project.godot", StringComparer.OrdinalIgnoreCase))
         {
-            return Godot(folder, cancellationToken);
+            return Guard("Godot", Path.GetFileName(folder), "project.godot", () => Godot(folder, cancellationToken));
         }
 
         if (names.Contains("ProjectSettings", StringComparer.OrdinalIgnoreCase)
             && (names.Contains("Assets", StringComparer.OrdinalIgnoreCase) || File.Exists(Path.Combine(folder, "ProjectSettings", "ProjectVersion.txt"))))
         {
-            return Unity(folder);
+            return Guard("Unity", Path.GetFileName(folder), "ProjectSettings", () => Unity(folder));
         }
 
         return names.Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault(n => n.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)) is { } file && !IsCooked(folder)
-            ? Unreal(folder, file)
+            ? Guard("Unreal", Path.GetFileNameWithoutExtension(file), file, () => Unreal(folder, file))
             : null;
+
+        static EngineProject Guard(string engine, string name, string file, Func<EngineProject> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Anyone can write anything into these files; one of them must not end the reading of all others.
+                return new EngineProject(engine, string.Empty, name) { MissingLinks = new[] { new MissingLink("project file", file + " (it could not be understood)") } };
+            }
+        }
     }
 
     /// <summary>The exported or installed game in this folder; null when it is none. An export is never source.</summary>
@@ -52,21 +67,29 @@ internal static partial class EngineReader
             return null;
         }
 
+        string? unity = null;
+        var folders = new List<string> { "MonoBleedingEdge" };
         foreach (var data in names.Where(n => n.EndsWith("_Data", StringComparison.OrdinalIgnoreCase)))
         {
             var inside = Path.Combine(folder, data);
             var about = SharedFile.Text(Path.Combine(inside, "app.info"), 4096)?.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
             if (about?.Count > 0 || File.Exists(Path.Combine(inside, "globalgamemanagers")) || File.Exists(Path.Combine(inside, "data.unity3d")))
             {
-                return new PlayerBuild("Unity", about?.Count > 1 ? about[1] : data[..^"_Data".Length]);
+                unity ??= about?.Count > 1 ? about[1] : data[..^"_Data".Length];
+                folders.Add(data);
             }
+        }
+
+        if (unity != null)
+        {
+            return new PlayerBuild("Unity", unity, folders);
         }
 
         foreach (var pack in names.Where(n => n.EndsWith(".pck", StringComparison.OrdinalIgnoreCase)))
         {
             if (HasGodotMark(Path.Combine(folder, pack), fromEnd: false))
             {
-                return new PlayerBuild("Godot", Path.GetFileNameWithoutExtension(pack));
+                return new PlayerBuild("Godot", Path.GetFileNameWithoutExtension(pack), Array.Empty<string>());
             }
         }
 
@@ -74,18 +97,18 @@ internal static partial class EngineReader
         if (names.Contains("Engine", StringComparer.OrdinalIgnoreCase)
             && names.FirstOrDefault(n => !n.Equals("Engine", StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.Combine(folder, n, "Content", "Paks"))) is { } game)
         {
-            return new PlayerBuild("Unreal", game);
+            return new PlayerBuild("Unreal", game, new[] { "Engine", game });
         }
 
         if (names.Any(n => n.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase)) && IsCooked(folder))
         {
-            return new PlayerBuild("Unreal", Path.GetFileNameWithoutExtension(names.First(n => n.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))));
+            return new PlayerBuild("Unreal", Path.GetFileNameWithoutExtension(names.First(n => n.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))), new[] { "Content" });
         }
 
         // Godot can put its data at the end of the program itself. Only a few large programs are looked at.
         var programs = names.Where(n => n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).ToList();
         return programs.Count is > 0 and <= 4 && programs.FirstOrDefault(p => HasGodotMark(Path.Combine(folder, p), fromEnd: true)) is { } program
-            ? new PlayerBuild("Godot", Path.GetFileNameWithoutExtension(program))
+            ? new PlayerBuild("Godot", Path.GetFileNameWithoutExtension(program), Array.Empty<string>())
             : null;
     }
 
@@ -192,9 +215,16 @@ internal static partial class EngineReader
             missing.Add(new MissingLink("project file", file + " (it could not be read)"));
         }
 
-        foreach (var module in Items(project, "Modules").Select(m => m.ValueKind == JsonValueKind.Object && m.TryGetProperty("Name", out var n) ? n.GetString() : null).OfType<string>())
+        foreach (var module in Items(project, "Modules"))
         {
-            Check(missing, "module " + module, folder, $"Source/{module}/{module}.Build.cs");
+            if (module.ValueKind == JsonValueKind.Object && module.TryGetProperty("Name", out var n) && n.ValueKind == JsonValueKind.String)
+            {
+                Check(missing, "module " + n.GetString(), folder, $"Source/{n.GetString()}/{n.GetString()}.Build.cs");
+            }
+            else
+            {
+                missing.Add(new MissingLink("module", "(one without a name)"));
+            }
         }
 
         foreach (var other in Items(project, "AdditionalPluginDirectories").Concat(Items(project, "AdditionalRootDirectories")).Where(d => d.ValueKind == JsonValueKind.String).Select(d => d.GetString()!))

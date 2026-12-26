@@ -32,10 +32,10 @@ internal sealed class GitStore
     {
         Folder = folder;
         _mostCommits = mostCommits;
-        Config = GitConfigFile.Parse(SharedFile.Text(Path.Combine(folder, "config")) ?? string.Empty);
+        Config = GitConfigFile.Parse(Text("config") ?? string.Empty);
         IdSize = Config.Get("extensions", "objectformat") == "sha256" ? 32 : 20;
         Objects = new GitObjects(Path.Combine(folder, "objects"), IdSize);
-        _shallow = Lines(Path.Combine(folder, "shallow")).Select(l => GitId.Parse(l.Trim(), IdSize)).OfType<GitId>().ToHashSet();
+        _shallow = Lines("shallow").Select(l => GitId.Parse(l.Trim(), IdSize)).OfType<GitId>().ToHashSet();
         if (Objects.Borrows)
         {
             Problems.Add("Part of its history is kept in another repository (alternates), which is not read.");
@@ -60,8 +60,8 @@ internal sealed class GitStore
 
     public GitObjects Objects { get; }
 
-    /// <summary>Gets a value indicating whether branches and stashes are stored in a form that is read here.</summary>
-    public bool RefsRead { get; } = true;
+    /// <summary>Gets a value indicating whether branches and stashes could be read, and are stored in a form that is read here.</summary>
+    public bool RefsRead { get; private set; } = true;
 
     /// <summary>Gets every branch, tag and remote branch by its full name.</summary>
     public Dictionary<string, GitId> Refs { get; } = new(StringComparer.Ordinal);
@@ -89,6 +89,12 @@ internal sealed class GitStore
 
         return _commits.Count >= _mostCommits ? null : _commits[id] = Parse(id);
     }
+
+    /// <summary>What Git keeps objects for: what is checked out, branches, remote branches, tags and stashes. Whatever none
+    /// of them leads to is deleted some day.</summary>
+    /// <param name="without">The Git folder of a linked worktree that does not count; null when all do.</param>
+    public IEnumerable<GitId> Kept(string? without) =>
+        Worktrees.Where(w => without == null || w.Name != Path.GetFileName(without)).Select(w => w.Head).Prepend(ReadHead(Folder, out _).Head).OfType<GitId>().Concat(Refs.Values).Concat(Stashes);
 
     /// <summary>Every commit a remote branch had at the last fetch or push.</summary>
     public (HashSet<GitId> Commits, bool All) Pushed(CancellationToken cancellationToken) =>
@@ -242,7 +248,7 @@ internal sealed class GitStore
 
     private void ReadRefs()
     {
-        foreach (var line in Lines(Path.Combine(Folder, "packed-refs")))
+        foreach (var line in Lines("packed-refs"))
         {
             var parts = line.TrimEnd().Split(' ', 2);
             if (parts.Length == 2 && GitId.Parse(parts[0], IdSize) is { } id)
@@ -251,10 +257,9 @@ internal sealed class GitStore
             }
         }
 
-        var folder = Path.Combine(Folder, "refs");
-        foreach (var file in ExactPath.Files(folder).Where(f => !f.Name.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)))
+        foreach (var file in RefFiles().Where(f => !f.Name.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)))
         {
-            var name = "refs/" + Path.GetRelativePath(folder, file.FullName).Replace('\\', '/');
+            var name = Path.GetRelativePath(Folder, file.FullName).Replace('\\', '/');
             var text = SharedFile.Text(file.FullName, 64 * 1024)?.Trim();
             if (GitId.Parse(text, IdSize) is { } id)
             {
@@ -267,6 +272,32 @@ internal sealed class GitStore
         }
     }
 
+    /// <summary>The files below refs. A folder that cannot be listed may hold branches, so they are then unknown.</summary>
+    private List<FileInfo> RefFiles()
+    {
+        var files = new List<FileInfo>();
+        var folders = new Stack<DirectoryInfo>();
+        folders.Push(new DirectoryInfo(Path.Combine(Folder, "refs")));
+        while (folders.TryPop(out var folder))
+        {
+            try
+            {
+                files.AddRange(folder.GetFiles());
+                foreach (var inner in folder.GetDirectories().Where(d => !ExactPath.IsLink(d)))
+                {
+                    folders.Push(inner);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                RefsRead = false;
+                Problems.Add("Part of its branches could not be read.");
+            }
+        }
+
+        return files;
+    }
+
     private List<GitWorktree> ReadWorktrees()
     {
         var folder = Path.Combine(Folder, "worktrees");
@@ -274,7 +305,12 @@ internal sealed class GitStore
         {
             var file = SharedFile.Text(Path.Combine(entry, "gitdir"), 64 * 1024)?.Trim();
             var place = file is { Length: > 0 } && SharedFile.FullPath(file, entry) is { } dot ? Path.GetDirectoryName(dot) : null;
-            var (branch, head) = ReadHead(entry, out _);
+            var (branch, head) = ReadHead(entry, out var isRead);
+            if (!isRead)
+            {
+                Problems.Add($"Which commit the worktree {Path.GetFileName(entry)} is on could not be read.");
+            }
+
             return new GitWorktree(Path.GetFileName(entry), place, branch, head);
         }).ToList();
     }
@@ -286,14 +322,28 @@ internal sealed class GitStore
             return new List<GitId>();
         }
 
-        var log = Lines(Path.Combine(Folder, "logs", "refs", "stash")).Select(l => l.Split(' ')).Where(p => p.Length > 1).Select(p => GitId.Parse(p[1], IdSize)).OfType<GitId>().Distinct().ToList();
+        var log = Lines("logs/refs/stash").Select(l => l.Split(' ')).Where(p => p.Length > 1).Select(p => GitId.Parse(p[1], IdSize)).OfType<GitId>().Distinct().ToList();
         return log.Contains(last) ? log : log.Append(last).ToList();
     }
 
     private static string Short(string name) =>
         name.StartsWith("refs/heads/", StringComparison.Ordinal) ? name["refs/heads/".Length..] : name.StartsWith("refs/", StringComparison.Ordinal) ? name["refs/".Length..] : name;
 
-    private static string[] Lines(string file) => SharedFile.Text(file, 64 << 20)?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
+    private string[] Lines(string name) => Text(name)?.Split('\n', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
+
+    /// <summary>One of Git's own files; null when there is none. When it is there and cannot be read, branches and stashes
+    /// are unknown instead of none.</summary>
+    private string? Text(string name)
+    {
+        var text = SharedFile.Text(Path.Combine(Folder, name), out var isUnread, 64 << 20);
+        if (isUnread)
+        {
+            RefsRead = false;
+            Problems.Add($"Git's own file {name} could not be read, so its branches and stashes cannot be told.");
+        }
+
+        return text;
+    }
 }
 
 /// <summary>

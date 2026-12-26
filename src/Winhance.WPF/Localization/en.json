@@ -2476,6 +2476,7 @@
   "FM_Projects_Found": "{0} projects in {1} places; {2} places have work that is only there.",
   "FM_Projects_Cut": "The first {0} are shown.",
   "FM_Projects_Stopped": "Stopped. Nothing was changed.",
+  "FM_Projects_Failed": "The folder could not be looked through: {0}",
   "FM_Projects_WorkIn": "Work in {0}",
   "FM_Projects_Undecided": "Choose the copy to work in: pin it",
   "FM_Projects_NoSource": "No source here",

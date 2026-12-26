@@ -57,7 +57,7 @@ public sealed record UnpushedCommits(string Name, int Commits);
 
 /// <summary>Another checkout whose work goes with this one.</summary>
 /// <param name="Relation">"worktree", "submodule" or "nested" (a separate repository inside the folder).</param>
-/// <param name="State">"clean", "has_work", "unknown" or "not_here".</param>
+/// <param name="State">"clean", "has_work", "unknown" or "not_here" (nothing of it is on this PC, or its folder is gone).</param>
 public sealed record AttachedCheckout(string Name, string Relation, string State, string? Detail = null)
 {
     public string? Branch { get; init; }
@@ -89,8 +89,9 @@ public sealed record LocalWork
     /// <summary>Gets how many ignored files are not something a tool makes again.</summary>
     public int Ignored { get; init; }
 
-    /// <summary>Gets how many files lie in folders that engines and build tools fill (Library, node_modules, obj...).
-    /// They were counted, not compared.</summary>
+    /// <summary>Gets how many files are what engines and build tools write (in Library, node_modules, obj...). They were
+    /// counted, not compared. In a checkout only files that Git ignores count as such; in a folder without Git nothing
+    /// proves it, so that is told in <see cref="Unknown"/> too.</summary>
     public int ToolFiles { get; init; }
 
     public long ToolBytes { get; init; }

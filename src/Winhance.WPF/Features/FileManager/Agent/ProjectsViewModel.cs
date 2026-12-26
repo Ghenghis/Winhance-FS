@@ -267,6 +267,11 @@ public sealed partial class ProjectsViewModel(IVolumeIdentityService volumes, IP
         {
             Status = ex.Message;
         }
+        catch (Exception ex)
+        {
+            // Whatever else went wrong ends here too, or the page would go on saying that it looks through the folder.
+            Status = string.Format(CultureInfo.CurrentCulture, T("FM_Projects_Failed", "The folder could not be looked through: {0}"), ex.Message);
+        }
         finally
         {
             _stop = null;

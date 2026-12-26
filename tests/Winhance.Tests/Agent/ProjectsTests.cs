@@ -444,12 +444,10 @@ public sealed class ProjectsTests : ProjectFixture
         Volumes.Pin(ours);
         var copy = Unity(In("Old", "Harbor"));
         File.Delete(Path.Combine(copy, ".gitignore"));
-        Write(Path.Combine(copy, "Library", "cache.bin"));
 
         var found = await Service.CheckAsync(copy);
         found.Decision.Should().Be(CoverageDecision.VerifiedCopy);
         found.CoveredBy.Should().Be(ours);
-        found.Reason.Should().Contain("1 files that tools write were not compared");
 
         Write(Path.Combine(copy, "Assets", "Hero.psd"), "only here");
         found = await Service.CheckAsync(copy);
