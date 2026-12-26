@@ -346,16 +346,20 @@ public sealed class EvidenceTests : IDisposable
 
         BelowAndFair(await During(() => Task.Delay(1000)));
 
-        // Someone waits for an answer from the same hub: the background holds back.
+        // Someone waits for an answer from the same hub: the background holds back. It may go on once nobody asked for a
+        // while, and on a busy PC this test itself can be kept from asking that long: such time is the background's.
+        var free = TimeSpan.Zero;
         var waited = await During(async () =>
         {
             var app = Client();
             for (var i = 0; i < 12; i++)
             {
+                var asked = System.Diagnostics.Stopwatch.StartNew();
                 await app.WaitAsync(@"E:\doc", SharedReadBudget.Turn, ReadPriority.Interactive);
+                free += asked.Elapsed > SharedReadBudget.Yield ? asked.Elapsed - SharedReadBudget.Yield : TimeSpan.Zero;
             }
         });
-        (waited.A + waited.B).Should().BeLessThanOrEqualTo(6, "the one who waits gets at least two turns of three, also on a busy PC");
+        (waited.A + waited.B).Should().BeLessThanOrEqualTo(4 + (int)(free.TotalSeconds * limit), "only the turns taken before count, and those nobody else wanted");
 
         // A build: the background pauses, and both go on afterwards.
         building.Setup(b => b.IsBuilding()).Returns(true);

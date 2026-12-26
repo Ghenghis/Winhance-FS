@@ -44,7 +44,7 @@ internal static class Program
     {
         var pictures = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "winhance-pages"));
         Directory.CreateDirectory(pictures);
-        var scratch = Path.Combine(Path.GetTempPath(), "winhance-pagecheck-" + Guid.NewGuid().ToString("N"));
+        var scratch = Path.Combine(Environment.GetEnvironmentVariable("WINHANCE_PAGECHECK_ROOT") ?? Path.GetTempPath(), "check-" + Guid.NewGuid().ToString("N")[..8]);
         Environment.SetEnvironmentVariable("WINHANCE_THEME", "dark");
         Environment.SetEnvironmentVariable("WINHANCE_SCHEME", "classic");
         Environment.SetEnvironmentVariable("WINHANCE_COLORS", "color");
