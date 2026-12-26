@@ -24,6 +24,7 @@ public static class AutomaticFeatureIds
     public const string FolderRules = "folder-rules";          // D9
     public const string SearchAlerts = "search-alerts";        // D13
     public const string AssistantProposals = "assistant-proposals"; // D8
+    public const string AgentWatch = "agent-watch";             // agent contract WF-29
 
     /// <summary>Plan G15: the "Show tray icon" setting on the Automatic page (not a feature of its own; on unless
     /// turned off). Read and written with <see cref="IAutomaticFeatures.IsOn"/> and <see cref="IAutomaticFeatures.SetOn"/>.</summary>

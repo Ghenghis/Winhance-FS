@@ -1,36 +1,56 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Board;
 using Winhance.Infrastructure.Features.Agent.Repairs;
 
 namespace Winhance.Infrastructure.Features.Agent;
 
 /// <summary>
 /// Reads HermesProof's folder inside a pinned project (see <see cref="IHermesBridge"/>, WF-29): its tasks, locks and the
-/// end of its evidence ledger. Only small files directly in that folder are read, never through a link, and nothing is
-/// ever written there. What its texts say is shown, not obeyed.
+/// end of its evidence ledger, and for the board everything it says about who does what. Only small files directly in that
+/// folder are read, never through a link, and nothing is ever written there. What its texts say is shown, not obeyed.
 /// </summary>
-public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore evidence, Func<DateTime>? clock = null) : IHermesBridge
+public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore evidence, Func<DateTime>? clock = null) : IHermesBridge
 {
     public const string FolderName = ".hermes3d_orchestrator";
 
     /// <summary>The version of <see cref="EvidenceExchange"/> this program writes.</summary>
     public const int SchemaVersion = 1;
 
-    private const int MaxFiles = 500;
-    private const int MaxFile = 256 * 1024;
+    /// <summary>The version of a task's file this program knows. HermesProof does not touch one of another version either.</summary>
+    private const double TaskVersion = 1;
+
+    private const int LedgerTail = 256 * 1024;
     private const int MaxEntries = 50;
 
     private readonly Func<DateTime> _clock = clock ?? (() => DateTime.UtcNow);
 
     /// <inheritdoc/>
-    public HermesState Read(string projectId)
+    public HermesState Read(string projectId) => Open(projectId, folder =>
+    {
+        var files = new HermesFiles(folder, HermesFiles.Queue.Append(HermesFiles.Tasks).Append(HermesFiles.Done).Append(HermesFiles.Locks));
+        var locks = Locks(files).Select(l => l.Lock).ToList();
+        var tasks = Tasks(files, HermesFiles.Queue.Append(HermesFiles.Done)).Select(t => t.Task).ToList();
+        var problems = files.Problems.ToList();
+        var (entries, linked) = Ledger(Path.Combine(folder, "evidence", "ledger.ndjson"), problems);
+        return new HermesState(true, problems.FirstOrDefault()) { Tasks = tasks, Locks = locks, Evidence = entries, LedgerLinked = linked };
+    });
+
+    /// <summary>Only who has locked what: whether that is certain does not depend on the tasks beside it.</summary>
+    private HermesState ReadLocks(string projectId) => Open(projectId, folder =>
+    {
+        var files = new HermesFiles(folder, new[] { HermesFiles.Locks });
+        var locks = Locks(files).Select(l => l.Lock).ToList();
+        return new HermesState(true, files.Problems.FirstOrDefault()) { Locks = locks };
+    });
+
+    private HermesState Open(string projectId, Func<string, HermesState> read)
     {
         if (volumes.Locate(projectId) is not { State: ProjectState.Ready, Path: { } project })
         {
@@ -38,32 +58,18 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
         }
 
         var folder = Path.Combine(project, FolderName);
-        if (!Directory.Exists(folder))
-        {
-            return new HermesState(false, null);
-        }
-
-        if (IsLink(folder))
-        {
-            return new HermesState(true, "HermesProof's folder is a link to another place, so it is not read.");
-        }
-
-        var problems = new List<string>();
-        var tasks = Files(folder, "tasks", problems).Select(f => Task(Parse(f, problems), null))
-            .Concat(new[] { "pending", "claimed", "blocked", "done" }.SelectMany(s => Files(folder, Path.Combine("tasks", s), problems).Select(f => Task(Parse(f, problems), s))))
-            .OfType<HermesTask>().DistinctBy(t => t.Id).ToList();
-        var locks = Files(folder, "locks", problems).Select(f => Parse(f, problems))
-            .Select(l => l != null && Word(l, "file") is { } file ? new HermesLock(file.Replace('\\', '/'), Word(l, "owner") ?? "unknown", Word(l, "task_id") ?? string.Empty, Time(l, "expires_utc")) : null)
-            .OfType<HermesLock>().ToList();
-        var (entries, linked) = Ledger(Path.Combine(folder, "evidence", "ledger.ndjson"), problems);
-        return new HermesState(true, problems.Count == 0 ? null : problems[0]) { Tasks = tasks, Locks = locks, Evidence = entries, LedgerLinked = linked };
+        return !Directory.Exists(folder) ? new HermesState(false, null)
+            : HermesFiles.IsLink(folder) ? new HermesState(true, LinkedFolder)
+            : read(folder);
     }
+
+    private const string LinkedFolder = "HermesProof's folder is a link to another place, so it is not read.";
 
     /// <inheritdoc/>
     public string? WhyNotEditable(string projectId, string relativePath, string? agent)
     {
         ArgumentException.ThrowIfNullOrEmpty(relativePath);
-        var state = Read(projectId);
+        var state = ReadLocks(projectId);
         if (!state.Present)
         {
             return state.Problem ?? "No coordinator holds locks for this project. Propose the change; the user decides in Winhance-FS.";
@@ -81,7 +87,7 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
         }
 
         // Every lock on it, above it or below it counts, not only the agent's own.
-        var live = state.Locks.Where(l => l.ExpiresUtc == null || l.ExpiresUtc > _clock()).Select(l => (Lock: l, File: Place(l.File))).ToList();
+        var live = state.Locks.Where(l => !l.HasRunOut(_clock())).Select(l => (Lock: l, File: Place(l.File))).ToList();
         if (live.FirstOrDefault(l => l.File == null && l.Lock.Owner != agent).Lock is { } odd)
         {
             return $"{odd.Owner} has a lock that names no plain place in the project ({odd.File}), so it is not certain what may be edited.";
@@ -99,7 +105,7 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
         ArgumentException.ThrowIfNullOrEmpty(fullPath);
         foreach (var project in volumes.Current().Projects)
         {
-            if (volumes.Locate(project.Id) is not { State: ProjectState.Ready, Path: { } root } || !VolumeRef.IsBelow(fullPath, root) || Read(project.Id) is not { Present: true } state)
+            if (volumes.Locate(project.Id) is not { State: ProjectState.Ready, Path: { } root } || !VolumeRef.IsBelow(fullPath, root) || ReadLocks(project.Id) is not { Present: true } state)
             {
                 continue;
             }
@@ -112,7 +118,7 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
             // A lock that names no plain place may be on this one.
             var path = Path.GetRelativePath(root, fullPath).Replace('\\', '/');
             path = path == "." ? string.Empty : path;
-            if (state.Locks.FirstOrDefault(l => (l.ExpiresUtc == null || l.ExpiresUtc > _clock()) && (Place(l.File) is not { } place || Covers(place, path) || Covers(path, place))) is { } held)
+            if (state.Locks.FirstOrDefault(l => !l.HasRunOut(_clock()) && (Place(l.File) is not { } place || Covers(place, path) || Covers(path, place))) is { } held)
             {
                 return $"{held.Owner} has a lock in HermesProof on {held.File} in {project.Name}, for {held.TaskId}. Wait until it is released.";
             }
@@ -150,39 +156,74 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
 
     internal static string RootRef(KnownProject project) => $"{project.VolumeId}:{project.RelativePath.Replace('\\', '/')}";
 
-    /// <param name="folder">The queue folder it lies in, which says how it stands when the task itself does not.</param>
-    private static HermesTask? Task(JsonObject? t, string? folder)
+    /// <summary>The locks and their last heartbeat. HermesProof keeps each as a folder, <c>locks/&lt;id&gt;.lockdir/metadata.json</c>.</summary>
+    private static List<(HermesLock Lock, DateTime? SeenUtc)> Locks(HermesFiles files)
     {
-        var id = t == null ? null : Word(t, "id") ?? Word(t, "task_id");
-        if (id == null)
+        var locks = new List<(HermesLock, DateTime?)>();
+        foreach (var l in files.Read(HermesFiles.Locks))
         {
+            if (Word(l, "file") is { } file)
+            {
+                locks.Add((new HermesLock(file.Replace('\\', '/'), Word(l, "owner") ?? "unknown", Word(l, "task_id") ?? string.Empty, Time(l, "expires_utc")), Time(l, "heartbeat_utc") ?? Time(l, "acquired_utc")));
+            }
+            else
+            {
+                files.Say(HermesFiles.Locks, "A lock does not say which file it is on.");
+            }
+        }
+
+        return locks.OrderBy(l => l.Item1.File, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The tasks agents claimed directly and those of the queue. One that is in both is the one that is still open.</summary>
+    private static List<BoardTask> Tasks(HermesFiles files, IEnumerable<string> queue) => files.Read(HermesFiles.Tasks).Select(t => Task(files, t, null))
+        .Concat(queue.SelectMany(part => files.Read(part).Select(t => Task(files, t, part))))
+        .OfType<BoardTask>().OrderBy(t => t.Task.IsOpen ? 0 : 1).ThenBy(t => t.Task.Id, StringComparer.Ordinal).DistinctBy(t => t.Task.Id).ToList();
+
+    /// <param name="part">The queue folder it lies in, which says how it stands; null for a task claimed directly.</param>
+    private static BoardTask? Task(HermesFiles files, Dictionary<string, object?> t, string? part)
+    {
+        if ((Word(t, "id") ?? Word(t, "task_id")) is not { } id)
+        {
+            files.Say(part ?? HermesFiles.Tasks, "A task has no id.");
             return null;
         }
 
-        var state = Word(t!, "status") ?? folder ?? (t!["done_utc"] != null ? "done" : Word(t, "claimed_by") != null ? "claimed" : "pending");
-        var needs = (t!["depends_on"] ?? t["dependencies"] ?? (t["data"] as JsonObject)?["depends_on"] ?? (t["data"] as JsonObject)?["dependencies"]) as JsonArray;
-        return new HermesTask(id, Word(t, "title") ?? string.Empty, Word(t, "owner") ?? Word(t, "claimed_by") ?? string.Empty, state,
-            needs?.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? Clean(s) : null).OfType<string>().Take(50).ToList() ?? new List<string>());
+        if (t.GetValueOrDefault("task_schema_version") is { } version && version is not TaskVersion)
+        {
+            files.Say(part ?? HermesFiles.Tasks, $"{id} is in a format this version of Winhance-FS does not know, so it is not shown.");
+            return null;
+        }
+
+        var state = Word(t, "status") ?? part?[(HermesFiles.Tasks.Length + 1)..] ?? (Word(t, "done_utc") != null ? "done" : Word(t, "claimed_by") != null ? "claimed" : "pending");
+        var data = t.GetValueOrDefault("data") as Dictionary<string, object?>;
+        var needs = t.GetValueOrDefault("depends_on") ?? t.GetValueOrDefault("dependencies") ?? data?.GetValueOrDefault("depends_on") ?? data?.GetValueOrDefault("dependencies");
+        var task = new HermesTask(id, Word(t, "title") ?? string.Empty, Word(t, "owner") ?? Word(t, "claimed_by") ?? string.Empty, state, Words(needs));
+        var seen = Time(t, "heartbeat_utc") ?? Time(t, "claimed_utc");
+        var minutes = t.GetValueOrDefault("ttl_minutes") is double ttl and >= 1 and <= 10080 ? ttl : 120;
+        return new BoardTask(task)
+        {
+            BlockedReason = state == "blocked" ? Word(t, "blocked_reason") ?? string.Empty : string.Empty,
+            SeenUtc = seen,
+
+            // A claim of the queue runs out as HermesProof counts it; a task claimed directly never does.
+            ExpiresUtc = part != null && state == "claimed" ? seen?.AddMinutes(minutes) : null,
+        };
     }
 
     /// <summary>The newest entries of the ledger, newest first, and whether each names the hash of the one before.</summary>
     private static (List<HermesEvidence> Entries, bool Linked) Ledger(string file, List<string> problems)
     {
         var entries = new List<HermesEvidence>();
-        if (!File.Exists(file) || IsLink(Path.GetDirectoryName(file)!) || IsLink(file))
+        if (!File.Exists(file) || HermesFiles.IsLink(Path.GetDirectoryName(file)!) || HermesFiles.IsLink(file))
         {
             return (entries, false);
         }
 
-        string text;
-        bool whole;
+        byte[]? tail;
         try
         {
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            whole = stream.Length <= MaxFile;
-            stream.Position = Math.Max(0, stream.Length - MaxFile);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            text = reader.ReadToEnd();
+            tail = HermesFiles.Bytes(file, LedgerTail, tail: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -192,9 +233,10 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
 
         var linked = true;
         string? before = null;
-        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Skip(whole ? 0 : 1))
+        var lines = Encoding.UTF8.GetString(tail ?? Array.Empty<byte>()).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var line in lines.Skip(tail?.Length == LedgerTail ? 1 : 0))
         {
-            if (ParseText(line) is not { } entry || Word(entry, "id") is not { } id)
+            if (HermesJson.Parse(Encoding.UTF8.GetBytes(line)) is not { } entry || Word(entry, "id") is not { } id)
             {
                 linked = false; // a damaged line breaks the chain
                 before = null;
@@ -211,89 +253,18 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
         return (entries.Take(MaxEntries).ToList(), linked && entries.Count > 0);
     }
 
-    private static IEnumerable<string> Files(string folder, string name, List<string> problems)
-    {
-        var at = Path.Combine(folder, name);
-        try
-        {
-            if (!Directory.Exists(at))
-            {
-                return Array.Empty<string>();
-            }
+    internal static string? Word(IReadOnlyDictionary<string, object?> o, string name) => o.GetValueOrDefault(name) is string { Length: > 0 } s ? Clean(s) : null;
 
-            if (IsLink(at))
-            {
-                problems.Add($"Its {name} are behind a link to another place, so they are not read.");
-                return Array.Empty<string>();
-            }
+    internal static DateTime? Time(IReadOnlyDictionary<string, object?> o, string name) =>
+        DateTimeOffset.TryParse(Word(o, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at.UtcDateTime : null;
 
-            var files = Directory.EnumerateFiles(at, "*.json").Take(MaxFiles + 1).ToList();
-            if (files.Count > MaxFiles)
-            {
-                problems.Add($"It has more than {MaxFiles} {name}; the rest is not read.");
-            }
-
-            return files.Take(MaxFiles);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            problems.Add($"Its {name} cannot be read.");
-            return Array.Empty<string>();
-        }
-    }
-
-    private static JsonObject? Parse(string file, List<string> problems)
-    {
-        try
-        {
-            var info = new FileInfo(file);
-            if (info.Length <= MaxFile && !info.Attributes.HasFlag(FileAttributes.ReparsePoint))
-            {
-                using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
-                if (ParseText(reader.ReadToEnd()) is { } o)
-                {
-                    return o;
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Said below.
-        }
-
-        problems.Add($"{Path.GetFileName(file)} cannot be read.");
-        return null;
-    }
-
-    private static JsonObject? ParseText(string text)
-    {
-        try
-        {
-            return JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { MaxDepth = 32 }) as JsonObject;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static string? Word(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? Clean(s) : null;
-
-    private static DateTime? Time(JsonObject o, string name) =>
-        DateTimeOffset.TryParse(Word(o, name), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at) ? at.UtcDateTime : null;
+    private static List<string> Words(object? list) => (list as List<object?>)?.OfType<string>().Where(s => s.Length > 0).Take(50).Select(Clean).ToList() ?? new List<string>();
 
     /// <summary>One line of at most 300 characters.</summary>
-    private static string Clean(string text) => new(text.Take(300).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+    private static string Clean(string text) => new(text.Take(300).Select((c, i) => char.IsControl(c) ? ' ' : IsHalf(text, i) ? '\uFFFD' : c).ToArray());
 
-    private static bool IsLink(string path)
-    {
-        try
-        {
-            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return true; // what cannot be looked at is not followed
-        }
-    }
+    /// <summary>Whether a character is one half of a pair whose other half is missing or cut off.</summary>
+    private static bool IsHalf(string text, int at) =>
+        char.IsHighSurrogate(text[at]) ? at + 1 >= Math.Min(text.Length, 300) || !char.IsLowSurrogate(text[at + 1])
+        : char.IsLowSurrogate(text[at]) && (at == 0 || !char.IsHighSurrogate(text[at - 1]));
 }

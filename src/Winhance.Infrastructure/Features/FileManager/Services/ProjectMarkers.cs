@@ -58,6 +58,9 @@ internal static class ProjectMarkers
         return (branch, commit);
     }
 
+    /// <summary>Git's own folder, which all worktrees of a repository share, and the address of origin; null parts when there is none.</summary>
+    public static (string? Folder, string? Origin) Repository(string folder) => (GitFolder(folder) is { } git ? Path.TrimEndingDirectorySeparator(Common(git)) : null, Origin(folder));
+
     /// <summary>When the staged state last changed; null without Git.</summary>
     public static DateTime? StagedUtc(string folder)
     {

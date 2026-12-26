@@ -160,8 +160,8 @@ public sealed class AgentTogetherTests
         var game = Directory.CreateDirectory(Path.Combine(bench.DriveA, "Game")).FullName;
         await File.WriteAllTextAsync(Path.Combine(game, "project.godot"), "config/name=\"Harbor\"\n");
         var project = bench.Volumes.Pin(game);
-        var locks = Directory.CreateDirectory(Path.Combine(game, HermesBridge.FolderName, "locks")).FullName;
-        var file = Path.Combine(locks, "one.json");
+        var locks = Directory.CreateDirectory(Path.Combine(game, HermesBridge.FolderName, "locks", "0a.lockdir")).FullName;
+        var file = Path.Combine(locks, "metadata.json");
         await File.WriteAllTextAsync(file, """{"file":"Scenes","owner":"codex-astra","task_id":"WF-PHYS","expires_utc":"2100-01-01T00:00:00Z"}""");
         var hermes = new HermesBridge(bench.Volumes, bench.Evidence, () => bench.Now);
         var words = new WordOperation("patch_refs") { Words = { ["colour"] = "red" } };
