@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 using Winhance.Infrastructure.Features.Agent.Board;
 using Winhance.WPF.Features.Common.Utilities;
 using static Winhance.WPF.Features.FileManager.Agent.EvidenceText;
@@ -24,7 +25,7 @@ public sealed record BoardFindingRow(string Id, string Severity, string Project,
     public bool HasSince => Since.Length > 0;
 
     /// <summary>Gets the text of its button: for whom the message is.</summary>
-    public string CopyText => Agent.Length > 0 ? F("FM_Board_CopyFor", "Copy a message for {0}", Agent) : T("FM_Board_Copy", "Copy a message for the agent");
+    public string CopyText => Agent.Length > 0 ? F("FM_Board_CopyFor", "Copy a message for {0}", OutsideText.Name(Agent)) : T("FM_Board_Copy", "Copy a message for the agent");
 }
 
 /// <summary>What happens in one project.</summary>
@@ -110,7 +111,7 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
         "testing" => T("FM_Board_Testing", "Testing"),
         "done" => T("FM_Board_Done", "Done"),
         "unknown" => T("FM_Board_Unknown", "Did not say what it does"),
-        var other => other,
+        var other => OutsideText.Name(other),
     }, Join(
         agent.TaskId.Length > 0 ? F("FM_Board_OnTask", "Task: {0}.", agent.TaskId) : null,
         agent.WaitsFor.Length > 0 ? F("FM_Board_WaitsFor", "Waits for: {0}.", agent.WaitsFor) : null,
@@ -127,7 +128,7 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
                 "claimed" => task.Task.Owner.Length > 0 ? F("FM_Board_TaskOf", "In work: {0}", task.Task.Owner) : T("FM_Board_TaskClaimed", "In work"),
                 "pending" => waits.Count > 0 ? T("FM_Board_TaskLater", "Cannot start yet") : T("FM_Board_TaskFree", "Free to take"),
                 "blocked" => T("FM_Board_Blocked", "Blocked"),
-                var other => other,
+                var other => OutsideText.Name(other),
             },
             Join(
                 waits.Count > 0 ? F("FM_Board_WaitsFor", "Waits for: {0}.", string.Join(", ", waits)) : null,
@@ -136,7 +137,7 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
     }
 
     private static BoardRow Lock(HermesLock held, DateTime now) => new(
-        held.File,
+        OutsideText.Line(held.File),
         held.Owner,
         Join(
             held.TaskId.Length > 0 ? F("FM_Board_OnTask", "Task: {0}.", held.TaskId) : null,
@@ -161,7 +162,7 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
             "medium" => T("FM_Board_Medium", "Medium"),
             "low" => T("FM_Board_Low", "Minor"),
             "info" => T("FM_Board_Info", "For information"),
-            var other => other,
+            var other => OutsideText.Name(other),
         },
         Join(
             ticket.Title.Length > 0 ? ticket.Id + "." : null,
@@ -284,7 +285,7 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
         try
         {
             SetClipboard(row.Message);
-            Status = row.Agent.Length > 0 ? F("FM_Board_CopiedFor", "The message for {0} is on the clipboard. Paste it into its chat.", row.Agent) : T("FM_Board_Copied", "The message is on the clipboard. Paste it into the agent's chat.");
+            Status = row.Agent.Length > 0 ? F("FM_Board_CopiedFor", "The message for {0} is on the clipboard. Paste it into its chat.", OutsideText.Name(row.Agent)) : T("FM_Board_Copied", "The message is on the clipboard. Paste it into the agent's chat.");
         }
         catch (ExternalException)
         {

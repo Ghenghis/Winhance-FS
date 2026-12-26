@@ -20,6 +20,7 @@
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
+    <TextBlock Grid.Row="1" Text="{Binding Off}" Foreground="{DynamicResource PrimaryTextColor}" TextWrapping="Wrap" />
     <ContentControl Grid.Row="1" Content="{Binding View}" Focusable="False" />
   </Grid>
 </UserControl>

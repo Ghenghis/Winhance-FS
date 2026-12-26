@@ -147,7 +147,7 @@ internal sealed class HermesFiles
             }
         }
 
-        Say(part, part == Locks ? "A lock has no readable details; its agent may have stopped while it took it." : $"{file.Name} cannot be read.");
+        Say(part, part == Locks ? "A lock has no readable details; its agent may have stopped while it took it." : $"{OutsideText.Name(file.Name)} cannot be read.");
         return null;
     }
 

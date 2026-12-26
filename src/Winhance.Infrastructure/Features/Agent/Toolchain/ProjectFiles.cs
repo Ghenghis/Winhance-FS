@@ -221,11 +221,14 @@ internal static class ProjectFiles
         }
     }
 
+    /// <summary>Whether a path is on another PC. Such a one is never looked at: only asking for it signs the user in there.</summary>
+    public static bool IsFar(string path) => path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal);
+
     public static IReadOnlyList<string> Folders(string folder)
     {
         try
         {
-            return Directory.Exists(folder) ? Directory.GetDirectories(folder).Order(StringComparer.OrdinalIgnoreCase).ToList() : Array.Empty<string>();
+            return !IsFar(folder) && Directory.Exists(folder) ? Directory.GetDirectories(folder).Order(StringComparer.OrdinalIgnoreCase).ToList() : Array.Empty<string>();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -237,7 +240,7 @@ internal static class ProjectFiles
     {
         try
         {
-            return Directory.Exists(folder) ? Directory.GetFiles(folder, pattern).Order(StringComparer.OrdinalIgnoreCase).ToList() : Array.Empty<string>();
+            return !IsFar(folder) && Directory.Exists(folder) ? Directory.GetFiles(folder, pattern).Order(StringComparer.OrdinalIgnoreCase).ToList() : Array.Empty<string>();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -248,7 +251,7 @@ internal static class ProjectFiles
     private static FileStream? Open(string file)
     {
         var info = new FileInfo(file);
-        return !info.Exists || ExactPath.IsOnlineOnly(info.Attributes) || ExactPath.IsLink(info)
+        return IsFar(file) || !info.Exists || ExactPath.IsOnlineOnly(info.Attributes) || ExactPath.IsLink(info)
             ? null
             : ReadPace.Open(file, FileShare.ReadWrite | FileShare.Delete);
     }

@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 
+// Native code comes from the program's own folder and from Windows, never from the folder the program was started in: that
+// can be a project somebody else made, with a nexus_core.dll of its own.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.SafeDirectories)]
+
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
 /// <summary>

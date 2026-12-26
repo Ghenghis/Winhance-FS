@@ -46,7 +46,7 @@ public static class BoardRules
 
             var holds = string.Join(", and ", new[] { locks.Count > 0 ? (locks.Count == 1 ? "a lock on " : "locks on ") + HermesBridge.Few(locks.Select(l => l.File).ToList()) : null, tasks.Count > 0 ? (tasks.Count == 1 ? "the task " : "the tasks ") + HermesBridge.Few(tasks) : null }.OfType<string>());
             yield return Finding(project, "silent_agent", Level(project, agent.Name, tasks), string.Join('|', tasks.Concat(locks.Select(l => l.TaskId)).Distinct().Order(StringComparer.Ordinal).Prepend(agent.Name)),
-                $"{agent.Name} gives no sign of life and still holds {holds}.",
+                $"{OutsideText.Name(agent.Name)} gives no sign of life and still holds {holds}.",
                 "Ask it whether it still works on this. If it has ended, another agent can take the work over in HermesProof.",
                 $"HermesProof: you still hold {holds}, but gave no sign of life since {Utc(agent.SeenUtc!.Value)}. If you still work on it, call hermes_heartbeat. If not, call hermes_complete_work, or hermes_release_files and hermes_release_task, so that others can go on.") with
             {
@@ -71,7 +71,7 @@ public static class BoardRules
             var files = HermesBridge.Few(of.Select(l => l.File).ToList());
             var since = of.Min(l => l.ExpiresUtc!.Value);
             yield return Finding(project, "lock_ran_out", Level(project, of.Key.Owner, Array.Empty<string>()), $"{of.Key.Owner}|{of.Key.TaskId}",
-                $"A lock of {of.Key.Owner} ran out: {files}.",
+                $"A lock of {OutsideText.Name(of.Key.Owner)} ran out: {files}.",
                 "Nobody else gets these files until the lock is renewed or cleared. Ask the agent, or let another one clear it in HermesProof.",
                 $"HermesProof: your lock on {files} ran out at {Utc(since)}. If you still work on it, call hermes_heartbeat before you edit. If not, call hermes_release_files. Any other agent can clear it with hermes_recover_stale_locks.") with
             {
@@ -83,9 +83,9 @@ public static class BoardRules
         foreach (var task in project.Tasks.Where(t => t.Task is { IsOpen: true, State: "claimed" } && t.ExpiresUtc < nowUtc))
         {
             yield return Finding(project, "claim_ran_out", Level(project, task.Task.Owner, new[] { task.Task.Id }), $"{task.Task.Owner}|{task.Task.Id}",
-                $"The claim of {task.Task.Owner} on the task {task.Task.Id} ran out.",
+                $"The claim of {OutsideText.Name(task.Task.Owner)} on the task {OutsideText.Name(task.Task.Id)} ran out.",
                 "No other agent gets this task until it is put back. Ask the agent, or let another one put it back in HermesProof.",
-                $"HermesProof: your claim on the task {task.Task.Id} ran out at {Utc(task.ExpiresUtc!.Value)}. If you still work on it, call hermes_heartbeat. If not, any agent can put it back in the queue with hermes_recover_stale_tasks.") with
+                $"HermesProof: your claim on the task {OutsideText.Name(task.Task.Id)} ran out at {Utc(task.ExpiresUtc!.Value)}. If you still work on it, call hermes_heartbeat. If not, any agent can put it back in the queue with hermes_recover_stale_tasks.") with
             {
                 Agent = task.Task.Owner,
                 SinceUtc = task.ExpiresUtc,
@@ -112,9 +112,9 @@ public static class BoardRules
             {
                 var names = HermesBridge.Few(unknown);
                 yield return Finding(project, "waits_for_unknown", BoardSeverity.Medium, $"{task.Task.Id}|{string.Join('|', unknown.Order(StringComparer.Ordinal))}",
-                    $"The task {task.Task.Id} waits for {names}, which is no task of this project.",
+                    $"The task {OutsideText.Name(task.Task.Id)} waits for {names}, which is no task of this project.",
                     "Let its agent correct the name, or add the missing task.",
-                    $"HermesProof: the task {task.Task.Id} waits for {names}, which is no task of this project. Correct the dependency, or add the task with hermes_enqueue_task.") with
+                    $"HermesProof: the task {OutsideText.Name(task.Task.Id)} waits for {names}, which is no task of this project. Correct the dependency, or add the task with hermes_enqueue_task.") with
                 {
                     Agent = task.Task.Owner,
                 };
@@ -124,13 +124,13 @@ public static class BoardRules
             if (task.Task is { State: "blocked", DependsOn: { Count: > 0 } needs } && needs.All(project.Done.Contains)
                 && (task.BlockedReason is "" or "blocked" || needs.Any(d => Names(task.BlockedReason, d))))
             {
-                yield return IsDone(project, $"The task {task.Task.Id}", task.Task.Id, task.Task.Owner, HermesBridge.Few(needs));
+                yield return IsDone(project, $"The task {OutsideText.Name(task.Task.Id)}", task.Task.Id, task.Task.Owner, HermesBridge.Few(needs));
             }
         }
 
         foreach (var agent in project.Agents.Where(a => a.Status != "done" && nowUtc - a.SeenUtc < StillWaits && project.Done.Contains(a.WaitsFor)))
         {
-            yield return IsDone(project, agent.Name, agent.Name, agent.Name, agent.WaitsFor);
+            yield return IsDone(project, OutsideText.Name(agent.Name), agent.Name, agent.Name, OutsideText.Name(agent.WaitsFor));
         }
     }
 
@@ -143,7 +143,8 @@ public static class BoardRules
         {
             var request = same.MinBy(r => r.AskedUtc)!;
             var to = HermesBridge.Few(request.To);
-            var what = HermesBridge.Few(same.Select(r => r.What).Distinct().ToList());
+            var from = OutsideText.Name(request.From);
+            var what = request.Kind == BoardRequestKind.Unlock ? request.What : HermesBridge.Few(same.Select(r => r.What).Distinct().ToList()); // files are named by the bridge
             var asks = request.Kind switch
             {
                 BoardRequestKind.Unlock => $"asked {to} for {what}",
@@ -152,9 +153,9 @@ public static class BoardRules
             };
             var answer = request.Id.StartsWith("handoff_", StringComparison.Ordinal) ? "hermes_approve_handoff: approve or deny it" : "hermes_ack_message";
             yield return Finding(project, "no_answer", request.Kind == BoardRequestKind.Help ? BoardSeverity.Low : BoardSeverity.Medium, same.Key,
-                $"{request.From} {asks}. Nobody answered.",
-                $"Remind {to}. Until there is an answer, {request.From} may be waiting.",
-                $"HermesProof: {request.From} {asks} ({request.Id}{(request.AskedUtc is { } asked ? ", " + Utc(asked) : string.Empty)}). Answer with {answer}.") with
+                $"{from} {asks}. Nobody answered.",
+                $"Remind {to}. Until there is an answer, {from} may be waiting.",
+                $"HermesProof: {from} {asks} ({OutsideText.Name(request.Id)}{(request.AskedUtc is { } asked ? ", " + Utc(asked) : string.Empty)}). Answer with {answer}.") with
             {
                 Agent = request.To.Count == 1 ? request.To[0] : string.Empty,
                 SinceUtc = request.AskedUtc,

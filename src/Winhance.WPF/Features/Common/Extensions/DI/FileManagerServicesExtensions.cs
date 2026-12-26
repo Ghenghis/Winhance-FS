@@ -120,7 +120,11 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             // 2.4: the agent contract. Its areas and the pages of the Projects tab are found by themselves.
             services.AddAgentContract(inApp: true);
             services.AddAgentPages();
-            services.AddHostedService(sp => new VolumeWatchService(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetService<ILogService>()));
+            if (!AgentSwitch.IsOff("all"))
+            {
+                services.AddHostedService(sp => new VolumeWatchService(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetService<ILogService>()));
+            }
+
             services.AddSingleton<ChangeProposalQueue>(sp => new ChangeProposalQueue(guard: AgentSwitch.IsOff("drive_guard") ? null : sp.GetRequiredService<IVolumeIdentityService>()));
             services.TryAddSingleton<IChangeProposalQueue>(sp => sp.GetRequiredService<ChangeProposalQueue>());
             services.TryAddSingleton<IChangeProposalRunner>(sp => new ChangeProposalRunner(sp.GetRequiredService<IChangeProposalQueue>(), sp.GetRequiredService<IFileTransferService>(), sp.GetRequiredService<IFileUndoService>(), sp.GetService<ILogService>(), guard: AgentSwitch.IsOff("drive_guard") ? null : sp.GetRequiredService<IVolumeIdentityService>()));

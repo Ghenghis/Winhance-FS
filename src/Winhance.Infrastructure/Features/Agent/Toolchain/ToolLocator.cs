@@ -95,7 +95,7 @@ internal sealed class ToolLocator(ToolMachine pc)
         {
             return (null, product.Length == 0
                 ? $"The file does not say what it is, so it may not be {kind.Name}."
-                : $"The file says it is {Short(product)}, not {kind.Name}.");
+                : $"The file says it is {OutsideText.Name(product)}, not {kind.Name}.");
         }
 
         if (kind.Id == "java" && Line(Path.Combine(folder, "..", "release"), "JAVA_VERSION=") is { } java)
@@ -194,16 +194,16 @@ internal sealed class ToolLocator(ToolMachine pc)
         return channel == null
             ? (null, "No default Rust toolchain is set.")
             : RustToolchain(channel) is not { } toolchain
-                ? (null, $"The Rust toolchain {channel} is not installed; rustup would download it at the next build.")
-                : RustVersion(toolchain) is { } version ? (version, null) : (null, $"The Rust toolchain {channel} does not say its version.");
+                ? (null, $"The Rust toolchain {OutsideText.Name(channel)} is not installed; rustup would download it at the next build.")
+                : RustVersion(toolchain) is { } version ? (version, null) : (null, $"The Rust toolchain {OutsideText.Name(channel)} does not say its version.");
     }
 
     private static (string? Version, string? Reason) Pyenv(string pyenv, string root)
     {
         var version = ToolPins.FirstLine(Path.Combine(root, ".python-version")) ?? ToolPins.FirstLine(Path.Combine(pyenv, "version"));
         return version == null ? (null, "pyenv has no version chosen.")
-            : Directory.Exists(Path.Combine(pyenv, "versions", version)) ? (version, null)
-            : (null, $"pyenv is asked for {Short(version)}, which is not installed.");
+            : ProjectFiles.Inside(Path.Combine(pyenv, "versions"), version) is { } folder && Directory.Exists(folder) ? (version, null)
+            : (null, $"pyenv is asked for {OutsideText.Name(version)}, which is not installed.");
     }
 
     /// <summary>The product name and version in a program file's details. The file is read, not started.</summary>

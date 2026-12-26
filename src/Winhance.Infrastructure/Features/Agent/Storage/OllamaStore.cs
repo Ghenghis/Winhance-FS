@@ -88,6 +88,10 @@ internal sealed partial class OllamaStore
         return store;
     }
 
+    /// <summary>What to type for a model; null when its name (the names of folders on the drive) is not a plain one, since the
+    /// rest of it would then be a command of its own.</summary>
+    public static string? Command(string verb, string model) => ModelPattern().IsMatch(model) ? $"ollama {verb} {model}" : null;
+
     /// <summary>Judges a file of the store and remembers what its blob takes.</summary>
     public Verdict Judge(string path, StoredFile stored, bool running)
     {
@@ -149,7 +153,7 @@ internal sealed partial class OllamaStore
             IsComplete = m.Layers.All(l => File.Exists(BlobPath(l.Digest))),
             CustomRisk = m.CustomRisk,
             SharedWith = shared,
-            Replacement = m.CustomRisk.Count > 0 ? null : "ollama pull " + m.Name,
+            Replacement = m.CustomRisk.Count > 0 ? null : Command("pull", m.Name),
             Parts = m.Layers.Select(l => new StorageModelPart(l.Role, l.Digest, _blobs.GetValueOrDefault(l.Digest).Allocated)).ToList(),
         };
     });
@@ -292,6 +296,9 @@ internal sealed partial class OllamaStore
             return null;
         }
     }
+
+    [GeneratedRegex(@"^[\w.][\w./:-]{0,250}\z")]
+    private static partial Regex ModelPattern();
 
     [GeneratedRegex(@"^sha256[:-][0-9a-f]{64}\z")]
     private static partial Regex DigestPattern();

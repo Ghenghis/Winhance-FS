@@ -89,7 +89,7 @@ public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notic
                         Prune(AgentFiles.Folder(string.Empty), DateTime.UtcNow);
                     }
 
-                    if (features?.IsOn(AutomaticFeatureIds.AssistantProposals) != false)
+                    if (features?.IsOn(AutomaticFeatureIds.AssistantProposals) != false && !AgentSwitch.IsOff("propose_repair"))
                     {
                         Look();
                     }

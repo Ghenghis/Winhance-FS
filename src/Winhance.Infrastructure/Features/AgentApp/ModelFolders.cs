@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Winhance.Infrastructure.Features.Agent.Repairs;
+using Winhance.Infrastructure.Features.Agent.Toolchain;
 
 namespace Winhance.Infrastructure.Features.AgentApp;
 
@@ -20,7 +21,7 @@ public static class ModelFolders
                 Path.Combine(home, ".lmstudio"),
                 Path.Combine(home, ".cache", "lm-studio"),
             }
-            .Where(Directory.Exists).Concat(ModelStores.LmStudioFolders(home)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            .Where(f => !ProjectFiles.IsFar(f) && Directory.Exists(f)).Concat(ModelStores.LmStudioFolders(home)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return folders.Where(f => !folders.Exists(o => o.Length < f.Length && VolumeRef.IsBelow(f, o))).ToList();
     }
 }

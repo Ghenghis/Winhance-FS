@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Winhance.Core.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Projects;
 
 namespace Winhance.Infrastructure.Features.Agent.Paths;
 
@@ -50,7 +51,7 @@ internal static class UnityProject
             }
 
             all.Add(path);
-            if (!File.Exists(Path.Combine(root, path)) && (guid == null || !graph.Has.ContainsKey(guid)))
+            if (!File.Exists(SharedFile.FullPath(path, root)) && (guid == null || !graph.Has.ContainsKey(guid)))
             {
                 missing.Add(path);
             }

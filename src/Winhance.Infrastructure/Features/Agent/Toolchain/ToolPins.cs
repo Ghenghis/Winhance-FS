@@ -39,11 +39,11 @@ internal static class ToolPins
     {
         if (ToolLocator.Line(Path.Combine(root, "rust-toolchain.toml"), "channel") is { } channel)
         {
-            return new ToolPin("rust-toolchain.toml", channel.Trim(' ', '=', '"', '\''));
+            return new ToolPin("rust-toolchain.toml", OutsideText.Short(channel.Trim(' ', '=', '"', '\'')));
         }
 
         var line = ToolLocator.Line(Path.Combine(root, "rust-toolchain"), "channel");
-        return line != null ? new ToolPin("rust-toolchain", line.Trim(' ', '=', '"', '\'')) : File(root, "rust-toolchain");
+        return line != null ? new ToolPin("rust-toolchain", OutsideText.Short(line.Trim(' ', '=', '"', '\''))) : File(root, "rust-toolchain");
     }
 
     /// <summary>The global.json that decides the .NET SDK: the project's, or the nearest one above it, as dotnet looks.</summary>
@@ -60,8 +60,8 @@ internal static class ToolPins
             using (json)
             {
                 var sdk = Object(json.RootElement, "sdk");
-                var version = sdk is { } s ? String(s, "version") : null;
-                return (folder == root ? "global.json" : file, version, (sdk is { } r ? String(r, "rollForward") : null) ?? (version == null ? "latestMajor" : "latestPatch"));
+                var version = sdk is { } s ? Said(s, "version") : null;
+                return (folder == root ? "global.json" : file, version, (sdk is { } r ? Said(r, "rollForward") : null) ?? (version == null ? "latestMajor" : "latestPatch"));
             }
         }
 
@@ -75,18 +75,18 @@ internal static class ToolPins
     private static ToolPin? File(string root, string name) => FirstLine(Path.Combine(root, name)) is { Length: < 100 } wants ? new ToolPin(name, wants) : null;
 
     private static ToolPin? Asdf(string root, string tool) =>
-        ToolLocator.Line(Path.Combine(root, ".tool-versions"), tool + " ") is { Length: > 0 } wants ? new ToolPin(".tool-versions", wants.Split(' ')[0]) : null;
+        ToolLocator.Line(Path.Combine(root, ".tool-versions"), tool + " ") is { Length: > 0 } wants ? new ToolPin(".tool-versions", OutsideText.Short(wants.Split(' ')[0])) : null;
 
     private static ToolPin? Sdkman(string root) =>
-        ToolLocator.Line(Path.Combine(root, ".sdkmanrc"), "java=") is { Length: > 0 } wants ? new ToolPin(".sdkmanrc", wants) : null;
+        ToolLocator.Line(Path.Combine(root, ".sdkmanrc"), "java=") is { Length: > 0 } wants ? new ToolPin(".sdkmanrc", OutsideText.Short(wants)) : null;
 
     private static ToolPin? PyProject(string root) =>
-        ToolLocator.Line(Path.Combine(root, "pyproject.toml"), "requires-python") is { } wants ? new ToolPin("pyproject.toml", wants[(wants.IndexOf('=') + 1)..].Trim().Trim('"', '\'')) : null;
+        ToolLocator.Line(Path.Combine(root, "pyproject.toml"), "requires-python") is { } wants ? new ToolPin("pyproject.toml", OutsideText.Short(wants[(wants.IndexOf('=') + 1)..].Trim().Trim('"', '\''))) : null;
 
     private static ToolPin? Package(string root, string part)
     {
         using var json = Json(Path.Combine(root, "package.json"));
-        return json != null && Object(json.RootElement, part) is { } section && String(section, "node") is { Length: > 0 } wants ? new ToolPin("package.json", wants) : null;
+        return json != null && Object(json.RootElement, part) is { } section && Said(section, "node") is { Length: > 0 } wants ? new ToolPin("package.json", wants) : null;
     }
 
     private static bool Has(string root, params string[] names) => names.Any(n => ProjectFiles.Files(root, n).Count > 0);
@@ -105,6 +105,9 @@ internal static class ToolPins
 
     internal static JsonElement? Object(JsonElement json, string name) =>
         json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : null;
+
+    /// <summary>A name or version a project's file gives, no longer than such a thing is.</summary>
+    internal static string? Said(JsonElement json, string name) => String(json, name) is { } text ? OutsideText.Short(text) : null;
 
     internal static string? String(JsonElement json, string name) =>
         json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -56,7 +57,7 @@ public sealed record ProjectBrief(
             ProjectState.Ready when paused != null => "Do not read or write there now. Ask the user to look at Winhance-FS > Projects > Drive care.",
             ProjectState.Ready when changed.Contains("location") && at.Volume?.PastRoots.Contains(';') == true =>
                 "Work in the path given here. Its drive had another letter before: path_audit finds what still names the old one, such as a backup.",
-            ProjectState.Ready when failed != null => $"Work in the path given here. {(failed.Length > 60 ? failed[..60] : failed)} failed last: ask evidence_lookup before you run it again.",
+            ProjectState.Ready when failed != null => $"Work in the path given here. {OutsideText.Name(failed.Length > 60 ? failed[..60] : failed)} failed last: ask evidence_lookup before you run it again.",
             ProjectState.Ready => "Work in the path given here.",
             ProjectState.Offline when locked?.Invoke() is { Count: > 0 } roots => $"The drive at {string.Join(" and ", roots)} is locked by BitLocker. If that is {at.Volume?.DisplayName ?? "its drive"}, ask the user to unlock it in Windows (Control Panel > BitLocker Drive Encryption), else to connect it. Do not use the old path, and never ask for the password or key.",
             ProjectState.Offline => $"Ask the user to connect {at.Volume?.DisplayName ?? "its drive"}. Do not use the old path.",

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Winhance.Infrastructure.Features.Agent.Projects;
 
 namespace Winhance.Infrastructure.Features.Agent.Paths;
 
@@ -139,8 +140,7 @@ internal sealed partial class AssetGraph
         var found = wanted.Where(graph.Has.ContainsKey).ToDictionary(w => w, w => Path.Combine(root, graph.Has[w]), StringComparer.OrdinalIgnoreCase);
         foreach (var path in wanted.Where(w => w.StartsWith("res://", StringComparison.Ordinal)))
         {
-            var file = Path.Combine(root, path["res://".Length..].Replace('/', '\\'));
-            if (File.Exists(file))
+            if (SharedFile.FullPath(path["res://".Length..], root) is { } file && File.Exists(file))
             {
                 found[path] = file;
             }
@@ -219,7 +219,8 @@ internal sealed partial class AssetGraph
             return folder.FullName;
         }
 
-        if (folder.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true } real)
+        // A link to another PC is not followed.
+        if (!(target.StartsWith(@"\\", StringComparison.Ordinal) && !target.StartsWith(@"\\?\", StringComparison.Ordinal)) && folder.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true } real)
         {
             return real.FullName;
         }
@@ -341,7 +342,7 @@ internal sealed partial class AssetGraph
 
     private bool Exists(string resource)
     {
-        var path = Path.Combine(_root, resource["res://".Length..].Replace('/', '\\'));
+        var path = SharedFile.FullPath(resource["res://".Length..], _root);
         return File.Exists(path) || Directory.Exists(path);
     }
 
@@ -364,7 +365,12 @@ internal sealed partial class AssetGraph
 
             foreach (var package in all.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String && p.Value.GetString()!.StartsWith("file:", StringComparison.Ordinal)))
             {
-                var folder = Path.GetFullPath(package.Value.GetString()!["file:".Length..], file.DirectoryName!);
+                if (SharedFile.FullPath(package.Value.GetString()!["file:".Length..], file.DirectoryName!) is not { } folder)
+                {
+                    Gaps.Add($"The package {OutsideText.Name(package.Name)} is not on this PC, so it was not looked at.");
+                    continue;
+                }
+
                 if (Directory.Exists(folder))
                 {
                     Walk(folder, use: false, null);

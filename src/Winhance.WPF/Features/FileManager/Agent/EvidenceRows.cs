@@ -5,6 +5,7 @@ using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 using Winhance.WPF.Features.FileManager.ViewModels;
 
 namespace Winhance.WPF.Features.FileManager.Agent;
@@ -236,7 +237,7 @@ public sealed partial class EvidenceHandoffRow : ObservableObject
     public override string ToString() => $"{Name}: {Detail}";
 
     /// <summary>A text from another PC, on one line and not longer than a line or two.</summary>
-    private static string Clip(string text) => new(text.Take(200).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+    private static string Clip(string text) => OutsideText.Line(text.Length <= 200 ? text : text[..200]);
 }
 
 /// <summary>Texts of the page.</summary>

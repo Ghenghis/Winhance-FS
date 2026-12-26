@@ -210,7 +210,7 @@ internal sealed class GitStore
         {
             isRead = true;
             var name = text[prefix.Length..].Trim();
-            return (Short(name), Refs.TryGetValue(name, out var id) ? id : null);
+            return (OutsideText.Short(Short(name), 250), Refs.TryGetValue(name, out var id) ? id : null);
         }
 
         var head = GitId.Parse(text, IdSize);

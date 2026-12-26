@@ -48,10 +48,10 @@ internal static class ReplayLibrary
         var inputs = trace.TryGetProperty("inputs", out var list) && list.ValueKind == JsonValueKind.Array ? list : default;
         var times = inputs.ValueKind == JsonValueKind.Array ? inputs.EnumerateArray().Select(i => Number(i, "t")).ToList() : new List<double?>();
         var played = ToolPins.Object(trace, "played");
-        var replay = new ReplayResult(ToolPins.String(trace, "name") ?? name, file.Relative, ReplayState.Unusable, string.Empty)
+        var replay = new ReplayResult(ToolPins.Said(trace, "name") ?? name, file.Relative, ReplayState.Unusable, string.Empty)
         {
-            Engine = ToolPins.String(trace, "engine") ?? string.Empty,
-            Build = ToolPins.String(trace, "build") ?? string.Empty,
+            Engine = ToolPins.Said(trace, "engine") ?? string.Empty,
+            Build = ToolPins.Said(trace, "build") ?? string.Empty,
             Seed = trace.TryGetProperty("seed", out var seed) && seed.ValueKind == JsonValueKind.Number && seed.TryGetInt64(out var whole) ? whole : null,
             StepMs = Number(trace, "stepMs") ?? 0,
             DurationMs = Number(trace, "durationMs") ?? times.LastOrDefault() ?? 0,
@@ -79,7 +79,7 @@ internal static class ReplayLibrary
         var gone = controllers.Where(c => graph.Homes(c).Count == 0).ToList();
         if (controllers.Count == 0 || gone.Count > 0)
         {
-            return replay with { State = controllers.Count == 0 ? ReplayState.Unusable : ReplayState.Stale, Reason = controllers.Count == 0 ? "It does not say which controllers it drives." : $"{string.Join(", ", gone)} is not in the project any more.", Changed = gone };
+            return replay with { State = controllers.Count == 0 ? ReplayState.Unusable : ReplayState.Stale, Reason = controllers.Count == 0 ? "It does not say which controllers it drives." : $"{HermesBridge.Few(gone)} is not in the project any more.", Changed = gone };
         }
 
         if (played is not { } again || ToolPins.String(again, "endState") is not { Length: > 0 } endState)
@@ -98,7 +98,7 @@ internal static class ReplayLibrary
             ended,
             files,
             new[] { new EvidenceInput("tool:engine", Engine(engine, replay.Engine)), new EvidenceInput("graph", graph.Names(files, Array.Empty<string>())) },
-            $"Build {replay.Build[..Math.Min(replay.Build.Length, 40)]}, {replay.Inputs} inputs: played again, it ended {(same ? "the same" : "differently")}.")
+            $"Build {OutsideText.Name(replay.Build[..Math.Min(replay.Build.Length, 40)])}, {replay.Inputs} inputs: played again, it ended {(same ? "the same" : "differently")}.")
         {
             Numbers = new Dictionary<string, double> { ["seed"] = replay.Seed!.Value, ["stepMs"] = replay.StepMs, ["durationMs"] = replay.DurationMs, ["inputs"] = replay.Inputs },
             LocalRefs = replay.Samples.Prepend(file.Relative).ToList(),

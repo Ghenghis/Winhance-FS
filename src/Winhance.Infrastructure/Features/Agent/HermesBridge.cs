@@ -90,13 +90,13 @@ public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEviden
         var live = state.Locks.Where(l => !l.HasRunOut(_clock())).Select(l => (Lock: l, File: Place(l.File))).ToList();
         if (live.FirstOrDefault(l => l.File == null && l.Lock.Owner != agent).Lock is { } odd)
         {
-            return $"{odd.Owner} has a lock that names no plain place in the project ({odd.File}), so it is not certain what may be edited.";
+            return $"{OutsideText.Name(odd.Owner)} has a lock that names no plain place in the project ({OutsideText.Name(odd.File)}), so it is not certain what may be edited.";
         }
 
         var held = live.Where(l => l.File != null && (Covers(l.File, path) || Covers(path, l.File))).ToList();
-        return held.FirstOrDefault(l => l.Lock.Owner != agent).Lock is { } other ? $"{path} is locked by {other.Owner} for {other.TaskId}."
+        return held.FirstOrDefault(l => l.Lock.Owner != agent).Lock is { } other ? $"{OutsideText.Name(path)} is locked by {OutsideText.Name(other.Owner)} for {OutsideText.Name(other.TaskId)}."
             : held.Any(l => Covers(l.File!, path)) ? null
-            : $"Nobody has locked {path} in HermesProof. Claim it there first.";
+            : $"Nobody has locked {OutsideText.Name(path)} in HermesProof. Claim it there first.";
     }
 
     /// <inheritdoc/>
@@ -120,7 +120,7 @@ public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEviden
             path = path == "." ? string.Empty : path;
             if (state.Locks.FirstOrDefault(l => !l.HasRunOut(_clock()) && (Place(l.File) is not { } place || Covers(place, path) || Covers(path, place))) is { } held)
             {
-                return $"{held.Owner} has a lock in HermesProof on {held.File} in {project.Name}, for {held.TaskId}. Wait until it is released.";
+                return $"{OutsideText.Name(held.Owner)} has a lock in HermesProof on {OutsideText.Name(held.File)} in {project.Name}, for {OutsideText.Name(held.TaskId)}. Wait until it is released.";
             }
         }
 
@@ -162,7 +162,7 @@ public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEviden
         var locks = new List<(HermesLock, DateTime?)>();
         foreach (var l in files.Read(HermesFiles.Locks))
         {
-            if (Word(l, "file") is { } file)
+            if (l.GetValueOrDefault("file") is string { Length: > 0 } named && Clean(named) is var file) // as it is written: it is compared with real files
             {
                 locks.Add((new HermesLock(file.Replace('\\', '/'), Word(l, "owner") ?? "unknown", Word(l, "task_id") ?? string.Empty, Time(l, "expires_utc")), Time(l, "heartbeat_utc") ?? Time(l, "acquired_utc")));
             }
@@ -191,14 +191,14 @@ public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEviden
 
         if (t.GetValueOrDefault("task_schema_version") is { } version && version is not TaskVersion)
         {
-            files.Say(part ?? HermesFiles.Tasks, $"{id} is in a format this version of Winhance-FS does not know, so it is not shown.");
+            files.Say(part ?? HermesFiles.Tasks, $"{OutsideText.Name(id)} is in a format this version of Winhance-FS does not know, so it is not shown.");
             return null;
         }
 
-        var state = Word(t, "status") ?? part?[(HermesFiles.Tasks.Length + 1)..] ?? (Word(t, "done_utc") != null ? "done" : Word(t, "claimed_by") != null ? "claimed" : "pending");
+        var state = State(t, "status") ?? part?[(HermesFiles.Tasks.Length + 1)..] ?? (Word(t, "done_utc") != null ? "done" : Word(t, "claimed_by") != null ? "claimed" : "pending");
         var data = t.GetValueOrDefault("data") as Dictionary<string, object?>;
         var needs = t.GetValueOrDefault("depends_on") ?? t.GetValueOrDefault("dependencies") ?? data?.GetValueOrDefault("depends_on") ?? data?.GetValueOrDefault("dependencies");
-        var task = new HermesTask(id, Word(t, "title") ?? string.Empty, Word(t, "owner") ?? Word(t, "claimed_by") ?? string.Empty, state, Words(needs));
+        var task = new HermesTask(id, Word(t, "title") ?? string.Empty, Word(t, "owner") ?? Word(t, "claimed_by") ?? string.Empty, state, Words(needs).Select(OutsideText.Line).ToList());
         var seen = Time(t, "heartbeat_utc") ?? Time(t, "claimed_utc");
         var minutes = t.GetValueOrDefault("ttl_minutes") is double ttl and >= 1 and <= 10080 ? ttl : 120;
         return new BoardTask(task)
@@ -253,7 +253,11 @@ public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEviden
         return (entries.Take(MaxEntries).ToList(), linked && entries.Count > 0);
     }
 
-    internal static string? Word(IReadOnlyDictionary<string, object?> o, string name) => o.GetValueOrDefault(name) is string { Length: > 0 } s ? Clean(s) : null;
+    internal static string? Word(IReadOnlyDictionary<string, object?> o, string name) => o.GetValueOrDefault(name) is string { Length: > 0 } s ? OutsideText.Line(Clean(s)) : null;
+
+    /// <summary>How something stands, which is one word. A sentence there would read as Winhance's own ruling.</summary>
+    private static string? State(IReadOnlyDictionary<string, object?> o, string name) =>
+        Word(o, name) is { Length: <= 40 } word && word.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ? word : null;
 
     internal static DateTime? Time(IReadOnlyDictionary<string, object?> o, string name) =>
         DateTimeOffset.TryParse(Word(o, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at.UtcDateTime : null;

@@ -6,6 +6,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
+using Winhance.Core.Features.Agent;
 using Winhance.WPF.Features.Common.Services;
 
 namespace Winhance.WPF.Features.FileManager.Agent;
@@ -63,10 +64,14 @@ public sealed partial class AgentHubViewModel : ObservableObject
 
     public AgentHubViewModel(IEnumerable<IAgentPage> pages)
     {
-        Pages = pages.OrderBy(p => p.Order).ThenBy(p => p.TitleKey, StringComparer.Ordinal).Select(p => new AgentPageTab(p, Selected)).ToList();
+        // With everything turned off there is nothing here to look at or to press.
+        Pages = (AgentSwitch.IsOff("all") ? Array.Empty<IAgentPage>() : pages).OrderBy(p => p.Order).ThenBy(p => p.TitleKey, StringComparer.Ordinal).Select(p => new AgentPageTab(p, Selected)).ToList();
     }
 
     public IReadOnlyList<AgentPageTab> Pages { get; }
+
+    /// <summary>Gets why the tab is empty; empty itself when it is not.</summary>
+    public string Off => Pages.Count > 0 ? string.Empty : EvidenceText.T("FM_Repairs_KindOffHere", "Turned off on this PC (WINHANCE_FS_AGENT_OFF)");
 
     /// <summary>Opens the tab: its last page, or the first.</summary>
     [RelayCommand]

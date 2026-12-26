@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Projects;
 
 namespace Winhance.Infrastructure.Features.Agent.Toolchain;
 
@@ -50,7 +51,7 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
             ? new[] { new ExportPreflight(pin.Engine, string.Empty, new[] { shared[0], new PreflightCheck("template", PreflightState.Unknown, "The project has no export preset yet.", "Add one in Godot under Project > Export."), shared[1] }) }
             : presets.Select(p =>
             {
-                var name = p.GetValueOrDefault("name", "?");
+                var name = OutsideText.Line(p.GetValueOrDefault("name", "?"));
                 var (to, check, volume) = p.GetValueOrDefault("export_path") is { Length: > 0 } path ? Named(root, path, setup.ExportVolumeId) : (chosen.Path, chosen.Check, setup.ExportVolumeId);
                 return new ExportPreflight(pin.Engine, name, new[] { shared[0], GodotTemplate(root, p, pin, editor), shared[1], Space(to, 0), check }) { VolumeId = volume };
             }).ToList();
@@ -110,12 +111,16 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
     private PreflightCheck GodotTemplate(string root, IReadOnlyDictionary<string, string> preset, EditorPin pin, EngineEditor? editor)
     {
         var platform = preset.GetValueOrDefault("platform", string.Empty);
+        var wanted = GodotTemplateFile(platform, preset);
+        platform = wanted == null ? OutsideText.Name(platform) : platform;
         if (preset.GetValueOrDefault("custom_template/release") is { Length: > 0 } custom)
         {
-            var file = custom.StartsWith("res://", StringComparison.Ordinal) ? Path.Combine(root, custom[6..]) : custom;
-            return File.Exists(file)
+            var file = SharedFile.FullPath(custom.StartsWith("res://", StringComparison.Ordinal) ? custom[6..] : custom, root);
+            return file == null
+                ? new PreflightCheck("template", PreflightState.Unknown, $"The preset's own template for {platform} is not on this PC, so it was not looked at.", "Put it on a drive of this PC, or clear Custom Template in the preset.")
+            : File.Exists(file)
                 ? new PreflightCheck("template", PreflightState.Ok, $"The preset's own template for {platform} is there.")
-                : new PreflightCheck("template", PreflightState.Stop, $"The preset's own template for {platform} is missing: {Path.GetFileName(custom)}.", "Put the file back, or clear Custom Template in the preset.");
+                : new PreflightCheck("template", PreflightState.Stop, $"The preset's own template for {platform} is missing: {OutsideText.Name(Path.GetFileName(custom))}.", "Put the file back, or clear Custom Template in the preset.");
         }
 
         var mono = ToolLocator.Line(Path.Combine(root, "project.godot"), "config/features")?.Contains("\"C#\"", StringComparison.Ordinal) == true;
@@ -126,14 +131,13 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
                 : pin.Version.Length > 0 && VersionRule.Fits(pin.Version, Path.GetFileName(f)) == true && f.EndsWith(".mono", StringComparison.OrdinalIgnoreCase) == mono)
             .ToList();
         var name = editor?.Version ?? pin.Version;
-        var wanted = GodotTemplateFile(platform, preset);
         return folders.Count == 0
                 ? new PreflightCheck("template", PreflightState.Stop, $"No export templates for Godot {name} are installed, so the export to {platform} would fail.", $"In Godot {name}: Editor > Manage Export Templates > Download and Install.")
             : wanted == null
                 ? new PreflightCheck("template", PreflightState.Unknown, $"Which template {platform} needs is not known here.")
             : folders.Any(f => File.Exists(Path.Combine(f, wanted)))
-                ? new PreflightCheck("template", PreflightState.Ok, $"The template for {platform} is installed ({wanted}).")
-                : new PreflightCheck("template", PreflightState.Stop, $"The export template for {platform} ({wanted}) of Godot {name} is missing, so the export would fail.", $"In Godot {name}: Editor > Manage Export Templates > reinstall.");
+                ? new PreflightCheck("template", PreflightState.Ok, $"The template for {platform} is installed ({OutsideText.Name(wanted)}).")
+                : new PreflightCheck("template", PreflightState.Stop, $"The export template for {platform} ({OutsideText.Name(wanted)}) of Godot {name} is missing, so the export would fail.", $"In Godot {name}: Editor > Manage Export Templates > reinstall.");
     }
 
     private static string? GodotTemplateFile(string platform, IReadOnlyDictionary<string, string> preset)
@@ -253,7 +257,7 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
     }
 
     /// <summary>Whether the folder or archive a "file:" version names is there. It is written from the Packages folder.</summary>
-    private static bool IsThere(string packages, string version) => Path.Combine(packages, version[5..].Replace('/', '\\')) is var path && (File.Exists(path) || Directory.Exists(path));
+    private static bool IsThere(string packages, string version) => SharedFile.FullPath(version[5..], packages) is { } path && (File.Exists(path) || Directory.Exists(path));
 
     private static PreflightCheck GodotAddons(string root)
     {
@@ -417,7 +421,7 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
         }
     }
 
-    private static string Few(IEnumerable<string> names) => string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase).Take(5)) + (names.Count() > 5 ? $" and {names.Count() - 5} more" : string.Empty);
+    private static string Few(IEnumerable<string> names) => string.Join(", ", names.Order(StringComparer.OrdinalIgnoreCase).Take(5).Select(OutsideText.Name)) + (names.Count() > 5 ? $" and {names.Count() - 5} more" : string.Empty);
 
     internal static string Size(long bytes) => bytes switch
     {

@@ -7,6 +7,7 @@ using System.Text;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -147,7 +148,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
         var (engine, marker) = ProjectMarkers.Read(full);
         var project = new KnownProject(
             "prj-" + Hash(volume.Id + "|" + relative.ToUpperInvariant()),
-            string.IsNullOrWhiteSpace(name) ? (relative.Length == 0 ? volume.DisplayName : Path.GetFileName(relative)) : name.Trim(),
+            OutsideText.Line(string.IsNullOrWhiteSpace(name) ? (relative.Length == 0 ? volume.DisplayName : Path.GetFileName(relative)) : name.Trim()),
             volume.Id,
             relative)
         {
@@ -165,7 +166,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
     /// <inheritdoc/>
     public bool Rename(string volumeId, string nickname)
     {
-        var name = (nickname ?? string.Empty).Trim();
+        var name = OutsideText.Line((nickname ?? string.Empty).Trim());
         return Update(() =>
         {
             if (!_volumes.TryGetValue(volumeId, out var volume))
@@ -415,9 +416,9 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
             LastRoot = o.Root,
             PastRoots = AddRoot(known?.PastRoots ?? string.Empty, o.Root),
             Nickname = known?.Nickname ?? string.Empty,
-            Label = o.Label,
+            Label = OutsideText.Line(o.Label),
             FileSystem = o.FileSystem,
-            Model = o.Model,
+            Model = OutsideText.Line(o.Model),
             Serial = o.Serial,
             TotalBytes = o.TotalBytes,
             PartitionLength = moved ? known!.PartitionLength : o.PartitionLength,

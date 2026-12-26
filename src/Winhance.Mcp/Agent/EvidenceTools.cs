@@ -133,7 +133,7 @@ public sealed class EvidenceTools(
             waitsFor = pause,
             startedAt = Reply.Iso(job.Status.StartedUtc),
             endedAt = job.Status.EndedUtc is { } ended ? Reply.Iso(ended) : null,
-            message = job.Status.Error ?? (job.Status.State == AgentJobState.Done && job.Status.ResultJson == null ? "Its result is not kept any more. Ask the tool again." : null),
+            message = (job.Status.Kind == "agent_handoff" ? WithoutPlaces(job.Status.Error) : job.Status.Error) ?? (job.Status.State == AgentJobState.Done && job.Status.ResultJson == null ? "Its result is not kept any more. Ask the tool again." : null),
             result = Reply.Result(job.Status),
         };
         return Page(requestId, now, pager.First(scope, data, limit, since), null, status, job.Status.ReasonCode);
@@ -201,7 +201,7 @@ public sealed class EvidenceTools(
         }
         catch (IOException ex)
         {
-            return NotRead(requestId, ex);
+            return NotRead(requestId, ex, WithoutPlaces(ex.Message));
         }
     }
 
@@ -267,9 +267,12 @@ public sealed class EvidenceTools(
         : null;
 
     /// <summary>The project went away while it was read, or its drive is to be left alone now.</summary>
-    private string NotRead(string requestId, IOException ex) => ex is DirectoryNotFoundException or DriveNotFoundException
-        ? Reply.Fail(requestId, volumes.Current(), "source_removed", ex.Message, "offline")
-        : Reply.Fail(requestId, volumes.Current(), "io_error", ex.Message, "blocked");
+    private string NotRead(string requestId, IOException ex, string? message = null) => ex is DirectoryNotFoundException or DriveNotFoundException
+        ? Reply.Fail(requestId, volumes.Current(), "source_removed", message ?? ex.Message, "offline")
+        : Reply.Fail(requestId, volumes.Current(), "io_error", message ?? ex.Message, "blocked");
+
+    /// <summary>An error of the handoff, which names no place of this PC in anything it says.</summary>
+    private static string? WithoutPlaces(string? error) => error == null ? null : Redactor.Text(error, new HashSet<string>());
 
     private static string UnknownProject(string requestId, VolumeSnapshot now) =>
         Reply.Fail(requestId, now, "unknown_project", "No pinned project has that id. volume_list shows them; the user pins projects in Winhance-FS > Drive library.");
