@@ -44,6 +44,7 @@ GUIDE = [
 # (path, label, which pages mark it as current)
 TOP = [
     ('index.html', 'Home', lambda p: p == 'index.html'),
+    ('tour.html', 'Interactive tour', lambda p: p == 'tour.html'),
     ('landing.html', "What's new in 2.0", lambda p: p == 'landing.html'),
     ('guide/getting-started.html', 'User guide',
      lambda p: p.startswith('guide/') and p not in ('guide/mcp.html', 'guide/troubleshooting.html')),
@@ -75,7 +76,7 @@ def topbar(page):
     links.append(f'<a class="cta" href="{REPO_URL}/releases">Download</a>')
     return ('<a class="skip" href="#main">Skip to the content</a>\n'
             '<header class="topbar"><div class="topbar-inner">'
-            f'<a class="brand" href="{rel(page, "index.html")}">{LOGO}<span>Winhance-FS</span><span class="ver">2.0</span></a>'
+            f'<a class="brand" href="{rel(page, "index.html")}">{LOGO}<span>Winhance-FS</span><span class="ver">2.4</span></a>'
             f'<nav class="topnav" aria-label="Main">{"".join(links)}</nav></div></header>')
 
 
@@ -117,7 +118,7 @@ def footer(page):
     return ('<footer class="footer"><div class="wrap"><div class="cols">'
             f'<div><h2>Guide</h2><ul>{fm}</ul></div>'
             f'<div><h2>Windows tools</h2><ul>{win}</ul></div>'
-            f'<div><h2>More</h2><ul>{ref}{li("landing.html", "What is new in 2.0")}</ul></div>'
+            f'<div><h2>More</h2><ul>{ref}{li("tour.html", "Interactive tour")}{li("landing.html", "What is new in 2.0")}</ul></div>'
             '<div><h2>Project</h2><ul>'
             f'<li><a href="{REPO_URL}/releases">Releases and downloads</a></li>'
             f'<li><a href="{REPO_URL}/blob/main/CHANGELOG.md">Changelog</a></li>'
@@ -126,7 +127,7 @@ def footer(page):
             f'<li><a href="{REPO_URL}/issues">Report a problem</a></li>'
             '</ul></div></div>'
             '<p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by '
-            'memstechtips, under the MIT License. These pages use no web fonts, scripts from other sites or trackers, '
+            'memstechtips and keeps its licence, CC BY-NC-SA 4.0. These pages use no web fonts, scripts from other sites or trackers, '
             'and work offline.</p></div></footer>')
 
 
@@ -166,7 +167,7 @@ def stamp(path):
 
 
 if __name__ == '__main__':
-    pages = [os.path.join(DOCS, 'index.html'), os.path.join(DOCS, 'landing.html')]
+    pages = [os.path.join(DOCS, 'index.html'), os.path.join(DOCS, 'landing.html'), os.path.join(DOCS, 'tour.html')]
     pages += [os.path.join(DOCS, p) for _, p, _, _ in GUIDE]
     changed = [p for p in pages if os.path.exists(p) and stamp(p)]
     missing = [p for p in pages if not os.path.exists(p)]

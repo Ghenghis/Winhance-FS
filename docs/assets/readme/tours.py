@@ -83,8 +83,8 @@ def draw(tour, look):
             if moved == 0 and index != at:
                 continue
             shot, mask = shots[index]
-            seen = 1 - abs(part)
-            frame.paste(shot, (40 + round(part * 260), TOP), mask.point(lambda v, k=seen: round(v * k)))
+            seen = max(0, 1 - abs(part) * 1.7)
+            frame.paste(shot, (40 + round(part * 260), TOP + max(0, (H - TOP - 34 - shot.height) // 3)), mask.point(lambda v, k=seen: round(v * k)))
         pen = ImageDraw.Draw(frame)
         shown = at if moved < .5 else (at + 1) % len(steps)
         pen.text((40, 14), steps[shown][1], font=font(27, True), fill=c['text'])
@@ -101,7 +101,7 @@ def draw(tour, look):
         for part in range(1, 8):
             scene(at, part / 8, 45)
     out = os.path.join(HERE, f'tour-{tour}-{look}.webp')
-    frames[0].save(out, save_all=True, append_images=frames[1:], duration=times, loop=0, quality=80, method=4)
+    frames[0].save(out, save_all=True, append_images=frames[1:], duration=times, loop=0, quality=74, method=4)
     return f'{os.path.basename(out)} {os.path.getsize(out) // 1024} KB, {len(frames)} frames'
 
 
