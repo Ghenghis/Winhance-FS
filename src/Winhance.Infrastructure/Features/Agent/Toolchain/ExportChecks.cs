@@ -29,13 +29,12 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
     };
 
     /// <summary>One result per export: each Godot preset, or the platform the user chose.</summary>
-    /// <param name="lastVolume">The drive an export was meant for at the last check, by engine and target.</param>
-    public IReadOnlyList<ExportPreflight> Check(string root, ProjectSetup setup, EditorPin pin, IReadOnlyList<EngineEditor> editors, Func<string, string, string?> lastVolume, CancellationToken ct)
+    public IReadOnlyList<ExportPreflight> Check(string root, ProjectSetup setup, EditorPin pin, IReadOnlyList<EngineEditor> editors, CancellationToken ct)
     {
         var editor = editors.LastOrDefault(e => EngineEditors.Is(e, pin));
         var shared = new[] { Editor(pin, editor, editors), Packages(root, pin, editor, ct) };
         var listing = ProjectFiles.List(root, generated: false, ct);
-        var size = listing.Files.Sum(f => f.Size);
+        PreflightCheck Space(string? to, int staged) => Room(root, to, listing.Files.Sum(f => f.Size), staged, listing.Problem, listing.Links);
         var chosen = Chosen(setup);
         if (pin.Engine != "Godot")
         {
@@ -43,7 +42,7 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
             var template = target.Length == 0
                 ? new PreflightCheck("template", PreflightState.Unknown, "No platform is chosen for this project.", "Choose the platform in Winhance-FS > Projects > Tools and builds.")
                 : pin.Engine == "Unity" ? UnityModule(root, target, pin, editor) : UnrealPlatform(target, pin, editor);
-            return new[] { new ExportPreflight(pin.Engine, target, new[] { shared[0], template, shared[1], Room(root, chosen.Path, size, 2, listing.Problem), chosen.Check }) { VolumeId = setup.ExportVolumeId } };
+            return new[] { new ExportPreflight(pin.Engine, target, new[] { shared[0], template, shared[1], Space(chosen.Path, 2), chosen.Check }) { VolumeId = setup.ExportVolumeId } };
         }
 
         var presets = GodotPresets(root);
@@ -52,8 +51,8 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
             : presets.Select(p =>
             {
                 var name = p.GetValueOrDefault("name", "?");
-                var (to, check, volume) = p.GetValueOrDefault("export_path") is { Length: > 0 } path ? Named(root, path, setup.ExportVolumeId ?? lastVolume(pin.Engine, name)) : (chosen.Path, chosen.Check, setup.ExportVolumeId);
-                return new ExportPreflight(pin.Engine, name, new[] { shared[0], GodotTemplate(root, p, pin, editor), shared[1], Room(root, to, size, 0, listing.Problem), check }) { VolumeId = volume };
+                var (to, check, volume) = p.GetValueOrDefault("export_path") is { Length: > 0 } path ? Named(root, path, setup.ExportVolumeId) : (chosen.Path, chosen.Check, setup.ExportVolumeId);
+                return new ExportPreflight(pin.Engine, name, new[] { shared[0], GodotTemplate(root, p, pin, editor), shared[1], Space(to, 0), check }) { VolumeId = volume };
             }).ToList();
     }
 
@@ -205,17 +204,12 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
             var version = package.Value.GetString()!;
             if (version.StartsWith("file:", StringComparison.Ordinal))
             {
-                var path = Path.GetFullPath(Path.Combine(packages, version[5..].Replace('/', '\\')));
-                if (!File.Exists(path) && !Directory.Exists(path))
+                if (!IsThere(packages, version))
                 {
                     gone.Add(package.Name);
                 }
             }
-            else if (locks == null || ToolPins.Object(locks.Value, package.Name) is not { } entry || ToolPins.String(entry, "version") != version)
-            {
-                open.Add(package.Name);
-            }
-            else if (ToolPins.String(entry, "source") is not ("builtin" or "embedded" or "local") && !cache.Any(f => f.StartsWith(package.Name + "@", StringComparison.OrdinalIgnoreCase)))
+            else if (locks == null || ToolPins.Object(locks.Value, package.Name) is not { } entry || !IsSettled(packages, package.Name, version, entry, cache))
             {
                 open.Add(package.Name);
             }
@@ -227,6 +221,39 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
                 ? new PreflightCheck("packages", PreflightState.Unknown, $"Unity still has to download or settle {open.Count} of {count} packages: {Few(open)}.", "Open the project once in Unity while online, before a long build.")
                 : new PreflightCheck("packages", PreflightState.Ok, $"All {count} packages are settled and downloaded.");
     }
+
+    /// <summary>Whether Unity has settled on a version for a package and has it. The lock often names another version than the
+    /// manifest: a higher one when another package needs it, the editor's own, or the folder in the project that replaces it.</summary>
+    private static bool IsSettled(string packages, string name, string wanted, JsonElement entry, IReadOnlyList<string> cache)
+    {
+        var locked = ToolPins.String(entry, "version") ?? string.Empty;
+        var source = ToolPins.String(entry, "source");
+        if (source == "builtin")
+        {
+            return true;
+        }
+
+        if (locked.StartsWith("file:", StringComparison.Ordinal))
+        {
+            return IsThere(packages, locked);
+        }
+
+        // The cached folder ends in the version, or in a hash (newer editors, and packages from Git).
+        return (source == "git" ? locked == wanted : AtLeast(locked, wanted))
+            && cache.Where(f => f.StartsWith(name + "@", StringComparison.OrdinalIgnoreCase)).Select(f => f[(name.Length + 1)..]).Any(v => v == locked || !v.Contains('.'));
+    }
+
+    /// <summary>Whether a version is the one wanted or a later one: "1.0.0-pre.4" comes before "1.0.0-pre.6" and both before "1.0.0".</summary>
+    private static bool AtLeast(string version, string wanted)
+    {
+        static int[] Preview(string v) => VersionRule.Numbers(v[(v.IndexOf('-') + 1)..]);
+        var order = VersionRule.Compare(VersionRule.Numbers(version), VersionRule.Numbers(wanted));
+        return order > 0 || version == wanted
+            || (order == 0 && (!version.Contains('-') || (wanted.Contains('-') && VersionRule.Compare(Preview(version), Preview(wanted)) >= 0)));
+    }
+
+    /// <summary>Whether the folder or archive a "file:" version names is there. It is written from the Packages folder.</summary>
+    private static bool IsThere(string packages, string version) => Path.Combine(packages, version[5..].Replace('/', '\\')) is var path && (File.Exists(path) || Directory.Exists(path));
 
     private static PreflightCheck GodotAddons(string root)
     {
@@ -268,7 +295,9 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
 
     /// <summary>Whether there is room, from the size of the project's own files. It is an estimate and says so.</summary>
     /// <param name="staged">How many copies the engine makes beside the project before the finished one.</param>
-    private PreflightCheck Room(string root, string? destination, long size, int staged, string? incomplete)
+    /// <param name="incomplete">Why files are missing from the size, so that it cannot be relied on.</param>
+    /// <param name="links">Which links are not in the size. That is said, but a project can have them for good.</param>
+    private PreflightCheck Room(string root, string? destination, long size, int staged, string? incomplete, string? links)
     {
         var needs = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         void Need(string path, long bytes)
@@ -307,7 +336,7 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
             told.Add("The drive it goes to is not known.");
         }
 
-        return new PreflightCheck("staging", unknown ? PreflightState.Unknown : PreflightState.Ok, string.Join(' ', told.Append(incomplete ?? "Estimated from the size of the project's own files.")));
+        return new PreflightCheck("staging", unknown ? PreflightState.Unknown : PreflightState.Ok, string.Join(' ', told.Append(incomplete ?? "Estimated from the size of the project's own files.").Concat(links == null ? Array.Empty<string>() : new[] { links + " What is behind them is not counted." })));
     }
 
     /// <summary>The folder the user chose, found by its drive and not by the letter it had.</summary>
@@ -330,8 +359,8 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
         return Writable(Path.Combine(drive, setup.ExportFolder), volume);
     }
 
-    /// <summary>A path written in the project itself. It names a letter at most, so the drive there now must be the one it was
-    /// at the last check, or the one the user chose.</summary>
+    /// <summary>A path written in the project itself. It names a letter at most, and any drive can have that letter, so only the
+    /// user can say which one is meant: the drive of the folder they chose.</summary>
     private (string? Path, PreflightCheck Check, string? VolumeId) Named(string root, string path, string? meant)
     {
         string full;
@@ -346,10 +375,17 @@ internal sealed partial class ExportChecks(ToolMachine pc, IVolumeIdentityServic
 
         var known = volumes.Current().Volumes;
         var here = known.FirstOrDefault(v => v.Id == volumes.VolumeIdOf(full));
-        if (meant != null && here?.Id != meant && Path.IsPathFullyQualified(path))
+        var letter = Path.IsPathFullyQualified(path) && full[1] == ':' ? full[..2] : null;
+        if (letter != null && meant == null)
         {
-            var before = known.FirstOrDefault(v => v.Id == meant)?.DisplayName ?? "another drive";
-            return (null, new PreflightCheck("destination", PreflightState.Stop, $"{Path.GetPathRoot(full)} was {before} and is {(here == null ? "not there now" : $"now {here.DisplayName}, a different drive")}.",
+            return (null, new PreflightCheck("destination", PreflightState.Unknown, $"The preset only names the letter {letter}, which {(here == null ? "no known drive has now" : $"{here.DisplayName} has now")}. Another drive can have it the next time.",
+                "Confirm the drive once with Choose folder in Winhance-FS > Projects > Tools and builds."), null);
+        }
+
+        if (letter != null && here?.Id != meant)
+        {
+            var chosen = known.FirstOrDefault(v => v.Id == meant)?.DisplayName ?? "another drive";
+            return (null, new PreflightCheck("destination", PreflightState.Stop, $"{letter} is {(here == null ? "not there now" : $"{here.DisplayName} now, a different drive")}. {chosen} was chosen for the export.",
                 "Connect the right drive. If this one is right, say so with Choose folder in Winhance-FS > Projects > Tools and builds."), meant);
         }
 

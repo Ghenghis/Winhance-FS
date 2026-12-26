@@ -20,7 +20,11 @@ internal sealed record ProjectFile(string Relative, long Size, DateTime Modified
 
 /// <param name="Problem">Why the list of the project's own files is not complete; null when it is.</param>
 /// <param name="CacheProblem">The same for the folders the engine fills by itself.</param>
-internal sealed record ProjectListing(string Root, IReadOnlyList<ProjectFile> Files, string? Problem, string? CacheProblem);
+internal sealed record ProjectListing(string Root, IReadOnlyList<ProjectFile> Files, string? Problem, string? CacheProblem)
+{
+    /// <summary>Gets which of the project's own files and folders are links and so were not looked into; null when none is.</summary>
+    public string? Links { get; init; }
+}
 
 /// <summary>Reads a project's files. Links are not followed, cloud files are not downloaded and nothing is run.</summary>
 internal static class ProjectFiles
@@ -47,7 +51,12 @@ internal static class ProjectFiles
     public static ProjectListing List(string root, bool generated, CancellationToken ct, int max = 200_000)
     {
         var files = new List<ProjectFile>();
+        var links = new List<string>();
         string? problem = null, cacheProblem = null;
+        ProjectListing Listing() => new(root, files, problem, cacheProblem)
+        {
+            Links = links.Count == 0 ? null : $"{links[0]} is a link{(links.Count == 1 ? string.Empty : $", like {links.Count - 1} more")}, and links are not followed.",
+        };
         var own = new Stack<(string Path, string Relative, bool Cache)>();
         var made = new Stack<(string Path, string Relative, bool Cache)>(); // after the project's own, which matter more
         own.Push((root, string.Empty, false));
@@ -74,34 +83,46 @@ internal static class ProjectFiles
 
             foreach (var item in items)
             {
-                if (item.Attributes.HasFlag(FileAttributes.ReparsePoint) && ExactPath.IsLink(item))
+                var name = relative.Length == 0 ? item.Name : relative + "/" + item.Name;
+                var byEngine = generatedHere || (relative.Length == 0 && item is DirectoryInfo && Generated.Contains(item.Name));
+                if (item is DirectoryInfo && Never.Contains(item.Name))
                 {
                     continue;
                 }
 
-                var name = relative.Length == 0 ? item.Name : relative + "/" + item.Name;
+                if (item.Attributes.HasFlag(FileAttributes.ReparsePoint) && ExactPath.IsLink(item))
+                {
+                    if (!byEngine)
+                    {
+                        links.Add(name);
+                    }
+                    else if (generated)
+                    {
+                        cacheProblem ??= $"{name} is a link, and links are not followed.";
+                    }
+
+                    continue;
+                }
+
                 if (item is FileInfo file)
                 {
                     if (files.Count >= max)
                     {
-                        var more = $"The project has more than {max:N0} files; the rest was not looked at.";
-                        return new ProjectListing(root, files, generatedHere ? problem : more, more);
+                        cacheProblem = $"The project has more than {max:N0} files; the rest was not looked at.";
+                        problem = generatedHere ? problem : cacheProblem;
+                        return Listing();
                     }
 
                     files.Add(new ProjectFile(name, file.Length, file.LastWriteTimeUtc, cache, generatedHere));
                 }
-                else if (!Never.Contains(item.Name))
+                else if (!byEngine || generated)
                 {
-                    var byEngine = generatedHere || (relative.Length == 0 && Generated.Contains(item.Name));
-                    if (!byEngine || generated)
-                    {
-                        (byEngine ? made : own).Push((item.FullName, name, cache || byEngine || CacheNamed.Contains(item.Name)));
-                    }
+                    (byEngine ? made : own).Push((item.FullName, name, cache || byEngine || CacheNamed.Contains(item.Name)));
                 }
             }
         }
 
-        return new ProjectListing(root, files, problem, cacheProblem);
+        return Listing();
     }
 
     /// <summary>The start of a text file; null when it is missing, a link, online only or not readable.</summary>

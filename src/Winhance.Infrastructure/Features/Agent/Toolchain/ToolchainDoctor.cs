@@ -64,13 +64,14 @@ internal static class ToolchainDoctor
             return finding;
         }
 
-        var fits = VersionRule.Fits(Java(kind, pin.Wants), finding.Version);
+        bool? Fits(string? version) => kind.Id == "java" ? VersionRule.Fits(Java(pin.Wants) ?? pin.Wants, Java(version)) : VersionRule.Fits(pin.Wants, version);
+        var fits = Fits(finding.Version);
         if (fits == true)
         {
             return finding;
         }
 
-        var other = locator.Others(kind, found, root).FirstOrDefault(c => !c.Path.Equals(finding.Path, StringComparison.OrdinalIgnoreCase) && VersionRule.Fits(Java(kind, pin.Wants), c.Version) == true);
+        var other = locator.Others(kind, found, root).FirstOrDefault(c => !c.Path.Equals(finding.Path, StringComparison.OrdinalIgnoreCase) && Fits(c.Version) == true);
         var suggestion = other != null ? UseHere(other)
             : $"Install {kind.Name} {pin.Wants} beside this one and put its folder first on PATH in the terminal used for this project only. The copy at {finding.Path} stays as it is.";
         return fits == false
@@ -88,9 +89,22 @@ internal static class ToolchainDoctor
             };
     }
 
-    /// <summary>Java pins often name the maker too ("temurin-21.0.2", "21.0.2-tem"): only the version is compared.</summary>
-    private static string Java(ToolKind kind, string wants) =>
-        kind.Id == "java" && VersionRule.Numbers(wants) is { Length: > 0 } numbers ? string.Join('.', numbers) : wants;
+    /// <summary>The numbers of a Java version alone. Pins often name the maker too ("temurin-21.0.2", "21.0.2-tem"). Java up to 8
+    /// has two names, 8.0.392 and 1.8.0_392, and its program file says the update tenfold (8.0.3920.8).</summary>
+    private static string? Java(string? version)
+    {
+        var numbers = VersionRule.Numbers(version?.Replace('_', '.'));
+        if (numbers.Length > 1 && numbers[0] == 1 && numbers[1] <= 8)
+        {
+            numbers = numbers[1..];
+        }
+        else if (numbers.Length == 4 && numbers[0] <= 8 && numbers[2] % 10 == 0)
+        {
+            numbers[2] /= 10;
+        }
+
+        return numbers.Length == 0 ? null : string.Join('.', numbers);
+    }
 
     private static string UseHere(ToolCopy copy) =>
         $"Use {copy.Version ?? "the copy"} at {copy.Path} in one terminal: $env:PATH = '{Path.GetDirectoryName(copy.Path)};' + $env:PATH. Closing the terminal undoes it.";

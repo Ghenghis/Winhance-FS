@@ -19,10 +19,15 @@ internal static class ReplayLibrary
 
     private const int MaxTraces = 200;
 
+    /// <summary>Whether a project has any trace.</summary>
+    public static bool Any(ProjectListing listing) => listing.Files.Any(IsTrace);
+
     public static IReadOnlyList<ReplayResult> Read(ProjectGraph graph, ReceiptBook book, EditorPin? engine) =>
-        graph.Listing.Files.Where(f => !f.Generated && f.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+        graph.Listing.Files.Where(IsTrace)
             .OrderBy(f => f.Relative, StringComparer.OrdinalIgnoreCase).Take(MaxTraces)
             .Select(f => One(f, graph, book, engine)).ToList();
+
+    private static bool IsTrace(ProjectFile file) => !file.Generated && file.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
 
     private static ReplayResult One(ProjectFile file, ProjectGraph graph, ReceiptBook book, EditorPin? engine)
     {
@@ -72,19 +77,19 @@ internal static class ReplayLibrary
             return replay with { State = controllers.Count == 0 ? ReplayState.Unusable : ReplayState.Stale, Reason = controllers.Count == 0 ? "It does not say which controllers it drives." : $"{string.Join(", ", gone)} is not in the project any more.", Changed = gone };
         }
 
-        if (played is not { } again || ToolPins.String(again, "endState") is not { Length: > 0 } ended)
+        if (played is not { } again || ToolPins.String(again, "endState") is not { Length: > 0 } endState)
         {
             return replay with { State = ReplayState.Unplayed, Reason = "It was recorded, but not played again yet." };
         }
 
-        var same = ended == ToolPins.String(trace, "endState");
-        var ran = DateTimeOffset.TryParse(ToolPins.String(again, "atUtc"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) && at.UtcDateTime < file.ModifiedUtc ? at.UtcDateTime : file.ModifiedUtc;
+        var same = endState == ToolPins.String(trace, "endState");
+        var (started, ended) = EngineTestResults.Span(file, null, DateTimeOffset.TryParse(ToolPins.String(again, "atUtc"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at.UtcDateTime : null, replay.DurationMs / 1000);
         var standing = book.Stand(new CheckRun(
             "replay:" + AgentFiles.Hash(file.Relative.ToLowerInvariant()),
             same ? EvidenceOutcome.Passed : EvidenceOutcome.Failed,
             ProjectFiles.Fingerprint(path) ?? "gone",
-            ran,
-            ran,
+            started,
+            ended,
             graph.DependsOn(controllers.SelectMany(graph.Homes)),
             new[] { new EvidenceInput("tool:engine", Engine(engine, replay.Engine)) },
             $"Build {replay.Build[..Math.Min(replay.Build.Length, 40)]}, {replay.Inputs} inputs: played again, it ended {(same ? "the same" : "differently")}.")

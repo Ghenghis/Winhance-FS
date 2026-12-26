@@ -13,6 +13,8 @@ namespace Winhance.Infrastructure.Features.Agent.Toolchain;
 /// Unity's file ids, Godot's res:// paths, Unreal's /Game/ paths and plain file names. A name that is only mentioned
 /// counts as a use: that keeps a file or repeats a test too often, never too rarely.
 /// </summary>
+/// <remarks>A name can belong to thousands of files (index.ts, __init__.py). A file that mentions it leads to the one list of
+/// those files, which all that mention it share: a link for every pair would take gigabytes in a large project.</remarks>
 internal sealed partial class ProjectGraph
 {
     private const long MaxFile = 16L * 1024 * 1024;
@@ -32,6 +34,8 @@ internal sealed partial class ProjectGraph
     private readonly Dictionary<string, HashSet<string>> _uses = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<string>> _usedBy = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<string>> _names = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<string>> _implementers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<List<string>>> _leads = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _tests = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ProjectFile> _files = new(StringComparer.OrdinalIgnoreCase);
 
@@ -46,10 +50,14 @@ internal sealed partial class ProjectGraph
     /// <summary>Gets why a use may be missing; null when everything was read.</summary>
     public string? Problem { get; private set; }
 
-    /// <summary>Gets the code, scenes and data that decide how a game behaves (not how it looks).</summary>
-    public IEnumerable<ProjectFile> Behaviour => Listing.Files.Where(f => !f.Generated && Behaves(f.Relative));
+    /// <summary>Gets the code, scenes and data that decide how a game behaves (not how it looks). What was recorded of it, a
+    /// replay or a measured run, decides nothing.</summary>
+    public IEnumerable<ProjectFile> Behaviour => Listing.Files.Where(f => !f.Generated && Behaves(f.Relative)
+        && !f.Name.EndsWith(ReplayLibrary.Extension, StringComparison.OrdinalIgnoreCase) && !f.Name.EndsWith(PerformanceLibrary.Extension, StringComparison.OrdinalIgnoreCase));
 
-    public static ProjectGraph Read(ProjectListing listing, CancellationToken ct)
+    /// <param name="code">Whether to find out which class uses which. Only gates and replays ask that; what uses a picture or
+    /// a sound is known without.</param>
+    public static ProjectGraph Read(ProjectListing listing, bool code, CancellationToken ct)
     {
         var graph = new ProjectGraph(listing);
         foreach (var file in listing.Files)
@@ -57,13 +65,13 @@ internal sealed partial class ProjectGraph
             graph._files.TryAdd(file.Relative, file);
         }
 
-        graph.Link(ct);
+        graph.Link(code, ct);
         return graph;
     }
 
     public ProjectFile? File(string relative) => _files.GetValueOrDefault(relative);
 
-    /// <summary>The files that use a file, by name.</summary>
+    /// <summary>The files that name a file by its path, its name with the ending, or its id. Users of a class are not listed.</summary>
     public IReadOnlyList<string> UsedBy(string file) => _usedBy.TryGetValue(file, out var users) ? users : Array.Empty<string>();
 
     /// <summary>The files a class, script path or Unreal test is written in; none when it is not found.</summary>
@@ -80,15 +88,18 @@ internal sealed partial class ProjectGraph
     public IReadOnlyCollection<string> DependsOn(IEnumerable<string> start)
     {
         var found = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var followed = new HashSet<List<string>>();
         var next = new Stack<string>(start.Where(_files.ContainsKey));
         while (next.TryPop(out var file))
         {
-            if (Behaves(file) && found.Add(_files[file].Relative) && _uses.TryGetValue(file, out var uses))
+            if (!Behaves(file) || !found.Add(_files[file].Relative))
             {
-                foreach (var use in uses)
-                {
-                    next.Push(use);
-                }
+                continue;
+            }
+
+            foreach (var use in (_uses.GetValueOrDefault(file) ?? Enumerable.Empty<string>()).Concat((_leads.GetValueOrDefault(file) ?? Enumerable.Empty<List<string>>()).Where(followed.Add).SelectMany(l => l)))
+            {
+                next.Push(use);
             }
         }
 
@@ -102,7 +113,7 @@ internal sealed partial class ProjectGraph
             && (Code.Contains(extension) || Scenes.Contains(extension) || Data.Contains(extension) || Models.Contains(extension));
     }
 
-    private void Link(CancellationToken ct)
+    private void Link(bool withCode, CancellationToken ct)
     {
         var byId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var resources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -151,7 +162,7 @@ internal sealed partial class ProjectGraph
             }
 
             read.Add(file);
-            if (Code.Contains(extension) && Text(file) is { } code)
+            if (withCode && Code.Contains(extension) && Text(file) is { } code)
             {
                 if (extension != ".gd")
                 {
@@ -173,11 +184,11 @@ internal sealed partial class ProjectGraph
         foreach (var file in read)
         {
             ct.ThrowIfCancellationRequested();
-            Uses(file, byId, resources);
+            Uses(file, withCode, byId, resources);
         }
     }
 
-    private void Uses(ProjectFile file, Dictionary<string, string> byId, Dictionary<string, string> resources)
+    private void Uses(ProjectFile file, bool withCode, Dictionary<string, string> byId, Dictionary<string, string> resources)
     {
         if (Text(file) is not { } text)
         {
@@ -194,21 +205,9 @@ internal sealed partial class ProjectGraph
 
         if (Code.Contains(extension))
         {
-            foreach (var word in Words(text))
+            if (withCode)
             {
-                foreach (var home in _names.TryGetValue(word, out var homes) ? homes : Enumerable.Empty<string>())
-                {
-                    Use(file, home);
-                }
-            }
-
-            // Code that uses an interface runs the classes that implement it.
-            foreach (var name in BasePattern().Matches(text).SelectMany(m => InterfacePattern().Matches(m.Groups[1].Value)).Select(m => m.Value).Distinct())
-            {
-                foreach (var home in _names.TryGetValue(name, out var homes) ? homes : Enumerable.Empty<string>())
-                {
-                    Use(_files[home], file.Relative);
-                }
+                Names(file.Relative, text);
             }
 
             foreach (Match load in ResourcePattern().Matches(text))
@@ -255,6 +254,45 @@ internal sealed partial class ProjectGraph
         }
     }
 
+    /// <summary>Leads a file to those that have a name it mentions.</summary>
+    private void Names(string file, string text)
+    {
+        foreach (var word in WordPattern().Matches(text).Select(m => m.Value).Distinct(StringComparer.Ordinal))
+        {
+            if (_names.TryGetValue(word, out var homes) && (homes.Count > 1 || homes[0] != file))
+            {
+                Lead(file, homes);
+            }
+        }
+
+        // Code that uses an interface runs the classes that implement it.
+        foreach (var name in BasePattern().Matches(text).SelectMany(m => InterfacePattern().Matches(m.Groups[1].Value)).Select(m => m.Value).Distinct())
+        {
+            if (!_names.TryGetValue(name, out var homes))
+            {
+                continue;
+            }
+
+            if (!_implementers.TryGetValue(name, out var classes))
+            {
+                _implementers[name] = classes = new List<string>();
+                homes.ForEach(home => Lead(home, classes));
+            }
+
+            classes.Add(file);
+        }
+    }
+
+    private void Lead(string from, List<string> to)
+    {
+        if (!_leads.TryGetValue(from, out var lists))
+        {
+            _leads[from] = lists = new List<List<string>>();
+        }
+
+        lists.Add(to);
+    }
+
     private void Use(ProjectFile from, string? to)
     {
         if (to == null || !_files.TryGetValue(to, out var target) || target.Relative.Equals(from.Relative, StringComparison.OrdinalIgnoreCase))
@@ -290,13 +328,11 @@ internal sealed partial class ProjectGraph
             _names[name] = homes = new List<string>();
         }
 
-        if (!homes.Contains(file))
+        if (homes.Count == 0 || homes[^1] != file)
         {
-            homes.Add(file);
+            homes.Add(file); // one file after the other is read, so it can only be the last one already
         }
     }
-
-    private static HashSet<string> Words(string text) => WordPattern().Matches(text).Select(m => m.Value).ToHashSet(StringComparer.Ordinal);
 
     private string? Text(ProjectFile file)
     {

@@ -28,8 +28,9 @@ internal sealed record CheckStanding(IReadOnlyList<string> Changed, string? Rece
 
 /// <summary>
 /// Ties results to the files they were made from. A result seen for the first time is tied to the files as they are,
-/// unless one of them changed after the run; from then on only their contents count, not their dates. The app writes the
-/// receipts, once the whole check is done; the MCP server only reads them.
+/// unless one of them changed after the run; from then on only their contents count, not their dates, and a file it did
+/// not depend on then is a change too. The app writes the receipts, once the whole check is done; the MCP server only
+/// reads them.
 /// </summary>
 internal sealed class ReceiptBook(IEvidenceStore store, string projectId, string root, bool remember)
 {
@@ -51,7 +52,8 @@ internal sealed class ReceiptBook(IEvidenceStore store, string projectId, string
             var changed = known.Inputs.Where(i => i.Name.StartsWith("file:", StringComparison.Ordinal)
                     ? Hash(i.Name[5..]) != i.Fingerprint
                     : i.Name != "result" && others.GetValueOrDefault(i.Name) != i.Fingerprint)
-                .Select(i => i.Name).ToList();
+                .Select(i => i.Name)
+                .Concat(run.Files.Select(f => "file:" + f).Except(known.Inputs.Select(i => i.Name), StringComparer.OrdinalIgnoreCase)).ToList();
             return new CheckStanding(changed, known.Id, known.Inputs);
         }
 

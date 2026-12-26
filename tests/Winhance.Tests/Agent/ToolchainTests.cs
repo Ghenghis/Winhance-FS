@@ -118,6 +118,37 @@ public sealed class ToolchainTests : IDisposable
     }
 
     [Theory]
+    [InlineData("8", "1.8.0_392", ToolState.Ok)]
+    [InlineData("1.8", "1.8.0_392", ToolState.Ok)]
+    [InlineData("temurin-8.0.392", "1.8.0_392", ToolState.Ok)]
+    [InlineData("8.0.392-tem", "1.8.0_392", ToolState.Ok)]
+    [InlineData("1.8.0_392", "1.8.0_392", ToolState.Ok)]
+    [InlineData("8.0.402-tem", "1.8.0_392", ToolState.Conflict)]
+    [InlineData("11", "1.8.0_392", ToolState.Conflict)]
+    [InlineData("1.8", null, ToolState.Ok)]
+    [InlineData("8.0.392-tem", null, ToolState.Ok)]
+    [InlineData("8.0.39", null, ToolState.Conflict)]
+    [InlineData("1.8", "21.0.2", ToolState.Conflict)]
+    [InlineData("17.0.9-tem", "17.0.9", ToolState.Ok)]
+    public void Java_8_Is_Known_By_Both_Of_Its_Names(string pin, string? release, ToolState state)
+    {
+        var java = _lab.Program(@"jdk\bin\java.exe", "OpenJDK Platform 8", "8.0.3920.8");
+        if (release != null)
+        {
+            _lab.Write(_lab.PathOf(@"jdk\release"), $"JAVA_VERSION=\"{release}\"\n");
+        }
+
+        _lab.Write(".java-version", pin + "\n");
+        _lab.Pc = _lab.Pc with { PathEntries = new[] { Path.GetDirectoryName(java)! } };
+        _lab.Pin();
+
+        var found = _lab.Checks().Tools(_lab.Id).Tools.Single(t => t.Tool == "java");
+
+        found.State.Should().Be(state);
+        found.Version.Should().Be(release ?? "8.0.3920.8", "it is told as the program tells it");
+    }
+
+    [Theory]
     [InlineData("20", "20.11.1", true)]
     [InlineData("v20.10.0", "20.11.1", false)]
     [InlineData("lts/iron", "20.11.1", true)]
@@ -197,6 +228,9 @@ public sealed class ToolchainTests : IDisposable
         _lab.Write(_lab.PathOf(@"roaming\Godot\export_templates\4.3.stable\web_nothreads_release.zip"), "x");
         var ready = _lab.Checks().Tools(_lab.Id);
         ready.Exports.Single().State.Should().Be(PreflightState.Ok);
+        Directory.CreateDirectory(_lab.PathOf("shared"));
+        _lab.Link("shared", _lab.PathOf("shared"));
+        _lab.Checks().Tools(_lab.Id).Exports.Single().Should().Match<ExportPreflight>(e => e.State == PreflightState.Ok && e.Checks.Single(c => c.Id == "staging").Detail.Contains("shared is a link"), "a link is said, and stops nothing");
         (JsonSerializer.Serialize(ready) + string.Concat(_lab.Evidence.Of(_lab.Id).Select(r => r.Summary))).Should().NotContain("hunter2");
     }
 
@@ -227,16 +261,52 @@ public sealed class ToolchainTests : IDisposable
     {
         GodotGame("Q:/out/index.html");
         _lab.Pin();
-        PreflightCheck Destination() => _lab.Checks().Tools(_lab.Id).Exports.Single().Checks.Single(c => c.Id == "destination");
+        PreflightCheck Destination(bool remember = true) => _lab.Checks(remember).Tools(_lab.Id).Exports.Single().Checks.Single(c => c.Id == "destination");
         var home = ToolchainLab.Drive(ToolchainLab.Home, "aaaa", "Media A");
         _lab.Drives(home, ToolchainLab.Drive(@"Q:\", "bbbb", "Builds"));
+        foreach (var remember in new[] { false, true, true })
+        {
+            Destination(remember).Should().Match<PreflightCheck>(c => c.State == PreflightState.Unknown && c.Detail.Contains("Builds") && c.Next!.Contains("Choose folder"), "a letter alone does not say which drive is meant");
+        }
+
+        _lab.Checks().Tools(_lab.Id).Exports.Single().VolumeId.Should().BeNull();
+        _lab.Evidence.Of(_lab.Id).SelectMany(r => r.Inputs).Should().NotContain(i => i.Name == "volume", "nobody confirmed that drive");
+        _lab.Setups.Save(new ProjectSetup(_lab.Id) { ExportVolumeId = _lab.Volumes.VolumeIdOf(@"Q:\x"), ExportFolder = "out" });
         Destination().Detail.Should().Contain("does not exist", "the drive is known now, only the folder is missing");
 
         _lab.Drives(home, ToolchainLab.Drive(@"Q:\", "cccc", "Photos"));
         Destination().Detail.Should().Contain("Builds").And.Contain("Photos");
-        Destination().Detail.Should().Contain("a different drive", "asking twice does not make it right");
+        Destination().Should().Match<PreflightCheck>(c => c.State == PreflightState.Stop && c.Detail.Contains("a different drive"), "asking twice does not make it right");
         _lab.Setups.Save(new ProjectSetup(_lab.Id) { ExportVolumeId = _lab.Volumes.VolumeIdOf(@"Q:\x"), ExportFolder = "out" });
         Destination().Detail.Should().Contain("does not exist", "the user said this drive is right");
+    }
+
+    [Theory]
+    [InlineData("1.2.1", "1.3.1", "registry", @"Library\PackageCache\com.unity.mathematics@1.3.1", PreflightState.Ok)]
+    [InlineData("1.2.1", "1.3.1", "registry", @"Library\PackageCache\com.unity.mathematics@8017b507cc74", PreflightState.Ok)]
+    [InlineData("1.2.1", "file:com.unity.mathematics", "embedded", @"Packages\com.unity.mathematics", PreflightState.Ok)]
+    [InlineData("https://example.org/m.git#v1", "https://example.org/m.git#v1", "git", @"Library\PackageCache\com.unity.mathematics@8017b507cc", PreflightState.Ok)]
+    [InlineData("1.0.0", "2.0.0", "builtin", null, PreflightState.Ok)]
+    [InlineData("1.0.0-pre.4", "1.0.0", "registry", @"Library\PackageCache\com.unity.mathematics@1.0.0", PreflightState.Ok)]
+    [InlineData("1.0.0-pre.6", "1.0.0-pre.4", "registry", @"Library\PackageCache\com.unity.mathematics@1.0.0-pre.4", PreflightState.Unknown)]
+    [InlineData("1.4.0", "1.3.1", "registry", @"Library\PackageCache\com.unity.mathematics@1.3.1", PreflightState.Unknown)]
+    [InlineData("1.2.1", "1.3.1", "registry", @"Library\PackageCache\com.unity.mathematics@1.2.1", PreflightState.Unknown)]
+    [InlineData("1.2.1", "1.3.1", "registry", null, PreflightState.Unknown)]
+    [InlineData("https://example.org/m.git#v2", "https://example.org/m.git#v1", "git", @"Library\PackageCache\com.unity.mathematics@8017b507cc", PreflightState.Unknown)]
+    [InlineData("1.2.1", null, null, @"Library\PackageCache\com.unity.mathematics@1.2.1", PreflightState.Unknown)]
+    public void A_Unity_Package_Is_Settled_When_The_Lock_Has_It_And_It_Is_There(string wanted, string? locked, string? source, string? folder, PreflightState state)
+    {
+        _lab.UnityGame();
+        _lab.Write("Packages/manifest.json", $"{{ \"dependencies\": {{ \"com.unity.mathematics\": \"{wanted}\" }} }}");
+        _lab.Write("Packages/packages-lock.json", locked == null ? "{ \"dependencies\": { } }" : $"{{ \"dependencies\": {{ \"com.unity.mathematics\": {{ \"version\": \"{locked}\", \"depth\": 0, \"source\": \"{source}\" }} }} }}");
+        if (folder != null)
+        {
+            Directory.CreateDirectory(Path.Combine(_lab.Project, folder));
+        }
+
+        _lab.Pin();
+
+        _lab.Checks().Tools(_lab.Id).Exports.Single().Checks.Single(c => c.Id == "packages").State.Should().Be(state);
     }
 
     [Fact]

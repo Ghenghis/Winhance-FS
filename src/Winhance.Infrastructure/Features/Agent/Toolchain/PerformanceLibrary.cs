@@ -37,13 +37,19 @@ internal static class PerformanceLibrary
         return captures.Select(c => c.Capture).Concat(alone).OrderByDescending(c => c.CapturedUtc).ToList();
     }
 
-    /// <summary>The newest run against the user's baseline, or else against the newest earlier one of the same route and machine.</summary>
+    /// <summary>The newest run against the user's baseline, or else against the newest earlier one of the same route and
+    /// machine. With a baseline, only a run made after it is held against it.</summary>
     public static (PerformanceCapture? Before, PerformanceCapture? After) Pair(IReadOnlyList<PerformanceCapture> captures, string? baseline)
     {
         var kept = captures.FirstOrDefault(c => c.File.Equals(baseline, StringComparison.OrdinalIgnoreCase));
-        var after = captures.FirstOrDefault(c => c != kept);
-        var earlier = captures.Where(c => c != after && after != null && c.CapturedUtc <= after.CapturedUtc).ToList();
-        return (kept ?? earlier.FirstOrDefault(c => c.Problem == null && Differences(c, after!).Count == 0) ?? earlier.FirstOrDefault(), after);
+        if (kept != null)
+        {
+            return (kept, captures.FirstOrDefault(c => c.CapturedUtc > kept.CapturedUtc));
+        }
+
+        var after = captures.FirstOrDefault();
+        var earlier = captures.Skip(1).ToList();
+        return (earlier.FirstOrDefault(c => c.Problem == null && Differences(c, after!).Count == 0) ?? earlier.FirstOrDefault(), after);
     }
 
     /// <summary>Compares two runs. Any doubt that they are comparable ends in "incomparable" or "partial", never in a pass.</summary>
@@ -51,7 +57,7 @@ internal static class PerformanceLibrary
     {
         if (before == null || after == null)
         {
-            return new PerformanceComparison("none", before, after, Array.Empty<PerformanceMetric>(), new[] { "Two runs are needed for a comparison." });
+            return new PerformanceComparison("none", before, after, Array.Empty<PerformanceMetric>(), new[] { before == null ? "Two runs are needed for a comparison." : "No run is newer than the baseline yet." });
         }
 
         var reasons = new[] { before, after }.Where(c => c.Problem != null).Select(c => $"{c.Name}: {c.Problem}").Concat(Differences(before, after)).ToList();

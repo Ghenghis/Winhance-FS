@@ -79,7 +79,7 @@ public sealed record PreflightCheck(string Id, PreflightState State, string Deta
 /// <param name="Target">The platform or preset, e.g. "Web".</param>
 public sealed record ExportPreflight(string Engine, string Target, IReadOnlyList<PreflightCheck> Checks)
 {
-    /// <summary>Gets the drive the export is meant for, whichever drive has its letter now.</summary>
+    /// <summary>Gets the drive the export is meant for, whichever drive has its letter now; null until that is certain.</summary>
     public string? VolumeId { get; init; }
 
     public PreflightState State =>

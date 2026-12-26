@@ -40,7 +40,7 @@ public sealed class ProjectChecks : IProjectChecks
         var editors = EngineEditors.Installed(pc);
         var pin = EngineEditors.Pin(root);
         var exports = pin == null ? Array.Empty<ExportPreflight>() : new ExportChecks(pc, _volumes, _freeSpace).Check(
-            root, _setups.Of(projectId), pin, editors, (engine, target) => book.Last(ExportId(engine, target))?.Inputs.FirstOrDefault(i => i.Name == "volume")?.Fingerprint, cancellationToken);
+            root, _setups.Of(projectId), pin, editors, cancellationToken);
         var now = tools.Select(t => new EvidenceInput("tool:" + t.Tool, t.Version ?? (t.Path == null ? "none" : "unknown"))).Concat(editors.Select(e => new EvidenceInput($"editor:{e.Engine} {e.Version}", "installed"))).DistinctBy(i => i.Name).ToList();
         var drift = Drift(book.Last("toolchain"), now);
         var bad = tools.Count(t => t.State is ToolState.Conflict or ToolState.Missing);
@@ -60,27 +60,23 @@ public sealed class ProjectChecks : IProjectChecks
     {
         var setup = _setups.Of(projectId);
         var feedback = _feedback.Of(projectId);
-        var graph = ProjectGraph.Read(ProjectFiles.List(root, generated: true, cancellationToken), cancellationToken);
+        var listing = ProjectFiles.List(root, generated: true, cancellationToken);
         var pin = EngineEditors.Pin(root);
-        var (tests, problems) = EngineTestResults.Read(graph.Listing);
-        var isGame = pin != null || tests.Any(t => t.Categories.Any(c => c.StartsWith("gate:", StringComparison.OrdinalIgnoreCase)));
-        var gates = isGame ? GateChecks.Read(tests, graph, book, pin == null ? "none" : $"{pin.Engine} {pin.Version}", feedback) : Array.Empty<GateResult>();
+        var runs = EngineTestResults.Read(listing);
+        var isGame = pin != null || runs.Tests.Any(t => t.Categories.Any(c => c.StartsWith("gate:", StringComparison.OrdinalIgnoreCase)));
+        var graph = ProjectGraph.Read(listing, code: isGame || ReplayLibrary.Any(listing), cancellationToken);
+        var gates = isGame ? GateChecks.Read(runs, graph, book, pin == null ? "none" : $"{pin.Engine} {pin.Version}", feedback) : Array.Empty<GateResult>();
         cancellationToken.ThrowIfCancellationRequested();
         var replays = ReplayLibrary.Read(graph, book, pin);
-        var captures = PerformanceLibrary.Read(graph.Listing);
+        var captures = PerformanceLibrary.Read(listing);
         var (before, after) = PerformanceLibrary.Pair(captures, setup.PerformanceBaseline);
-        var notes = problems.ToList();
-        if (graph.Problem != null)
-        {
-            notes.Add($"{graph.Problem} A change there may not be noticed.");
-        }
-
+        var notes = runs.Problems.Concat(new[] { graph.Problem, listing.Links }.OfType<string>().Select(p => $"{p} A change there may not be noticed.")).ToList();
         return new GateSummary(gates, isGame ? GateChecks.Decide(gates, GateChecks.Review(GateChecks.Polish, string.Empty, feedback)) : new GateDecision("not_a_game", Array.Empty<string>(), Array.Empty<string>()))
         {
             Replays = replays,
             Captures = captures,
             Performance = Written(book, before, after, replays),
-            App = AppSmoke.Read(setup, _pc(), _volumes, _runs, book),
+            App = AppSmoke.Read(setup, root, _pc(), _volumes, _runs, book),
             Assets = AssetCatalog.Read(graph, setup.Assets, cancellationToken),
             Feedback = feedback,
             Notes = notes,
@@ -89,8 +85,9 @@ public sealed class ProjectChecks : IProjectChecks
 
     public PerformanceComparison Compare(string projectId, string before, string after, CancellationToken cancellationToken = default) => On(projectId, (root, book) =>
     {
-        var graph = ProjectGraph.Read(ProjectFiles.List(root, generated: false, cancellationToken), cancellationToken);
-        var captures = PerformanceLibrary.Read(graph.Listing);
+        var listing = ProjectFiles.List(root, generated: false, cancellationToken);
+        var graph = ProjectGraph.Read(listing, code: ReplayLibrary.Any(listing), cancellationToken);
+        var captures = PerformanceLibrary.Read(listing);
         return Written(book, captures.FirstOrDefault(c => c.File == before), captures.FirstOrDefault(c => c.File == after), ReplayLibrary.Read(graph, book, EngineEditors.Pin(root)));
     });
 

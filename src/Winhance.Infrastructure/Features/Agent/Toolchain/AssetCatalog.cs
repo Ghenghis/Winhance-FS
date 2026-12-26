@@ -22,11 +22,25 @@ internal static class AssetCatalog
     {
         var listing = graph.Listing;
         var assets = listing.Files.Select(f => (File: f, Kind: KindOf(f.Extension))).Where(a => a.Kind != null).OrderBy(a => a.File.Generated).Take(MaxAssets + 1).ToList();
-        var problem = graph.Problem ?? listing.CacheProblem ?? (assets.Count > MaxAssets ? $"The project has more than {MaxAssets:N0} assets; the rest is not listed." : null);
+        var problem = graph.Problem ?? listing.Links ?? listing.CacheProblem ?? (assets.Count > MaxAssets ? $"The project has more than {MaxAssets:N0} assets; the rest is not listed." : null);
         var licences = listing.Files.Where(f => !f.InCache && f.Relative.Contains('/') && LicenceNames.Any(n => Path.GetFileNameWithoutExtension(f.Name).StartsWith(n, StringComparison.OrdinalIgnoreCase)))
             .GroupBy(f => FolderOf(f.Relative), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Relative, StringComparer.OrdinalIgnoreCase);
         var known = notes.GroupBy(n => n.File, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Last(), StringComparer.OrdinalIgnoreCase);
         var bySize = assets.Where(a => !a.File.InCache).ToLookup(a => a.File.Size, a => a.File);
+
+        // Uncompressed pictures of one resolution all have the same size, so a file can be compared with very many others.
+        var read = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        string? Fingerprint(string relative)
+        {
+            if (!read.TryGetValue(relative, out var print))
+            {
+                ct.ThrowIfCancellationRequested();
+                read[relative] = print = ProjectFiles.Fingerprint(Path.Combine(listing.Root, relative.Replace('/', '\\')));
+            }
+
+            return print;
+        }
+
         var report = new List<AssetRecord>();
         foreach (var (file, kind) in assets.Take(MaxAssets))
         {
@@ -37,12 +51,12 @@ internal static class AssetCatalog
                 ? (Null(note.Source), Null(note.Licence))
                 : Told(listing.Root, path, graph.File(file.Relative + ".license") != null, graph.File(file.Relative + ".meta") != null);
             var used = graph.UsedBy(file.Relative);
-            var (kept, why) = Keep(graph, file, path, used, note != null, problem != null, bySize);
+            var (kept, why) = Keep(file, used, note != null, problem != null, bySize, Fingerprint);
             report.Add(new AssetRecord(file.Relative, kind!, file.Size)
             {
                 Source = source,
                 Licence = licence ?? Nearest(file.Relative, licences),
-                Changes = Changes(note, path),
+                Changes = Changes(note, Fingerprint),
                 UsedBy = used,
                 InCache = file.InCache,
                 Protected = kept,
@@ -53,7 +67,7 @@ internal static class AssetCatalog
         return new AssetReport(report, problem == null, problem);
     }
 
-    private static (bool Kept, string Why) Keep(ProjectGraph graph, ProjectFile file, string path, IReadOnlyList<string> used, bool noted, bool incomplete, ILookup<long, ProjectFile> bySize)
+    private static (bool Kept, string Why) Keep(ProjectFile file, IReadOnlyList<string> used, bool noted, bool incomplete, ILookup<long, ProjectFile> bySize, Func<string, string?> fingerprint)
     {
         if (!file.InCache)
         {
@@ -75,9 +89,9 @@ internal static class AssetCatalog
             return (true, "It is in a cache folder, and not every file could be read for what it uses.");
         }
 
-        var hash = bySize[file.Size].Any() ? ProjectFiles.Fingerprint(path) : null;
+        var hash = bySize[file.Size].Any() ? fingerprint(file.Relative) : null;
         var twin = hash == null || hash.StartsWith("ends-", StringComparison.Ordinal) ? null
-            : bySize[file.Size].FirstOrDefault(f => ProjectFiles.Fingerprint(Path.Combine(graph.Listing.Root, f.Relative.Replace('/', '\\'))) == hash);
+            : bySize[file.Size].FirstOrDefault(f => fingerprint(f.Relative) == hash);
         return twin != null
             ? (false, $"The same file is kept at {twin.Relative}, and nothing uses this copy.")
             : (true, "It is in a cache folder, but nothing proves it can be made again.");
@@ -124,14 +138,14 @@ internal static class AssetCatalog
         return null;
     }
 
-    private static string? Changes(AssetNote? note, string path)
+    private static string? Changes(AssetNote? note, Func<string, string?> fingerprint)
     {
         if (note == null)
         {
             return null;
         }
 
-        var changed = note.Fingerprint != null && ProjectFiles.Fingerprint(path) != note.Fingerprint;
+        var changed = note.Fingerprint != null && fingerprint(note.File) != note.Fingerprint;
         return Null(string.Join(' ', new[] { note.Changes, changed ? "The file changed since this was recorded." : string.Empty }.Where(t => t.Length > 0)));
     }
 

@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import time
+import _winapi
 
 TOOLS = ['toolchain_check', 'gate_summary']
 GATES = ['input', 'controls', 'camera', 'geometry', 'collision', 'physics', 'loop']
@@ -107,6 +108,16 @@ def run(c, env, check, folder):
     agent = env.get('WINHANCE_FS_AGENT_DATA', '')
     receipts = [f for _, _, files in os.walk(os.path.join(agent, 'evidence')) for f in files] if agent else []
     check('the server writes no receipts and no feedback', not receipts and not os.path.isdir(os.path.join(agent, 'feedback')), receipts)
+
+    shared, link = os.path.join(folder, 'Shared'), os.path.join(root, 'Assets', 'Shared')
+    os.makedirs(shared, exist_ok=True)
+    _winapi.CreateJunction(shared, link)
+    try:
+        r = _finish(c, c.tool('gate_summary', requestId='tool-link', projectId='prj-toolsmoke'), 'gate_summary')
+        check('gate_summary: a linked folder is named and makes the reply partial',
+              r.get('status') == 'partial' and any('Assets/Shared' in n for n in r['data'].get('notes') or []), r)
+    finally:
+        os.rmdir(link)  # the junction itself, not what it leads to
 
     save([{'id': 'prj-toolsmoke', 'name': 'Harbor', 'volumeId': 'vol-' + 'b' * 20, 'relativePath': 'Harbor', 'engine': 'Unity', 'marker': marker}], 120)
     r = c.tool('gate_summary', requestId='tool-8', projectId='prj-toolsmoke')
