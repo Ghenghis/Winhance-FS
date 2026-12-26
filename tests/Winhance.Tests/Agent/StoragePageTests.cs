@@ -122,6 +122,6 @@ public sealed class StoragePageTests : IDisposable
         using var host = TestAppHost.Build();
 
         host.Services.GetServices<IAgentPage>().Should().ContainSingle(p => p is StoragePage);
-        host.Services.GetServices<ICoverageSource>().Should().NotBeEmpty();
+        host.Services.GetRequiredService<IStoragePlanner>().Should().NotBeNull();
     }
 }

@@ -16,14 +16,14 @@ public sealed class StoragePlanner(
     IDuplicateFinderService duplicates,
     IForensicsService forensics,
     IVolumeIdentityService volumes,
-    IEnumerable<ICoverageSource> coverage,
     IStorageMeter meter,
     IModelProgramProbe programs,
-    StoragePlanStore store) : IStoragePlanner
+    StoragePlanStore store,
+    IWorkCoverage? coverage = null) : IStoragePlanner
 {
     private readonly IDuplicateFinderService _duplicates = duplicates;
     private readonly IVolumeIdentityService _volumes = volumes;
-    private readonly IReadOnlyList<ICoverageSource> _coverage = coverage.ToList();
+    private readonly IWorkCoverage? _coverage = coverage;
     private readonly IStorageMeter _meter = meter;
     private readonly IModelProgramProbe _programs = programs;
     private readonly StoragePlanStore _store = store;
@@ -52,12 +52,14 @@ public sealed class StoragePlanner(
 
         private static readonly Verdict OnlineOnly = new(StorageClass.Protected, "only in the cloud: it takes no room here, and deleting it here deletes it there") { OnlineOnly = true };
         private static readonly Verdict WindowsFile = new(StorageClass.System, "belongs to Windows") { Stays = true };
+        private static readonly Verdict Running = new(StorageClass.Protected, "a download that may still be running");
         private static readonly Verdict ExactCopy = new(StorageClass.VerifiedElsewhere, "exact copies of files that are kept");
         private static readonly Verdict UnprovenWeights = new(StorageClass.Unknown, "AI model weights; nothing proves that they can be downloaded again");
         private static readonly string[] WindowsFiles = { "pagefile.sys", "swapfile.sys", "hiberfil.sys", "DumpStack.log.tmp" };
 
         private readonly ModelShelf _shelf = new();
         private readonly Dictionary<string, OllamaStore> _ollama = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, CheckoutCoverage?> _checkouts = new(StringComparer.OrdinalIgnoreCase);
         private readonly PriorityQueue<Compared, long> _compare = new();
         private readonly List<(Compared File, StorageCandidateKind Kind, string Reason)> _downloads = new();
         private IReadOnlyList<StoragePlace> _places = Array.Empty<StoragePlace>();
@@ -79,7 +81,7 @@ public sealed class StoragePlanner(
             _tally = new StorageTally(request.Goal, ledger.Write);
             foreach (var place in _places)
             {
-                Walk(place.Path);
+                await WalkAsync(place.Path).ConfigureAwait(false);
             }
 
             var models = Models();
@@ -152,7 +154,7 @@ public sealed class StoragePlanner(
             }
         }
 
-        private void Walk(string root)
+        private async Task WalkAsync(string root)
         {
             var pending = new Stack<(FolderFacts Above, string? Name)>();
             pending.Push((FolderFacts.At(root), null));
@@ -175,6 +177,11 @@ public sealed class StoragePlanner(
                 if (at.Ollama is { } ollama)
                 {
                     _ollama.TryAdd(ollama.Folder, ollama);
+                }
+
+                if (at.Checkout is { } checkout && !_checkouts.ContainsKey(checkout))
+                {
+                    _checkouts[checkout] = await AskAsync(checkout).ConfigureAwait(false);
                 }
 
                 _tally.Folders++;
@@ -207,6 +214,51 @@ public sealed class StoragePlanner(
                     _tally.Problem(at.Path, ex.Message, at);
                 }
             }
+        }
+
+        /// <summary>
+        /// Asks once whether the work of a checkout exists elsewhere. That compares whole repositories, so it is left out where
+        /// it decides nothing: when a plan only inspects, a project's files are never offered.
+        /// </summary>
+        private async Task<CheckoutCoverage?> AskAsync(string checkout)
+        {
+            if (owner._coverage == null || request.Goal == StorageGoal.Inspect)
+            {
+                return null;
+            }
+
+            try
+            {
+                return new CheckoutCoverage(checkout, await owner._coverage.CheckAsync(checkout, cancellationToken: stop).ConfigureAwait(false), StaysWithout);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                LookAtPlaces();
+                return null; // not known, so its files are kept
+            }
+        }
+
+        /// <summary>
+        /// Whether a copy is still there when the places of the plan are not: it lies in none of them, whatever path leads there.
+        /// A backup is for the day the drive fails, so there it has to be on another drive too.
+        /// </summary>
+        private bool StaysWithout(string copy)
+        {
+            var places = _places.Select(p => owner._meter.FolderId(p.Path)).ToList();
+            if (places.Contains(null) || owner._meter.FolderId(copy) is not { } there || (request.Goal == StorageGoal.Backup && places.Any(p => p!.Value.Volume == there.Volume)))
+            {
+                return false;
+            }
+
+            for (var at = copy; at != null; at = Path.GetDirectoryName(at))
+            {
+                if (owner._meter.FolderId(at) is not { } id || places.Contains(id))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static IEnumerable<Listed> List(string folder) => new FileSystemEnumerable<Listed>(
@@ -243,12 +295,12 @@ public sealed class StoragePlanner(
                 return;
             }
 
-            var covered = online ? OnlineOnly : windows ? WindowsFile : owner.Covered(path, stored.Length);
+            var covered = online ? OnlineOnly : windows ? WindowsFile : at.Checkout is { } checkout ? _checkouts.GetValueOrDefault(checkout)?.Of(path, stored) : null;
             if (at.Rebuilt is { } rebuilt)
             {
                 var kept = covered is { Class: not StorageClass.VerifiedElsewhere } ? covered
-                    : StorageRules.LooksHandmade(item.Name, at.Packages) ? new Verdict(StorageClass.Unknown, StorageRules.OwnWorkInside)
-                    : null;
+                    : at.Made(item.Name) ? null
+                    : StorageRules.ProtectedKind(item.Name) ?? new Verdict(StorageClass.Unknown, StorageRules.NotFromTool);
                 if (kept is { } own)
                 {
                     _tally.PlaceKept(path, stored, bytes, own, at);
@@ -263,17 +315,23 @@ public sealed class StoragePlanner(
 
             var file = new Compared(path, stored, bytes, item.ModifiedUtc, at.InDownloads);
             if (covered == null && StorageRules.IsModel(item.Name) && !StorageRules.IsTraining(item.Name) && at.Ollama == null && !at.Runtime && (at.LmModels != null || !at.InLmStudio) && at.Around == null
-                && _shelf.Add(new ShelfFile(path, stored, bytes, item.ModifiedUtc, at.LmModels, at.InProject, at.InDownloads)))
+                && _shelf.Add(new ShelfFile(path, stored, bytes, item.ModifiedUtc, at.LmModels, at.Needed || at.InModels, at.InDownloads)))
             {
                 return; // judged with the rest of its model
             }
 
             var verdict = covered ?? Judge(at, item, file);
-            Place(at, file, verdict, removable: !at.InProject && at.Ollama == null && !at.InLmStudio && !at.Runtime && verdict.Class is StorageClass.Unknown or StorageClass.Redistributable);
+            var weights = at.InModels && item.Name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase);
+            Place(at, file, verdict, removable: !at.Needed && !weights && verdict.Class is StorageClass.Unknown or StorageClass.Redistributable);
         }
 
         private Verdict Judge(FolderFacts at, Listed item, Compared file)
         {
+            if (StorageRules.IsPartial(item.Name) && (at.InDownloads || at.Ollama != null || at.LmModels != null) && owner._meter.IsBeingWritten(file.Path))
+            {
+                return Running;
+            }
+
             if (at.Ollama is { } ollama)
             {
                 return Weights(file.Path, ollama.Judge(file.Path, file.Stored, _running.Contains("Ollama")));
@@ -299,11 +357,14 @@ public sealed class StoragePlanner(
                 return kind;
             }
 
+            if (at.Relied is { } relied)
+            {
+                return relied;
+            }
+
             if (at.InDownloads && StorageRules.IsPartial(item.Name))
             {
-                return DateTime.UtcNow - item.ModifiedUtc < TimeSpan.FromHours(1)
-                    ? new Verdict(StorageClass.Protected, "a download that may still be running")
-                    : new Verdict(StorageClass.Redistributable, "downloads that did not finish");
+                return new Verdict(StorageClass.Redistributable, "downloads that did not finish");
             }
 
             if (at.InDownloads && StorageRules.IsInstaller(item.Name) && owner.InternetHost(file.Path) is { } host)
@@ -389,7 +450,7 @@ public sealed class StoragePlanner(
                 foreach (var file in files)
                 {
                     var own = verdict.Reason == ModelShelf.MayBeOwn && file.Library == null && file.Head?.Type != "adapter";
-                    Place(null, new Compared(file.Path, file.Stored, file.Allocated, file.ModifiedUtc, file.InDownloads), Weights(file.Path, verdict), removable: own && !file.InProject);
+                    Place(null, new Compared(file.Path, file.Stored, file.Allocated, file.ModifiedUtc, file.InDownloads), Weights(file.Path, verdict), removable: own && !file.Needed);
                 }
 
                 if (model.FreesBytes > 0)
@@ -460,11 +521,13 @@ public sealed class StoragePlanner(
         {
             var totals = _tally.Totals();
             var copying = request.Goal != StorageGoal.Inspect;
+            var candidates = _tally.Candidates();
+            var copies = candidates.Where(c => c.KeptCopy != null).ToLookup(c => c.KeptCopy!, c => c.Items[0].Path, StringComparer.OrdinalIgnoreCase);
             return new StoragePlan(id, request.Goal, _places, DateTime.UtcNow)
             {
                 Totals = totals,
                 Reasons = _tally.Reasons(),
-                Candidates = _tally.Candidates().Select(Checked).ToList(),
+                Candidates = candidates.Select(c => Checked(c, copies)).ToList(),
                 CandidatesNotListed = _tally.CandidatesNotListed + _downloadsNotListed,
                 Models = models,
                 ModelProgramsRunning = _running,
@@ -479,11 +542,24 @@ public sealed class StoragePlanner(
             };
         }
 
-        /// <summary>Says beforehand what the proposal queue would refuse: a drive without a Recycle Bin, a program's folder...</summary>
-        private static StorageCandidate Checked(StorageCandidate candidate) => candidate.Blocked != null ? candidate : candidate with
+        /// <summary>Says beforehand what must not go: the copy that is kept for another candidate, and what the proposal queue
+        /// would refuse (a drive without a Recycle Bin, a program's folder...).</summary>
+        /// <param name="copies">The copies that may go, by the one that is kept for them.</param>
+        private static StorageCandidate Checked(StorageCandidate candidate, ILookup<string, string> copies)
         {
-            Blocked = candidate.Items.Select(i => ChangeProposalRules.CheckItem(ProposedChangeKind.Recycle, i.Path, null).Problem).FirstOrDefault(p => p != null) is { } problem ? $"It cannot go to the Recycle Bin from here: {problem}." : null,
-        };
+            if (candidate.Blocked != null)
+            {
+                return candidate;
+            }
+
+            var paths = candidate.Items.Select(i => i.Path).ToList();
+            return candidate with
+            {
+                Blocked = paths.SelectMany(p => copies[p]).FirstOrDefault() is { } copy ? $"It is the copy that stays when {copy} goes."
+                    : paths.Select(p => ChangeProposalRules.CheckItem(ProposedChangeKind.Recycle, p, null).Problem).FirstOrDefault(p => p != null) is { } problem ? $"It cannot go to the Recycle Bin from here: {problem}."
+                    : null,
+            };
+        }
 
         private IEnumerable<string> Notes(StorageTotals totals, List<StorageModel> models)
         {
@@ -522,6 +598,11 @@ public sealed class StoragePlanner(
                 if (totals.RecycleBinBytes > 0)
                 {
                     yield return "What is in the Recycle Bin already is in none of the savings.";
+                }
+
+                if (_checkouts.Count > 0 && owner._coverage != null)
+                {
+                    yield return "Whether a project exists in another place too is only checked for a backup, a move or when you retire a place.";
                 }
 
                 yield return $"Files under {(request.MinCompareBytes >= MB ? $"{request.MinCompareBytes / MB:N0} MB" : $"{request.MinCompareBytes:N0} bytes")} were not compared for copies.";
@@ -571,27 +652,6 @@ public sealed class StoragePlanner(
         {
             return false;
         }
-    }
-
-    /// <summary>What the coverage sources say; null when none knows. "Only here" wins.</summary>
-    private Verdict? Covered(string path, long length)
-    {
-        Verdict? verified = null;
-        foreach (var source in _coverage)
-        {
-            var answer = source.Look(path, length);
-            if (answer.State == CoverageState.ProtectUnique)
-            {
-                return new Verdict(StorageClass.Unique, answer.Reason ?? "known to exist only here");
-            }
-
-            if (answer.State == CoverageState.VerifiedCopy)
-            {
-                verified ??= new Verdict(StorageClass.VerifiedElsewhere, answer.Reason ?? "verified to exist elsewhere");
-            }
-        }
-
-        return verified;
     }
 
     /// <summary>The site a file was downloaded from, by Windows' mark on it; null without one.</summary>

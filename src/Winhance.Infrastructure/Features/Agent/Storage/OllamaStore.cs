@@ -17,8 +17,15 @@ internal sealed record OllamaLayer(string Role, string Digest)
 }
 
 /// <summary>One name in the store, e.g. <c>llama3:8b</c>.</summary>
-internal sealed record OllamaModel(string Name, string Revision, IReadOnlyList<OllamaLayer> Layers, IReadOnlyList<string> CustomRisk)
+/// <param name="CustomRisk">What suggests it is the user's own work.</param>
+internal sealed record OllamaModel(string Name, string Revision, IReadOnlyList<OllamaLayer> Layers, List<string> CustomRisk)
 {
+    /// <summary>
+    /// Gets a value indicating whether something shows that it was pulled: another registry in its name, or a public name
+    /// with the license its publisher sent along. Ollama itself writes nowhere where a model came from.
+    /// </summary>
+    public bool FromRegistry { get; init; }
+
     public string? Architecture { get; init; }
 
     public string? SizeLabel { get; init; }
@@ -77,6 +84,7 @@ internal sealed partial class OllamaStore
             store.Unreadable ??= "manifests";
         }
 
+        store.LookForOwnWork();
         return store;
     }
 
@@ -120,7 +128,7 @@ internal sealed partial class OllamaStore
         }
 
         return users[0].CustomRisk.Count > 0
-            ? new Verdict(StorageClass.Protected, "an Ollama model with parts of your own")
+            ? new Verdict(StorageClass.Protected, "an Ollama model that may be your own")
             : new Verdict(StorageClass.Redistributable, "Ollama models; they can be pulled again if they are still offered (not checked)");
     }
 
@@ -145,6 +153,24 @@ internal sealed partial class OllamaStore
             Parts = m.Layers.Select(l => new StorageModelPart(l.Role, l.Digest, _blobs.GetValueOrDefault(l.Digest).Allocated)).ToList(),
         };
     });
+
+    /// <summary>A model is the user's own until something shows otherwise: one made here from a file on the disk looks like one
+    /// that was pulled. What belongs to it alone would go with it.</summary>
+    private void LookForOwnWork()
+    {
+        foreach (var model in _models)
+        {
+            if (model.CustomRisk.Count == 0 && !model.FromRegistry)
+            {
+                model.CustomRisk.Add("nothing shows that it came from a registry");
+            }
+
+            if (model.CustomRisk.Count > 0)
+            {
+                model.CustomRisk.AddRange(model.Layers.Where(l => l.Role is "template" or "parameters" && _users[l.Digest].Count == 1).Select(l => $"has its own {l.Role}").Distinct(StringComparer.Ordinal));
+            }
+        }
+    }
 
     /// <summary>Reads one model list. False when it is not one.</summary>
     private bool Add(string relative, string file)
@@ -180,7 +206,7 @@ internal sealed partial class OllamaStore
 
                 var role = given ?? RoleOf(Text(layer, "mediaType"));
                 layers.Add(new OllamaLayer(role, digest));
-                if (role == "weights" && Text(layer, "from") is { Length: > 0 })
+                if (Text(layer, "from") != null)
                 {
                     risk.Add("made on this PC from another model");
                 }
@@ -193,7 +219,10 @@ internal sealed partial class OllamaStore
 
             var known = parts[0] == "registry.ollama.ai";
             var name = $"{(known ? string.Empty : parts[0] + "/")}{(known && parts[1] == "library" ? string.Empty : parts[1] + "/")}{parts[2]}:{parts[3]}";
-            var model = new OllamaModel(name, json.Hash, layers, risk.Distinct(StringComparer.Ordinal).ToList());
+            var model = new OllamaModel(name, json.Hash, layers, risk.Distinct(StringComparer.Ordinal).ToList())
+            {
+                FromRegistry = !known || (parts[1] == "library" && layers.Exists(l => l.Role == "license")),
+            };
             var settings = layers.Find(l => l.Role == "settings") is { } s ? Json(BlobPath(s.Digest)) : null;
             using (settings?.Document)
             {

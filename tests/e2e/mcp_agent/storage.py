@@ -24,25 +24,30 @@ def _fixture(root):
     _write(root, 'Downloads/film.mp4', film)
     _write(root, 'same size.mp4', random.Random(2).randbytes(2_000_000))
     _write(root, 'Downloads/ship.blend', b'drawn by hand' * 100)
-    _write(root, 'Downloads/setup.exe', b'MZ' * 5000)
-    with open(os.path.join(root, 'Downloads', 'setup.exe:Zone.Identifier'), 'wb') as fh:
-        fh.write(b'[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://dl.example.com/setup.exe?token=not-to-be-shown\r\n')
+    for name in ('setup.exe', 'setup (1).exe'):  # the same installer, downloaded twice
+        _write(root, 'Downloads/' + name, b'MZ' * 600_000)
+        with open(os.path.join(root, 'Downloads', name + ':Zone.Identifier'), 'wb') as fh:
+            fh.write(b'[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://dl.example.com/setup.exe?token=not-to-be-shown\r\n')
+    _write(root, 'tool/tool.csproj', b'<Project/>')
+    _write(root, 'tool/bin/tool.dll', b'built' * 1000)
+    _write(root, 'tool/bin/notes.txt', b'mine')
     os.link(os.path.join(root, 'same size.mp4'), os.path.join(root, 'same file.mp4'))
 
-    # Two tags of Ollama share their weights; one model is alone.
+    # Two tags of Ollama share their weights; one model came with its publisher's license; one may be the user's own.
     def blob(data):
         name = hashlib.sha256(data).hexdigest()
         _write(root, 'ollama/blobs/sha256-' + name, data)
         return 'sha256:' + name
 
-    def model(tag, *weights):
-        layers = [{'mediaType': 'application/vnd.ollama.image.model', 'digest': w} for w in weights]
+    def model(tag, weights, **others):
+        layers = [{'mediaType': 'application/vnd.ollama.image.' + kind, 'digest': digest} for kind, digest in {'model': weights, **others}.items()]
         _write(root, 'ollama/manifests/registry.ollama.ai/library/' + tag, json.dumps({'schemaVersion': 2, 'layers': layers}).encode())
 
     shared, alone = blob(b'shared weights' * 1000), blob(b'own weights' * 1000)
     model('llama3/8b', shared)
     model('llama3/latest', shared)
-    model('phi3/mini', alone)
+    model('phi3/mini', alone, license=blob(b'MIT License'))
+    model('my-finetune/latest', blob(b'tuned weights' * 1000), template=blob(b'{{ .Mine }}'))
     _write(root, 'ollama/blobs/chats.db', b'database')
     _write(root, 'ollama/blobs/quantize.py', b'print()')
 
@@ -96,11 +101,13 @@ def run(c, env, check, folder):
     copy = data['candidates'][0]
     check('storage_plan: only the exact copy is verified, the best placed one is kept',
           copy['verified'] and copy['paths'] == [os.path.join(root, 'Downloads', 'film.mp4')] and copy['keptCopy'] == os.path.join(root, 'Films', 'film.mp4')
-          and 2_000_000 <= data['verifiedBytes'] < 2_100_000, data)
+          and 3_200_000 <= data['verifiedBytes'] < 3_300_000, data)
     check('storage_plan: a second hard link is counted once', data.get('extraHardLinks') == 1, data)
     models = {m['name']: m for m in data.get('models', [])}
     check('storage_plan: a blob two tags share is not offered for either',
           models['llama3:8b']['freesBytes'] == 0 and models['llama3:8b']['sharedWith'] == ['llama3:latest'] and models['phi3:mini']['freesBytes'] > 0, models)
+    check('storage_plan: a model that nothing shows to come from a registry may be your own',
+          models['my-finetune:latest']['freesBytes'] == 0 and 'replacement' not in models['my-finetune:latest'] and len(models['my-finetune:latest']['customRisk']) == 2, models)
 
     seen, cursor = list(data['candidates']), data.get('nextCursor')
     while cursor:
@@ -111,6 +118,10 @@ def run(c, env, check, folder):
     check('storage_plan pages through every candidate once', [s['number'] for s in seen] == list(range(1, data['candidatesTotal'] + 1)), seen)
     check('storage_plan: a database, a script, an unknown file and equal sizes are never candidates',
           not any(n in text for n in ('chats.db', 'quantize.py', 'ship.blend', 'same size.mp4', 'same file.mp4')), seen)
+    free = {p for s in seen if 'blocked' not in s for p in s.get('paths', [])}
+    check('storage_plan: what is not blocked can all go; the copy that stays is blocked',
+          free == {os.path.join(root, 'Downloads', n) for n in ('film.mp4', 'setup (1).exe')} or free == {os.path.join(root, 'Downloads', n) for n in ('film.mp4', 'setup.exe')}, seen)
+    check('storage_plan: notes in a build folder block it', any(s['name'] == 'bin in tool' and 'blocked' in s for s in seen), seen)
     check('storage_plan names the site of a download, not its address', 'dl.example.com' in text and 'not-to-be-shown' not in text, seen)
 
     r = c.tool('storage_plan', requestId='storage-5', rootRef=ref, goal='backup')
@@ -119,7 +130,7 @@ def run(c, env, check, folder):
     data = c.tool('storage_plan', requestId='storage-6', rootRef=ref, goal='backup', cursor=start, limit=100)['data']
     left = {os.path.basename(o['path']) for o in data['omissions']}
     check('storage_plan backup: what is left out is listed in full, and nothing unknown is',
-          'setup.exe' in left and not left & {'ship.blend', 'film.mp4', 'chats.db', 'quantize.py'} and len(data['omissions']) == data['omissionsTotal']
+          'setup.exe' in left and not left & {'ship.blend', 'film.mp4', 'chats.db', 'quantize.py', 'notes.txt'} and len(data['omissions']) == data['omissionsTotal']
           and data['includedFiles'] + data['omittedFiles'] == data['files'], data)
 
     def code(**args):

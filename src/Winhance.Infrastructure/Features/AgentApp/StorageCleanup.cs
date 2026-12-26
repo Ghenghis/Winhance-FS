@@ -37,7 +37,7 @@ public sealed class StorageCleanup(IChangeProposalQueue queue, IDuplicateFinderS
         foreach (var candidate in picked)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var problem = candidate.Blocked ?? await ProblemAsync(candidate, picked, cancellationToken).ConfigureAwait(false);
+            var problem = candidate.Blocked ?? await ProblemAsync(candidate, cancellationToken).ConfigureAwait(false);
             if (problem == null)
             {
                 good.Add(candidate);
@@ -127,15 +127,10 @@ public sealed class StorageCleanup(IChangeProposalQueue queue, IDuplicateFinderS
     }
 
     /// <summary>Why a candidate is not what the plan says any more; null when it still is.</summary>
-    private async Task<string?> ProblemAsync(StorageCandidate candidate, List<StorageCandidate> picked, CancellationToken cancellationToken)
+    private async Task<string?> ProblemAsync(StorageCandidate candidate, CancellationToken cancellationToken)
     {
         foreach (var item in candidate.Items)
         {
-            if (picked.Any(o => o.KeptCopy != null && ChangeProposalRules.IsSameOrInside(o.KeptCopy, item.Path)))
-            {
-                return "it is, or holds, the copy that is kept for another item you picked";
-            }
-
             if (item.IsFolder ? !IsSameFolder(item, cancellationToken) : !StoragePlanner.IsUnchanged(meter, item))
             {
                 return "it changed or went away since the plan was made";

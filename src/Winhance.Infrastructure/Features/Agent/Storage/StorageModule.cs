@@ -13,12 +13,5 @@ public sealed class StorageModule : IAgentModule
         services.TryAddSingleton<IModelProgramProbe, ModelProgramProbe>();
         services.TryAddSingleton(_ => new StoragePlanStore());
         services.TryAddSingleton<IStoragePlanner, StoragePlanner>();
-        services.AddSingleton<ICoverageSource, UnknownCoverage>();
     }
-}
-
-/// <summary>Knows nothing, so nothing is taken for safe. Areas that can verify copies add their own source.</summary>
-public sealed class UnknownCoverage : ICoverageSource
-{
-    public CoverageAnswer Look(string path, long length) => CoverageAnswer.Unknown;
 }

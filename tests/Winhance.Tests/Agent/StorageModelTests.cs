@@ -10,6 +10,7 @@ using FluentAssertions;
 using Winhance.Core.Features.Agent;
 using Winhance.Infrastructure.Features.Agent.Storage;
 using Winhance.Infrastructure.Features.AgentApp;
+using Winhance.Infrastructure.Features.FileManager.Services;
 using Xunit;
 
 namespace Winhance.Tests.Agent.Storage;
@@ -71,6 +72,8 @@ public sealed class StorageModelTests : IDisposable
         }
     }
 
+    private static void GivenUp(string download) => File.SetLastWriteTimeUtc(download, DateTime.UtcNow.AddHours(-3));
+
     private string Blob(byte[] bytes)
     {
         var name = "sha256-" + Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
@@ -96,9 +99,9 @@ public sealed class StorageModelTests : IDisposable
         var lost = Blob(Gguf(20_000, 5));
         Model("registry.ollama.ai/library/llama3/8b", ("model", shared, null), ("template", template, null));
         Model("registry.ollama.ai/library/llama3/latest", ("model", shared, null), ("template", template, null));
-        Model("registry.ollama.ai/library/phi3/mini", ("model", alone, null), ("params", template, null));
+        Model("registry.ollama.ai/library/phi3/mini", ("model", alone, null), ("params", template, null), ("license", Blob("MIT License"u8.ToArray()), null));
         Model("registry.ollama.ai/me/helper/v1", ("model", other, null), ("adapter", adapter, null));
-        _box.Write("ollama/blobs/sha256-" + new string('a', 64) + "-partial", 10_000);
+        GivenUp(_box.Write("ollama/blobs/sha256-" + new string('a', 64) + "-partial", 10_000));
 
         var plan = await _box.Make(StorageGoal.Inspect);
 
@@ -123,11 +126,33 @@ public sealed class StorageModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Model_That_Nothing_Shows_To_Come_From_A_Registry_May_Be_The_Users_Own()
+    {
+        var license = Blob("Tiny License 1.0"u8.ToArray());
+        Model("registry.ollama.ai/library/my-finetune/latest", ("model", Blob(Gguf(50_000, 1)), null), ("template", Blob("{{ .Mine }}"u8.ToArray()), null), ("params", Blob("{\"stop\":[\"me\"]}"u8.ToArray()), null));
+        Model("registry.ollama.ai/library/smaller/q4", ("model", Blob(Gguf(40_000, 2)), null), ("license", license, "llama3:8b")); // ollama create -q names no source for the weights
+        Model("registry.ollama.ai/me/shared/v1", ("model", Blob(Gguf(30_000, 3)), null), ("license", license, null));
+        Model("registry.ollama.ai/library/phi3/mini", ("model", Blob(Gguf(60_000, 4)), null), ("template", Blob("{{ .Prompt }}"u8.ToArray()), null), ("license", license, null));
+        Model("hf.co/acme/Eye-GGUF/Q8_0", ("model", Blob(Gguf(20_000, 5)), null));
+
+        var plan = await _box.Make(StorageGoal.Inspect);
+
+        StorageModel Of(string name) => plan.Models.Single(m => m.Name == name);
+        Of("my-finetune:latest").CustomRisk.Should().Equal("nothing shows that it came from a registry", "has its own template", "has its own parameters");
+        Of("smaller:q4").CustomRisk.Should().Equal("made on this PC from another model");
+        Of("me/shared:v1").CustomRisk.Should().Equal("nothing shows that it came from a registry");
+        plan.Models.Where(m => m.Replacement != null).Select(m => m.Replacement).Should().BeEquivalentTo("ollama pull phi3:mini", "ollama pull hf.co/acme/Eye-GGUF:Q8_0");
+        plan.Models.Where(m => m.FreesBytes > 0).Should().OnlyContain(m => m.Replacement != null);
+        plan.Candidates.Select(c => c.Name).Should().BeEquivalentTo("phi3:mini", "hf.co/acme/Eye-GGUF:Q8_0");
+        _box.ShouldAddUp(plan);
+    }
+
+    [Fact]
     public async Task With_One_Unreadable_List_Nothing_Of_The_Store_Is_Offered_And_A_Running_Download_Is_Left_Alone()
     {
         Model("registry.ollama.ai/library/phi3/mini", ("model", Blob(Gguf(60_000, 2)), null));
         _box.Text("ollama/manifests/registry.ollama.ai/library/phi3/broken", "{\"editor.fontSize\": 12}");
-        _box.Write("ollama/blobs/sha256-" + new string('b', 64) + "-partial-0", 10_000);
+        GivenUp(_box.Write("ollama/blobs/sha256-" + new string('b', 64) + "-partial-0", 10_000));
         _box.Programs.Add("Ollama");
 
         var plan = await _box.Make(StorageGoal.Inspect);
@@ -147,25 +172,33 @@ public sealed class StorageModelTests : IDisposable
     [InlineData(StorageGoal.Relocate)]
     public async Task A_Database_And_A_Quantization_Script_Survive_Every_Cleanup(StorageGoal goal)
     {
-        // The same two files in every place that is most likely to be cleaned.
-        var kept = new List<string>();
-        foreach (var folder in new[] { ".lmstudio/models/acme/Tiny-GGUF", "Downloads", "ollama/blobs", "tool/bin" })
-        {
-            kept.Add(_box.Write(folder + "/chats.db", 9000, seed: 1));
-            kept.Add(_box.Text(folder + "/quantize.py", "print('q4')" + new string(' ', 9000)));
-        }
-
-        _box.Text("tool/tool.csproj", "<Project/>");
-        _box.Write("tool/bin/tool.dll", 9000);
-        _box.Write(".lmstudio/models/acme/Tiny-GGUF/Tiny-Q4_K_M.gguf", Gguf(20_000, 1));
+        // The two files in every place that is most likely to be cleaned, apart from each other so that neither saves the other.
+        var kept = new List<string> { _box.Write("ollama/blobs/chats.db", 9000, seed: 1), _box.Text("ollama/blobs/quantize.py", "print('q4')") };
         Model("registry.ollama.ai/library/phi3/mini", ("model", Blob(Gguf(60_000, 2)), null));
+        foreach (var name in new[] { "chats.db", "quantize.py" })
+        {
+            foreach (var folder in new[] { ".lmstudio/models/acme/Tiny-GGUF", "Downloads", "tool/bin", "tool/obj/Debug", "quant/venv", "late/venv/app/lib", "rust/target" })
+            {
+                kept.Add(_box.Write($"{name}/{folder}/{name}", 9000, seed: 1));
+            }
+
+            _box.Write(name + "/.lmstudio/models/acme/Tiny-GGUF/Tiny-Q4_K_M.gguf", Gguf(20_000, 1));
+            _box.Text(name + "/tool/tool.csproj", "<Project/>");
+            _box.Write(name + "/tool/bin/tool.dll", 9000);
+            _box.Write(name + "/tool/obj/Debug/tool.pdb", 9000);
+            _box.Text(name + "/quant/venv/pyvenv.cfg", "home = C:\\Python");
+            _box.Text(name + "/quant/venv/Lib/site-packages/lib/convert.py", "a script of a package");
+            _box.Text(name + "/late/venv/pyvenv.cfg", "home = C:\\Python");
+            _box.Text(name + "/rust/Cargo.toml", "[package]");
+            _box.Write(name + "/rust/target/release/app.exe", 9000);
+        }
 
         var plan = await _box.Make(goal);
 
-        plan.Candidates.SelectMany(c => c.Items).Select(i => i.Path).Should().NotContain(kept);
+        plan.Candidates.Where(c => c.Blocked == null).SelectMany(c => c.Items).Should().NotContain(i => kept.Any(k => ChangeProposalRules.IsSameOrInside(k, i.Path)));
+        plan.OmittedFiles.Should().Be(goal == StorageGoal.Inspect ? 0 : 12, "of each folder only what its tool made is left out");
         _box.Store.Omissions(plan.Id).Select(o => o.Path).Should().NotContain(kept);
-        plan.Candidates.Where(c => c.Kind == StorageCandidateKind.Rebuildable && c.Blocked == null).Should().BeEmpty("the build folder holds both files");
-        plan.Models.Single(m => m.Program == "LM Studio").CustomRisk.Should().ContainSingle(r => r.Contains("scripts"), "a quantization script beside it suggests own work");
+        plan.Models.Where(m => m.Program == "LM Studio").Should().HaveCount(2).And.OnlyContain(m => m.CustomRisk.Any(r => r.Contains("scripts")), "a quantization script beside it suggests own work");
         _box.ShouldAddUp(plan);
     }
 
@@ -177,7 +210,7 @@ public sealed class StorageModelTests : IDisposable
         _box.Write(shelf + "acme/Big-GGUF/Big-00002-of-00003.gguf", Gguf(20_000, 2));
         _box.Write(shelf + "acme/Eye-GGUF/Eye-Q8_0.gguf", Gguf(20_000, 3, ("general.size_label", "7B")));
         _box.Write(shelf + "acme/Eye-GGUF/mmproj-Eye-f16.gguf", Gguf(10_000, 4, ("general.architecture", "clip")));
-        _box.Write(shelf + "acme/Eye-GGUF/downloading_Eye-Q4_0.gguf.part", 9000);
+        GivenUp(_box.Write(shelf + "acme/Eye-GGUF/downloading_Eye-Q4_0.gguf.part", 9000));
         _box.Write(shelf + "imported-models/uncategorized/mine.gguf", Gguf(20_000, 5));
         _box.Write(".lmstudio/conversations/chat.json", 9000);
         _box.Write(".lmstudio/extensions/backends/llama/ggml.dll", 9000);
@@ -199,7 +232,9 @@ public sealed class StorageModelTests : IDisposable
         plan.Reasons.Select(r => r.Text).Should().Contain(new[] { "program files that run models", "LM Studio's own settings, chats and databases" });
         var copy = plan.Candidates.Single(c => c.IsVerified);
         copy.Items[0].Path.Should().Be(_box.At(@"Downloads\Eye again.gguf"), "LM Studio's own copy is the one to keep");
-        plan.Candidates.Single(c => c.Name == eye.Name).Should().BeEquivalentTo(new { Blocked = (string?)null, Bytes = eye.FreesBytes });
+        var offered = plan.Candidates.Single(c => c.Name == eye.Name);
+        offered.Bytes.Should().Be(eye.FreesBytes);
+        offered.Blocked.Should().Contain(copy.Items[0].Path, "of a model and its copy one stays");
         plan.Candidates.Should().ContainSingle(c => c.Kind == StorageCandidateKind.PartialDownload);
         _box.ShouldAddUp(plan);
 

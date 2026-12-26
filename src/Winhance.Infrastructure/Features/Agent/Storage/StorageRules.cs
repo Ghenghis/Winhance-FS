@@ -32,7 +32,7 @@ internal static partial class StorageRules
 {
     public const string NoOtherCopy = "no verified copy elsewhere";
     public const string PartOfProject = "part of a project; no verified copy elsewhere";
-    public const string OwnWorkInside = "looks like your own work inside a folder that is normally rebuilt";
+    public const string NotFromTool = "in a folder that a tool makes again, but not known to come from that tool";
 
     private static readonly HashSet<string> Databases = Names(
         ".db .db3 .sqlite .sqlite3 .mdb .accdb .mdf .ldf .ndf .duckdb .realm .sdf .fdb .db-wal .db-shm .db-journal .sqlite-wal .sqlite-shm .sqlite-journal .sqlite3-wal .sqlite3-shm");
@@ -76,7 +76,7 @@ internal static partial class StorageRules
         Partials.Contains(Path.GetExtension(name)) || name.StartsWith("downloading_", StringComparison.OrdinalIgnoreCase)
         || (name.StartsWith("sha256-", StringComparison.Ordinal) && name.Contains("-partial", StringComparison.Ordinal));
 
-    /// <summary>Whether a file inside a folder that a tool rebuilds was probably not made by the tool.</summary>
+    /// <summary>Whether a file in a folder that a tool fills by itself was probably not made by the tool.</summary>
     /// <param name="packages">The folder holds other people's packages, where scripts and pictures are normal.</param>
     public static bool LooksHandmade(string name, bool packages)
     {

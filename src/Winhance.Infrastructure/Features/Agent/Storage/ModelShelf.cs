@@ -10,7 +10,8 @@ namespace Winhance.Infrastructure.Features.Agent.Storage;
 /// <summary>A model file found outside Ollama, held back until its whole folder was seen.</summary>
 /// <param name="Allocated">What it adds to the plan (nothing when it was counted under another name).</param>
 /// <param name="Library">LM Studio's models folder it is in; null for a file of its own.</param>
-internal sealed record ShelfFile(string Path, StoredFile Stored, long Allocated, DateTime ModifiedUtc, string? Library, bool InProject, bool InDownloads)
+/// <param name="Needed">Whether something may look for it right there, so it is never a spare copy.</param>
+internal sealed record ShelfFile(string Path, StoredFile Stored, long Allocated, DateTime ModifiedUtc, string? Library, bool Needed, bool InDownloads)
 {
     public GgufInfo? Head { get; init; }
 }

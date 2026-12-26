@@ -51,34 +51,6 @@ public enum StorageClass
     RecycleBin,
 }
 
-public enum CoverageState
-{
-    Unknown,
-
-    /// <summary>Its content was verified to exist somewhere that does not depend on this copy.</summary>
-    VerifiedCopy,
-
-    /// <summary>It holds work that is nowhere else.</summary>
-    ProtectUnique,
-}
-
-/// <param name="Reason">Why, in a few words for the plan ("pushed to origin"); null for <see cref="CoverageState.Unknown"/>.</param>
-public sealed record CoverageAnswer(CoverageState State, string? Reason = null)
-{
-    public static CoverageAnswer Unknown { get; } = new(CoverageState.Unknown);
-}
-
-/// <summary>
-/// Knows whether files are verified to exist elsewhere. Every registered source is asked about every file, so an
-/// answer must be quick; a source that does not know says <see cref="CoverageState.Unknown"/>. One source saying
-/// "only here" wins over another saying "verified".
-/// </summary>
-public interface ICoverageSource
-{
-    /// <param name="path">Full path of a file.</param>
-    CoverageAnswer Look(string path, long length);
-}
-
 /// <summary>Which file something is on its volume, whatever its name.</summary>
 public readonly record struct StoredFileId(ulong Volume, ulong High, ulong Low)
 {
@@ -115,6 +87,12 @@ public interface IStorageMeter
 
     /// <summary>Which folder this is, whatever path it was reached by; null when unknown.</summary>
     StoredFileId? FolderId(string path);
+
+    /// <summary>
+    /// Whether a program has a file open for writing, or wrote to it within the last hour. The time its folder lists does
+    /// not tell: Windows brings that up to date only when the file is closed. True when it cannot be told.
+    /// </summary>
+    bool IsBeingWritten(string path);
 
     /// <summary>Free bytes on the drive that holds <paramref name="path"/>; null when it cannot be read.</summary>
     long? FreeBytes(string path);

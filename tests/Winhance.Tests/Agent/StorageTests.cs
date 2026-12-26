@@ -241,8 +241,8 @@ public sealed class StorageTests : IDisposable
             foreach (var tally in new[] { backup, inspect })
             {
                 var file = new StoredFile(100, 100 + i);
-                tally.Place($@"D:\{i}in.dll", file, tally.Count(file, false), made, $@"D:\{i}in");
-                tally.Place($@"D:\{i}in.dll", file, tally.Count(file, false), made, $@"D:\{i}in");
+                tally.Place($@"D:\{i}\bin\a.dll", file, tally.Count(file, false), made, $@"D:\{i}\bin");
+                tally.Place($@"D:\{i}\bin\b.dll", file, tally.Count(file, false), made, $@"D:\{i}\bin");
             }
         }
 
@@ -297,10 +297,9 @@ public sealed class StorageTests : IDisposable
         _box.Text("tool/tool.csproj", "<Project/>");
         _box.Text("tool/bin/Debug/tool.dll", "built");
         _box.Text("tool/bin/deploy.ps1", "copy it");
-        _box.Text("tool/obj/unpushed.cs", "generated, but only here");
-        _box.Text("tool/pushed.cs", "on the server");
+        _box.Text("tool/obj/mine.cs", "nobody knows it");
+        _box.Text("tool/Program.cs", "run();");
         _box.Text("bin/looks built but is not.dll", "no project beside it");
-        _box.Coverage.Add(new FakeCoverage());
 
         var plan = await _box.Make(goal);
 
@@ -309,10 +308,8 @@ public sealed class StorageTests : IDisposable
         var folder = ledger.Should().ContainSingle(o => o.Path == _box.At(@"app\node_modules")).Subject;
         (folder.Files, folder.Kept, folder.Class).Should().Be((2L, 3L, StorageClass.Generated));
         ledger.Single(o => o.Path == _box.At(@"tool\bin")).Should().BeEquivalentTo(new { Files = 1L, Kept = 1L });
-        ledger.Select(o => o.Class).Should().NotContain(new[] { StorageClass.Unknown, StorageClass.Unique }, "a file nobody knows is never left out");
-        ledger.Any(o => o.Path.EndsWith("pushed.cs", StringComparison.Ordinal)).Should().Be(goal != StorageGoal.Relocate, "a move takes what is safe elsewhere along");
-        plan.Reasons.Single(r => r.Class == StorageClass.Unique).Text.Should().Be("not pushed");
-        plan.IncludedFiles.Should().Be(goal == StorageGoal.Relocate ? 11 : 10);
+        ledger.Select(o => o.Class).Should().NotContain(StorageClass.Unknown, "a file nobody knows is never left out");
+        plan.IncludedFiles.Should().Be(11);
     }
 
     [Fact]
@@ -333,6 +330,166 @@ public sealed class StorageTests : IDisposable
         clean.Bytes.Should().Be(new WindowsStorageMeter().Measure(_box.At("clean/target/app.pdb"), 0, 0).Allocated, "the other file has a second name outside");
         plan.Candidates.Single(c => c.Name.Contains("mixed")).Blocked.Should().Contain("1 file inside may be your own");
         _box.ShouldAddUp(plan);
+    }
+
+    /// <summary>WF-22: "unique" and "verified elsewhere" come from comparing a whole checkout with its copies, once.</summary>
+    [Fact]
+    public async Task Work_That_Is_Only_Here_And_Work_That_Is_Elsewhere_Too_Are_Told_Apart_File_By_File()
+    {
+        var copied = _box.At("copied");
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_box.OtherDrive, "copied")).FullName;
+        _box.Text("copied/.git/HEAD", "ref: refs/heads/main");
+        _box.Text("copied/.git/hooks/pre-commit", "my own hook");
+        _box.Text("copied/.git/objects/pack/pack-1.pack", "all commits");
+        _box.Text("copied/src/main.c", "int main;");
+        _box.Text("copied/src/debug.log", "tools write such files, so it was not compared");
+        _box.Text("edited/.git/HEAD", "ref: refs/heads/main");
+        _box.Text("edited/new.c", "never committed");
+        _box.Text("edited/old.c", "in the other copy too");
+        _box.Text("alone/.git/HEAD", "ref: refs/heads/main");
+        _box.Text("alone/main.c", "no other copy");
+        var coverage = new FakeCoverage(folder => Path.GetFileName(folder) switch
+        {
+            "copied" => new WorkCoverage(folder, CoverageDecision.VerifiedCopy, "All of it is there.") { CoveredBy = elsewhere, Comparisons = new[] { new CopyComparison(elsewhere, CoverageDecision.VerifiedCopy, "It holds everything.") } },
+            "edited" => new WorkCoverage(folder, CoverageDecision.ProtectUnique, "new.c exists only here.") { Comparisons = new[] { new CopyComparison(elsewhere, CoverageDecision.ProtectUnique, "It does not have new.c.") }, OnlyHere = new[] { new CoverageCheck("file", "new.c", "missing") } },
+            _ => new WorkCoverage(folder, CoverageDecision.ProtectUnique, "It holds 1 commit that is not pushed, and no other copy was found."),
+        });
+        _box.Coverage = coverage;
+
+        var backup = await _box.Make(StorageGoal.Backup);
+
+        coverage.Asked.Should().BeEquivalentTo(new[] { copied, _box.At("edited"), _box.At("alone") }, "each checkout is compared once, not each file");
+        _box.Store.Omissions(backup.Id).Select(o => (Path.GetRelativePath(copied, o.Path), o.Class)).Should().BeEquivalentTo(new[]
+        {
+            (@"src\main.c", StorageClass.VerifiedElsewhere), (@".git\objects\pack\pack-1.pack", StorageClass.VerifiedElsewhere),
+        });
+        _box.Store.Omissions(backup.Id).Should().OnlyContain(o => o.Reason.Contains(elsewhere), "the plan says where the other copy is");
+        backup.Reasons.Where(r => r.Class == StorageClass.Unique).SelectMany(r => r.Examples).Should().BeEquivalentTo(_box.At(@"edited\new.c"), _box.At(@"alone\main.c"), _box.At(@"alone\.git\HEAD"));
+        _box.ShouldAddUp(backup);
+
+        (await _box.Make(StorageGoal.Inspect)).Notes.Should().Contain(n => n.StartsWith("Whether a project exists in another place"));
+        coverage.Asked.Should().HaveCount(3, "it decides nothing there");
+        coverage.Fails = true;
+        (await _box.Make(StorageGoal.Backup)).OmittedFiles.Should().Be(0, "what could not be compared is kept");
+    }
+
+    /// <summary>WF-22: two copies that go together save nothing, and a backup is for the day the drive fails.</summary>
+    [Fact]
+    public async Task A_Copy_That_Goes_With_The_Plan_Is_No_Copy_Elsewhere()
+    {
+        foreach (var name in new[] { "one", "two" })
+        {
+            _box.Text($"projects/{name}/.git/HEAD", "ref: refs/heads/main");
+            _box.Text($"projects/{name}/main.c", "int main;");
+        }
+
+        _box.Coverage = new FakeCoverage(folder =>
+        {
+            var other = Path.Combine(Path.GetDirectoryName(folder)!, Path.GetFileName(folder) == "one" ? "two" : "one");
+            return new WorkCoverage(folder, CoverageDecision.VerifiedCopy, "All of it is there.") { CoveredBy = other, Comparisons = new[] { new CopyComparison(other, CoverageDecision.VerifiedCopy, "It holds everything.") } };
+        });
+
+        (await _box.Make(StorageGoal.Retire)).OmittedFiles.Should().Be(0, "each would be left out because of the other");
+        (await _box.Make(StorageGoal.Retire, _box.At(@"projects\one"))).OmittedFiles.Should().Be(1, "the other one stays");
+        (await _box.Make(StorageGoal.Backup, _box.At(@"projects\one"))).OmittedFiles.Should().Be(0, "the other one is on the same drive");
+    }
+
+    /// <summary>WF-22: a folder that a tool makes again can hold files that no tool made.</summary>
+    [Fact]
+    public async Task In_A_Build_Folder_Only_What_Its_Tool_Writes_Is_Left_Out()
+    {
+        _box.Text("tool/tool.csproj", "<Project/>");
+        _box.Text("tool/bin/Debug/tool.dll", "built");
+        _box.Text("tool/bin/Debug/tool.deps.json", "{}");
+        _box.Text("tool/obj/project.assets.json", "{}");
+        _box.Text("tool/obj/Debug/tool.AssemblyInfo.cs", "// made");
+        _box.Text("java/pom.xml", "<project/>");
+        _box.Text("java/target/classes/App.class", "built");
+        _box.Text("rust/Cargo.toml", "[package]");
+        _box.Text("rust/target/CACHEDIR.TAG", "a cache");
+        _box.Text("rust/target/release/app.exe", "built");
+        _box.Text("rust/target/release/.fingerprint/app-1/dep-bin-app", "?");
+        _box.Text("rust/target/release/build/app-1/out/bindings.rs", "// made");
+        var own = new[]
+        {
+            _box.Text("tool/bin/Debug/saves/slot1.json", "a saved game"),
+            _box.Text("tool/bin/Debug/notes.txt", "remember"),
+            _box.Text("tool/bin/Prototype/Program.cs", "run();"),
+            _box.Text("tool/bin/strange.xyz", "?"),
+            _box.Text("java/target/README.txt", "read me"),
+            _box.Text("java/target/src/Main.java", "class Main { }"),
+        };
+
+        var backup = await _box.Make(StorageGoal.Backup);
+        var inspect = await _box.Make(StorageGoal.Inspect);
+
+        backup.IncludedFiles.Should().Be(own.Length + 3, "the project files and what no tool is known to write");
+        _box.Store.Omissions(backup.Id).Select(o => (Path.GetRelativePath(_box.Place, o.Path), o.Files, o.Kept)).Should().BeEquivalentTo(new[]
+        {
+            (@"tool\bin", 2L, 4L), (@"tool\obj", 2L, 0L), (@"java\target", 1L, 2L), (@"rust\target", 4L, 0L),
+        });
+        inspect.Candidates.Where(c => c.Blocked == null).Select(c => c.Name).Should().BeEquivalentTo("obj in tool", "target in rust");
+        inspect.Candidates.Where(c => c.Blocked != null).Select(c => c.Name).Should().BeEquivalentTo("bin in tool", "target in java");
+        _box.ShouldAddUp(backup);
+        _box.ShouldAddUp(inspect);
+    }
+
+    /// <summary>WF-24: an exact copy is only spare when nothing needs it where it is.</summary>
+    [Fact]
+    public async Task A_Copy_That_A_Program_A_Repository_Or_A_Tool_Needs_In_Its_Place_Is_Not_Offered()
+    {
+        _box.Text("Games/Reef/Reef.exe", "MZ");
+        _box.Text("Games/Boat/Boat.exe", "MZ");
+        _box.Text("backups/game.git/HEAD", "ref: refs/heads/main");
+        _box.Text("backups/game.git/refs/heads/main", new string('1', 40));
+        _box.Text("Downloads/setup.exe", "MZ");
+        _box.Text("Downloads/helper.dll", "MZ");
+        var needed = new[]
+        {
+            "Games/Reef/UnityPlayer.dll", "Games/Reef/Reef_Data/level0.assets", "backups/game.git/objects/pack/pack-1.pack", ".nuget/packages/onnx/1.0.0/lib/net9.0/onnx.dll",
+            ".cargo/registry/cache/x.crate", ".m2/repository/x/x.jar", "go/pkg/mod/x/data.bin", ".vscode/extensions/acme.tool/tool.wasm", "Forge/models/Stable-diffusion/x.safetensors",
+        };
+        for (var i = 0; i < needed.Length; i++)
+        {
+            _box.Write(needed[i], 9000, seed: i + 1);
+            _box.Write($"Downloads/{i}{Path.GetExtension(needed[i])}", 9000, seed: i + 1);
+        }
+
+        _box.Write("Games/Boat/UnityPlayer.dll", 9000, seed: 1);
+        _box.Text(".vscode/extensions/acme.tool/package.json", "{}");
+        _box.Write(".vscode/extensions/acme.tool/node_modules/lib/index.js", 9000);
+
+        var plan = await _box.Make(StorageGoal.Inspect);
+
+        plan.Candidates.Should().OnlyContain(c => c.IsVerified).And.HaveCount(needed.Length, "a game, a repository and the packages of a tool break without their files, whoever else has them");
+        plan.Candidates.SelectMany(c => c.Items).Should().OnlyContain(i => i.Path.StartsWith(_box.At("Downloads")));
+        plan.Candidates.Select(c => c.KeptCopy).Should().Contain(needed.Skip(1).Select(n => Path.GetFullPath(_box.At(n))));
+        plan.Reasons.Where(r => r.Class == StorageClass.Protected).Select(r => r.Text).Should().Contain(new[] { "part of a program that runs from its folder", "part of a Git repository", "packages that tools on this PC keep and use" });
+        _box.ShouldAddUp(plan);
+    }
+
+    /// <summary>WF-22 and WF-24: a folder lists an old time for a file as long as a program keeps it open.</summary>
+    [Fact]
+    public async Task A_Download_That_Still_Runs_Is_Kept_Whatever_Time_Its_Folder_Lists()
+    {
+        foreach (var name in new[] { "written", "waiting", "given up" })
+        {
+            File.SetLastWriteTimeUtc(_box.Write($"Downloads/{name}.mkv.crdownload", 9000), DateTime.UtcNow.AddHours(-3));
+        }
+
+        using var written = new FileStream(_box.At("Downloads/written.mkv.crdownload"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        written.Write(new byte[5000]);
+        written.Flush();
+        using var waiting = new FileStream(_box.At("Downloads/waiting.mkv.crdownload"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+
+        var inspect = await _box.Make(StorageGoal.Inspect);
+        var backup = await _box.Make(StorageGoal.Backup);
+
+        inspect.Candidates.Should().ContainSingle().Which.Name.Should().Be("given up.mkv.crdownload");
+        Path.GetFileName(_box.Store.Omissions(backup.Id).Should().ContainSingle().Subject.Path).Should().Be("given up.mkv.crdownload");
+        inspect.Reasons.Should().Contain(r => r.Text == "a download that may still be running" && r.Files == 2);
+        _box.ShouldAddUp(inspect);
+        _box.ShouldAddUp(backup);
     }
 
     /// <summary>WF-24: from a tick to the proposal queue, the Recycle Bin and the free space that really changed.</summary>
@@ -378,7 +535,7 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
-    public async Task A_Candidate_That_Changed_Or_Whose_Kept_Copy_Is_Picked_Too_Is_Refused()
+    public async Task The_Copy_That_Stays_Is_Not_Offered_Too_And_A_Candidate_That_Changed_Is_Refused()
     {
         foreach (var name in new[] { "a.exe", "b.exe" })
         {
@@ -389,6 +546,9 @@ public sealed class StorageTests : IDisposable
         _box.Write("y/film.mp4", 9000, seed: 7);
         var plan = await _box.Make(StorageGoal.Inspect);
         plan.Candidates.Should().HaveCount(3, "of the two installers one is a copy and the other can be downloaded again");
+        var stays = plan.Candidates.Single(c => c.Kind == StorageCandidateKind.Download);
+        var goes = plan.Candidates.Single(c => c.KeptCopy == stays.Items[0].Path);
+        stays.Blocked.Should().Contain(goes.Items[0].Path, "the assistant proposes every path that is not blocked, and then both would go");
         var queue = new ChangeProposalQueue(Path.Combine(_box.Root, "queue"));
         var cleanup = new StorageCleanup(queue, _box.Duplicates, Mock.Of<IForensicsService>(), _box.Volumes, _box.Meter, _box.Store);
         var film = plan.Candidates.Single(c => c.Name == "film.mp4");
@@ -396,21 +556,24 @@ public sealed class StorageTests : IDisposable
 
         var result = await cleanup.ProposeAsync(plan, new[] { 1, 2, 3 });
 
-        result.Refused.Select(r => r.Reason).Should().BeEquivalentTo("it changed or went away since the plan was made", "it is, or holds, the copy that is kept for another item you picked");
-        queue.Load(result.Receipt!.ProposalId)!.Changes.Should().ContainSingle().Which.Path.Should().EndWith(".exe");
+        result.Refused.Select(r => r.Reason).Should().BeEquivalentTo("it changed or went away since the plan was made", stays.Blocked);
+        queue.Load(result.Receipt!.ProposalId)!.Changes.Should().ContainSingle().Which.Path.Should().Be(goes.Items[0].Path);
 
         _box.SwapDrive();
         (await cleanup.ProposeAsync(plan, new[] { 1 })).Should().BeEquivalentTo(new { Receipt = (StorageReceipt?)null });
     }
 
-    /// <summary>Knows one pushed file and one that was not.</summary>
-    private sealed class FakeCoverage : ICoverageSource
+    /// <summary>Stands in for the comparison of whole checkouts, which belongs to the projects area.</summary>
+    private sealed class FakeCoverage(Func<string, WorkCoverage> answer) : IWorkCoverage
     {
-        public CoverageAnswer Look(string path, long length) => Path.GetFileName(path) switch
+        public List<string> Asked { get; } = new();
+
+        public bool Fails { get; set; }
+
+        public Task<WorkCoverage> CheckAsync(string folder, IReadOnlyList<string>? others = null, IAgentJobProgress? progress = null, CancellationToken cancellationToken = default)
         {
-            "pushed.cs" => new CoverageAnswer(CoverageState.VerifiedCopy, "pushed to origin"),
-            "unpushed.cs" => new CoverageAnswer(CoverageState.ProtectUnique, "not pushed"),
-            _ => CoverageAnswer.Unknown,
-        };
+            Asked.Add(folder);
+            return Fails ? Task.FromException<WorkCoverage>(new IOException("It cannot be read.")) : Task.FromResult(answer(folder));
+        }
     }
 }

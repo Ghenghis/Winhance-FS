@@ -18,16 +18,22 @@ namespace Winhance.Infrastructure.Features.Agent.Storage;
 public sealed class WindowsStorageMeter : IStorageMeter
 {
     private const uint ReadAttributes = 0x80;
+    private const uint ReadContent = 0x1;
     private const uint ShareAll = 7;
+    private const uint ShareAllButWriting = 5;
     private const uint OpenExisting = 3;
     private const uint OpenItself = 0x02000000 | 0x00200000 | 0x00100000; // folders too, links themselves, no recall
     private const int NameSurrogate = 0x20000000;
     private const int MoreData = 234;
 
+    private const int BasicInfoClass = 0;
     private const int StandardInfoClass = 1;
     private const int StreamInfoClass = 7;
     private const int AttributeTagInfoClass = 9;
     private const int IdInfoClass = 18;
+
+    /// <summary>How long after its last byte a download counts as given up.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromHours(1);
 
     /// <summary>Marks of Windows and browsers, not content of the user's.</summary>
     private static readonly string[] MarkStreams = { ":Zone.Identifier:$DATA", ":SmartScreen:$DATA", ":encryptable:$DATA" };
@@ -82,6 +88,28 @@ public sealed class WindowsStorageMeter : IStorageMeter
         }
     }
 
+    public bool IsBeingWritten(string path)
+    {
+        try
+        {
+            using (var handle = Open(path))
+            {
+                if (!GetFileInformationByHandleEx(handle, BasicInfoClass, out BasicInfo info, Marshal.SizeOf<BasicInfo>()) || DateTime.UtcNow - DateTime.FromFileTimeUtc(info.LastWritten) < Quiet)
+                {
+                    return true;
+                }
+            }
+
+            // Windows refuses this while another program may write to the file. Nothing is read.
+            Open(path, ReadContent, ShareAllButWriting).Dispose();
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
     public long? FreeBytes(string path)
     {
         try
@@ -96,9 +124,9 @@ public sealed class WindowsStorageMeter : IStorageMeter
 
     private static bool IsRecallOnOpen(FileAttributes attributes) => ((int)attributes & 0x40000) != 0;
 
-    private static SafeFileHandle Open(string path)
+    private static SafeFileHandle Open(string path, uint access = ReadAttributes, uint share = ShareAll)
     {
-        var handle = CreateFile(ExactPath.ForNative(path), ReadAttributes, ShareAll, IntPtr.Zero, OpenExisting, OpenItself, IntPtr.Zero);
+        var handle = CreateFile(ExactPath.ForNative(path), access, share, IntPtr.Zero, OpenExisting, OpenItself, IntPtr.Zero);
         if (handle.IsInvalid)
         {
             var failure = Failed(path);
@@ -165,6 +193,16 @@ public sealed class WindowsStorageMeter : IStorageMeter
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct BasicInfo
+    {
+        public long Created;
+        public long LastAccessed;
+        public long LastWritten;
+        public long Changed;
+        public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct StandardInfo
     {
         public long AllocationSize;
@@ -191,6 +229,10 @@ public sealed class WindowsStorageMeter : IStorageMeter
 
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int kind, out BasicInfo info, int size);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

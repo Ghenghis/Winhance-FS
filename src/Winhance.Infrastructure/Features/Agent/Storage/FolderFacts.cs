@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Winhance.Core.Features.Agent;
@@ -12,7 +13,20 @@ namespace Winhance.Infrastructure.Features.Agent.Storage;
 /// </summary>
 internal sealed record FolderFacts(string Path)
 {
-    private static readonly string Profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    /// <summary>Folders of the user where unrelated things lie side by side: a stray <c>package.json</c> or program in them says nothing about the rest.</summary>
+    private static readonly HashSet<string> Personal = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            Environment.GetFolderPath(Environment.SpecialFolder.Desktop), System.IO.Path.GetFullPath(System.IO.Path.GetTempPath()),
+        }.Select(f => f.TrimEnd('\\')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> Stores = new(StringComparer.OrdinalIgnoreCase) { ".nuget", ".cargo", ".rustup", ".m2", ".gradle", ".npm", ".pnpm-store", ".conda", ".cache" };
+
+    private static readonly string[] ProjectFiles = { ".sln", ".slnx", ".uproject", ".csproj", ".vbproj", ".fsproj", ".vcxproj" };
+
+    private static readonly Verdict InProgram = new(StorageClass.Protected, "part of a program that runs from its folder");
+    private static readonly Verdict InRepository = new(StorageClass.Protected, "part of a Git repository");
+    private static readonly Verdict InStore = new(StorageClass.Protected, "packages that tools on this PC keep and use");
 
     /// <summary>Gets the judgement of everything below a folder of Windows, a program or the Recycle Bin.</summary>
     public Verdict? Whole { get; init; }
@@ -20,16 +34,32 @@ internal sealed record FolderFacts(string Path)
     /// <summary>Gets the folder that <see cref="Whole"/> or <see cref="Rebuilt"/> began at: it is summed up as one line.</summary>
     public string? Unit { get; init; }
 
-    /// <summary>Gets the judgement of what a tool put into a folder it rebuilds; null in any other.</summary>
-    public Verdict? Rebuilt { get; init; }
+    /// <summary>Gets the kind of folder that a tool rebuilds; null in any other.</summary>
+    public RebuiltFolder? Tool { get; init; }
 
-    /// <summary>Gets the rebuilt folder around a checkout: what is in the checkout keeps that folder from being offered.</summary>
-    public FolderFacts? Around { get; init; }
+    /// <summary>Gets a value indicating whether it is in a subfolder that <see cref="Tool"/> fills by itself.</summary>
+    public bool Own { get; init; }
 
-    /// <summary>Gets a value indicating whether the rebuilt folder holds other people's packages.</summary>
+    /// <summary>Gets a value indicating whether it holds other people's packages.</summary>
     public bool Packages { get; init; }
 
+    /// <summary>Gets the judgement of what <see cref="Tool"/> put here; null outside such a folder.</summary>
+    public Verdict? Rebuilt => Tool == null ? null : new Verdict(StorageClass.Generated, Tool.Why);
+
+    /// <summary>Gets the rebuilt folder around one that is no part of it (a checkout, say): what is in here keeps that
+    /// folder from being offered.</summary>
+    public FolderFacts? Around { get; init; }
+
     public bool InProject { get; init; }
+
+    /// <summary>Gets the innermost Git checkout it is in.</summary>
+    public string? Checkout { get; init; }
+
+    /// <summary>Gets why its files are needed where they are, whatever they hold: a program, a repository or a tool uses them.</summary>
+    public Verdict? Relied { get; init; }
+
+    /// <summary>Gets a value indicating whether it is below a folder <c>models</c> of something: programs for AI look for their models there.</summary>
+    public bool InModels { get; init; }
 
     public bool InDownloads { get; init; }
 
@@ -44,13 +74,16 @@ internal sealed record FolderFacts(string Path)
     /// <summary>Gets a value indicating whether it holds the program files that run models.</summary>
     public bool Runtime { get; init; }
 
+    /// <summary>Gets a value indicating whether a file here is never a spare copy.</summary>
+    public bool Needed => InProject || Relied != null || Ollama != null || InLmStudio || Runtime;
+
     public bool IsDrive => System.IO.Path.GetDirectoryName(Path) == null;
 
     /// <summary>The facts of a folder anywhere: those of its drive, then of each folder on the way.</summary>
     public static FolderFacts At(string folder)
     {
         var root = System.IO.Path.GetPathRoot(folder)!;
-        return folder[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries).Aggregate(new FolderFacts(root), (at, name) => at.Enter(name));
+        return folder[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries).Aggregate(HasGit(root) ? new FolderFacts(root) { InProject = true, Checkout = root } : new FolderFacts(root), (at, name) => at.Enter(name));
     }
 
     public string Join(string name) => Path.EndsWith('\\') ? Path + name : Path + "\\" + name;
@@ -68,19 +101,40 @@ internal sealed record FolderFacts(string Path)
             return new FolderFacts(path) { Whole = whole, Unit = path };
         }
 
-        var next = this with { Path = path, InProject = InProject || IsProject(path), InDownloads = InDownloads || Is(name, "Downloads") };
-        if (Rebuilt != null)
+        // A checkout inside a rebuilt folder is work, and what lies beside the packages is no part of them.
+        var git = HasGit(path);
+        if (Tool != null && !git && (Own || !Tool.Packages || Tool.Owns(name)))
         {
-            // A checkout inside a rebuilt folder is work, not something the tool made.
-            return Exists(path, ".git") ? next with { Rebuilt = null, Unit = null, Around = this } : next with { Packages = Packages || Is(name, "PackageCache") };
+            return this with { Path = path, Own = Own || Tool.Owns(name), Packages = Packages || Is(name, "PackageCache") || Is(name, "_deps") };
         }
 
-        // Inside a program's own folders nothing is the user's to rebuild: its caches and packages came with it.
-        if (Ollama == null && !InLmStudio && !Runtime && RebuiltAt(name, path) is { } made && ChangeProposalRules.ProtectedSource(path) == null)
+        var next = this with
         {
-            return next with { Rebuilt = new Verdict(StorageClass.Generated, made.Why), Unit = path, Packages = made.Packages };
+            Path = path,
+            Tool = null,
+            Unit = null,
+            Own = false,
+            Packages = false,
+            Around = Tool != null ? this : Around,
+            InProject = InProject || git,
+            Checkout = git ? path : Checkout,
+            InDownloads = InDownloads || Is(name, "Downloads"),
+            InModels = InModels || (!IsDrive && Is(name, "models")),
+        };
+
+        // Inside a program's own folders nothing is there to be rebuilt: its caches and packages came with it.
+        if (!git && Ollama == null && !InLmStudio && !Runtime && Relied == null && RebuiltAt(name, path) is { } tool && ChangeProposalRules.ProtectedSource(path) == null)
+        {
+            return next with { Tool = tool, Unit = path, Packages = tool.Packages };
         }
 
+        if (!next.InProject && Relied == null)
+        {
+            var (project, program) = Look(name, path);
+            next = next with { InProject = project, Relied = program ? InProgram : null };
+        }
+
+        next = next with { Relied = next.Relied ?? ReliedAt(name, path) };
         if (Ollama == null && OllamaStore.IsAt(path))
         {
             return next with { Ollama = OllamaStore.Open(path) };
@@ -94,6 +148,9 @@ internal sealed record FolderFacts(string Path)
             Runtime = Runtime || (InLmStudio && Is(name, "backends")) || (Is(name, "Ollama") && File.Exists(path + "\\ollama.exe")),
         };
     }
+
+    /// <summary>Whether a tool put a file of this name here, as far as it is known what that tool writes.</summary>
+    public bool Made(string name) => Tool != null && (Tool.Files.IsMatch(name) || (Own && !StorageRules.LooksHandmade(name, Packages)));
 
     private Verdict? WholeAt(string name, string path)
     {
@@ -119,26 +176,57 @@ internal sealed record FolderFacts(string Path)
     }
 
     /// <summary>What makes a folder that tools rebuild, when its proof is there.</summary>
-    private (string Why, bool Packages)? RebuiltAt(string name, string path) => name.ToLowerInvariant() switch
+    private RebuiltFolder? RebuiltAt(string name, string path) => name.ToLowerInvariant() switch
     {
-        "node_modules" when Exists(Path, "package.json") => ("packages that the package manager installs again from package.json", true),
-        ".venv" or "venv" or "env" when Exists(path, "pyvenv.cfg") => ("a Python environment; it is made again from the project's requirements", true),
-        "__pycache__" or ".pytest_cache" or ".mypy_cache" or ".ruff_cache" => ("caches that Python tools make again", false),
-        "bin" or "obj" when HasFile(Path, "*.*proj") => ("build output that the next build makes again", false),
-        "target" when Exists(Path, "Cargo.toml") || Exists(Path, "pom.xml") => ("build output that the next build makes again", false),
-        "build" when Exists(path, "CMakeCache.txt") || Exists(Path, "build.gradle") || Exists(Path, "build.gradle.kts") => ("build output that the next build makes again", false),
-        ".gradle" when Exists(Path, "build.gradle") || Exists(Path, "build.gradle.kts") || Exists(Path, "settings.gradle") || Exists(Path, "settings.gradle.kts") => ("build output that the next build makes again", false),
-        ".next" or ".nuxt" when Exists(Path, "package.json") => ("build output that the next build makes again", false),
-        "library" or "temp" when Exists(Path, "ProjectSettings") && Exists(Path, "Assets") => ("a Unity cache that opening the project makes again", false),
-        ".godot" when Exists(Path, "project.godot") => ("a Godot cache that opening the project makes again", false),
-        "intermediate" or "deriveddatacache" when HasFile(Path, "*.uproject") => ("an Unreal cache that opening the project makes again", false),
+        "node_modules" when Exists(Path, "package.json") => RebuiltFolder.NodeModules,
+        ".venv" or "venv" or "env" when Exists(path, "pyvenv.cfg") => RebuiltFolder.PythonEnvironment,
+        "__pycache__" => RebuiltFolder.PythonCode,
+        ".pytest_cache" => RebuiltFolder.PythonTests,
+        ".mypy_cache" or ".ruff_cache" => RebuiltFolder.PythonChecks,
+        "bin" or "obj" when Extensions(Path).Any(e => e.EndsWith("proj", StringComparison.Ordinal)) => RebuiltFolder.DotNet,
+        "target" when Exists(Path, "Cargo.toml") => RebuiltFolder.Cargo,
+        "target" when Exists(Path, "pom.xml") => RebuiltFolder.Maven,
+        "build" when Exists(path, "CMakeCache.txt") => RebuiltFolder.CMake,
+        "build" when Exists(Path, "build.gradle") || Exists(Path, "build.gradle.kts") => RebuiltFolder.Gradle,
+        ".gradle" when Exists(Path, "build.gradle") || Exists(Path, "build.gradle.kts") || Exists(Path, "settings.gradle") || Exists(Path, "settings.gradle.kts") => RebuiltFolder.GradleCache,
+        ".next" when Exists(Path, "package.json") => RebuiltFolder.Next,
+        ".nuxt" when Exists(Path, "package.json") => RebuiltFolder.Nuxt,
+        "library" or "temp" when Exists(Path, "ProjectSettings") && Exists(Path, "Assets") => RebuiltFolder.Unity,
+        ".godot" when Exists(Path, "project.godot") => RebuiltFolder.Godot,
+        "intermediate" or "deriveddatacache" when Extensions(Path).Contains(".uproject") => RebuiltFolder.Unreal,
         _ => null,
     };
 
-    /// <summary>A stray <c>package.json</c> in the user's own folder does not make everything in it a project.</summary>
-    private static bool IsProject(string path) => !Is(path, Profile) &&
-        (Exists(path, ".git") || Exists(path, "package.json") || Exists(path, "Cargo.toml") || Exists(path, "project.godot") || Exists(path, "ProjectSettings")
-        || HasFile(path, "*", f => System.IO.Path.GetExtension(f).ToLowerInvariant() is ".sln" or ".slnx" or ".uproject" or ".csproj" or ".vbproj" or ".fsproj" or ".vcxproj"));
+    /// <summary>What needs the files of a folder where they are, besides a program that lies in it.</summary>
+    private Verdict? ReliedAt(string name, string path)
+    {
+        var above = System.IO.Path.GetFileName(Path);
+        return File.Exists(path + "\\HEAD") && Directory.Exists(path + "\\objects") && Directory.Exists(path + "\\refs") ? InRepository
+            : Stores.Contains(name) || (Is(name, "pkg") && Is(above, "go")) || (Is(name, "extensions") && above.StartsWith('.')) ? InStore
+            : null;
+    }
+
+    /// <summary>What the files in a folder make of it, listed once: a project, or a program that runs from there. Among the
+    /// downloads programs lie side by side, so those make nothing of it.</summary>
+    private static (bool Project, bool Program) Look(string name, string path)
+    {
+        if (Personal.Contains(path))
+        {
+            return default;
+        }
+
+        var kinds = Extensions(path);
+        if (Exists(path, "Cargo.toml") || Exists(path, "project.godot") || Exists(path, "ProjectSettings") || kinds.Overlaps(ProjectFiles))
+        {
+            return (true, false);
+        }
+
+        var program = kinds.Contains(".exe") && (kinds.Contains(".dll") || kinds.Contains(".pck") || Directory.Exists(path + "\\Engine"));
+        return (Exists(path, "package.json"), program && !Is(name, "Downloads") && !Is(name, "Desktop"));
+    }
+
+    /// <summary>A home folder that is kept in Git does not make everything in it a project.</summary>
+    private static bool HasGit(string path) => !Personal.Contains(path) && Exists(path, ".git");
 
     private static bool Exists(string folder, string name)
     {
@@ -146,15 +234,16 @@ internal sealed record FolderFacts(string Path)
         return File.Exists(path) || Directory.Exists(path);
     }
 
-    private static bool HasFile(string folder, string pattern, Func<string, bool>? only = null)
+    /// <summary>The endings of the files in a folder, in small letters, each once; none when it cannot be read.</summary>
+    private static HashSet<string> Extensions(string folder)
     {
         try
         {
-            return Directory.EnumerateFiles(folder, pattern).Any(only ?? (_ => true));
+            return Directory.EnumerateFiles(folder).Select(f => System.IO.Path.GetExtension(f).ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return new HashSet<string>();
         }
     }
 

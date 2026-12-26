@@ -43,6 +43,9 @@ internal sealed class StorageSandbox : IDisposable, IVolumeObservationSource, IM
 
     public string Plans => Path.Combine(Root, "plans");
 
+    /// <summary>Gets a folder that says it is on another drive.</summary>
+    public string OtherDrive => Path.Combine(Root, "other drive");
+
     public VolumeIdentityService Volumes { get; }
 
     public StoragePlanStore Store { get; }
@@ -51,7 +54,7 @@ internal sealed class StorageSandbox : IDisposable, IVolumeObservationSource, IM
 
     public IDuplicateFinderService Duplicates { get; set; }
 
-    public List<ICoverageSource> Coverage { get; } = new() { new UnknownCoverage() };
+    public IWorkCoverage? Coverage { get; set; }
 
     public List<string> Programs { get; } = new();
 
@@ -60,7 +63,7 @@ internal sealed class StorageSandbox : IDisposable, IVolumeObservationSource, IM
     /// <summary>Gets or sets what happens when a file is measured; it may throw.</summary>
     public Action<string>? OnMeasure { get; set; }
 
-    public StoragePlanner Planner => new(Duplicates, new ForensicsService(Mock.Of<ILogService>()), Volumes, Coverage, Meter, this, Store);
+    public StoragePlanner Planner => new(Duplicates, new ForensicsService(Mock.Of<ILogService>()), Volumes, Meter, this, Store, Coverage);
 
     public Task<StoragePlan> Make(StorageGoal goal, params string[] roots) => Planner.MakeAsync(Request(goal, roots));
 
@@ -168,7 +171,10 @@ internal sealed class StorageSandbox : IDisposable, IVolumeObservationSource, IM
 
         public bool IsLink(string path) => box._real.IsLink(path);
 
-        public StoredFileId? FolderId(string path) => box._real.FolderId(path);
+        public StoredFileId? FolderId(string path) =>
+            box._real.FolderId(path) is { } id && path.StartsWith(box.OtherDrive, StringComparison.OrdinalIgnoreCase) ? id with { Volume = id.Volume + 1 } : box._real.FolderId(path);
+
+        public bool IsBeingWritten(string path) => box._real.IsBeingWritten(path);
 
         public long? FreeBytes(string path) => box.Free;
     }
