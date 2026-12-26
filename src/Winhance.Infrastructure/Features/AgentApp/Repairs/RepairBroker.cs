@@ -35,6 +35,8 @@ public sealed class RepairBroker : IRepairBroker
     private readonly Func<DateTime> _clock;
     private readonly Func<string> _user;
     private readonly Func<string, bool> _isOff;
+    private readonly IVolumeLeases? _leases;
+    private readonly IHermesBridge? _coordinator;
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly object _gate = new();
     private readonly Dictionary<string, RepairApproval> _approvals = new(StringComparer.Ordinal);
@@ -43,7 +45,7 @@ public sealed class RepairBroker : IRepairBroker
     /// <param name="user">The Windows user the app runs as (tests).</param>
     /// <param name="isOff">Whether an operation is turned off on this PC (tests).</param>
     public RepairBroker(IRepairQueue queue, IRepairPlans plans, IVolumeIdentityService volumes, IEnumerable<IRepairOperation> operations, RepairSeal seal, ILogService? log = null,
-        string? root = null, Func<DateTime>? clock = null, Func<string>? user = null, Func<string, bool>? isOff = null)
+        string? root = null, Func<DateTime>? clock = null, Func<string>? user = null, Func<string, bool>? isOff = null, IVolumeLeases? leases = null, IHermesBridge? coordinator = null)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _plans = plans ?? throw new ArgumentNullException(nameof(plans));
@@ -55,6 +57,8 @@ public sealed class RepairBroker : IRepairBroker
         _clock = clock ?? (() => DateTime.UtcNow);
         _user = user ?? CurrentUser;
         _isOff = isOff ?? AgentSwitch.IsOff;
+        _leases = leases;
+        _coordinator = coordinator;
         foreach (var operation in _operations.Values.OfType<ILongRepairOperation>())
         {
             operation.Progress += (_, p) => Progress?.Invoke(this, p);
@@ -352,8 +356,13 @@ public sealed class RepairBroker : IRepairBroker
     {
         var operation = _operations[plan.Operation];
         string? stopped = null;
+        DriveWork? drives = null;
         try
         {
+            // Eject waits for a long step, and the step stops when a drive goes or has errors. The short ones look at the
+            // drive themselves, and some of them are what removes it or changes its letter.
+            drives = new DriveWork(operation is ILongRepairOperation ? _leases : null, plan.Volumes.Keys, VolumeLeaseKind.Write, plan.Title, cancellationToken);
+            var token = drives.Token;
             for (var i = 0; i < plan.Steps.Count && stopped == null; i++)
             {
                 var (step, was) = (plan.Steps[i], before[i]);
@@ -362,7 +371,7 @@ public sealed class RepairBroker : IRepairBroker
                     continue;
                 }
 
-                cancellationToken.ThrowIfCancellationRequested();
+                token.ThrowIfCancellationRequested();
                 if (Rule(plan, approval) is { MayRun: false } no)
                 {
                     stopped = no.Reason;
@@ -383,7 +392,7 @@ public sealed class RepairBroker : IRepairBroker
                     }
 
                     journal.Add(At(JournalKind.Prepared, i));
-                    done = await Try(() => operation.RunAsync(plan, step, cancellationToken)).ConfigureAwait(false);
+                    done = await Try(() => operation.RunAsync(plan, step, token)).ConfigureAwait(false);
                     if (!done.Ok)
                     {
                         journal.Add(At(JournalKind.Failed, i, done.Problem) with { Undo = done.Undo });
@@ -394,14 +403,22 @@ public sealed class RepairBroker : IRepairBroker
                     journal.Add(At(JournalKind.Applied, i) with { Undo = done.Undo });
                 }
 
-                var check = operation is ILongRepairOperation slow ? await Try(() => slow.VerifyAsync(plan, step, done!, cancellationToken)).ConfigureAwait(false) : RepairStepResult.Done;
+                var check = operation is ILongRepairOperation slow ? await Try(() => slow.VerifyAsync(plan, step, done!, token)).ConfigureAwait(false) : RepairStepResult.Done;
                 journal.Add(check.Ok ? At(JournalKind.Verified, i) : At(JournalKind.Unverified, i, check.Problem));
                 stopped = check.Ok ? null : check.Problem;
             }
         }
         catch (OperationCanceledException)
         {
-            stopped = StoppedByUser;
+            stopped = cancellationToken.IsCancellationRequested ? StoppedByUser : drives?.Problem() ?? StoppedByUser;
+        }
+        catch (IOException ex) when (drives == null)
+        {
+            stopped = ex.Message; // a drive that must be left alone: nothing was started
+        }
+        finally
+        {
+            drives?.Dispose();
         }
 
         journal.Add(new JournalEntry(JournalKind.End, _clock()) { Problem = stopped, Roots = Roots(plan.Volumes) });
@@ -423,6 +440,11 @@ public sealed class RepairBroker : IRepairBroker
                 {
                     return new RepairRuling(RepairDecision.Refused, "It names a drive that is not one of the plan's.");
                 }
+
+                if (Lock(plan, key, VolumeRef.Resolve(_volumes.Current(), value)) is { } locked)
+                {
+                    return locked;
+                }
             }
             else if (Path.IsPathFullyQualified(value))
             {
@@ -439,6 +461,11 @@ public sealed class RepairBroker : IRepairBroker
                 if (_volumes.WhyNotWritable(value) is { } why)
                 {
                     return new RepairRuling(RepairDecision.Replan, $"{value}: {why}.");
+                }
+
+                if (Lock(plan, key, value) is { } locked)
+                {
+                    return locked;
                 }
             }
         }
@@ -457,6 +484,13 @@ public sealed class RepairBroker : IRepairBroker
             return new RepairRuling(RepairDecision.Replan, "It could not be checked: " + ex.Message);
         }
     }
+
+    /// <summary>Whether another agent works on what the step would change (WF-29): HermesProof gave it the lock, so the step
+    /// waits. What is only read, or only asked to close, is not changed.</summary>
+    private RepairRuling? Lock(RepairPlan plan, string key, string? path) =>
+        path != null && key != "source" && plan.Operation != "request_close" && _coordinator?.LockOn(path) is { } locked
+            ? new RepairRuling(RepairDecision.NoChange, locked)
+            : null;
 
     private RepairRuling? Allowed(IRepairOperation operation) =>
         Problem is { } problem ? new RepairRuling(RepairDecision.NoChange, problem)

@@ -110,7 +110,7 @@ internal static class ReplayLibrary
         };
     }
 
-    private static string Engine(EditorPin? pin, string recorded) => pin == null ? recorded : $"{pin.Engine} {pin.Version}";
+    private static string Engine(EditorPin? pin, string recorded) => pin == null ? recorded : ToolInputs.Engine(pin);
 
     private static bool Mentions(string recorded, EditorPin pin) =>
         pin.Version.Length == 0 || pin.Version.StartsWith('{') || (recorded.Contains(pin.Engine, StringComparison.OrdinalIgnoreCase)

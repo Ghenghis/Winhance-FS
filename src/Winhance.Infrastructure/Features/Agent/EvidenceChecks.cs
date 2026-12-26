@@ -27,7 +27,7 @@ namespace Winhance.Infrastructure.Features.Agent;
 /// </list>
 /// Nothing of the project is run, and links out of it are not followed.
 /// </summary>
-public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService volumes, IAgentJobBoard jobs, IReadBudget budget, IEnumerable<IEvidenceInputSource>? sources = null) : IEvidenceChecks
+public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService volumes, IAgentJobBoard jobs, IReadBudget budget, IEnumerable<IEvidenceInputSource>? sources = null, IVolumeLeases? leases = null) : IEvidenceChecks
 {
     /// <summary>The fingerprint of a file or folder that is not there.</summary>
     public const string Missing = "gone";
@@ -53,9 +53,16 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<EvidenceInput>> ReadAsync(ProjectLocation at, IReadOnlyList<EvidenceInput> like, ReadPriority priority = ReadPriority.Interactive, IAgentJobProgress? progress = null, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<EvidenceInput>> ReadAsync(ProjectLocation at, IReadOnlyList<EvidenceInput> like, ReadPriority priority = ReadPriority.Interactive, IAgentJobProgress? progress = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(at);
+        ArgumentNullException.ThrowIfNull(like);
+        var readsFiles = like.Any(i => i.Name.StartsWith("file:", StringComparison.Ordinal) || i.Name.StartsWith("folder:", StringComparison.Ordinal));
+        return DriveWork.ReadAsync(leases, new[] { readsFiles ? at.Volume?.Id : null }, "Evidence check", token => ReadNowAsync(at, like, priority, progress, token), cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<EvidenceInput>> ReadNowAsync(ProjectLocation at, IReadOnlyList<EvidenceInput> like, ReadPriority priority, IAgentJobProgress? progress, CancellationToken cancellationToken)
+    {
         var root = at.Path ?? throw new DirectoryNotFoundException(at.Problem ?? "The project is not there now.");
         var read = new List<EvidenceInput>();
         var (bytes, total) = (0L, progress == null ? 0 : Measure(root, like, stopWhenLarge: false, cancellationToken).Bytes);

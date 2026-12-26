@@ -26,9 +26,10 @@ public sealed class DriveCarePage : IAgentPage
         EjectOperation eject,
         RestoreLetterOperation letters,
         FolderMountOperation mounts,
-        GuardBackupOperation guard)
+        GuardBackupOperation guard,
+        IRepairQueue repairs)
     {
-        _model = new DriveCareViewModel(volumes, health, ports, speeds, users, facts, aliases, guards, settings, eject, letters, mounts, guard);
+        _model = new DriveCareViewModel(volumes, health, ports, speeds, users, facts, aliases, guards, settings, eject, letters, mounts, guard) { Propose = plan => repairs.ProposeFromApp(plan.Id, plan.Operation) };
     }
 
     public string TitleKey => "FM_Agent_DriveCare_Title";

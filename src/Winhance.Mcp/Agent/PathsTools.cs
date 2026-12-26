@@ -34,7 +34,7 @@ public sealed class PathsTools(IVolumeIdentityService volumes, IPathAudit audit,
         }
 
         var size = Math.Clamp(limit, 1, 100);
-        var client = server?.ClientInfo is { } info ? (string.IsNullOrWhiteSpace(info.Title) ? info.Name : info.Title) : null;
+        var client = Caller.NameOf(server);
         var ticket = jobs.Start("path_audit", $"{projectId}|{now.Generation}|{at.State}|{size}|{client}", async (progress, cancel) =>
             Result(await audit.AuditAsync(projectId, progress, cancel) ?? throw new InvalidOperationException("The project was unpinned meanwhile."), size, client));
         return Reply.Queued(requestId, now, ticket, at.Project.VolumeId);

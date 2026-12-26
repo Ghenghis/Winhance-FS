@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent;
@@ -993,6 +994,8 @@ public sealed class DriveCareTests : IDisposable
         {
             var services = new ServiceCollection();
             services.AddAgentContract(inApp);
+            services.AddSingleton(Mock.Of<IFileTransferService>());
+            services.AddSingleton(Mock.Of<IChangeProposalQueue>());
             using var provider = services.BuildServiceProvider();
             provider.GetRequiredService<IVolumeHealth>().Should().NotBeNull();
             provider.GetRequiredService<IPortGuide>().Should().NotBeNull();

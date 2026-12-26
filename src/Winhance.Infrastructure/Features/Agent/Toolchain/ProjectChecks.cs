@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 
@@ -19,9 +20,10 @@ public sealed class ProjectChecks : IProjectChecks
     private readonly Func<ToolMachine> _pc;
     private readonly Func<string, long?> _freeSpace;
     private readonly bool _remember;
+    private readonly IVolumeLeases? _leases;
 
     /// <param name="remember">Whether results are written down as receipts (the app); the MCP server only reads them.</param>
-    public ProjectChecks(IVolumeIdentityService volumes, IEvidenceStore evidence, IFeedbackInbox feedback, IProjectSetups setups, IAppRunSource runs, bool remember, Func<ToolMachine>? pc = null, Func<string, long?>? freeSpace = null)
+    public ProjectChecks(IVolumeIdentityService volumes, IEvidenceStore evidence, IFeedbackInbox feedback, IProjectSetups setups, IAppRunSource runs, bool remember, Func<ToolMachine>? pc = null, Func<string, long?>? freeSpace = null, IVolumeLeases? leases = null)
     {
         _volumes = volumes;
         _evidence = evidence;
@@ -29,19 +31,20 @@ public sealed class ProjectChecks : IProjectChecks
         _setups = setups;
         _runs = runs;
         _remember = remember;
+        _leases = leases;
         _pc = pc ?? ToolMachine.ThisPc;
         _freeSpace = freeSpace ?? ExportChecks.FreeSpace;
     }
 
-    public ToolchainReport Tools(string projectId, CancellationToken cancellationToken = default) => On(projectId, (root, book) =>
+    public ToolchainReport Tools(string projectId, CancellationToken cancellationToken = default) => On(projectId, cancellationToken, (root, book, token) =>
     {
         var pc = _pc();
         var (tools, notes) = ToolchainDoctor.Check(pc, root);
         var editors = EngineEditors.Installed(pc);
         var pin = EngineEditors.Pin(root);
         var exports = pin == null ? Array.Empty<ExportPreflight>() : new ExportChecks(pc, _volumes, _freeSpace).Check(
-            root, _setups.Of(projectId), pin, editors, cancellationToken);
-        var now = tools.Select(t => new EvidenceInput("tool:" + t.Tool, t.Version ?? (t.Path == null ? "none" : "unknown"))).Concat(editors.Select(e => new EvidenceInput($"editor:{e.Engine} {e.Version}", "installed"))).DistinctBy(i => i.Name).ToList();
+            root, _setups.Of(projectId), pin, editors, token);
+        var now = ToolInputs.Of(tools, editors);
         var drift = Drift(book.Last("toolchain"), now);
         var bad = tools.Count(t => t.State is ToolState.Conflict or ToolState.Missing);
         Note(book, "toolchain", bad > 0 ? EvidenceOutcome.Failed : tools.Any(t => t.State == ToolState.Unknown) ? EvidenceOutcome.Partial : EvidenceOutcome.Passed, now,
@@ -56,17 +59,17 @@ public sealed class ProjectChecks : IProjectChecks
         return new ToolchainReport(tools, editors, exports, drift) { Notes = notes };
     });
 
-    public GateSummary Gates(string projectId, CancellationToken cancellationToken = default) => On(projectId, (root, book) =>
+    public GateSummary Gates(string projectId, CancellationToken cancellationToken = default) => On(projectId, cancellationToken, (root, book, token) =>
     {
         var setup = _setups.Of(projectId);
         var feedback = _feedback.Of(projectId);
-        var listing = ProjectFiles.List(root, generated: true, cancellationToken);
+        var listing = ProjectFiles.List(root, generated: true, token);
         var pin = EngineEditors.Pin(root);
         var runs = EngineTestResults.Read(listing);
         var isGame = pin != null || runs.Tests.Any(t => t.Categories.Any(c => c.StartsWith("gate:", StringComparison.OrdinalIgnoreCase)));
-        var graph = ProjectGraph.Read(listing, code: isGame || ReplayLibrary.Any(listing), cancellationToken);
-        var gates = isGame ? GateChecks.Read(runs, graph, book, pin == null ? "none" : $"{pin.Engine} {pin.Version}", feedback) : Array.Empty<GateResult>();
-        cancellationToken.ThrowIfCancellationRequested();
+        var graph = ProjectGraph.Read(listing, code: isGame || ReplayLibrary.Any(listing), token);
+        var gates = isGame ? GateChecks.Read(runs, graph, book, ToolInputs.Engine(pin), feedback) : Array.Empty<GateResult>();
+        token.ThrowIfCancellationRequested();
         var replays = ReplayLibrary.Read(graph, book, pin);
         var captures = PerformanceLibrary.Read(listing);
         var (before, after) = PerformanceLibrary.Pair(captures, setup.PerformanceBaseline);
@@ -77,16 +80,16 @@ public sealed class ProjectChecks : IProjectChecks
             Captures = captures,
             Performance = Written(book, before, after, replays),
             App = AppSmoke.Read(setup, root, _pc(), _volumes, _runs, book),
-            Assets = AssetCatalog.Read(graph, setup.Assets, cancellationToken),
+            Assets = AssetCatalog.Read(graph, setup.Assets, token),
             Feedback = feedback,
             Notes = notes,
         };
     });
 
-    public PerformanceComparison Compare(string projectId, string before, string after, CancellationToken cancellationToken = default) => On(projectId, (root, book) =>
+    public PerformanceComparison Compare(string projectId, string before, string after, CancellationToken cancellationToken = default) => On(projectId, cancellationToken, (root, book, token) =>
     {
-        var listing = ProjectFiles.List(root, generated: false, cancellationToken);
-        var graph = ProjectGraph.Read(listing, code: ReplayLibrary.Any(listing), cancellationToken);
+        var listing = ProjectFiles.List(root, generated: false, token);
+        var graph = ProjectGraph.Read(listing, code: ReplayLibrary.Any(listing), token);
         var captures = PerformanceLibrary.Read(listing);
         return Written(book, captures.FirstOrDefault(c => c.File == before), captures.FirstOrDefault(c => c.File == after), ReplayLibrary.Read(graph, book, EngineEditors.Pin(root)));
     });
@@ -109,7 +112,7 @@ public sealed class ProjectChecks : IProjectChecks
             now,
             now,
             new[] { before.File, after.File }.Concat(replays.Where(r => r.Name == after.Replay || r.Name == before.Replay).Select(r => r.File)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-            new[] { new EvidenceInput("gpu", after.Gpu ?? "unknown") },
+            Array.Empty<EvidenceInput>(), // the graphics card is written in the captures, which are inputs already
             $"Performance: {comparison.Verdict}.")
         {
             Numbers = comparison.Metrics.ToDictionary(m => m.Name, m => m.After),
@@ -140,7 +143,7 @@ public sealed class ProjectChecks : IProjectChecks
 
     /// <summary>Runs a check on the project where it is now, and throws its result away when the drive went or moved
     /// meanwhile: it would be about files nobody can vouch for.</summary>
-    private T On<T>(string projectId, Func<string, ReceiptBook, T> check)
+    private T On<T>(string projectId, CancellationToken cancellationToken, Func<string, ReceiptBook, CancellationToken, T> check)
     {
         var before = _volumes.Locate(projectId);
         if (before is not { State: ProjectState.Ready, Path: { } root })
@@ -149,7 +152,7 @@ public sealed class ProjectChecks : IProjectChecks
         }
 
         var book = new ReceiptBook(_evidence, projectId, root, _remember);
-        var result = check(root, book);
+        var result = DriveWork.ReadAsync(_leases, new[] { before.Volume?.Id }, "Project checks", token => Task.FromResult(check(root, book, token)), cancellationToken).GetAwaiter().GetResult(); // nothing in it waits
         var after = _volumes.Locate(projectId);
         if (after?.State != ProjectState.Ready || after.Path != root || after.Volume?.Generation != before.Volume?.Generation)
         {

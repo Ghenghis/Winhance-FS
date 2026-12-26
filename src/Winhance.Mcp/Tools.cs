@@ -471,7 +471,7 @@ public sealed class SearchTools(SearchIndexHolder index, IDriveCatalogService? c
 
     [McpServerTool(Name = "build_search_index", Title = "Build the search index", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Builds (or rebuilds) the search index for drives like 'C:\\' or folders, and saves it for the Winhance-FS app too. " +
-                 "This is the only tool that writes anything: it replaces the shared index file; no user file is changed. " +
+                 "It replaces the shared index file; no user file is changed. " +
                  "Whole NTFS drives are read from the file table in seconds when this server runs as Administrator; otherwise folders " +
                  "are scanned, which can take minutes for a whole drive. If the current index covers drives or folders that are not " +
                  "in 'roots', the build is refused unless replace=true, so the app's index is not narrowed by accident.")]

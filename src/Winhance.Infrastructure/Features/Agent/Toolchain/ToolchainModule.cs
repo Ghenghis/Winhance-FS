@@ -20,6 +20,8 @@ public sealed class ToolchainModule : IAgentModule
             sp.GetRequiredService<IFeedbackInbox>(),
             sp.GetRequiredService<IProjectSetups>(),
             sp.GetRequiredService<IAppRunSource>(),
-            remember: inApp));
+            remember: inApp,
+            leases: sp.GetService<IVolumeLeases>()));
+        services.AddSingleton<IEvidenceInputSource>(sp => new ToolInputs(sp.GetRequiredService<IProjectSetups>(), sp.GetRequiredService<IVolumeIdentityService>()));
     }
 }

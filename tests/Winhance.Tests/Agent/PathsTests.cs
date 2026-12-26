@@ -11,6 +11,7 @@ using FluentAssertions;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 using Winhance.Infrastructure.Features.Agent.Paths;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.WPF.Features.FileManager.Agent;
@@ -31,6 +32,7 @@ public sealed class PathsTests : IDisposable
     private readonly VolumeIdentityService _volumes;
     private readonly RepairPlanStore _plans;
     private readonly PathAudit _audit;
+    private readonly RepairQueue _queue;
     private readonly string _game;
 
     public PathsTests()
@@ -39,6 +41,7 @@ public sealed class PathsTests : IDisposable
         _volumes = new VolumeIdentityService(_drives, new VolumeIdentityStore(Path.Combine(_root, "library")));
         _plans = new RepairPlanStore(Path.Combine(_root, "plans"));
         _audit = new PathAudit(_volumes, _sources, _plans);
+        _queue = new RepairQueue(_plans, _volumes, Path.Combine(_root, "repairs"));
         _game = Folder("Work", "Game");
         File.WriteAllText(Path.Combine(_game, "project.godot"), "config/name=\"Harbor\"\n");
 
@@ -148,7 +151,7 @@ public sealed class PathsTests : IDisposable
         report.Broken.Should().BeEmpty();
         report.NotChecked.Should().ContainSingle(n => n.Contains("administrator"));
         report.IsAllClear.Should().BeFalse();
-        var page = new PathsViewModel(_volumes, _audit);
+        var page = new PathsViewModel(_volumes, _audit, _queue);
         await page.LoadCommand.ExecuteAsync(null);
         await page.CheckCommand.ExecuteAsync(null);
         page.Status.Should().Contain("not everything");
@@ -655,7 +658,7 @@ public sealed class PathsTests : IDisposable
         var project = _volumes.Pin(_game);
         Put(InAppData("Cursor", "User", "settings.json"), $$$"""{"cwd":"{{{Json(Old(_game))}}}"}""");
         _sources.AllTasks.Add(Task("Nightly backup", "robocopy.exe", @"C:\Data Q:\Backups", null));
-        var page = new PathsViewModel(_volumes, _audit);
+        var page = new PathsViewModel(_volumes, _audit, _queue);
         await page.LoadCommand.ExecuteAsync(null);
         page.Project.Should().Be(project);
         page.SendCommand.CanExecute(null).Should().BeFalse();
@@ -669,6 +672,7 @@ public sealed class PathsTests : IDisposable
         page.Groups[1].Rows.Single().Where.Should().Contain("Nightly backup");
         await page.SendCommand.ExecuteAsync(null);
         page.SendCommand.CanExecute(null).Should().BeFalse("it was sent");
+        _queue.List().Should().ContainSingle(p => p.Operation == "patch_refs" && p.State == RepairProposalState.Waiting && p.Principal == null, "the Repairs page lists what is in the queue");
         var plan = _plans.Load(Path.GetFileNameWithoutExtension(Directory.GetFiles(Path.Combine(_root, "plans")).Single()))!;
         plan.Operation.Should().Be("patch_refs");
         plan.ProjectId.Should().Be(project.Id);

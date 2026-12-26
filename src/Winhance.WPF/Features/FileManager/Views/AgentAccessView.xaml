@@ -61,7 +61,10 @@
             <ItemsControl x:Name="AccessRepairs" ItemsSource="{Binding Repairs}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Access_Repairs}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Mode=OneWay}" />
+                  <StackPanel Margin="0,4,0,4">
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Text, Mode=OneWay}" />
+                    <Button Height="30" Padding="12,0" Margin="0,4,0,0" HorizontalAlignment="Left" Content="{loc:Localize FM_Access_Send}" Command="{Binding DataContext.SendCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" IsEnabled="{Binding IsNotSent}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_SendTip}" AutomationProperties.Name="{loc:Localize FM_Access_Send}" AutomationProperties.HelpText="{Binding Text, Mode=OneWay}" />
+                  </StackPanel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>

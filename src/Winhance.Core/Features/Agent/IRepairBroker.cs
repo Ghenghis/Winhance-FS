@@ -68,6 +68,9 @@ public interface IRepairQueue
     /// <param name="principal">Who asks (the assistant's name); null for the user in the app.</param>
     RepairProposeResult Propose(string requestId, string planId, string operation, string? principal);
 
+    /// <summary>Puts a plan the user made on a page of the app on the Repairs page. Answers why it cannot be there, or null.</summary>
+    string? ProposeFromApp(string planId, string operation) => Propose("app-" + planId, planId, operation, null).Problem;
+
     /// <summary>The proposals, newest first. One past its time is listed as expired.</summary>
     IReadOnlyList<RepairProposal> List();
 

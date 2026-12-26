@@ -88,7 +88,8 @@ builder.Services
         o.ServerInstructions =
             "Winhance-FS tools for the user's Windows PC. No tool changes, moves or deletes the user's files. All tools are " +
             "read-only except build_search_index, which rewrites the search index file shared with the Winhance-FS app, and the " +
-            "propose_ tools, which only add a proposal to the queue the app reads. " +
+            "propose_ tools, which only add a proposal to the queue the app reads. Plans, jobs and receipts are kept in " +
+            "Winhance-FS's own data folder. " +
             "Results can include file names, paths, hashes, original paths of deleted items and download source URLs " +
             "(from Zone.Identifier markers). " +
             "Use search_files to find files or folders by name on whole drives in milliseconds (it uses the index built by the " +
@@ -109,6 +110,16 @@ builder.Services
             "volume_list names every drive by identity, connected or not, and the projects the user pinned on them; a drive letter " +
             "can be another drive after a swap, so call project_brief for a pinned project before working in its folder and use " +
             "only the path it returns. usb_diagnose explains why an external drive is slow. " +
+            "The tools for developers below take a requestId you choose and return a small reply with status, warnings and data. Long " +
+            "ones answer with a jobId: poll job_status, and job_unsubscribe when you no longer need it (others may). " +
+            "Before running a build, test or scan again, ask evidence_lookup whether its last result still holds. " +
+            "access_diagnose says why a file operation fails and who holds the file: use it before trying anything else. " +
+            "project_inventory finds projects, their copies and work that exists only once; path_audit finds what a moved project " +
+            "left behind; storage_plan says what takes the space, what is protected and what may go; toolchain_check says which " +
+            "tools and editors a project really gets; gate_summary reads a game's test results, replays and pending feedback, and " +
+            "never counts silence as approval. agent_handoff gives a redacted packet for another PC. " +
+            "propose_repair puts a plan one of them made (planId) before the user, who reviews every step, runs it and can undo it in " +
+            "the app; no tool approves or runs anything. " +
             "Paths are Windows paths such as C:\\Users\\Name\\Documents.";
     })
     .WithStdioServerTransport()

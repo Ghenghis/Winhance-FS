@@ -38,7 +38,7 @@ public sealed record PathGroup(string Title, IReadOnlyList<PathRow> Rows)
 }
 
 /// <summary>The Path fixes page: what still names a project's old folder, and the edits to send to Repairs.</summary>
-public sealed partial class PathsViewModel(IVolumeIdentityService volumes, IPathAudit audit) : ObservableObject
+public sealed partial class PathsViewModel(IVolumeIdentityService volumes, IPathAudit audit, IRepairQueue repairs) : ObservableObject
 {
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CheckCommand))]
@@ -155,9 +155,9 @@ public sealed partial class PathsViewModel(IVolumeIdentityService volumes, IPath
 
         try
         {
-            await Task.Run(() => audit.Propose(report));
-            IsSent = true;
-            Status = T("FM_Paths_Sent", "Sent to Repairs. Open the Repairs page to review and approve it; until then nothing changes.");
+            var problem = await Task.Run(() => audit.Propose(report) is { } plan ? repairs.ProposeFromApp(plan.Id, plan.Operation) : null);
+            IsSent = problem == null;
+            Status = problem ?? T("FM_Paths_Sent", "Sent to Repairs. Open the Repairs page to review and approve it; until then nothing changes.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

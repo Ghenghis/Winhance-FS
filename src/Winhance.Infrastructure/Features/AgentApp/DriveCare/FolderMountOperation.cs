@@ -59,7 +59,7 @@ public sealed class FolderMountOperation(IVolumeIdentityService volumes, IVolume
         };
         return new DriveProposal("ready", $"{drive.Volume.DisplayName} can also be reached at {folder}.", plans.Save(Name, $"{drive.Volume.DisplayName} at {folder}", new[] { step }, p => p with
         {
-            Volumes = drive.AsPlanVolumes(),
+            Volumes = WithLibrary(drive.AsPlanVolumes(), folder),
             Notes = new[] { "The drive keeps its letter.", "While the drive is away the folder leads nowhere.", "Undo removes the folder only; the files on the drive stay as they are." },
         }));
     }
@@ -141,6 +141,12 @@ public sealed class FolderMountOperation(IVolumeIdentityService volumes, IVolume
     }
 
     private static Task<RepairStepResult> Refused(string why) => Task.FromResult(RepairStepResult.Refused(why));
+
+    /// <summary>The library can be on another drive than Windows, and the empty folder is made there: the plan names that drive too.</summary>
+    private IReadOnlyDictionary<string, int> WithLibrary(IReadOnlyDictionary<string, int> own, string folder) =>
+        volumes.VolumeIdOf(folder) is { } id && !own.ContainsKey(id) && volumes.Current().Volumes.FirstOrDefault(v => v.Id == id) is { } library
+            ? new Dictionary<string, int>(own, StringComparer.Ordinal) { [id] = library.Generation }
+            : own;
 
     private string? InLibrary(PlannedDrive drive) => drive.Seen.VolumeName is not { } name ? null
         : facts.MountsOf(name).Select(m => m.TrimEnd('\\')).FirstOrDefault(m => DrivePaths.SameRoot(Path.GetDirectoryName(m), settings.LibraryFolder));

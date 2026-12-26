@@ -27,18 +27,20 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
     private readonly IVolumeIdentityService _volumes;
     private readonly ReadLimits _limits;
     private readonly ReadLimits _oneFolder;
+    private readonly IVolumeLeases? _leases;
     private readonly List<ProjectInventoryResult> _recent = new();
 
-    public ProjectInventoryService(IVolumeIdentityService volumes)
-        : this(volumes, ReadLimits.Default, ReadLimits.OneFolder)
+    public ProjectInventoryService(IVolumeIdentityService volumes, IVolumeLeases? leases = null)
+        : this(volumes, ReadLimits.Default, ReadLimits.OneFolder, leases)
     {
     }
 
-    internal ProjectInventoryService(IVolumeIdentityService volumes, ReadLimits limits, ReadLimits oneFolder)
+    internal ProjectInventoryService(IVolumeIdentityService volumes, ReadLimits limits, ReadLimits oneFolder, IVolumeLeases? leases = null)
     {
         _volumes = volumes ?? throw new ArgumentNullException(nameof(volumes));
         _limits = limits;
         _oneFolder = oneFolder;
+        _leases = leases;
     }
 
     /// <inheritdoc/>
@@ -85,7 +87,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
     {
         ArgumentNullException.ThrowIfNull(root);
         return root is { Folder: { } folder, Volume: { } volume }
-            ? Task.Run(() => Scan(root, folder, volume, progress, cancellationToken), cancellationToken)
+            ? Task.Run(() => DriveWork.ReadAsync(_leases, new[] { volume.Id }, "Project search", token => Task.FromResult(Scan(root, folder, volume, progress, token)), cancellationToken), cancellationToken)
             : throw new ArgumentException("There is no folder to look through.", nameof(root));
     }
 

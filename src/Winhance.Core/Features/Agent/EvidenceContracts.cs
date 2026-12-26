@@ -183,6 +183,10 @@ public interface IHermesBridge
     /// Without HermesProof every direct edit stays blocked and changes go through a proposal.</summary>
     string? WhyNotEditable(string projectId, string relativePath, string? agent);
 
+    /// <summary>Why a change the user approved must wait: another agent holds a lock in HermesProof on this place, above it or
+    /// below it, or the project's locks cannot be read. Null when nobody does, and for a place outside every pinned project.</summary>
+    string? LockOn(string fullPath);
+
     /// <summary>What is given to the coordinator; null when no project has that id.</summary>
     EvidenceExchange? Exchange(string projectId);
 }

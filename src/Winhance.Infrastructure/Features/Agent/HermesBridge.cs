@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 
 namespace Winhance.Infrastructure.Features.Agent;
 
@@ -90,6 +91,34 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
         return held.FirstOrDefault(l => l.Lock.Owner != agent).Lock is { } other ? $"{path} is locked by {other.Owner} for {other.TaskId}."
             : held.Any(l => Covers(l.File!, path)) ? null
             : $"Nobody has locked {path} in HermesProof. Claim it there first.";
+    }
+
+    /// <inheritdoc/>
+    public string? LockOn(string fullPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(fullPath);
+        foreach (var project in volumes.Current().Projects)
+        {
+            if (volumes.Locate(project.Id) is not { State: ProjectState.Ready, Path: { } root } || !VolumeRef.IsBelow(fullPath, root) || Read(project.Id) is not { Present: true } state)
+            {
+                continue;
+            }
+
+            if (state.Problem != null)
+            {
+                return $"HermesProof looks after {project.Name}, and its locks are not certain ({state.Problem})";
+            }
+
+            // A lock that names no plain place may be on this one.
+            var path = Path.GetRelativePath(root, fullPath).Replace('\\', '/');
+            path = path == "." ? string.Empty : path;
+            if (state.Locks.FirstOrDefault(l => (l.ExpiresUtc == null || l.ExpiresUtc > _clock()) && (Place(l.File) is not { } place || Covers(place, path) || Covers(path, place))) is { } held)
+            {
+                return $"{held.Owner} has a lock in HermesProof on {held.File} in {project.Name}, for {held.TaskId}. Wait until it is released.";
+            }
+        }
+
+        return null;
     }
 
     private static bool Covers(string folder, string path) =>

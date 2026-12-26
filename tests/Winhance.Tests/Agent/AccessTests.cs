@@ -314,7 +314,7 @@ public sealed class AccessDiagnosisTests : AccessBench
     public async Task The_Page_Says_What_Is_Wrong_Who_Holds_It_And_Tells_When_It_Is_Free()
     {
         var file = NewFile();
-        var page = new AgentAccessViewModel(Service) { PickFile = () => file, LookEvery = TimeSpan.FromMilliseconds(20) };
+        var page = new AgentAccessViewModel(Service, Queue) { PickFile = () => file, LookEvery = TimeSpan.FromMilliseconds(20) };
         page.CheckCommand.CanExecute(null).Should().BeFalse("there is nothing to check yet");
         Owners.As = o => o with { CanClose = true, WhyNot = null };
         var open = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
@@ -323,7 +323,14 @@ public sealed class AccessDiagnosisTests : AccessBench
         page.Cause.Should().Be("In use by a program");
         page.Summary.Should().StartWith("scene.txt is in use by ").And.NotContain("\n");
         page.Owners.Should().ContainSingle().Which.CanDo.Should().Contain("stay open");
-        page.Repairs.Should().ContainSingle().Which.Should().Contain("until you approve it");
+        var repair = page.Repairs.Should().ContainSingle().Which;
+        repair.Text.Should().Contain("until you approve it");
+        Queue.List().Should().BeEmpty("looking asks for nothing");
+        await page.SendCommand.ExecuteAsync(repair);
+        repair.IsSent.Should().BeTrue();
+        page.Status.Should().StartWith("Sent to Repairs");
+        await page.SendCommand.ExecuteAsync(repair);
+        Queue.List().Should().ContainSingle().Which.Should().Match<RepairProposal>(p => p.PlanId == repair.PlanId && p.Operation == "request_close" && p.Principal == null);
         page.CanWait.Should().BeTrue();
         page.CanUnlock.Should().BeFalse();
 
@@ -347,7 +354,7 @@ public sealed class AccessDiagnosisTests : AccessBench
     public async Task Waiting_Can_Be_Stopped_And_A_Locked_Drive_Opens_Windows_Own_Page()
     {
         var opened = 0;
-        var page = new AgentAccessViewModel(Service) { Target = NewFile(), LookEvery = TimeSpan.FromSeconds(30), OpenUnlockPage = () => opened++ };
+        var page = new AgentAccessViewModel(Service, Queue) { Target = NewFile(), LookEvery = TimeSpan.FromSeconds(30), OpenUnlockPage = () => opened++ };
         using (new FileStream(page.Target, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             await page.CheckCommand.ExecuteAsync(null);

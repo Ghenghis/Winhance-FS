@@ -106,7 +106,8 @@ def run(c, env, check, folder):
     changed = [p for p in set(before) | set(after) if before.get(p) != after.get(p) and not p.endswith(('results.xml', 'PlayerController.cs'))]
     check('the project was only read', not changed, changed)
     agent = env.get('WINHANCE_FS_AGENT_DATA', '')
-    receipts = [f for _, _, files in os.walk(os.path.join(agent, 'evidence')) for f in files] if agent else []
+    # The evidence checks put receipts of their own there.
+    receipts = [f for folder, _, files in os.walk(os.path.join(agent, 'evidence')) if 'prj-toolsmoke' in folder for f in files] if agent else []
     check('the server writes no receipts and no feedback', not receipts and not os.path.isdir(os.path.join(agent, 'feedback')), receipts)
 
     shared, link = os.path.join(folder, 'Shared'), os.path.join(root, 'Assets', 'Shared')

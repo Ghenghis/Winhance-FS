@@ -18,7 +18,7 @@ public sealed class EvidenceModule : IAgentModule
         services.AddSingleton(_ => new ReleaseDrafts());
         services.AddSingleton<IEvidenceInputSource>(sp => sp.GetRequiredService<ReleaseDrafts>());
         services.AddSingleton<IEvidenceChecks>(sp => new EvidenceChecks(
-            sp.GetRequiredService<EvidenceStore>(), sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IAgentJobBoard>(), sp.GetRequiredService<IReadBudget>(), sp.GetServices<IEvidenceInputSource>()));
+            sp.GetRequiredService<EvidenceStore>(), sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IAgentJobBoard>(), sp.GetRequiredService<IReadBudget>(), sp.GetServices<IEvidenceInputSource>(), sp.GetService<IVolumeLeases>()));
 
         services.AddSingleton<IBuildActivity>(_ => new BuildActivity());
         services.AddSingleton<IReadBudget>(sp => new SharedReadBudget(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IUsbLinkService>(), sp.GetRequiredService<IBuildActivity>()));

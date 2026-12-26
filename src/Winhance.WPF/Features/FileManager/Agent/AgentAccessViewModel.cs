@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -51,6 +52,24 @@ public sealed record AccessOwnerRow(LockOwner Owner)
     public override string ToString() => $"{Name}. {Detail}. {CanDo}";
 }
 
+/// <summary>A repair the check prepared. It waits on the Repairs page once the user sent it there.</summary>
+public sealed partial class AccessRepairRow(string planId, string operation, string title) : ObservableObject
+{
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNotSent))]
+    private bool _isSent;
+
+    public string PlanId { get; } = planId;
+
+    public string Operation { get; } = operation;
+
+    public string Text { get; } = string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_Access_Repair", "{0}. Nothing happens until you approve it."), title);
+
+    public bool IsNotSent => !IsSent;
+
+    public override string ToString() => Text;
+}
+
 /// <summary>
 /// Access problems: a path goes in, and out come what is wrong in one sentence, who holds the file and the least
 /// disruptive next step. Looking changes nothing; repairs are saved as plans for the Repairs page.
@@ -58,6 +77,7 @@ public sealed record AccessOwnerRow(LockOwner Owner)
 public sealed partial class AgentAccessViewModel : ObservableObject
 {
     private readonly IAccessDiagnosis _access;
+    private readonly IRepairQueue _queue;
     private CancellationTokenSource? _waiting;
 
     [ObservableProperty]
@@ -81,9 +101,10 @@ public sealed partial class AgentAccessViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasReport), nameof(ReportCount), nameof(Cause), nameof(Summary), nameof(NextStep), nameof(Notes), nameof(Owners), nameof(HasOwners), nameof(Repairs), nameof(HasRepairs), nameof(CanUnlock), nameof(CanWait))]
     private AccessReport? _report;
 
-    public AgentAccessViewModel(IAccessDiagnosis access)
+    public AgentAccessViewModel(IAccessDiagnosis access, IRepairQueue queue)
     {
         _access = access ?? throw new ArgumentNullException(nameof(access));
+        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         Operations = new[]
         {
             new AccessOperationChoice(AccessOperation.Write, DriveAtlasViewModel.T("FM_Access_Write", "Write or save")),
@@ -115,9 +136,8 @@ public sealed partial class AgentAccessViewModel : ObservableObject
 
     public bool HasOwners => Owners.Count > 0;
 
-    /// <summary>Gets the repairs that wait for approval on the Repairs page.</summary>
-    public IReadOnlyList<string> Repairs => new[] { Report?.PlanTitle, Report?.ServicePlanTitle }.Where(t => t != null)
-        .Select(t => string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_Access_Repair", "{0}. Nothing happens until you approve it."), t)).ToList();
+    /// <summary>Gets the repairs that are possible. The user sends the one they want to the Repairs page.</summary>
+    public IReadOnlyList<AccessRepairRow> Repairs { get; private set; } = Array.Empty<AccessRepairRow>();
 
     public bool HasRepairs => Repairs.Count > 0;
 
@@ -229,6 +249,27 @@ public sealed partial class AgentAccessViewModel : ObservableObject
         }
     }
 
+    /// <summary>Hands a repair to the Repairs page.</summary>
+    [RelayCommand]
+    private async Task SendAsync(AccessRepairRow? repair)
+    {
+        if (repair is not { IsSent: false })
+        {
+            return;
+        }
+
+        try
+        {
+            var problem = await Task.Run(() => _queue.ProposeFromApp(repair.PlanId, repair.Operation));
+            repair.IsSent = problem == null;
+            Status = problem ?? DriveAtlasViewModel.T("FM_Access_Sent", "Sent to Repairs. Open the Repairs page to review and approve it; until then nothing changes.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = ex.Message;
+        }
+    }
+
     [RelayCommand]
     private void Unlock()
     {
@@ -249,7 +290,15 @@ public sealed partial class AgentAccessViewModel : ObservableObject
         cancellationToken.ThrowIfCancellationRequested();
 
         // A target that cannot be one is only said in words: what was pasted may be a password.
-        Report = report.Refusal == null ? report : null;
+        var shown = report.Refusal == null ? report : null;
+        var repairs = new[] { (Id: shown?.PlanId, Operation: shown?.PlanOperation, Title: shown?.PlanTitle), (Id: shown?.ServicePlanId, Operation: "request_close", Title: shown?.ServicePlanTitle) }
+            .Where(r => r is { Id: not null, Operation: not null, Title: not null }).ToList();
+        if (!repairs.Select(r => r.Id).SequenceEqual(Repairs.Select(r => (string?)r.PlanId)))
+        {
+            Repairs = repairs.Select(r => new AccessRepairRow(r.Id!, r.Operation!, r.Title!)).ToList(); // the same plan keeps its row while waiting
+        }
+
+        Report = shown;
         if (!IsWaiting)
         {
             Status = report.Refusal == null ? DriveAtlasViewModel.T("FM_Access_Checked", "Checked. Nothing was changed.") : report.Summary;

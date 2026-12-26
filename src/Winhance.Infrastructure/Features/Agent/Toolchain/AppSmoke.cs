@@ -111,7 +111,7 @@ internal static class AppSmoke
     }
 
     /// <summary>The program file and what engines put beside it: the stub itself is often the same in every build.</summary>
-    private static List<string> BuildFiles(string exe)
+    internal static List<string> BuildFiles(string exe)
     {
         var folder = Path.GetDirectoryName(exe)!;
         var name = Path.GetFileNameWithoutExtension(exe);

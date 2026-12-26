@@ -12,6 +12,7 @@ using FluentAssertions;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.Tests.Agent.Access;
@@ -30,6 +31,7 @@ public abstract class AccessBench : IDisposable
         Drives.Set(Media(Path.GetPathRoot(Root)!));
         Volumes = new VolumeIdentityService(Drives, new VolumeIdentityStore(Path.Combine(Root, "library")));
         Plans = new RepairPlanStore(Path.Combine(Root, "plans"));
+        Queue = new RepairQueue(Plans, Volumes, Path.Combine(Root, "repairs"));
         Service = new AccessDiagnosisService(Volumes, Plans, Probe, Owners);
         Work = Directory.CreateDirectory(Path.Combine(Root, "work")).FullName;
     }
@@ -44,6 +46,8 @@ public abstract class AccessBench : IDisposable
     internal VolumeIdentityService Volumes { get; }
 
     internal RepairPlanStore Plans { get; }
+
+    internal RepairQueue Queue { get; }
 
     internal FakeProbe Probe { get; } = new();
 

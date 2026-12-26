@@ -10,7 +10,7 @@ namespace Winhance.Mcp;
 /// freed, backed up, retired or moved. A plan changes nothing; what comes of it goes through propose_recycle.
 /// </summary>
 [McpServerToolType]
-public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService volumes, IStorageMeter meter, IAgentJobs jobs) : IAgentTools
+public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService volumes, IStorageMeter meter, IAgentJobs jobs, ICopyPlanner copies) : IAgentTools
 {
     private const int MaxReasons = 20;
     private const int MaxModels = 25;
@@ -24,13 +24,16 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
                  "another drive). Sparse and compressed files count for the room they take, hard links once, cloud files are never " +
                  "fetched. It runs as a job: poll job_status with the jobId; the plan is its result. It changes nothing. Give the " +
                  "paths of candidates that are not blocked to propose_recycle when the user wants them gone; the user approves there. " +
-                 "nextCursor lists the rest of the candidates, then every file or folder the plan leaves out and why.")]
+                 "With copyTo, backup and relocate also prepare a copy (copy.planId): give it to propose_repair with operation " +
+                 "copy_verified. nextCursor lists the rest of the candidates, then every file or folder the plan leaves out and why.")]
     public string Plan(
+        McpServer server,
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("Where to look: rootRef from volume_list or project_brief, 'volumeId:folder/on/the/drive'. 'volumeId:' is the whole drive.")] string rootRef,
         [Description("inspect, backup, retire or relocate.")] string goal,
         [Description("nextCursor of a finished plan, for more of it. Give the same rootRef and goal; nothing is read again.")] string? cursor = null,
-        [Description("Most candidates or omissions per answer, 1-100 (default 20).")] int limit = 20)
+        [Description("Most candidates or omissions per answer, 1-100 (default 20).")] int limit = 20,
+        [Description("For backup and relocate: the folder the copy goes into, 'volumeId:folder/on/the/drive'. Nothing is copied before the user approves it.")] string? copyTo = null)
     {
         var now = volumes.Current();
         if (!Reply.IsId(requestId))
@@ -43,27 +46,21 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
             return Reply.Fail(requestId, now, "invalid_goal", "goal is inspect, backup, retire or relocate.");
         }
 
-        var at = (rootRef ?? string.Empty).IndexOf(':');
-        var volumeId = at < 0 ? rootRef : rootRef![..at];
-        if (now.Volumes.FirstOrDefault(v => v.Id == volumeId) is not { } volume)
+        var place = Place(now, rootRef);
+        if (place.Folder is not { } folder || place.Volume is not { Root: { } root } volume)
         {
-            return Reply.Fail(requestId, now, "unknown_volume", "No drive has that id. Get rootRef from volume_list or project_brief.");
+            return Reply.Fail(requestId, now, place.Code!, place.Problem!, place.Status);
         }
 
-        if (volume.Root is not { } root)
+        var target = string.IsNullOrEmpty(copyTo) ? place : Place(now, copyTo);
+        if (target.Folder == null)
         {
-            return Reply.Fail(requestId, now, "offline", $"{volume.DisplayName} is not connected.", "offline");
+            return Reply.Fail(requestId, now, target.Code == "invalid_root_ref" ? "invalid_copy_to" : target.Code!, "copyTo: " + target.Problem, target.Status);
         }
 
-        if (volume.Match == VolumeMatch.Ambiguous)
+        if (!string.IsNullOrEmpty(copyTo) && goal is not ("backup" or "relocate"))
         {
-            return Reply.Fail(requestId, now, "ambiguous_volume", volume.Problem ?? "Two drives report the same identity.", "ambiguous");
-        }
-
-        var (folder, problem) = Folder(root, at < 0 ? string.Empty : rootRef![(at + 1)..]);
-        if (folder == null)
-        {
-            return Reply.Fail(requestId, now, "invalid_root_ref", problem!);
+            return Reply.Fail(requestId, now, "invalid_copy_to", "copyTo is for the goals backup and relocate.");
         }
 
         var asked = Enum.Parse<StorageGoal>(goal, ignoreCase: true);
@@ -83,12 +80,53 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
             return Reply.Fail(requestId, now, "link", "The path goes through a link to another place. Give the real folder.", "blocked");
         }
 
-        var ticket = jobs.Start("storage_plan", $"1|{volume.Id}|{volume.Generation}|{folder.ToUpperInvariant()}|{goal}|{size}", async (progress, stop) =>
+        var client = Caller.NameOf(server);
+        var copy = string.IsNullOrEmpty(copyTo) ? string.Empty : $"|{target.Volume!.Id}|{target.Volume.Generation}|{target.Folder.ToUpperInvariant()}|{client}";
+        var ticket = jobs.Start("storage_plan", $"1|{volume.Id}|{volume.Generation}|{folder.ToUpperInvariant()}|{goal}|{size}{copy}", async (progress, stop) =>
         {
             var plan = await planner.MakeAsync(new StorageRequest(asked, new[] { folder }), progress, stop);
-            return Describe(plan, 0, size, out _);
+            return Describe(plan, 0, size, out _, copy.Length == 0 ? null : Copy(folder, target.Folder, client, stop));
         });
         return Reply.Queued(requestId, now, ticket, volume.Id);
+    }
+
+    /// <summary>A copy of the whole folder for the user's review; of a model folder, all models that are complete.</summary>
+    private object Copy(string folder, string destination, string? client, CancellationToken stop)
+    {
+        try
+        {
+            var models = copies.ReadModels(folder)?.Models.Where(m => m.Problem == null).Select(m => m.Name).ToList();
+            var plan = models is { Count: > 0 } ? copies.PlanModels(folder, models, destination, client, stop) : copies.PlanCopy(folder, destination, client, null, stop);
+            return new { planId = plan.Id, operation = plan.Operation, title = plan.Title, expiresAt = Reply.Iso(plan.ExpiresUtc), notes = plan.Notes };
+        }
+        catch (InvalidOperationException ex)
+        {
+            return new { problem = ex.Message };
+        }
+    }
+
+    /// <summary>A place given as 'volumeId:folder', or what is wrong with it as a code, a sentence and a status.</summary>
+    private static (KnownVolume? Volume, string? Folder, string? Code, string? Problem, string Status) Place(VolumeSnapshot now, string? reference)
+    {
+        var at = (reference ?? string.Empty).IndexOf(':');
+        var volumeId = at < 0 ? reference : reference![..at];
+        if (now.Volumes.FirstOrDefault(v => v.Id == volumeId) is not { } volume)
+        {
+            return (null, null, "unknown_volume", "No drive has that id. Get rootRef from volume_list or project_brief.", "failed");
+        }
+
+        if (volume.Root is not { } root)
+        {
+            return (volume, null, "offline", $"{volume.DisplayName} is not connected.", "offline");
+        }
+
+        if (volume.Match == VolumeMatch.Ambiguous)
+        {
+            return (volume, null, "ambiguous_volume", volume.Problem ?? "Two drives report the same identity.", "ambiguous");
+        }
+
+        var (folder, problem) = Folder(root, at < 0 ? string.Empty : reference![(at + 1)..]);
+        return (volume, folder, folder == null ? "invalid_root_ref" : null, problem, "failed");
     }
 
     /// <summary>The next page of a plan that is finished.</summary>
@@ -123,7 +161,8 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
     }
 
     /// <summary>A plan as the tool's data. The list goes through the candidates, then through everything left out.</summary>
-    private object Describe(StoragePlan plan, int offset, int size, out string? next)
+    /// <param name="copy">The copy prepared with it, if one was asked for.</param>
+    private object Describe(StoragePlan plan, int offset, int size, out string? next, object? copy = null)
     {
         var candidates = plan.Candidates.Skip(offset).Take(size).ToList();
         var omitted = planner.Omissions(plan.Id).Skip(Math.Max(offset - plan.Candidates.Count, 0)).Take(size - candidates.Count).ToList();
@@ -140,6 +179,7 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
             recycleBinBytes = totals.RecycleBinBytes,
             planId = plan.Id,
             goal = Reply.Snake(plan.Goal),
+            copy,
             madeAt = Reply.Iso(plan.MadeUtc),
             complete = plan.IsComplete,
             reasons = plan.Reasons.Take(first ? MaxReasons : 0).Select(r => new { @class = Reply.Snake(r.Class), reason = r.Text, files = r.Files, bytes = r.Bytes, examples = r.Examples.Take(2) }),
