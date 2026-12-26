@@ -28,6 +28,8 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
     private readonly object _gate = new();
     private readonly Dictionary<string, KnownVolume> _volumes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, KnownProject> _projects = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTime> _copies = new(StringComparer.Ordinal); // when this program last saw a drive together with its copy
+    private readonly Dictionary<string, DateTime> _forgotten = new(StringComparer.Ordinal); // identities the user forgot a drive of
     private DateTime _fileTime = DateTime.MinValue;
     private string? _fingerprint;
     private int _generation;
@@ -189,7 +191,18 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
             _projects.Remove(id);
         }
 
-        _fingerprint = null; // learned afresh when it is connected
+        // Of a drive and its copies the user kept one: when no other is left, that one is certain again.
+        var identity = IdentityOf(volumeId);
+        var now = _clock();
+        _forgotten[identity] = now;
+        if (_volumes.Values.Where(v => IdentityOf(v.Id) == identity).ToList() is [var left])
+        {
+            _volumes[left.Id] = left.Match == VolumeMatch.Ambiguous
+                ? left with { HasClone = false, CopyForgottenUtc = now, Match = VolumeMatch.Unique, Problem = null }
+                : left with { HasClone = false, CopyForgottenUtc = now };
+        }
+
+        _fingerprint = null; // looked at afresh when it is connected
         return true;
     });
 
@@ -322,7 +335,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
                 Root = known?.Root,
                 Generation = Math.Max(volume.Generation, known?.Generation ?? 0),
                 Mount = known?.Generation > volume.Generation ? known.Mount : volume.Mount,
-                HasClone = volume.HasClone || known?.HasClone == true,
+                HasClone = volume.HasClone || (_copies.TryGetValue(volume.Id, out var seen) && !(volume.CopyForgottenUtc >= seen)),
             };
         }
 
@@ -378,6 +391,11 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
     private bool See(string id, VolumeObservation o, bool cloned, DateTime now)
     {
         _volumes.TryGetValue(id, out var known);
+        if (cloned)
+        {
+            _copies[id] = now;
+        }
+
         var hasClone = cloned || known?.HasClone == true;
         var moved = known is { PartitionLength: > 0 } && o.PartitionLength > 0 && known.PartitionLength != o.PartitionLength;
         var strong = HasStrongIdentity(o);
@@ -406,6 +424,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
             LastSeenUtc = now,
             IsExternal = o.IsExternal,
             HasClone = hasClone,
+            CopyForgottenUtc = known != null ? known.CopyForgottenUtc : _forgotten.TryGetValue(IdentityOf(id), out var forgotten) ? forgotten : null,
             Mount = o.Mount,
             Problem = problem,
         };
@@ -465,6 +484,9 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
     private static string IdOf(VolumeObservation o) => HasStrongIdentity(o)
         ? "vol-" + Hash(o.PartitionId!.ToUpperInvariant() + "|" + o.Serial!.ToUpperInvariant())
         : "weak-" + Hash(string.Join('|', o.PartitionId, o.Serial, o.VolumeName, o.FileSystem, o.TotalBytes));
+
+    /// <summary>The identity a drive's id stands for: a copy has the id of the first with a number behind it.</summary>
+    private static string IdentityOf(string id) => id.IndexOf("-copy", StringComparison.Ordinal) is > 0 and var at ? id[..at] : id;
 
     internal static string Hash(string text) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..20].ToLowerInvariant();

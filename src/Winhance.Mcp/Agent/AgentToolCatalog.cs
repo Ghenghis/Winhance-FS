@@ -22,6 +22,9 @@ internal static class AgentToolCatalog
     /// <summary>Gets the tools this PC's user turned off.</summary>
     public static IReadOnlyList<string> Off => All.Where(t => AgentSwitch.IsOff(t.Name)).Select(t => t.Name).ToList();
 
+    /// <summary>Gets the tools that put something before the user: nothing here changes a file itself.</summary>
+    public static IReadOnlyList<string> Proposals => new[] { "propose_moves", "propose_renames", "propose_recycle" }.Concat(On.Select(t => t.Split('@')[0]).Where(t => t.StartsWith("propose_", StringComparison.Ordinal))).ToList();
+
     public static IMcpServerBuilder WithAgentTools(this IMcpServerBuilder builder)
     {
         foreach (var tool in All.Where(t => !AgentSwitch.IsOff(t.Name)))

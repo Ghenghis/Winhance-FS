@@ -15,6 +15,11 @@ public sealed class DriveCareModule : IAgentModule
         services.TryAddSingleton<IStorageSignalSource, SystemStorageSignals>();
         services.TryAddSingleton<IDiskCounters, SystemDiskCounters>();
         services.TryAddSingleton<IReadSampler, SystemReadSampler>();
+        if (!inApp)
+        {
+            services.TryAddSingleton<IDiskVerdict>(_ => new SavedDiskVerdict());
+        }
+
         services.TryAddSingleton<IVolumeHealth>(sp => new VolumeHealthService(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IVolumeObservationSource>(), sp.GetRequiredService<IStorageSignalSource>(), sp.GetService<IDiskVerdict>()));
         services.TryAddSingleton<IVolumeLeases>(sp => new VolumeLeases(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IVolumeHealth>(), log: sp.GetService<ILogService>()));
         services.TryAddSingleton<IPortGuide>(sp => new PortGuide(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IVolumeObservationSource>(), sp.GetRequiredService<IUsbLinkSource>(), remember: inApp));

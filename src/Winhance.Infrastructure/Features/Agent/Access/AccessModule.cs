@@ -15,6 +15,8 @@ public sealed class AccessModule : IAgentModule
             sp.GetRequiredService<IVolumeIdentityService>(),
             sp.GetRequiredService<IRepairPlans>(),
             sp.GetRequiredService<IAccessProbe>(),
-            sp.GetRequiredService<ILockOwners>()));
+            sp.GetRequiredService<ILockOwners>(),
+            sp.GetService<IVolumeHealth>(),
+            sp.GetService<IPathAliases>()));
     }
 }

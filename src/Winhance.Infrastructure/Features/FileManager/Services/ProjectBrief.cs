@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
@@ -16,10 +17,19 @@ public sealed record ProjectBrief(
     string NextAction,
     string Token)
 {
-    private static readonly string[] Parts = { "drive", "location", "branch", "commit", "staged files" };
+    private static readonly string[] Parts = { "drive", "location", "branch", "commit", "staged files", "dependency files", "recorded checks", "drive health" };
 
-    /// <summary>Reads the brief: the drive list and a few small files of the project. No folder is walked.</summary>
-    public static ProjectBrief? Read(IVolumeIdentityService volumes, string projectId, string? since = null)
+    /// <summary>Gets why its drive is left alone for now although the project is there; null when nothing is known against it.</summary>
+    public string? Paused { get; private init; }
+
+    /// <summary>Gets a value indicating whether the token given belongs to a brief, so that <see cref="Changed"/> says something.</summary>
+    public bool IsCompared { get; private init; }
+
+    /// <summary>Gets the last result of each check of the project, newest first.</summary>
+    public IReadOnlyList<EvidenceReceipt> Checks { get; private init; } = Array.Empty<EvidenceReceipt>();
+
+    /// <summary>Reads the brief: the drive list, what is recorded about the project and a few small files of it. No folder is walked.</summary>
+    public static ProjectBrief? Read(IVolumeIdentityService volumes, string projectId, string? since = null, IVolumeHealth? health = null, IEvidenceStore? evidence = null)
     {
         if (volumes.Locate(projectId) is not { } at)
         {
@@ -28,20 +38,28 @@ public sealed record ProjectBrief(
 
         var (branch, commit) = at.Path == null ? (null, null) : ProjectMarkers.Head(at.Path);
         var staged = at.Path == null ? null : ProjectMarkers.StagedUtc(at.Path);
-        var state = new[] { at.Volume?.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture), at.State + at.Path, branch, commit, staged?.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) }
+        var paused = at.State == ProjectState.Ready && health?.Of(at.Project.VolumeId) is { State: VolumeIoState.Stop } trouble ? trouble.Reason : null;
+        var checks = evidence?.Of(projectId).DistinctBy(r => r.CheckId, StringComparer.Ordinal).ToList() ?? new List<EvidenceReceipt>();
+        var state = new[]
+            {
+                at.Volume?.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture), at.State + at.Path, branch, commit, staged?.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                at.Path == null ? null : ProjectMarkers.Dependencies(at.Path), string.Join('|', checks.Select(r => r.Id)), paused == null ? null : "paused",
+            }
             .Select(v => VolumeIdentityService.Hash(v ?? string.Empty)[..6]).ToArray();
         var before = since?.Split('-');
-        var changed = before?.Length == state.Length
-            ? Parts.Where((_, i) => before[i] != state[i]).ToList()
-            : new List<string>();
+        var compared = before?.Length == state.Length;
+        var changed = compared ? Parts.Where((_, i) => before![i] != state[i]).ToList() : new List<string>();
+        var failed = checks.FirstOrDefault(r => r.Outcome == EvidenceOutcome.Failed)?.CheckId;
         var next = at.State switch
         {
+            ProjectState.Ready when paused != null => "Do not read or write there now. Ask the user to look at Winhance-FS > Projects > Drive care.",
+            ProjectState.Ready when failed != null => $"Work in the path given here. {(failed.Length > 60 ? failed[..60] : failed)} failed last: ask evidence_lookup before you run it again.",
             ProjectState.Ready => "Work in the path given here.",
             ProjectState.Offline => $"Ask the user to connect {at.Volume?.DisplayName ?? "its drive"}. Do not use the old path.",
-            ProjectState.Ambiguous => "Ask the user to disconnect the copy and forget one of the two drives in Winhance-FS > Drive library.",
+            ProjectState.Ambiguous => "Ask the user to disconnect the copy and then forget the drive that is away in Winhance-FS > Projects > Drive library.",
             ProjectState.Missing => "Ask the user where the project went, and to pin it again.",
             _ => "Ask the user which project belongs there, and to pin it again.",
         };
-        return new ProjectBrief(at, branch, commit, changed, next, string.Join('-', state));
+        return new ProjectBrief(at, branch, commit, changed, next, string.Join('-', state)) { Paused = paused, IsCompared = compared, Checks = checks };
     }
 }

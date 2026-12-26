@@ -72,6 +72,19 @@ public interface IVolumeObservationSource
     IReadOnlyList<VolumeObservation> Observe();
 }
 
+/// <summary>What a drive is to this PC.</summary>
+public enum VolumeRole
+{
+    /// <summary>Windows runs from it.</summary>
+    Windows,
+
+    /// <summary>A drive built into the PC.</summary>
+    Internal,
+
+    /// <summary>A drive that comes and goes: USB, FireWire, a card.</summary>
+    External,
+}
+
 /// <summary>One volume Winhance has seen: connected now, or remembered.</summary>
 /// <param name="Id">Opaque id, the same on every connection and under every letter.</param>
 /// <param name="Generation">Counts attachments: it goes up when the volume comes back or changes letter, so anything
@@ -107,8 +120,12 @@ public sealed record KnownVolume(string Id, int Generation, VolumeMatch Match)
     public bool IsExternal { get; init; }
 
     /// <summary>Gets a value indicating whether a second volume with this identity was ever seen connected with it.
-    /// It stays set until the user forgets the volume, since either copy may come back alone.</summary>
+    /// It stays set until the user forgets one of the two, since either copy may come back alone.</summary>
     public bool HasClone { get; init; }
+
+    /// <summary>Gets when the user last forgot a drive with this identity: a copy seen before that does not count any more,
+    /// also not for another program that saw it.</summary>
+    public DateTime? CopyForgottenUtc { get; init; }
 
     /// <summary>Gets the attachment <see cref="Generation"/> counted last, so that the app and the MCP server, and the app
     /// before and after a restart, give one attachment one number.</summary>
@@ -118,6 +135,14 @@ public sealed record KnownVolume(string Id, int Generation, VolumeMatch Match)
     public string? Problem { get; init; }
 
     public bool IsOnline => Root != null;
+
+    public VolumeRole Role =>
+        Root != null && string.Equals(Root, System.IO.Path.GetPathRoot(Environment.SystemDirectory), StringComparison.OrdinalIgnoreCase) ? VolumeRole.Windows
+        : IsExternal ? VolumeRole.External
+        : VolumeRole.Internal;
+
+    /// <summary>Gets the last four digits of its file system serial, which tell drives of one make apart; null when it has none.</summary>
+    public string? LastFour => Serial is { Length: >= 4 } serial ? serial[^4..] : null;
 
     /// <summary>Gets the nickname, else the label, else the model, else "Drive".</summary>
     public string DisplayName =>
@@ -199,6 +224,7 @@ public interface IVolumeIdentityService : IVolumeGuard
     /// <summary>Names a volume; an empty name removes it.</summary>
     bool Rename(string volumeId, string nickname);
 
-    /// <summary>Forgets a volume and the projects on it (nothing on the drive changes).</summary>
+    /// <summary>Forgets a volume and the projects on it (nothing on the drive changes). Of two drives with one identity the
+    /// other one is then certain again, until both are seen together once more.</summary>
     bool Forget(string volumeId);
 }

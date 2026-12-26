@@ -11,7 +11,7 @@ namespace Winhance.Mcp;
 /// reads files: no Git command, hook or project code runs. Remote addresses are given without user names or passwords.
 /// </summary>
 [McpServerToolType]
-public sealed class ProjectTools(IVolumeIdentityService volumes, IProjectInventory inventory, IAgentJobs jobs) : IAgentTools
+public sealed class ProjectTools(IVolumeIdentityService volumes, IProjectInventory inventory, IAgentJobs jobs, IPathAliases names) : IAgentTools
 {
     private const string Kind = "project_inventory";
 
@@ -25,7 +25,7 @@ public sealed class ProjectTools(IVolumeIdentityService volumes, IProjectInvento
                  "with job_status, then further pages here with nextCursor.")]
     public string Inventory(
         [Description(Reply.RequestIdHelp)] string requestId,
-        [Description("Where to look: a rootRef of volume_list or project_brief (volumeId:folder/below), or the projectId of a pinned project.")] string rootRef,
+        [Description("Where to look: a rootRef of volume_list or project_brief (volumeId:folder/below), a short name (@games/below), or the projectId of a pinned project.")] string rootRef,
         [Description("nextCursor of the previous page; or the jobId of an inventory, for its result.")] string? cursor = null,
         [Description("Most variants per page, 1-100 (default 25).")] int limit = 25,
         [Description("deltaToken of an earlier inventory: when nothing changed since, nothing is listed.")] string? since = null)
@@ -41,7 +41,7 @@ public sealed class ProjectTools(IVolumeIdentityService volumes, IProjectInvento
             return Reply.Fail(requestId, now, "invalid_root", "rootRef is a rootRef of volume_list or project_brief.");
         }
 
-        var root = inventory.Find(rootRef);
+        var root = inventory.Find(names.RootRef(rootRef));
         if (root.Folder == null)
         {
             return Reply.Fail(requestId, now, root.Reason!, root.Problem!, root.Reason is "offline" or "ambiguous" ? root.Reason : "blocked");

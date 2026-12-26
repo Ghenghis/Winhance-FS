@@ -32,11 +32,12 @@ public sealed class UsbLinkService : IUsbLinkService
 
         var reading = _links.Read(disk);
         var shared = new List<string>();
-        if (reading.Hubs.LastOrDefault(h => !h.IsRoot) is { } hub)
+        var own = reading.Hubs.Where(h => !h.IsRoot).Select(h => h.Id).ToList();
+        if (own.Count > 0)
         {
             foreach (var other in known.Where(v => v.Root != null && v.IsExternal && v.Id != volumeId))
             {
-                if (Disk(other.Root!) is { } n && n != disk && _links.Read(n).Hubs.Any(h => h.Id == hub.Id))
+                if (Disk(other.Root!) is { } n && n != disk && _links.Read(n).Hubs.Any(h => own.Contains(h.Id, StringComparer.Ordinal)))
                 {
                     shared.Add(other.DisplayName);
                 }
@@ -100,7 +101,7 @@ public sealed class UsbLinkService : IUsbLinkService
         };
         if (sharedWith.Count > 0)
         {
-            advice += $" It shares its hub with {string.Join(", ", sharedWith)}, so they share its speed.";
+            advice += $" It shares a hub with {string.Join(", ", sharedWith)}, so they share that hub's speed.";
         }
 
         return new UsbDiagnosis(reading.Controller, reading.Hubs, now, can, bottleneck, advice, sharedWith);

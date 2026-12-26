@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -26,10 +27,12 @@ public sealed record LibraryProjectRow(ProjectBrief Brief)
 
     /// <summary>Gets the path and branch when it can be worked on, else what stops it.</summary>
     public string Detail => IsReady
-        ? string.Join(" · ", new[] { Path, Brief.Location.Project.Engine == "Folder" ? null : Brief.Location.Project.Engine, Brief.Branch }.Where(t => !string.IsNullOrEmpty(t)))
+        ? string.Join(" · ", new[] { Path, Brief.Location.Project.Engine == "Folder" ? null : Brief.Location.Project.Engine, Brief.Branch, Brief.Paused }.Where(t => !string.IsNullOrEmpty(t)))
         : Brief.Location.Problem ?? string.Empty;
 
-    public string StateText => IsReady
+    public string StateText => Brief.Paused != null
+        ? DriveAtlasViewModel.T("FM_DriveCare_Stop", "Left alone")
+        : IsReady
         ? DriveAtlasViewModel.T("FM_Library_Ready", "Ready")
         : DriveAtlasViewModel.T("FM_Library_Blocked", "Not available");
 
@@ -71,7 +74,19 @@ public sealed partial class LibraryDriveRow : ObservableObject
         ? string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_Library_ConnectedAt", "Connected at {0}"), root)
         : string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_Library_LastSeen", "Not connected. Last seen {0} at {1}"), Volume.LastSeenUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), Volume.LastRoot);
 
-    public string Detail => string.Join(" · ", new[] { Volume.Label, Volume.FileSystem, Volume.TotalBytes > 0 ? FileItemViewModel.FormatBytes(Volume.TotalBytes) : string.Empty, Volume.Model }.Where(t => t.Length > 0).Distinct());
+    public string Detail => string.Join(" · ", new[] { Volume.Label, Volume.FileSystem, Volume.TotalBytes > 0 ? FileItemViewModel.FormatBytes(Volume.TotalBytes) : string.Empty, Volume.Model, RoleText, NumberText }.Where(t => t.Length > 0).Distinct());
+
+    private string RoleText => Volume.Role switch
+    {
+        VolumeRole.Windows => DriveAtlasViewModel.T("FM_Library_RoleWindows", "Windows drive"),
+        VolumeRole.External => DriveAtlasViewModel.T("FM_Library_RoleExternal", "external"),
+        _ => DriveAtlasViewModel.T("FM_Library_RoleInternal", "built in"),
+    };
+
+    /// <summary>Gets what tells drives of one make apart.</summary>
+    private string NumberText => Volume.LastFour is { } last
+        ? string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_Library_LastFour", "number ends in {0}"), last)
+        : string.Empty;
 
     public override string ToString() => $"{Volume.DisplayName}: {Where}. {Problem}".TrimEnd();
 }
@@ -84,6 +99,7 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
 {
     private readonly IVolumeIdentityService? _volumes;
     private readonly IUsbLinkService? _usb;
+    private readonly IVolumeHealth? _health;
 
     [ObservableProperty]
     private bool _isBusy;
@@ -91,10 +107,11 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
     [ObservableProperty]
     private string _status = DriveAtlasViewModel.T("FM_Library_Intro", "Every drive you have connected, told apart by what it is and not by its letter. Pin a project folder and Winhance finds it again under any letter.");
 
-    public AtlasLibraryViewModel(IVolumeIdentityService? volumes, IUsbLinkService? usb)
+    public AtlasLibraryViewModel(IVolumeIdentityService? volumes, IUsbLinkService? usb, IVolumeHealth? health = null)
     {
         _volumes = volumes;
         _usb = usb;
+        _health = health;
         if (_volumes != null)
         {
             _volumes.Changed += (_, _) =>
@@ -137,7 +154,7 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
             var rows = await Task.Run(() =>
             {
                 var now = _volumes.Current();
-                var briefs = now.Projects.Select(p => ProjectBrief.Read(_volumes, p.Id)).OfType<ProjectBrief>().ToList();
+                var briefs = now.Projects.Select(p => ProjectBrief.Read(_volumes, p.Id, health: _health)).OfType<ProjectBrief>().ToList();
                 return now.Volumes
                     .Select(v => new LibraryDriveRow(v, briefs.Where(b => b.Location.Project.VolumeId == v.Id).Select(b => new LibraryProjectRow(b)).ToList()))
                     .ToList();

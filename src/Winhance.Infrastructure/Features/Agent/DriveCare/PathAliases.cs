@@ -98,6 +98,15 @@ public sealed partial class PathAliases(IVolumeIdentityService volumes, string? 
         return new AliasTarget(Path.TrimEndingDirectorySeparator(Path.Combine(root, alias.RelativePath, rest.TrimStart('\\'))), null);
     }
 
+    /// <inheritdoc/>
+    public string RootRef(string place)
+    {
+        var parts = (place ?? string.Empty).Trim().Replace('\\', '/').Split('/', 2);
+        return parts[0].StartsWith('@') && All().FirstOrDefault(a => IsNamed(a, parts[0][1..])) is { } alias
+            ? $"{alias.VolumeId}:{string.Join('/', new[] { alias.RelativePath.Replace('\\', '/'), parts.Length > 1 ? parts[1] : string.Empty }.Where(p => p.Length > 0))}"
+            : place ?? string.Empty;
+    }
+
     private static bool IsNamed(PathAlias alias, string name) => string.Equals(alias.Name, name, StringComparison.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]{1,40}\z")]

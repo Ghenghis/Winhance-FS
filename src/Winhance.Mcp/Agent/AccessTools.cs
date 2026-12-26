@@ -23,7 +23,7 @@ public sealed class AccessTools(IAccessDiagnosis access, IVolumeIdentityService 
                  "approve in the app: it asks a program to close all its windows (never forced) or gives the user's own account one right.")]
     public string Diagnose(
         [Description(Reply.RequestIdHelp)] string requestId,
-        [Description("volumeId:relative/path with a volumeId from volume_list (forward slashes, no letter), or a projectId for the project's own folder.")] string targetRef,
+        [Description("volumeId:relative/path with a volumeId from volume_list (forward slashes, no letter), a short name of its pathAliases (@games/Harbor), or a projectId for the project's own folder.")] string targetRef,
         [Description("read, write, rename or move: what failed.")] string operation,
         CancellationToken cancellationToken = default)
     {

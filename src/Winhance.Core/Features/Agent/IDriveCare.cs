@@ -47,7 +47,7 @@ public interface IVolumeHealth
     VolumeHealth CheckAgain(string volumeId);
 }
 
-/// <summary>What Winhance's own drive health check says about a disk (the app; not known to the MCP server).</summary>
+/// <summary>What Winhance's own drive health check says about a disk. The app checks and saves it; the MCP server reads it.</summary>
 public interface IDiskVerdict
 {
     /// <summary>Why the disk should be watched; null when nothing is known against the disk connected since <paramref name="attachedUtc"/>.</summary>
@@ -186,6 +186,10 @@ public interface IPathAliases
 
     /// <summary>Where <c>@name</c> or <c>@name\folder\file</c> is now.</summary>
     AliasTarget Resolve(string path);
+
+    /// <summary>A place given with a short name as <c>volumeId:relative/path</c>, for everything that takes one; any other
+    /// text, and a name nobody gave, comes back as it is.</summary>
+    string RootRef(string place);
 }
 
 /// <summary>A path of a backup and the drive it belongs to.</summary>

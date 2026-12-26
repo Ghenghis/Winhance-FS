@@ -75,9 +75,11 @@ public sealed class EvidenceTools(
             var gone = decision.Decision == "invalidate";
             return Page(requestId, now, pager.First(scope, Decision(decision, known), limit, since), at.Project.VolumeId, gone ? State(volumes.Locate(projectId)?.State) : "ok", gone ? "source_unavailable" : null);
         }
-        catch (DirectoryNotFoundException ex)
+        catch (IOException ex)
         {
-            return Reply.Fail(requestId, volumes.Current(), "source_removed", ex.Message, "offline");
+            return ex is DirectoryNotFoundException or DriveNotFoundException
+                ? Reply.Fail(requestId, volumes.Current(), "source_removed", ex.Message, "offline")
+                : Reply.Fail(requestId, volumes.Current(), "io_error", ex.Message, "blocked"); // its drive is left alone
         }
     }
 

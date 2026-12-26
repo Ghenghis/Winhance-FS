@@ -3,6 +3,7 @@ using System.Windows;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.AgentApp.DriveCare;
+using Winhance.WPF.Features.Common.Utilities;
 using Winhance.WPF.Features.FileManager.ViewModels;
 using Winhance.WPF.Features.FileManager.Views;
 
@@ -29,7 +30,11 @@ public sealed class DriveCarePage : IAgentPage
         GuardBackupOperation guard,
         IRepairQueue repairs)
     {
-        _model = new DriveCareViewModel(volumes, health, ports, speeds, users, facts, aliases, guards, settings, eject, letters, mounts, guard) { Propose = plan => repairs.ProposeFromApp(plan.Id, plan.Operation) };
+        _model = new DriveCareViewModel(volumes, health, ports, speeds, users, facts, aliases, guards, settings, eject, letters, mounts, guard)
+        {
+            Propose = plan => repairs.ProposeFromApp(plan.Id, plan.Operation),
+            OpenFolder = path => Explorer.OpenFolder(path),
+        };
     }
 
     public string TitleKey => "FM_Agent_DriveCare_Title";

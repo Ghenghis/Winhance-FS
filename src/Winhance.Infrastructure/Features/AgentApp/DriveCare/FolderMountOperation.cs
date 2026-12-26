@@ -27,6 +27,8 @@ public sealed class FolderMountOperation(IVolumeIdentityService volumes, IVolume
 
     public bool OnByDefault => false;
 
+    public bool WorksUnderAnyLetter => true;
+
     /// <summary>The drive's folder in the library; null when it has none.</summary>
     public string? MountOf(string volumeId) => PlannedDrive.Find(volumes, drives, volumeId) is { } drive ? InLibrary(drive) : null;
 

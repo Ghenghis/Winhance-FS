@@ -168,7 +168,7 @@ public sealed record AccessReport(AccessCause Cause, string Summary, string Next
 /// </summary>
 public interface IAccessDiagnosis
 {
-    /// <summary>Looks at <c>volumeId:relative/path</c> or a pinned project's id. The volume is found by its identity, whatever its letter.</summary>
+    /// <summary>Looks at <c>volumeId:relative/path</c>, <c>@name/path</c> (<see cref="IPathAliases"/>) or a pinned project's id. The volume is found by its identity, whatever its letter.</summary>
     AccessReport Diagnose(string targetRef, AccessOperation operation, CancellationToken cancellationToken = default);
 
     /// <summary>Looks at a path the user gave. Also takes what <see cref="Diagnose"/> takes.</summary>
