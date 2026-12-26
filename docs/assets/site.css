@@ -201,6 +201,10 @@ kbd {
 .callout.plan .title { color: var(--plan-text); }
 
 /* ---------------------------------------------------------------- screenshots */
+.stories { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 1.1rem; }
+.stories .story { display: block; border-radius: 20px; }
+.stories .story:hover { box-shadow: var(--shadow-lift); }
+.stories img { display: block; width: 100%; height: auto; }
 .shot { margin: 1.4rem 0 1.8rem; }
 .shot a.zoom { display: block; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); box-shadow: var(--shadow); background: var(--surface-2); line-height: 0; transition: transform .25s ease, box-shadow .25s ease; cursor: zoom-in; }
 .shot a.zoom:hover { box-shadow: var(--shadow-lift); }

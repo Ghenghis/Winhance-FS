@@ -1,6 +1,6 @@
 # File Manager
 
-The File Manager is the section Winhance-FS adds to Winhance. In 2.0 it has nine tabs. Each is described in the
+The File Manager is the section Winhance-FS adds to Winhance. It has ten tabs. Each is described in
 [FEATURES.md](FEATURES.md).
 
 | Tab | What it is for | Described in |
@@ -14,8 +14,9 @@ The File Manager is the section Winhance-FS adds to Winhance. In 2.0 it has nine
 | Duplicates | Find files with identical content | [Duplicate Finder](FEATURES.md#duplicate-finder--available) |
 | Forensics | Hidden streams, content check, previous versions, Recycle Bin, deleted files | [Forensics](FEATURES.md#forensics--available) |
 | Activity | What changed on your drives | [Activity](FEATURES.md#activity--available) |
+| Projects | Drives and projects by what they are, path fixes, access problems, storage plans, repairs with undo, AI assistants, coding agents | [Projects](FEATURES.md#projects--available) |
 
-On any tab, **Ctrl+K** opens the command palette. The File Browser's keyboard shortcuts are in the README table.
+On any tab, **Ctrl+K** opens the command palette. The File Browser's keyboard shortcuts are in [FEATURES.md](FEATURES.md#file-browser--available).
 
 Things to know:
 
@@ -23,7 +24,7 @@ Things to know:
 - There are two indexes. The search index (file names, whole drives) is built on the Search tab. The content
   index (words inside files, folders you choose) is built under Search, Inside files. Building one does not
   build the other.
-- Deletes go to the Recycle Bin. Rename, organize, copy, move and delete can be undone as the README describes.
+- Deletes go to the Recycle Bin. Rename, organize, copy, move and delete can be undone as [FEATURES.md](FEATURES.md#undo-and-safety) describes.
 
 For developers: [ARCHITECTURE.md](ARCHITECTURE.md) and [RUST_BACKEND.md](RUST_BACKEND.md).
 

@@ -15,7 +15,7 @@ Start with the [main README](../README.md): what it does, in moving pictures.
 | [PRIVACY.md](PRIVACY.md) | What is read, what is stored and where, how to delete it, what uses the network |
 | [MCP.md](MCP.md) | The MCP server for AI assistants: setup, tools, troubleshooting |
 | [MCP_TOOLS.md](MCP_TOOLS.md) | Every MCP tool and argument, generated from the program |
-| [FILE_MANAGER.md](FILE_MANAGER.md) | The nine File Manager tabs, with links to each description |
+| [FILE_MANAGER.md](FILE_MANAGER.md) | The ten File Manager tabs, with links to each description |
 | [BATCH_RENAME.md](BATCH_RENAME.md) | Batch Rename rules |
 | [FILE_ORGANIZER.md](FILE_ORGANIZER.md) | Smart Organizer |
 | [CHANGELOG](../CHANGELOG.md) | What changed in each release |

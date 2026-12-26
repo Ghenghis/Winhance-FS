@@ -138,7 +138,7 @@ IMG = re.compile(r'<img src="([^"]+)\.png"[^>]*>')
 
 
 def dark_pictures(html, page):
-    """Readers in dark mode get NAME-dark.png wherever docs/images has one; others get NAME.png."""
+    """Readers in dark mode get NAME-dark.png wherever docs/images has one; others get NAME.png. The moving pictures are NAME-light.svg and NAME-dark.svg."""
     html = PICTURE.sub(lambda m: m.group(1), html)
     base = os.path.dirname(os.path.join(DOCS, page))
 
@@ -147,7 +147,9 @@ def dark_pictures(html, page):
         if not os.path.exists(os.path.normpath(os.path.join(base, dark))):
             return m.group(0)
         return f'<picture><source srcset="{dark}" media="(prefers-color-scheme: dark)">{m.group(0)}</picture>'
-    return IMG.sub(wrap, html)
+    html = IMG.sub(wrap, html)
+    return re.sub(r'<img src="([^"]*)-light\.svg"[^>]*>',
+                  lambda m: f'<picture><source srcset="{m.group(1)}-dark.svg" media="(prefers-color-scheme: dark)">{m.group(0)}</picture>', html)
 
 
 def stamp(path):

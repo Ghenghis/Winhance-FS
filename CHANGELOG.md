@@ -40,6 +40,8 @@ drive and not to a letter, and nothing is changed before you have seen every ste
 ### Changed
 - Drop-downs shorten a long choice with "..." before the arrow, and no longer look for a Windows setting's tooltip on other pages.
 - The "Go to Step 1" button of the WIM utility shows its whole label.
+- The README shows what each feature does in short moving pictures; the long descriptions are in `docs/FEATURES.md`. The guide has an
+  interactive tour (`docs/tour.html`) with made-up data, and names the right licence (CC BY-NC-SA 4.0) on every page.
 
 ### Release
 - Every action of the build is pinned to a commit. The release has a list of parts (SBOM), one list of checksums and an attestation of where it
