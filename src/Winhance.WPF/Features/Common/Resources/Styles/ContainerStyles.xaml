@@ -784,6 +784,8 @@
                             CommandParameter="1"
                             Style="{StaticResource PrimaryButtonStyle}"
                             HorizontalAlignment="Center"
+                            Width="Auto"
+                            Height="Auto"
                             Padding="20,10"/>
                 </StackPanel>
             </Border>

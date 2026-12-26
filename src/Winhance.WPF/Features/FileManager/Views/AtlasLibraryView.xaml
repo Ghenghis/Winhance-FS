@@ -41,7 +41,12 @@
                   <Button DockPanel.Dock="Right" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Library_Forget}" Command="{Binding DataContext.ForgetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Library_ForgetTip}" AutomationProperties.Name="{loc:LocFormat FM_Library_ForgetName, Path=Name}" />
                   <Button DockPanel.Dock="Right" Visibility="{Binding CanCheckLink, Converter={StaticResource BooleanToVisibilityConverter}}" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Library_CheckLink}" Command="{Binding DataContext.CheckLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Library_CheckLinkTip}" AutomationProperties.Name="{loc:LocFormat FM_Library_CheckLinkName, Path=Name}" />
                   <Button DockPanel.Dock="Right" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Library_Rename}" Command="{Binding DataContext.RenameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Library_RenameTip}" AutomationProperties.Name="{loc:LocFormat FM_Library_RenameName, Path=Name}" />
-                  <TextBox Style="{DynamicResource RoundedTextBoxStyle}" MinWidth="90" MaxWidth="340" HorizontalAlignment="Stretch" Height="28" VerticalContentAlignment="Center" FontWeight="SemiBold" MaxLength="60" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Library_NameTip}" AutomationProperties.Name="{loc:Localize FM_Library_NameTip}" />
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition MinWidth="90" MaxWidth="340" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Height="28" VerticalContentAlignment="Center" FontWeight="SemiBold" MaxLength="60" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Library_NameTip}" AutomationProperties.Name="{loc:Localize FM_Library_NameTip}" />
+                  </Grid>
                 </DockPanel>
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Where}" />
                 <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
@@ -53,9 +58,13 @@
                       <DockPanel Margin="12,4,0,0">
                         <Button DockPanel.Dock="Right" Height="24" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Library_Unpin}" Command="{Binding DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Library_UnpinTip}" AutomationProperties.Name="{loc:LocFormat FM_Library_UnpinName, Path=Name}" />
                         <Button DockPanel.Dock="Right" Visibility="{Binding IsReady, Converter={StaticResource BooleanToVisibilityConverter}}" Height="24" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Library_Open}" Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Library_OpenTip}" AutomationProperties.Name="{loc:LocFormat FM_Library_OpenName, Path=Name}" />
-                        <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name}" />
-                        <TextBlock DockPanel.Dock="Left" Margin="8,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" Text="{Binding StateText}" />
-                        <TextBlock VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" ToolTip="{Binding Detail}" />
+                        <StackPanel VerticalAlignment="Center">
+                          <WrapPanel>
+                            <TextBlock Margin="0,0,8,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name}" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" Text="{Binding StateText}" />
+                          </WrapPanel>
+                          <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
+                        </StackPanel>
                       </DockPanel>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
