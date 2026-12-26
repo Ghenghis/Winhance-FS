@@ -141,7 +141,11 @@ public sealed record HermesTask(string Id, string Title, string Owner, string St
     public bool IsOpen => State is not ("released" or "done" or "completed" or "cancelled" or "canceled");
 }
 
-public sealed record HermesLock(string File, string Owner, string TaskId, DateTime? ExpiresUtc);
+public sealed record HermesLock(string File, string Owner, string TaskId, DateTime? ExpiresUtc)
+{
+    /// <summary>Whether its time is over. One without a time never runs out.</summary>
+    public bool HasRunOut(DateTime nowUtc) => ExpiresUtc <= nowUtc;
+}
 
 /// <param name="EntryHash">HermesProof's own hash of the entry; it is passed on, not recomputed.</param>
 public sealed record HermesEvidence(string Id, string Kind, string TaskId, string Summary, DateTime? Utc, string EntryHash);
@@ -177,6 +181,10 @@ public sealed record EvidenceExchange(int SchemaVersion, string ProjectId, strin
 public interface IHermesBridge
 {
     HermesState Read(string projectId);
+
+    /// <summary>Everything the folder says about who does what, for the board.</summary>
+    /// <param name="before">What the last look gave; it is given back when no file changed since.</param>
+    BoardProject Look(string projectId, BoardProject? before = null, CancellationToken cancellationToken = default);
 
     /// <summary>Why this assistant may not edit a file of the project itself; null only when HermesProof has given it the
     /// file, and no one else a lock on it, above it or below it. The path must be plain: no "..", drive or link in it.

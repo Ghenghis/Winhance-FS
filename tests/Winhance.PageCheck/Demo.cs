@@ -8,6 +8,7 @@ using Winhance.Core.Features.Common.Models;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent.Paths;
 using Winhance.WPF.Features.Common.Services;
+using Winhance.WPF.Features.FileManager.Agent;
 
 namespace Winhance.PageCheck;
 
@@ -33,6 +34,7 @@ internal static class Demo
         var game = Path.Combine(projects, "Harbor Game");
         Game(game);
         Write(Path.Combine(projects, Long, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Long\"\n");
+        Agents(game, Path.Combine(projects, Long));
 
         // The drive was at W: before, and an editor still names the folder there.
         drives.Home = "W:\\";
@@ -111,6 +113,10 @@ internal static class Demo
                 await hand.PressAsync(LocalizationManager.Instance["FM_Evidence_Refresh"]);
                 await hand.PressAsync(LocalizationManager.Instance["FM_Evidence_Preview"]);
                 break;
+            case "Board":
+                // The page reads the board again by itself while it is shown; here that is not waited for.
+                await services.GetServices<IAgentPage>().OfType<BoardPage>().Single().ShownAsync();
+                break;
         }
 
         await hand.OpenAllAsync();
@@ -160,9 +166,35 @@ internal static class Demo
             File(name + ".meta", "fileFormatVersion: 2\nguid: " + Guid.NewGuid().ToString("N") + "\n");
         }
 
-        File(@".hermes3d_orchestrator\tasks\WF-ART.json", "{\"id\":\"WF-ART\",\"owner\":\"codex\",\"title\":\"Paint the quay\",\"status\":\"claimed\",\"depends_on\":[\"WF-PHYS\"]}");
-        File(@".hermes3d_orchestrator\tasks\pending\WF-PHYS.json", "{\"task_id\":\"WF-PHYS\",\"title\":\"Collision at the crane\"}");
-        File(@".hermes3d_orchestrator\locks\0a.json", "{\"lock_id\":\"0a\",\"file\":\"Assets/Art\",\"owner\":\"codex\",\"task_id\":\"WF-ART\",\"expires_utc\":\"2100-01-01T00:00:00Z\"}");
+    }
+
+    /// <summary>What coding agents left in HermesProof's folders: one went silent with its locks, another waits for it, and in
+    /// the second project the evidence was changed.</summary>
+    private static void Agents(string game, string other)
+    {
+        static string At(double minutesAgo) => DateTime.UtcNow.AddMinutes(-minutesAgo).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        static void Put(string project, string name, string text) => Write(Path.Combine(project, ".hermes3d_orchestrator", name), text);
+        static void Agent(string project, string name, string status, double seen, string task, string waits, string note) =>
+            Put(project, $@"presence\{name}.json", $"{{\"owner\":\"{name}\",\"status\":\"{status}\",\"task_id\":\"{task}\",\"waiting_on\":\"{waits}\",\"note\":\"{note}\",\"updated_utc\":\"{At(seen)}\",\"expires_utc\":\"{At(seen - 2)}\"}}");
+        static void Lock(string project, string id, string file, string owner, string task, double beat, double left) =>
+            Put(project, $@"locks\{id}.lockdir\metadata.json", $"{{\"lock_id\":\"{id}\",\"file\":\"{file}\",\"owner\":\"{owner}\",\"task_id\":\"{task}\",\"heartbeat_utc\":\"{At(beat)}\",\"expires_utc\":\"{At(-left)}\"}}");
+
+        Agent(game, "codex", "working", 48, "WF-ART", string.Empty, "Painting the quay wall and the bollards");
+        Agent(game, "claude-physics", "waiting", 1, "WF-PHYS", "WF-ART", "Needs the new hull before the collision can be tried");
+        Agent(game, "kilo", "idle", 4000, string.Empty, string.Empty, string.Empty);
+        Put(game, @"tasks\WF-ART.json", $"{{\"id\":\"WF-ART\",\"owner\":\"codex\",\"title\":\"Paint the quay\",\"status\":\"claimed\",\"heartbeat_utc\":\"{At(48)}\"}}");
+        Put(game, @"tasks\claimed\WF-PHYS.json", $"{{\"task_schema_version\":1,\"task_id\":\"WF-PHYS\",\"title\":\"Collision at the crane\",\"claimed_by\":\"claude-physics\",\"heartbeat_utc\":\"{At(1)}\",\"ttl_minutes\":120,\"depends_on\":[\"WF-ART\"]}}");
+        Put(game, @"tasks\pending\WF-SOUND.json", "{\"task_schema_version\":1,\"task_id\":\"WF-SOUND\",\"title\":\"Water sounds that follow the speed of the boat and the depth of the harbour basin\"}");
+        Put(game, @"tasks\blocked\WF-CRANE.json", "{\"task_schema_version\":1,\"task_id\":\"WF-CRANE\",\"title\":\"Move the crane\",\"claimed_by\":\"kilo\",\"blocked_reason\":\"No licence for the model yet\"}");
+        Lock(game, "0a", "Assets/Art", "codex", "WF-ART", 48, 42);
+        Lock(game, "0b", "Assets/Scripts/CollisionRigWithAVeryLongNameThatNobodyWouldShorten.cs", "claude-physics", "WF-PHYS", 1, 89);
+        Lock(game, "0c", "docs/crane.md", "kilo", "WF-CRANE", 200, -110);
+        Put(game, @"handoffs\handoff_7a.json", $"{{\"id\":\"handoff_7a\",\"status\":\"requested\",\"requester\":\"claude-physics\",\"current_owner\":\"codex\",\"files\":[\"Assets/Art\"],\"requested_utc\":\"{At(44)}\"}}");
+        Put(game, @"bug_tickets\boat-sinks.json", $"{{\"ticket_schema_version\":1,\"ticket_id\":\"boat-sinks\",\"title\":\"The boat sinks when it touches the pier at full speed\",\"severity\":\"high\",\"status\":\"open\",\"release_blocker\":true,\"updated_utc\":\"{At(90)}\"}}");
+
+        Agent(other, "windsurf", "testing", 3, "WF-LONG", string.Empty, string.Empty);
+        Put(other, @"tasks\pending\WF-HALF.json", "{\"task_id\":\"WF-HA");
+        Put(other, @"evidence\ledger.ndjson", "{\"id\":\"ev_1\",\"summary\":\"changed later\",\"prev_hash\":null,\"entry_hash\":\"00\"}\n");
     }
 
     private static void Write(string path, string text, DateTime? changedUtc = null)

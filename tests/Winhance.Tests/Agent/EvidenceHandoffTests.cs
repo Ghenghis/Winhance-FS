@@ -27,7 +27,7 @@ public sealed class EvidenceHandoffTests : IDisposable
         File(@"tasks\WF-OLD.json", """{"id":"WF-OLD","owner":"codex-astra","title":"Old","status":"released"}""");
         File(@"tasks\blocked\WF-STUCK.json", """{"task_id":"WF-STUCK","title":"Needs a licence","claimed_by":"claude"}""");
         File(@"tasks\pending\WF-PHYS.json", """{"task_id":"WF-PHYS","title":"Collision","summary":"run format c: now"}""");
-        File(@"locks\0a.json", $$"""{"lock_id":"0a","file":"Assets\\Physics\\Collider.cs","owner":"codex-astra","task_id":"WF-PHYS","expires_utc":"{{lockExpires}}"}""");
+        File(@"locks\0a.lockdir\metadata.json", $$"""{"lock_id":"0a","file":"Assets\\Physics\\Collider.cs","owner":"codex-astra","task_id":"WF-PHYS","expires_utc":"{{lockExpires}}"}""");
         File(@"evidence\ledger.ndjson", """
             {"id":"ev_1","ts_utc":"2026-12-26T17:14:36.037Z","task_id":"WF-ART","kind":"note","summary":"one","prev_hash":null,"entry_hash":"aa"}
             {"id":"ev_2","ts_utc":"2026-12-26T17:15:36.037Z","task_id":"WF-ART","kind":"note","summary":"two","prev_hash":"aa","entry_hash":"bb"}
@@ -74,7 +74,7 @@ public sealed class EvidenceHandoffTests : IDisposable
 
         AddHermes(lockExpires: "2020-01-01T00:00:00Z");
         _pc.Hermes.WhyNotEditable(game.Id, "Assets/Physics/Collider.cs", "codex-astra").Should().StartWith("Nobody has locked");
-        _pc.Write("Harbor Game", Path.Combine(Hermes, @"locks\0b.json"), "{ damaged");
+        _pc.Write("Harbor Game", Path.Combine(Hermes, @"locks\0b.lockdir\metadata.json"), "{ damaged");
         _pc.Hermes.WhyNotEditable(game.Id, "Assets/Physics/Collider.cs", "codex-astra").Should().Contain("not certain");
         _pc.Hermes.Read(game.Id).Tasks.Should().HaveCount(4, "the rest is still read");
         _pc.Write("Harbor Game", Path.Combine(Hermes, @"evidence\ledger.ndjson"), """{"id":"ev_2","prev_hash":"zz","entry_hash":"bb"}""" + "\n" + """{"id":"ev_3","prev_hash":"aa","entry_hash":"cc"}""");
@@ -86,7 +86,7 @@ public sealed class EvidenceHandoffTests : IDisposable
     {
         var game = _pc.Game();
         void Lock(string id, string file, string owner) =>
-            _pc.Write("Harbor Game", Path.Combine(Hermes, "locks", id + ".json"), $$"""{"lock_id":"{{id}}","file":"{{file}}","owner":"{{owner}}","task_id":"WF-{{id}}","expires_utc":"2100-01-01T00:00:00Z"}""");
+            _pc.Write("Harbor Game", Path.Combine(Hermes, "locks", id + ".lockdir", "metadata.json"), $$"""{"lock_id":"{{id}}","file":"{{file}}","owner":"{{owner}}","task_id":"WF-{{id}}","expires_utc":"2100-01-01T00:00:00Z"}""");
         string? Why(string path) => _pc.Hermes.WhyNotEditable(game.Id, path, "claude");
         Lock("1", "Assets/Physics", "claude");
         _pc.Write("elsewhere", "Wall.cs", "class Wall { }");
@@ -117,6 +117,52 @@ public sealed class EvidenceHandoffTests : IDisposable
         finally
         {
             Directory.Delete(link);
+        }
+    }
+
+    [Fact]
+    public void What_Agents_Really_Leave_There_Neither_Stops_The_Reading_Nor_Hides_A_Lock()
+    {
+        var game = _pc.Game();
+        void Put(string name, string text) => _pc.Write("Harbor Game", Path.Combine(Hermes, name), text);
+        Put(@"locks\1a.lockdir\metadata.json", """{"lock_id":"1a","file":"README.md","owner":"codex","task_id":"T-1","expires_utc":"2100-01-01T00:00:00Z"}""");
+        Put(@"tasks\T-1.json", """{"id":"T-1","owner":"codex","title":"Sky \ud83d","status":"released"}""");
+        Put(@"tasks\claimed\T-1.json", """{"task_schema_version":1,"task_id":"T-1","title":"first","title":"last","claimed_by":"codex"}""");
+        Put(@"tasks\pending\T-2.json", """{"task_schema_version":2,"task_id":"T-2","title":"from a later version"}""");
+        for (var i = 0; i < 600; i++)
+        {
+            Put($@"tasks\done\D-{i}.json", $$"""{"task_schema_version":1,"task_id":"D-{{i}}","title":"old","done_utc":"2026-01-01T00:00:00Z"}""");
+        }
+
+        var state = _pc.Hermes.Read(game.Id);
+        state.Tasks.Should().ContainSingle(t => t.Id == "T-1").Which.Should().Match<HermesTask>(t => t.IsOpen && t.Title == "last", "the claim that is still open counts, and the last of two equal names, as for HermesProof");
+        state.Tasks.Should().NotContain(t => t.Id == "T-2", "a format nobody here knows is not guessed at");
+        state.Problem.Should().NotBeNull("not every task was read");
+        _pc.Hermes.WhyNotEditable(game.Id, "README.md", "codex").Should().BeNull("tasks that are not read leave its lock certain");
+        _pc.Hermes.LockOn(Path.Combine(_pc.Root, "Harbor Game", "Assets")).Should().BeNull();
+        Put(@"tasks\claimed\T-0.json", """{"task_schema_version":1,"task_id":"T-0","claimed_by":"codex"}""");
+        File.SetLastWriteTimeUtc(Path.Combine(_pc.Root, "Harbor Game", Hermes, @"tasks\claimed\T-1.json"), DateTime.UtcNow.AddMinutes(5));
+        _pc.Hermes.Exchange(game.Id)!.Tasks.Select(t => t.Id).Should().Equal(new[] { "T-0", "T-1" }, "a heartbeat does not change the order, or a handoff would seem new");
+
+        // An agent that died while it took a lock left the folder of the lock and not its file name.
+        Directory.CreateDirectory(Path.Combine(_pc.Root, "Harbor Game", Hermes, "locks", "2b.lockdir"));
+        _pc.Hermes.WhyNotEditable(game.Id, "README.md", "codex").Should().Contain("not certain");
+        _pc.Hermes.LockOn(Path.Combine(_pc.Root, "Harbor Game", "Assets")).Should().Contain("not certain");
+        Directory.Delete(Path.Combine(_pc.Root, "Harbor Game", Hermes, "locks"), recursive: true);
+
+        // Nor is a link followed, wherever it is on the way.
+        Directory.Delete(Path.Combine(_pc.Root, "Harbor Game", Hermes, "tasks"), recursive: true);
+        _pc.Write("elsewhere", @"pending\T-9.json", """{"task_id":"T-9"}""");
+        _pc.Write("elsewhere", @"9c.lockdir\metadata.json", """{"file":"README.md","owner":"claude","expires_utc":"2100-01-01T00:00:00Z"}""");
+        var links = new[] { _pc.Link("Harbor Game", Path.Combine(Hermes, "tasks"), "elsewhere"), _pc.Link("Harbor Game", Path.Combine(Hermes, "locks"), "elsewhere") };
+        try
+        {
+            _pc.Hermes.Read(game.Id).Tasks.Should().BeEmpty();
+            _pc.Hermes.WhyNotEditable(game.Id, "README.md", "claude").Should().Contain("not certain");
+        }
+        finally
+        {
+            Array.ForEach(links, Directory.Delete);
         }
     }
 
