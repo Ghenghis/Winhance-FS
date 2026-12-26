@@ -319,6 +319,54 @@ public sealed class RepairsCopyTests : IDisposable
         File.Exists(Path.Combine(Copied, "b.txt")).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(2, 0)] // one of the files restored as a test
+    [InlineData(40, 5)] // not one of them
+    public async Task An_Original_Edited_After_It_Was_Copied_Is_Named_And_Its_Copy_Stands(int files, int edited)
+    {
+        static string Name(int i) => $"f{i:00}.txt";
+        for (var i = 0; i < files; i++)
+        {
+            RepairsBench.Write(Path.Combine(Game, Name(i)), 10, seed: i);
+        }
+
+        var planned = Hash(Path.Combine(Game, Name(edited)));
+        var written = 0;
+        _bench.Copy.Written = _ =>
+        {
+            if (++written == files)
+            {
+                File.AppendAllText(Path.Combine(Game, Name(edited)), "new work"); // while the last file is copied
+            }
+        };
+
+        var run = (await Run(Plan())).Run!;
+
+        run.State.Should().Be(RepairRunState.Done, run.Problem);
+        Hash(Path.Combine(Copied, Name(edited))).Should().Equal(planned);
+        Summary(run).Should().StartWith($"{files} of {files} files copied and read back.").And.Contain("restored to this PC as a test").And.Contain("1 original changed");
+        _bench.Copy.Details(run.Plan!, run.Plan!.Steps[0]).Lines[0].Should().Contain(Name(edited)).And.Contain("the copy is the earlier state");
+    }
+
+    [Fact]
+    public async Task A_Copy_With_No_Original_Left_To_Compare_With_Says_There_Was_No_Restore_Test()
+    {
+        var game = Path.Combine(_bench.Root, "Projects", "Game"); // on the PC's own drive, pinned
+        var only = RepairsBench.Write(Path.Combine(game, "a.txt"), 10);
+        var project = _bench.Volumes.Pin(game).Id;
+        var broker = _bench.Broker();
+        var run = (await Run(Plan(game), broker)).Run!;
+        _bench.Evidence.Of(project).Single().Outcome.Should().Be(EvidenceOutcome.Passed);
+        _bench.CrashAfter("Applied");
+        File.AppendAllText(only, "new work");
+
+        var again = (await broker.ContinueAsync(run.Id)).Run!;
+
+        again.State.Should().Be(RepairRunState.Done, again.Problem);
+        Summary(again).Should().Contain("No file was restored as a test").And.Contain("1 original changed").And.NotContain("compared with the originals");
+        _bench.Evidence.Of(project).Should().HaveCount(2).And.ContainSingle(r => r.Outcome == EvidenceOutcome.Partial && r.Numbers["restoredFiles"] == 0 && r.Numbers["changedSince"] == 1);
+    }
+
     // Models.
     private string Ollama => Path.Combine(_bench.DriveA, "ollama");
 
@@ -333,11 +381,13 @@ public sealed class RepairsCopyTests : IDisposable
         return JsonSerializer.Serialize(new { mediaType = weights ? "application/vnd.ollama.image.model" : "application/vnd.ollama.image.license", digest = "sha256:" + hash, size = bytes.Length });
     }
 
-    private static void Model(string store, string name, params string[] layers)
+    private static void Model(string store, string name, params string[] layers) => ModelAt(store, @"registry.ollama.ai\library\" + name, layers);
+
+    private static void ModelAt(string store, string place, params string[] layers)
     {
-        var file = Path.Combine(store, "manifests", "registry.ollama.ai", "library", name, "latest");
+        var file = Path.Combine(store, "manifests", place, "latest");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, $"{{\"schemaVersion\":2,\"config\":{Blob(store, name + " config")},\"layers\":[{string.Join(",", layers)}]}}");
+        File.WriteAllText(file, $"{{\"schemaVersion\":2,\"config\":{Blob(store, place + " config")},\"layers\":[{string.Join(",", layers)}]}}");
     }
 
     private void TwoModels()
@@ -380,6 +430,29 @@ public sealed class RepairsCopyTests : IDisposable
         items.Changes.Should().OnlyContain(c => File.Exists(c.Path));
         (await _bench.Models.ProposeOriginalsAsync(run)).ProposalId.Should().Be(id, "it is proposed once");
         _bench.Models.Of(run)!.ProposalId.Should().Be(id);
+    }
+
+    [Fact]
+    public async Task Models_That_Differ_Only_In_Their_Registry_Are_Told_Apart()
+    {
+        var license = Blob(Ollama, "a license both have");
+        ModelAt(Ollama, @"registry.ollama.ai\bob\m", Blob(Ollama, "from Ollama", weights: true), license);
+        ModelAt(Ollama, @"hf.co\bob\m", Blob(Ollama, "from Hugging Face", weights: true), license);
+        _bench.Planner.ReadModels(Ollama)!.Models.Select(m => m.Name).Should().Equal("bob/m:latest", "hf.co/bob/m:latest");
+
+        var run = (await Run(_bench.Planner.PlanModels(Ollama, new[] { "hf.co/bob/m:latest" }, NewOllama))).Run!;
+        run.State.Should().Be(RepairRunState.Done, run.Problem);
+        _bench.Planner.ReadModels(NewOllama)!.Models.Should().ContainSingle(m => m.Name == "hf.co/bob/m:latest" && m.Problem == null);
+        (await _bench.Models.CheckAsync(run)).Ok.Should().BeTrue();
+        var (id, text) = await _bench.Models.ProposeOriginalsAsync(run);
+
+        text.Should().Contain("1 part stay");
+        foreach (var change in _bench.Proposals.Load(id!)!.Changes)
+        {
+            File.Delete(change.Path);
+        }
+
+        _bench.Planner.ReadModels(Ollama)!.Models.Should().ContainSingle(m => m.Name == "bob/m:latest" && m.Problem == null, "the other model still has all its parts");
     }
 
     [Fact]

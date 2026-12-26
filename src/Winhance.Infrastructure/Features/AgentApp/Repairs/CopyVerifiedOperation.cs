@@ -137,6 +137,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
         string NameOf(int i) => manifest.Files[i].Path.Length == 0 ? Path.GetFileName(step.Target) : manifest.Files[i].Path;
         var lost = log.Done.OrderBy(d => d.Key).Where(d => d.Value.Lost != null).Select(d => (Path: NameOf(d.Key), Lost: d.Value.Lost!)).Concat(log.LostOfFolders.Select(f => (Path: f.Key.Length == 0 ? "the folder itself" : f.Key, Lost: f.Value))).ToList();
         var lines = log.Failed.OrderBy(f => f.Key).Select(f => $"Not copied: {NameOf(f.Key)}: {f.Value}")
+            .Concat(log.Changed.Select(i => $"Changed since: {NameOf(i)}: the original changed or was removed after it was copied; the copy is the earlier state"))
             .Concat(lost.Select(l => $"Not kept: {l.Path}: {string.Join("; ", l.Lost)}"))
             .Concat(manifest.LeftOut.Select(l => $"Left out: {l.Path}: {l.Why}"))
             .Concat(manifest.Links.Select(l => $"Left out: {l.At[(l.At.IndexOf(':') + 1)..].Replace('/', '\\')}: a link to {l.Target}"))
@@ -150,6 +151,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
         var summary = log.Done.Count == 0 && log.Failed.Count == 0 ? null
             : $"{log.Done.Count.ToString("N0", CultureInfo.CurrentCulture)} of {CopyManifests.Count(manifest.Files.Count, "file")} copied and read back."
               + (log.Restored == null ? string.Empty : " " + log.Restored)
+              + (log.Changed.Count == 0 ? string.Empty : $" {CopyManifests.Count(log.Changed.Count, "original")} changed or {(log.Changed.Count == 1 ? "was" : "were")} removed after being copied, so the copy is an earlier state; see the list.")
               + (log.Done.Count < manifest.Files.Count ? " This is not a complete copy." : manifest.LeftOut.Count + manifest.Links.Count > 0 ? " Some items were left out by plan; see the list." : string.Empty)
               + (lost.Count == 0 ? string.Empty : $" {CopyManifests.Count(lost.Count, "item")} could not keep everything; see the list.");
         return new RepairDetails(summary, lines);
@@ -316,17 +318,38 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
 
         RequireLinks(job, log);
         var started = DateTime.UtcNow;
-        var (count, bytes) = Restore(job, Sample(files), cancellationToken);
-        log.Add(new CopyMark("restored") { Text = $"{CopyManifests.Count(count, "file")} ({CopyManifests.Size(bytes)}) restored to this PC as a test and compared with the originals." });
+        var (same, changed) = (new List<int>(), new List<int>());
+        for (var i = 0; i < files.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            (job.IsOriginal(files[i]) ? same : changed).Add(i);
+        }
+
+        if (changed.Count > 0)
+        {
+            job.RequireDrives(); // an original that is away has not changed
+        }
+
+        var (count, bytes) = Restore(job, Sample(files, same), changed, cancellationToken);
+        log.Add(new CopyMark("restored")
+        {
+            Text = count == 0 ? "No file was restored as a test: there is no original left to compare it with."
+                : $"{CopyManifests.Count(count, "file")} ({CopyManifests.Size(bytes)}) restored to this PC as a test and compared with the originals.",
+        });
+        foreach (var i in changed)
+        {
+            log.Add(new CopyMark("changed") { File = i }, onDisk: false);
+        }
+
         if (plan.ProjectId != null)
         {
             Quietly(() =>
             {
-                _evidence.Record(new EvidenceReceipt("rcp-" + Guid.NewGuid().ToString("N"), plan.ProjectId, "restore-check", EvidenceOutcome.Passed,
+                _evidence.Record(new EvidenceReceipt("rcp-" + Guid.NewGuid().ToString("N"), plan.ProjectId, "restore-check", count == 0 ? EvidenceOutcome.Partial : EvidenceOutcome.Passed,
                     new[] { new EvidenceInput("copy", step.Data[CopyManifests.ManifestDigest]) }, started, DateTime.UtcNow)
                 {
-                    Summary = "Every file was read back from the destination and a sample was restored.",
-                    Numbers = new Dictionary<string, double> { ["files"] = files.Count, ["bytes"] = job.Manifest.Bytes, ["restoredFiles"] = count, ["restoredBytes"] = bytes, ["leftOut"] = job.Manifest.LeftOut.Count + job.Manifest.Links.Count },
+                    Summary = "Every file was read back from the destination" + (count == 0 ? "; none could be restored as a test." : " and a sample was restored."),
+                    Numbers = new Dictionary<string, double> { ["files"] = files.Count, ["bytes"] = job.Manifest.Bytes, ["restoredFiles"] = count, ["restoredBytes"] = bytes, ["leftOut"] = job.Manifest.LeftOut.Count + job.Manifest.Links.Count, ["changedSince"] = changed.Count },
                 });
                 return true;
             });
@@ -335,29 +358,42 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
         return RepairStepResult.Done;
     }
 
-    /// <summary>The largest, the smallest, the first, the last and a few between.</summary>
-    internal static IReadOnlyList<int> Sample(IReadOnlyList<CopyFile> files)
+    /// <summary>The largest, the smallest, the first, the last and a few between, of the files in <paramref name="among"/>.</summary>
+    private static IReadOnlyList<int> Sample(IReadOnlyList<CopyFile> files, IReadOnlyList<int> among)
     {
-        var bySize = Enumerable.Range(0, files.Count).OrderBy(i => files[i].Size).ToList();
-        return new[] { bySize[^1], bySize[0], 0, files.Count - 1 }.Concat(Enumerable.Range(1, 4).Select(n => (int)((long)files.Count * n / 5))).Distinct().ToList();
+        if (among.Count == 0)
+        {
+            return among;
+        }
+
+        var bySize = among.OrderBy(i => files[i].Size).ToList();
+        return new[] { bySize[^1], bySize[0], among[0], among[^1] }.Concat(Enumerable.Range(1, 4).Select(n => among[(int)((long)among.Count * n / 5)])).Distinct().ToList();
     }
 
     /// <summary>
     /// Brings files back from the copy into a new folder on this PC and compares them with the originals: the way back
     /// works, not only the way there. Of a file over 64 MB the start, middle and end are brought back.
     /// </summary>
-    private (int Files, long Bytes) Restore(CopyJob job, IReadOnlyList<int> sample, CancellationToken cancellationToken)
+    /// <param name="changed">Gets the ones whose original changed by the time it is opened: they prove nothing.</param>
+    private (int Files, long Bytes) Restore(CopyJob job, IReadOnlyList<int> sample, List<int> changed, CancellationToken cancellationToken)
     {
         const int piece = 8 << 20, whole = 64 << 20;
         var folder = Path.Combine(_folder, "restore-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(folder);
-        long bytes = 0;
+        var (count, bytes) = (0, 0L);
         try
         {
             var (a, b) = (new byte[piece], new byte[piece]);
             foreach (var index in sample)
             {
                 var file = job.Manifest.Files[index];
+                using var original = File.OpenHandle(job.Source(file.Path)); // from here on nobody can write to it
+                if (!FileCopier.IsAsPlanned(original, file))
+                {
+                    changed.Add(index);
+                    continue;
+                }
+
                 var pieces = file.Size <= whole ? Enumerable.Range(0, (int)((file.Size + piece - 1) / piece)).Select(n => (long)n * piece) : new[] { 0, (file.Size / 2) - (piece / 2), file.Size - piece };
                 var back = Path.Combine(folder, index.ToString(CultureInfo.InvariantCulture));
                 using (var copy = File.OpenHandle(job.Target(file.Path)))
@@ -375,7 +411,6 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
                     RandomAccess.FlushToDisk(restored);
                 }
 
-                using (var original = File.OpenHandle(job.Source(file.Path)))
                 using (var restored = File.OpenHandle(back))
                 {
                     long at = 0;
@@ -394,6 +429,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
                 }
 
                 File.Delete(back);
+                count++;
             }
         }
         finally
@@ -405,7 +441,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
             });
         }
 
-        return (sample.Count, bytes);
+        return (count, bytes);
     }
 
     private async Task<RepairStepResult> TakeBackAsync(RepairPlan plan, RepairStep step, CancellationToken cancellationToken)

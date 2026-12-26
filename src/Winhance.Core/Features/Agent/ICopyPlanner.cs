@@ -4,7 +4,8 @@ using System.Threading;
 namespace Winhance.Core.Features.Agent;
 
 /// <summary>A model in a model folder.</summary>
-/// <param name="Name">As its app shows it: <c>llama3:8b</c>, <c>publisher/model</c>.</param>
+/// <param name="Name">As its app shows it: <c>llama3:8b</c>, <c>hf.co/publisher/model:latest</c>, <c>publisher/model</c>. No other
+/// model in the folder has the same.</param>
 /// <param name="Files">Its files below the model folder, the ones that name the others last. Shared files are listed for
 /// every model that uses them.</param>
 /// <param name="Problem">Why it is not complete; null when it is.</param>

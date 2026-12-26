@@ -8,7 +8,7 @@ namespace Winhance.Infrastructure.Features.AgentApp.Repairs;
 
 /// <summary>One line of a copy's checkpoints.</summary>
 /// <param name="Kind"><c>folder</c>, <c>part</c>, <c>chunk</c>, <c>recheck</c>, <c>done</c>, <c>there</c>, <c>failed</c>, <c>lost</c>,
-/// <c>undone</c>, <c>restored</c>, <c>invalid</c>, <c>loads</c> or <c>retired</c>.</param>
+/// <c>undone</c>, <c>restored</c>, <c>changed</c>, <c>invalid</c>, <c>loads</c> or <c>retired</c>.</param>
 internal sealed record CopyMark(string Kind)
 {
     /// <summary>Gets the file's place in the manifest.</summary>
@@ -71,7 +71,11 @@ internal sealed class CopyLog : IDisposable
     /// <summary>Gets why the plan is not valid any more, for good.</summary>
     public string? Invalid { get; private set; }
 
+    /// <summary>Gets what the last restore test brought back.</summary>
     public string? Restored { get; private set; }
+
+    /// <summary>Gets the files whose original was not as copied any more at the last restore test.</summary>
+    public SortedSet<int> Changed { get; } = new();
 
     /// <summary>Gets when the models passed their load check.</summary>
     public string? Loads { get; private set; }
@@ -140,6 +144,10 @@ internal sealed class CopyLog : IDisposable
                 break;
             case "restored":
                 Restored = mark.Text;
+                Changed.Clear();
+                break;
+            case "changed" when mark.File is { } changed:
+                Changed.Add(changed);
                 break;
             case "invalid":
                 Invalid = mark.Text;

@@ -34,8 +34,7 @@ public sealed class RepairTools(IRepairQueue queue, IVolumeIdentityService volum
             return Reply.Fail(requestId, now, "invalid_request_id", Reply.RequestIdHelp);
         }
 
-        var client = server.ClientInfo?.Name;
-        var result = queue.Propose(requestId, planId, operation, string.IsNullOrWhiteSpace(client) ? "An unnamed client" : client);
+        var result = queue.Propose(requestId, planId, operation, Caller.NameOf(server) ?? "An unnamed client");
         if (result.Proposal is not { } proposal)
         {
             return Reply.Fail(requestId, now, result.ReasonCode!, result.Problem!, result.ReasonCode switch

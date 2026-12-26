@@ -102,11 +102,10 @@ public sealed class ProposalTools(IChangeProposalQueue queue)
 
     private string Submit(ProposedChangeKind kind, List<ProposedItem> items, string? reason, McpServer? server)
     {
-        var client = server?.ClientInfo is { } info ? (string.IsNullOrWhiteSpace(info.Title) ? info.Name : info.Title) : null;
         ProposalSubmitResult result;
         try
         {
-            result = queue.Submit(kind, items, reason ?? string.Empty, client);
+            result = queue.Submit(kind, items, reason ?? string.Empty, Caller.NameOf(server));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

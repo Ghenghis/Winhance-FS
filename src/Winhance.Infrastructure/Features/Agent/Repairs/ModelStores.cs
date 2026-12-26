@@ -105,7 +105,8 @@ public static partial class ModelStores
         var root = Path.Combine(folder, "manifests");
         foreach (var file in ExactPath.Files(root))
         {
-            // registry/namespace/model/tag; anything else in there (an editor's settings) is not a model.
+            // registry/namespace/model/tag; anything else in there (an editor's settings) is not a model. As Ollama does,
+            // the name leaves out only its own registry and that one's "library": no two manifests have the same name.
             var relative = Path.GetRelativePath(root, file.FullName);
             var parts = relative.Split('\\');
             if (parts.Length != 4)
@@ -114,7 +115,8 @@ public static partial class ModelStores
                 continue;
             }
 
-            var name = (parts[1] == "library" ? string.Empty : parts[1] + "/") + parts[2] + ":" + parts[3];
+            var place = parts[0] != "registry.ollama.ai" ? parts[0] + "/" + parts[1] + "/" : parts[1] == "library" ? string.Empty : parts[1] + "/";
+            var name = place + parts[2] + ":" + parts[3];
             if (Parts(file.FullName) is not { } layers)
             {
                 unread ??= $"the manifest of {name} cannot be read";

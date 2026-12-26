@@ -44,7 +44,7 @@ internal sealed class FileCopier(CopyJob job, CopyLog log, int chunkBytes, Actio
 
         // Nobody may write to the original, move it or replace it from here on, nor any folder it is in.
         using var input = File.OpenHandle(source, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.SequentialScan);
-        if (RandomAccess.GetLength(input) != file.Size || File.GetLastWriteTimeUtc(input).Ticks != file.Modified)
+        if (!IsAsPlanned(input, file))
         {
             throw new IOException("it changed since the plan was made");
         }
@@ -93,6 +93,9 @@ internal sealed class FileCopier(CopyJob job, CopyLog log, int chunkBytes, Actio
         File.Move(part, target, overwrite: false);
         log.Add(new CopyMark("done") { File = index, Hash = hash, Id = job.IdOf(target), Modified = File.GetLastWriteTimeUtc(target).Ticks, Lost = lost.Count == 0 ? null : lost }, onDisk: file.Size > chunkBytes);
     }
+
+    /// <summary>Whether an open original has the size and time it had when the plan was made.</summary>
+    public static bool IsAsPlanned(SafeFileHandle original, CopyFile file) => RandomAccess.GetLength(original) == file.Size && File.GetLastWriteTimeUtc(original).Ticks == file.Modified;
 
     /// <summary>The SHA-256 of a file read from the disk itself, or through Windows' memory where the file system knows no
     /// other way (some network and virtual drives).</summary>

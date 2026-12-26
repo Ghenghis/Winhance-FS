@@ -31,9 +31,7 @@ public sealed partial class RepairQueue(IRepairPlans plans, IVolumeIdentityServi
             return Refuse("invalid_request_id", "The request id has a form that is not accepted.");
         }
 
-        // One name in one form: a client cannot pass for another by a letter's case or a hidden character.
-        var who = principal == null ? null : new string(principal.Where(c => !char.IsControl(c)).ToArray()).Trim();
-        who = string.IsNullOrEmpty(who) ? null : who[..Math.Min(who.Length, 100)];
+        var who = ClientName.Clean(principal);
         var requestFile = Path.Combine(_folder, "req-" + AgentFiles.Hash((who ?? string.Empty) + "\n" + requestId) + ".json");
         var asked = AgentFiles.Read<Request>(requestFile);
         if (asked != null && (asked.PlanId != planId || asked.Operation != operation))
@@ -66,7 +64,7 @@ public sealed partial class RepairQueue(IRepairPlans plans, IVolumeIdentityServi
             return Refuse("operation_mismatch", $"That plan is for {plan.Operation}, not for {operation}.");
         }
 
-        if (plan.Principal != null && !string.Equals(plan.Principal, who, StringComparison.Ordinal))
+        if (plan.Principal != null && ClientName.Clean(plan.Principal) != who)
         {
             return Refuse("other_principal", "That plan was made for another client.");
         }

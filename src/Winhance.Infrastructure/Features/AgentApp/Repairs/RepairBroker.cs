@@ -333,7 +333,7 @@ public sealed class RepairBroker : IRepairBroker
             return new RepairReview(proposal, null, Array.Empty<string?>(), new RepairRuling(RepairDecision.Replan, "The plan was changed after it was proposed, so it cannot run. Reject it and make a new one."));
         }
 
-        if (plan.Principal != null && plan.Principal != proposal.Principal)
+        if (plan.Principal != null && ClientName.Clean(plan.Principal) != proposal.Principal)
         {
             return new RepairReview(proposal, plan, plan.Steps.Select(_ => (string?)null).ToList(), new RepairRuling(RepairDecision.Refused, "It was proposed by another client than the one it was made for."));
         }

@@ -217,6 +217,26 @@ public sealed class RepairsTests : IDisposable
     }
 
     [Fact]
+    public void A_Client_Can_Propose_Its_Own_Plan_However_It_Writes_Its_Name()
+    {
+        var broker = _bench.Broker(Words());
+        foreach (var name in new[] { " Claude\u0007 Code\t", new string('x', 99) + " and more", new string('y', 99) + "\U0001F600" })
+        {
+            var plan = _bench.Plans.Save("patch_refs", "One", new[] { Word() }, p => p with { Principal = name });
+
+            var (proposal, _, problem) = _bench.Queue.Propose("r-" + plan.Id, plan.Id, "patch_refs", name);
+
+            proposal.Should().NotBeNull(problem);
+            broker.Approve(proposal!.Id, proposal.PlanDigest).Approval.Should().NotBeNull();
+            ClientName.Clean(proposal.Principal).Should().Be(proposal.Principal).And.NotBeNull();
+        }
+
+        ClientName.Of("Claude Code", "claude-code").Should().Be("Claude Code", "the title is the name for people");
+        ClientName.Of(" \u0007", "claude-code").Should().Be("claude-code");
+        ClientName.Of(null, " ").Should().BeNull();
+    }
+
+    [Fact]
     public void A_Plan_Proposed_In_Another_Clients_Name_Is_Refused()
     {
         var broker = _bench.Broker(Words());
