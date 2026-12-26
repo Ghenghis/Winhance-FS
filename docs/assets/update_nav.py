@@ -28,6 +28,7 @@ GUIDE = [
     ('File Manager', 'guide/environment.html', 'Environment Doctor', '#D4C24A'),
     ('File Manager', 'guide/duplicates.html', 'Duplicates', '#F778BA'),
     ('File Manager', 'guide/forensics.html', 'Forensics and deleted files', '#E5534B'),
+    ('File Manager', 'guide/projects.html', 'Projects, repairs and assistants', '#8b5cf6'),
     ('Windows tools from Winhance', 'guide/software-apps.html', 'Software &amp; Apps', '#0ea5e9'),
     ('Windows tools from Winhance', 'guide/optimize.html', 'Optimize', '#22c55e'),
     ('Windows tools from Winhance', 'guide/customize.html', 'Customize', '#a855f7'),

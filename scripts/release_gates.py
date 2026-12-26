@@ -8,6 +8,7 @@
 - Every action a workflow uses is pinned to a commit: a tag can be moved to other code, a commit cannot.
 - The app, the MCP server and the search engine have one version, and it is the one that is released.
 - No tracked file holds a key or token, and none that ships names a folder of the developer's PC.
+- Every page, picture and heading the user guide links to is there.
 Reads only (except SHA256SUMS.txt); exits 1 and says what is wrong.
 """
 import argparse
@@ -97,6 +98,22 @@ def no_private_folders():
             break
 
 
+def guide_links():
+    """Every page, picture and heading the user guide links to is there (the guide ships with the app)."""
+    pages = {f: text_of(f) for f in tracked('docs') if f.endswith('.html')}
+    ids = {f: set(re.findall(r'\bid="([^"]+)"', t)) for f, t in pages.items()}
+    for page, text in pages.items():
+        for link in set(re.findall(r'\b(?:href|src|srcset)="([^"]+)"', text)):
+            if re.match(r'(?i)[a-z][a-z0-9+.-]*:', link):
+                continue
+            path, _, anchor = link.partition('#')
+            target = os.path.normpath(os.path.join(os.path.dirname(page), path)).replace('\\', '/') if path else page
+            if not os.path.exists(os.path.join(REPO, target)):
+                yield f'{page} links to {link}, which is not there'
+            elif anchor and target in ids and anchor not in ids[target]:
+                yield f'{page} links to {link}, but that page has no such heading'
+
+
 def checksums(folder):
     files = sorted((os.path.join(d, f) for d, _, names in os.walk(folder) for f in names if f.endswith(RELEASE_FILES)), key=os.path.basename)
     if not files:
@@ -129,7 +146,7 @@ def main():
     ap.add_argument('--files')
     a = ap.parse_args()
     gates = {'the release files': checksums(a.files)} if a.files else {
-        'actions are pinned': actions_pinned(), 'one version': versions(a.version), 'no keys or tokens': no_secrets(), 'no private folders': no_private_folders()}
+        'actions are pinned': actions_pinned(), 'one version': versions(a.version), 'no keys or tokens': no_secrets(), 'no private folders': no_private_folders(), 'the guide leads somewhere': guide_links()}
     bad = 0
     for name, problems in gates.items():
         problems = list(problems)
