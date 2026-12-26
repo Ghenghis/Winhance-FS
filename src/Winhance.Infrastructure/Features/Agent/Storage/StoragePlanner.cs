@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.Infrastructure.Features.Agent.Storage;
@@ -56,6 +57,7 @@ public sealed class StoragePlanner(
         private static readonly Verdict OnlineOnly = new(StorageClass.Protected, "only in the cloud: it takes no room here, and deleting it here deletes it there") { OnlineOnly = true };
         private static readonly Verdict WindowsFile = new(StorageClass.System, "belongs to Windows") { Stays = true };
         private static readonly Verdict Running = new(StorageClass.Protected, "a download that may still be running");
+        private static readonly Verdict Unfinished = new(StorageClass.Protected, "a copy of Winhance-FS that is not finished; go on with it or take it back under Repairs");
         private static readonly Verdict ExactCopy = new(StorageClass.VerifiedElsewhere, "exact copies of files that are kept");
         private static readonly Verdict UnprovenWeights = new(StorageClass.Unknown, "AI model weights; nothing proves that they can be downloaded again");
         private static readonly string[] WindowsFiles = { "pagefile.sys", "swapfile.sys", "hiberfil.sys", "DumpStack.log.tmp" };
@@ -298,7 +300,7 @@ public sealed class StoragePlanner(
                 return;
             }
 
-            var covered = online ? OnlineOnly : windows ? WindowsFile : at.Checkout is { } checkout ? _checkouts.GetValueOrDefault(checkout)?.Of(path, stored) : null;
+            var covered = online ? OnlineOnly : windows ? WindowsFile : item.Name.StartsWith(CopyManifests.Unfinished, StringComparison.Ordinal) ? Unfinished : at.Checkout is { } checkout ? _checkouts.GetValueOrDefault(checkout)?.Of(path, stored) : null;
             if (at.Rebuilt is { } rebuilt)
             {
                 var kept = covered is { Class: not StorageClass.VerifiedElsewhere } ? covered

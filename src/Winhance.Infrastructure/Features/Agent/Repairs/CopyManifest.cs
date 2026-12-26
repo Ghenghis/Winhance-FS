@@ -29,6 +29,9 @@ public sealed record CopyLeftOut(string Path, string Why);
 /// <param name="Links">Links inside the source: never followed or copied, but they must stay as they are too.</param>
 public sealed record CopyManifest(IReadOnlyList<CopyFile> Files, IReadOnlyList<string> Folders, IReadOnlyList<CopyLink> Route, IReadOnlyList<CopyLink> Links, IReadOnlyList<CopyLeftOut> LeftOut)
 {
+    /// <summary>Gets where the copy goes (see <see cref="VolumeRef"/>).</summary>
+    public string? Target { get; init; }
+
     /// <summary>Gets the bytes of all files.</summary>
     public long Bytes => Files.Sum(f => f.Size);
 }
@@ -38,6 +41,12 @@ public static class CopyManifests
 {
     /// <summary>The keys of a copy_verified step (<c>RepairStep.Data</c>).</summary>
     public const string Source = "source", Target = "target", Manifest = "manifest", ManifestDigest = "manifestDigest", Store = "store", Model = "model";
+
+    /// <summary>The check whose receipt says that a project was copied and came back from the copy.</summary>
+    public const string RestoreCheck = "restore-check";
+
+    /// <summary>How the files of a copy that is not finished begin. They are kept: the copy goes on from them.</summary>
+    public const string Unfinished = ".wfs-";
 
     public static string DefaultFolder() => AgentFiles.Folder("copies");
 

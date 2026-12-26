@@ -377,6 +377,6 @@ public sealed class AccessDiagnosisTests : AccessBench
     public void A_Cancelled_Look_Stops()
     {
         NewFile(@"Game\a.txt");
-        Service.Invoking(s => s.Diagnose(Ref(Path.Combine(Work, "Game")), AccessOperation.Rename, new CancellationToken(true))).Should().Throw<OperationCanceledException>();
+        Service.Invoking(s => s.Diagnose(Ref(Path.Combine(Work, "Game")), AccessOperation.Rename, cancellationToken: new CancellationToken(true))).Should().Throw<OperationCanceledException>();
     }
 }

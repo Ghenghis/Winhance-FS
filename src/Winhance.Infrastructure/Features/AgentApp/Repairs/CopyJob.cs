@@ -67,7 +67,7 @@ internal sealed class CopyJob
     public string Target(string relative) => ExactPath.For(relative.Length == 0 ? TargetRoot : Path.Combine(TargetRoot, relative));
 
     /// <summary>The name of an unfinished copy: beside the file it becomes, and no other program's.</summary>
-    public string Part(int index) => Path.Combine(Path.GetDirectoryName(Target(Manifest.Files[index].Path))!, $".wfs-{Id[4..12]}-{index}.part");
+    public string Part(int index) => Path.Combine(Path.GetDirectoryName(Target(Manifest.Files[index].Path))!, $"{CopyManifests.Unfinished}{Id[4..12]}-{index}.part");
 
     /// <summary>What another app's running would spoil, or null.</summary>
     public string? RuntimeProblem() => Store != null && _runtimes.Running(Store) is { Count: > 0 } running

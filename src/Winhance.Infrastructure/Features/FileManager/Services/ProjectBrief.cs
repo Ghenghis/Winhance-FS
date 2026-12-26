@@ -19,7 +19,8 @@ public sealed record ProjectBrief(
     private static readonly string[] Parts = { "drive", "location", "branch", "commit", "staged files" };
 
     /// <summary>Reads the brief: the drive list and a few small files of the project. No folder is walked.</summary>
-    public static ProjectBrief? Read(IVolumeIdentityService volumes, string projectId, string? since = null)
+    /// <param name="locked">The drives BitLocker holds locked now; only asked when the project's drive is not here.</param>
+    public static ProjectBrief? Read(IVolumeIdentityService volumes, string projectId, string? since = null, Func<IReadOnlyList<string>>? locked = null)
     {
         if (volumes.Locate(projectId) is not { } at)
         {
@@ -37,6 +38,7 @@ public sealed record ProjectBrief(
         var next = at.State switch
         {
             ProjectState.Ready => "Work in the path given here.",
+            ProjectState.Offline when locked?.Invoke() is { Count: > 0 } roots => $"The drive at {string.Join(" and ", roots)} is locked by BitLocker. If that is {at.Volume?.DisplayName ?? "its drive"}, ask the user to unlock it in Windows (Control Panel > BitLocker Drive Encryption), else to connect it. Do not use the old path, and never ask for the password or key.",
             ProjectState.Offline => $"Ask the user to connect {at.Volume?.DisplayName ?? "its drive"}. Do not use the old path.",
             ProjectState.Ambiguous => "Ask the user to disconnect the copy and forget one of the two drives in Winhance-FS > Drive library.",
             ProjectState.Missing => "Ask the user where the project went, and to pin it again.",

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Winhance.Core.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Toolchain;
 
 namespace Winhance.Infrastructure.Features.Agent.Storage;
 
@@ -76,13 +77,14 @@ internal static partial class StorageRules
         Partials.Contains(Path.GetExtension(name)) || name.StartsWith("downloading_", StringComparison.OrdinalIgnoreCase)
         || (name.StartsWith("sha256-", StringComparison.Ordinal) && name.Contains("-partial", StringComparison.Ordinal));
 
-    /// <summary>Whether a file in a folder that a tool fills by itself was probably not made by the tool.</summary>
+    /// <summary>Whether a file in a folder that a tool fills by itself was probably not made by the tool. What the asset list
+    /// (WF-45) calls a model, texture, sound or animation counts: engines keep theirs in forms of their own.</summary>
     /// <param name="packages">The folder holds other people's packages, where scripts and pictures are normal.</param>
     public static bool LooksHandmade(string name, bool packages)
     {
         var extension = Path.GetExtension(name);
         return Documents.Contains(extension) || Databases.Contains(extension) || Keys.Contains(extension) || IsModel(name) || TrainingNames.Contains(name)
-            || (!packages && (Scripts.Contains(extension) || Media.Contains(extension)));
+            || (!packages && (Scripts.Contains(extension) || Media.Contains(extension) || AssetCatalog.KindOf(extension.ToLowerInvariant()) != null));
     }
 
     /// <summary>Files protected for what they are, wherever they lie; null for any other.</summary>

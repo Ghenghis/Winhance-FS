@@ -2,6 +2,7 @@ using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 
 namespace Winhance.Mcp;
 
@@ -85,17 +86,20 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
         var ticket = jobs.Start("storage_plan", $"1|{volume.Id}|{volume.Generation}|{folder.ToUpperInvariant()}|{goal}|{size}{copy}", async (progress, stop) =>
         {
             var plan = await planner.MakeAsync(new StorageRequest(asked, new[] { folder }), progress, stop);
-            return Describe(plan, 0, size, out _, copy.Length == 0 ? null : Copy(folder, target.Folder, client, stop));
+            return Describe(plan, 0, size, out _, copy.Length == 0 ? null : Copy(asked, folder, target.Folder, client, stop));
         });
         return Reply.Queued(requestId, now, ticket, volume.Id);
     }
 
-    /// <summary>A copy of the whole folder for the user's review; of a model folder, all models that are complete.</summary>
-    private object Copy(string folder, string destination, string? client, CancellationToken stop)
+    /// <summary>A copy of the whole folder for the user's review. Only a model folder that moves goes model by model, into
+    /// another model folder: what else is in it stays, and the plan names it. A model file somewhere in a project does not
+    /// make the project a model folder, and a backup leaves nothing out.</summary>
+    private object Copy(StorageGoal goal, string folder, string destination, string? client, CancellationToken stop)
     {
         try
         {
-            var models = copies.ReadModels(folder)?.Models.Where(m => m.Problem == null).Select(m => m.Name).ToList();
+            var store = goal == StorageGoal.Relocate ? copies.ReadModels(folder) : null;
+            var models = store?.Kind == ModelStores.Ollama || copies.ModelFolders().Contains(folder, StringComparer.OrdinalIgnoreCase) ? store?.Models.Where(m => m.Problem == null).Select(m => m.Name).ToList() : null;
             var plan = models is { Count: > 0 } ? copies.PlanModels(folder, models, destination, client, stop) : copies.PlanCopy(folder, destination, client, null, stop);
             return new { planId = plan.Id, operation = plan.Operation, title = plan.Title, expiresAt = Reply.Iso(plan.ExpiresUtc), notes = plan.Notes };
         }

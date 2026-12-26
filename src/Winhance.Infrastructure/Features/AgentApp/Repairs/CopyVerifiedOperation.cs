@@ -345,11 +345,12 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
         {
             Quietly(() =>
             {
-                _evidence.Record(new EvidenceReceipt("rcp-" + Guid.NewGuid().ToString("N"), plan.ProjectId, "restore-check", count == 0 ? EvidenceOutcome.Partial : EvidenceOutcome.Passed,
-                    new[] { new EvidenceInput("copy", step.Data[CopyManifests.ManifestDigest]) }, started, DateTime.UtcNow)
+                _evidence.Record(new EvidenceReceipt("rcp-" + Guid.NewGuid().ToString("N"), plan.ProjectId, CopyManifests.RestoreCheck, count == 0 ? EvidenceOutcome.Partial : EvidenceOutcome.Passed,
+                    new[] { new EvidenceInput(CopyInputs.Name, step.Data[CopyManifests.ManifestDigest]) }, started, DateTime.UtcNow)
                 {
                     Summary = "Every file was read back from the destination" + (count == 0 ? "; none could be restored as a test." : " and a sample was restored."),
                     Numbers = new Dictionary<string, double> { ["files"] = files.Count, ["bytes"] = job.Manifest.Bytes, ["restoredFiles"] = count, ["restoredBytes"] = bytes, ["leftOut"] = job.Manifest.LeftOut.Count + job.Manifest.Links.Count, ["changedSince"] = changed.Count },
+                    LocalRefs = new[] { job.Id }, // the list of files, by which the receipt is judged later
                 });
                 return true;
             });
@@ -547,7 +548,7 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
             return null;
         }
 
-        var room = File.OpenHandle(Path.Combine(folder, $".wfs-{job.Id[4..12]}.room"), FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
+        var room = File.OpenHandle(Path.Combine(folder, $"{CopyManifests.Unfinished}{job.Id[4..12]}.room"), FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.DeleteOnClose);
         try
         {
             RandomAccess.SetLength(room, bytes);

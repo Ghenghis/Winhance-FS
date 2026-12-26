@@ -35,11 +35,11 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
     /// <summary>Gets how long a folder is gone through for open files (shorter in tests).</summary>
     internal TimeSpan Patience { get; init; } = LockScope.Patience;
 
-    public AccessReport Diagnose(string targetRef, AccessOperation operation, CancellationToken cancellationToken = default)
+    public AccessReport Diagnose(string targetRef, AccessOperation operation, string? principal = null, CancellationToken cancellationToken = default)
     {
         if (AgentFiles.IsId(targetRef, "prj-"))
         {
-            return Project(targetRef, operation, cancellationToken);
+            return Project(targetRef, operation, principal, cancellationToken);
         }
 
         var (volumeId, relative, problem) = AccessTarget.Parse(targetRef);
@@ -54,7 +54,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             return Refused("unknown_volume", "No drive has that id. Get ids from volume_list.");
         }
 
-        return volume.Root is { } root ? Look(Path.Combine(root, relative), volume, operation, cancellationToken) : Offline(volume);
+        return volume.Root is { } root ? Look(Path.Combine(root, relative), volume, operation, principal, cancellationToken) : Offline(volume);
     }
 
     public AccessReport DiagnosePath(string path, AccessOperation operation, CancellationToken cancellationToken = default)
@@ -68,7 +68,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
 
         if (AgentFiles.IsId(text, "prj-") || text.IndexOf(':') > 1)
         {
-            return Diagnose(text, operation, cancellationToken);
+            return Diagnose(text, operation, null, cancellationToken);
         }
 
         text = ExactPath.Normal(text);
@@ -85,10 +85,12 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
 
         var full = Path.GetFullPath(text);
         var id = volumes.VolumeIdOf(full);
-        return Look(full, volumes.Current().Volumes.FirstOrDefault(v => v.Id == id), operation, cancellationToken);
+        return Look(full, volumes.Current().Volumes.FirstOrDefault(v => v.Id == id), operation, null, cancellationToken);
     }
 
-    private AccessReport Project(string projectId, AccessOperation operation, CancellationToken cancellationToken)
+    public IReadOnlyList<string> LockedDrives() => probe.LockedDrives();
+
+    private AccessReport Project(string projectId, AccessOperation operation, string? principal, CancellationToken cancellationToken)
     {
         if (volumes.Locate(projectId) is not { } at)
         {
@@ -102,7 +104,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
                 : Offline(at.Volume);
         }
 
-        var report = Look(Path.Combine(root, at.Project.RelativePath), at.Volume, operation, cancellationToken);
+        var report = Look(Path.Combine(root, at.Project.RelativePath), at.Volume, operation, principal, cancellationToken);
         return at.Problem != null && report.Cause == AccessCause.None
             ? report with
             {
@@ -138,7 +140,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             Options = new[] { "unlock_in_windows" },
         };
 
-    private AccessReport Look(string path, KnownVolume? volume, AccessOperation operation, CancellationToken cancellationToken)
+    private AccessReport Look(string path, KnownVolume? volume, AccessOperation operation, string? principal, CancellationToken cancellationToken)
     {
         var report = Find(path, operation, cancellationToken) with { VolumeId = volume?.Id };
         report = report with { Path = report.Path ?? path };
@@ -154,10 +156,10 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
 
         return report.Cause switch
         {
-            AccessCause.SharingViolation => OfferClose(report, volume),
+            AccessCause.SharingViolation => OfferClose(report, volume, principal),
 
             // The folder around an item is only repaired when a new file was to go into it.
-            AccessCause.AclDenied when report.Path == path || operation == AccessOperation.Write => OfferPermission(report, volume, operation),
+            AccessCause.AclDenied when report.Path == path || operation == AccessOperation.Write => OfferPermission(report, volume, operation, principal),
             _ => report,
         };
     }
@@ -473,7 +475,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
 
     // --- Plans the user can approve in the app ---
 
-    private AccessReport OfferClose(AccessReport report, KnownVolume? volume)
+    private AccessReport OfferClose(AccessReport report, KnownVolume? volume, string? principal)
     {
         var path = report.Path!;
         if (volume is not { Match: VolumeMatch.Unique, Root: { } root } || volumes.WhyNotWritable(path) != null || AgentSwitch.IsOff("request_close"))
@@ -505,7 +507,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             {
                 PlanOperation = "request_close",
                 PlanTitle = title,
-                PlanId = Offer("request_close", title, apps.Select(o => Step("ask to close", o, "app")).ToList(), volume, null, false, new[]
+                PlanId = Offer("request_close", title, apps.Select(o => Step("ask to close", o, "app")).ToList(), volume, null, principal, false, new[]
                 {
                     "All windows of the program are asked to close, not only the one with this file. Other files open in them close too, without a question when they are saved.",
                     "Each is asked the way its own close button asks. The program can ask you to save, and it can stay open: nothing is forced.",
@@ -520,7 +522,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             report = report with
             {
                 ServicePlanTitle = title,
-                ServicePlanId = Offer("request_close", title, services.Select(o => Step("restart service", o, "service")).ToList(), volume, null, false, new[]
+                ServicePlanId = Offer("request_close", title, services.Select(o => Step("restart service", o, "service")).ToList(), volume, null, principal, false, new[]
                 {
                     "The service is stopped the ordinary way and started again. What it was doing is interrupted.",
                     "If it does not stop by itself, it is left alone.",
@@ -531,7 +533,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
         return report;
     }
 
-    private AccessReport OfferPermission(AccessReport report, KnownVolume? volume, AccessOperation operation)
+    private AccessReport OfferPermission(AccessReport report, KnownVolume? volume, AccessOperation operation, string? principal)
     {
         var path = report.Path!;
         if (volume?.Root == null || AgentSwitch.IsOff("repair_acl"))
@@ -569,16 +571,16 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
         return report with
         {
             Options = new[] { "repair_acl" }.Concat(report.Options).ToList(),
-            NextStep = "Approve the repair in Winhance-FS (Projects > Repairs): it adds just this right for your account and can be undone.",
+            NextStep = "Send this repair to Winhance-FS > Projects > Repairs, where you see it before you approve it: it adds just this right for your account and can be undone.",
             PlanOperation = "repair_acl",
             PlanTitle = title,
-            PlanId = Offer("repair_acl", title, new[] { step }, volume, change.Project.Id, true, notes),
+            PlanId = Offer("repair_acl", title, new[] { step }, volume, change.Project.Id, principal, true, notes),
         };
     }
 
-    private string Offer(string operation, string title, IReadOnlyList<RepairStep> steps, KnownVolume volume, string? projectId, bool reversible, IReadOnlyList<string> notes)
+    private string Offer(string operation, string title, IReadOnlyList<RepairStep> steps, KnownVolume volume, string? projectId, string? principal, bool reversible, IReadOnlyList<string> notes)
     {
-        var key = AgentFiles.Hash(operation + volume.Generation + JsonSerializer.Serialize(steps, AgentFiles.Json));
+        var key = AgentFiles.Hash(principal + "\n" + operation + volume.Generation + JsonSerializer.Serialize(steps, AgentFiles.Json));
         if (_offered.TryGetValue(key, out var known) && plans.Load(known) != null)
         {
             return known;
@@ -586,6 +588,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
 
         return _offered[key] = plans.Save(operation, title, steps, p => p with
         {
+            Principal = principal,
             ProjectId = projectId,
             Volumes = new Dictionary<string, int> { [volume.Id] = volume.Generation },
             Notes = notes,

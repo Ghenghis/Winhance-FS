@@ -74,7 +74,7 @@ public sealed class ProjectChecks : IProjectChecks
         var captures = PerformanceLibrary.Read(listing);
         var (before, after) = PerformanceLibrary.Pair(captures, setup.PerformanceBaseline);
         var notes = runs.Problems.Concat(new[] { graph.Problem, listing.Links }.OfType<string>().Select(p => $"{p} A change there may not be noticed.")).ToList();
-        return new GateSummary(gates, isGame ? GateChecks.Decide(gates, GateChecks.Review(GateChecks.Polish, string.Empty, feedback)) : new GateDecision("not_a_game", Array.Empty<string>(), Array.Empty<string>()))
+        return new GateSummary(gates, isGame ? GateChecks.Decide(gates, feedback) : new GateDecision("not_a_game", Array.Empty<string>(), Array.Empty<string>()))
         {
             Replays = replays,
             Captures = captures,

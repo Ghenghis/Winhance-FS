@@ -18,7 +18,7 @@ public sealed class StoragePlanStore(string? folder = null)
     /// <summary>How long after it was made something can be proposed from a plan.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
 
-    private const string Prefix = "splan-";
+    internal const string Prefix = "splan-";
 
     private readonly string _folder = folder ?? AgentFiles.Folder("storage");
 
