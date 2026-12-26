@@ -142,7 +142,7 @@ def copies():
 
 
 def repair():
-    rows = ['Point VS Code to the new folder', 'Point the nightly backup to the right drive', 'Check that both still open']
+    rows = ['Point VS Code to the new folder', 'Point the project\'s settings to the right drive', 'Read both back and compare']
     body, css = '', ''
     for i, row in enumerate(rows):
         y = 92 + i * 48
@@ -195,7 +195,7 @@ def agents():
     css += '.msg{transform-origin:472px 290px;animation-name:msg}' + kf('msg', ('0,58', 'transform:none'), ('60', 'transform:scale(.92)'), ('62,100', 'transform:none'))
     body += '<g class="fly gone"><rect x="-22" y="-13" width="44" height="26" rx="8" fill="url(#g)"/><path d="M-12-3h24M-12 4h15" stroke="#ffffff" stroke-width="2.500" stroke-linecap="round"/></g>'
     css += '.fly{opacity:0;animation-name:fly}' + kf('fly', ('0,61', 'transform:translate(472px,290px);opacity:0'), ('63', 'opacity:1'), ('73', 'transform:translate(54px,172px) scale(.6);opacity:1'), ('75,100', 'transform:translate(54px,172px) scale(.2);opacity:0'))
-    picture('agents', W, H, body, css, 'Your coding agents, all projects, one page.', 'See who works on what. When one goes silent, you hear about it, with a message ready.', 11)
+    picture('agents', W, H, body, css, 'Your coding agents, all projects, one page.', 'See who works on what. When one goes silent you are told, with a message ready.', 11)
 
 
 def assistants():
@@ -216,7 +216,7 @@ def assistants():
     css += '.c{stroke-dasharray:100;stroke-dashoffset:0}.p{stroke-dasharray:5 200;opacity:0}'
     css += '.bad{opacity:0;animation-name:bad}' + on('bad', 24, 58) + '.good{animation-name:good}' + kf('good', ('0,66', 'opacity:0'), ('69,95', 'opacity:1'), ('100', 'opacity:0'))
     body += box(382, 150, 170, 88, 16, stroke='{b}', extra='stroke-width="2"') + folder(450, 164, .95) + text(467, 216, 'Winhance-FS', 15.5, weight=700, anchor='middle')
-    body += '<g class="tip gone">' + box(214, 258, 210, 52, 11, stroke='{bad}') + text(228, 280, 'Its server was moved', 13.5, weight=600) + text(228, 299, 'One press repairs it', 12.5, '{soft}') + '</g>' + button(438, 268, 114, 'Repair', 'rep')
+    body += '<g class="tip gone">' + box(250, 262, 176, 50, 11, stroke='{bad}') + text(264, 283, 'Its server was moved', 13.5, weight=600) + text(264, 301, 'One press repairs it', 12.5, '{soft}') + '</g>' + button(438, 268, 114, 'Repair', 'rep')
     css += '.tip{opacity:0;animation-name:tip}' + on('tip', 28, 60) + '.rep{transform-origin:495px 284px;animation-name:rep}' + kf('rep', ('0,53', 'transform:none'), ('55', 'transform:scale(.92)'), ('57,100', 'transform:none'))
     body += pointer('ptr gone')
     css += '.ptr{opacity:0;animation-name:ptr}' + kf('ptr', ('0,34', 'transform:translate(560px,320px);opacity:0'), ('40', 'opacity:1'), ('52,60', 'transform:translate(492px,288px);opacity:1'), ('66,100', 'transform:translate(560px,320px);opacity:0'))
@@ -277,7 +277,7 @@ def search():
         body += f'<g class="r{i}">' + box(28, y, 524, 40, 10) + page(44, y + 8, .68) + text(74, y + 25, n, 14, weight=600) + text(238, y + 25, where, 13, '{soft}', mono=True) + text(536, y + 25, size, 13, '{soft}', anchor='end') + '</g>'
         at = 10 + i * 7
         css += f'.r{i}{{animation-name:r{i}}}' + kf(f'r{i}', (f'0,{at}', 'opacity:0;transform:translateY(16px)'), (f'{at + 4},96', 'opacity:1;transform:none'), ('100', 'opacity:0'))
-    body += text(28, 313, 'Millions of files, answered while you type. Also inside documents and pictures, and on drives that are away.', 11.8, '{soft}')
+    body += text(28, 313, 'Millions of files while you type. Also words inside files, and drives that are unplugged.', 12.5, '{soft}')
     picture('search', W, H, body, css, 'Find anything, on any drive, as you type.', 'The engine reads the drive\'s own file table instead of walking through folders.', 9)
 
 
@@ -303,11 +303,119 @@ def evidence():
     picture('evidence', W, H, body, css, 'Do not run the same test twice.', 'Each result knows which files it depended on, and tells you and your assistant.')
 
 
+def ask():
+    def bubble(cls, x, y, w, lines, mine):
+        out = f'<g class="{cls}">' + box(x, y, w, 20 + 22 * len(lines), 14, 'url(#g)' if mine else '{panel}', 'none' if mine else '{line}')
+        return out + ''.join(text(x + 16, y + 26 + 22 * i, line, 14.5, '#ffffff' if mine else '{text}', weight=600 if mine else 400) for i, line in enumerate(lines)) + '</g>'
+    body = bubble('m0', 232, 88, 320, ['Where is Harbor now? Can the old copy go?'], True)
+    body += '<g class="m1">' + box(28, 142, 330, 34, 17, 'none', '{b}', extra='stroke-dasharray="4 5"') + '<circle cx="48" cy="159" r="5" fill="{b}" class="led"/>' + text(62, 164, 'asks Winhance-FS: volume_list, project_inventory', 13, '{soft}') + '</g>'
+    body += bubble('m2', 28, 188, 420, ['It is at E:\\Harbor. The drive has another letter today.', 'Keep the old copy: 2 commits exist only there.'], False)
+    body += '<g class="m3">' + box(28, 264, 524, 46, 12, stroke='{ok}') + tick(52, 287, 9) + text(70, 292, 'It suggests a checked copy of it. You decide in the app.', 14.5, weight=600) + '</g>'
+    css = ''
+    for i, at in enumerate((4, 20, 38, 60)):
+        css += f'.m{i}{{animation-name:m{i}}}' + kf(f'm{i}', (f'0,{at}', 'opacity:0;transform:translateY(16px)'), (f'{at + 5},95', 'opacity:1;transform:none'), ('100', 'opacity:0'))
+    picture('ask', W, H, body, css, 'Your assistant knows your drives.', 'It reads and suggests through 36 tools. It can never change a file by itself.', 11)
+
+
+def atlas():
+    kinds = [('Games', 210, '{b}', '412 GB'), ('Video', 118, '{c}', '231 GB'), ('Pictures', 82, '{a}', '160 GB'), ('Code', 62, '{ok}', '121 GB'), ('Other', 52, '{soft}', '102 GB')]
+    body, css, x = '', '', 28
+    body += '<clipPath id="bar"><rect x="28" y="92" width="524" height="44" rx="12" class="grow"/></clipPath><g clip-path="url(#bar)">'
+    for name, w, colour, size in kinds:
+        body += f'<rect x="{x}" y="92" width="{w - 3}" height="44" fill="{colour}"/>'
+        x += w
+    body += '<rect class="shine" x="-90" y="80" width="70" height="70" fill="#ffffff" opacity=".22" transform="skewX(-18)"/></g>'
+    css += '.grow{transform-origin:28px 0;animation-name:grow}' + kf('grow', ('0', 'transform:scaleX(0)'), ('16,96', 'transform:none'), ('100', 'transform:scaleX(0)'))
+    css += '.shine{animation-name:shine}' + kf('shine', ('0,20', 'transform:translateX(0) skewX(-18deg)'), ('42,100', 'transform:translateX(760px) skewX(-18deg)'))
+    for i, (name, w, colour, size) in enumerate(kinds):
+        x, y = 28 + (i % 5) * 106, 152
+        body += f'<g class="k{i}"><rect x="{x}" y="{y}" width="12" height="12" rx="3" fill="{colour}"/>' + text(x + 18, y + 11, name, 13, weight=600) + text(x + 18, y + 28, size, 12, '{soft}') + '</g>'
+        css += f'.k{i}{{animation-name:k{i}}}' + kf(f'k{i}', (f'0,{14 + i * 3}', 'opacity:0;transform:translateY(10px)'), (f'{18 + i * 3},96', 'opacity:1;transform:none'), ('100', 'opacity:0'))
+    boxes = [(28, 0, 236, 112, '{b}', 'Racing'), (268, 0, 130, 62, '{c}', 'Holiday.mp4'), (402, 0, 150, 62, '{a}', '2025'), (268, 66, 86, 46, '{ok}', 'src'), (358, 66, 108, 46, '{b}', 'Mods'), (470, 66, 82, 46, '{soft}', 'cache')]
+    for i, (bx, by, bw, bh, colour, name) in enumerate(boxes):
+        body += f'<g class="t{i}">' + box(bx, 200 + by, bw, bh, 8, colour, 'none', extra='fill-opacity=".30"') + text(bx + 12, 200 + by + 24, name, 13, weight=600) + '</g>'
+        at = 34 + i * 4
+        css += f'.t{i}{{transform-box:fill-box;transform-origin:center;animation-name:t{i}}}' + kf(f't{i}', (f'0,{at}', 'opacity:0;transform:scale(.6)'), (f'{at + 5},95', 'opacity:1;transform:none'), ('100', 'opacity:0;transform:scale(.6)'))
+    picture('atlas', W, H, body, css, 'See where the space went. At once.', 'Every drive as one coloured bar, every folder as a map. No waiting for a scan.')
+
+
+def undelete():
+    rows = [('wedding.jpg', 'Recoverable', '{ok}'), ('thesis.docx', 'Recoverable', '{ok}'), ('clip.mp4', 'Overwritten', '{bad}')]
+    body = drive(28, 92, 190, 'USB stick') + drive(362, 92, 190, 'Other drive')
+    css = ''
+    body += '<path d="M218 131H362" stroke="{line}" stroke-width="3" stroke-dasharray="4 6"/>'
+    for i, (name, state, colour) in enumerate(rows):
+        y = 184 + i * 36
+        body += f'<g class="r{i}">' + box(28, y, 524, 31, 8) + page(42, y + 6, .55, stroke=colour) + text(68, y + 20, name, 14, weight=600) + text(536, y + 20, state, 13, colour, weight=600, anchor='end') + '</g>'
+        at = 14 + i * 7
+        css += f'.r{i}{{animation-name:r{i}}}' + kf(f'r{i}', (f'0,{at}', 'opacity:0'), (f'{at + 3},96', 'opacity:1'), ('100', 'opacity:0'))
+    for i in range(2):
+        body += f'<g class="f{i} gone">' + page(-13, -16, .92, stroke='{ok}') + '</g>'
+        at = 46 + i * 12
+        css += f'.f{i}{{opacity:0;animation-name:f{i}}}' + kf(f'f{i}', (f'0,{at}', 'transform:translate(210px,131px);opacity:0'), (f'{at + 2}', 'opacity:1'), (f'{at + 12}', 'transform:translate(372px,131px);opacity:1'), (f'{at + 14},100', 'transform:translate(372px,131px);opacity:0'))
+    body += '<g class="look gone"><circle r="15" fill="{a}" fill-opacity=".14" stroke="url(#g)" stroke-width="4"/><path d="M11 11l11 11" stroke="url(#g)" stroke-width="5" stroke-linecap="round"/></g>'
+    css += '.look{opacity:0;animation-name:look}' + kf('look', ('0', 'transform:translate(60px,120px);opacity:0'), ('5', 'opacity:1'), ('14', 'transform:translate(180px,130px)'), ('24', 'transform:translate(80px,142px);opacity:1'), ('34,100', 'transform:translate(130px,130px);opacity:0'))
+    body += text(28, 310, 'Works best on hard drives, USB sticks and cards. An SSD soon erases what you delete, and it says so.', 11.6, '{soft}')
+    picture('undelete', W, H, body, css, 'Deleted for good? Maybe not.', 'Files still listed in the drive\'s own table are copied to another drive.')
+
+
+def environment():
+    rows = [('python', 'Microsoft Store shortcut runs first', 'Python 3.13 runs'), ('java', 'JAVA_HOME names a folder that is gone', 'Points to JDK 21'), ('PATH', '4 folders twice, 2 do not exist', 'Cleaned')]
+    body, css = '', ''
+    for i, (name, bad, good) in enumerate(rows):
+        y = 92 + i * 54
+        body += box(28, y, 524, 46, 11) + text(46, y + 29, name, 15, weight=700, mono=True)
+        body += f'<g class="x{i} gone">' + text(130, y + 28, bad, 14, '{bad}') + f'<circle cx="528" cy="{y + 23}" r="9" fill="{{bad}}"/><path d="M528 {y + 18}v6m0 3.500v.1" stroke="{{ink}}" stroke-width="2.400" stroke-linecap="round"/></g>'
+        body += f'<g class="y{i}">' + text(130, y + 28, good, 14, '{ok}', weight=600) + tick(528, y + 23) + '</g>'
+        at = 42 + i * 9
+        css += f'.x{i}{{opacity:0;animation-name:x{i}}}' + kf(f'x{i}', (f'0,{at}', 'opacity:1'), (f'{at + 3},95', 'opacity:0'), ('100', 'opacity:1')) + f'.y{i}{{animation-name:y{i}}}' + kf(f'y{i}', (f'0,{at}', 'opacity:0'), (f'{at + 3},95', 'opacity:1'), ('100', 'opacity:0'))
+    body += button(28, 268, 128, 'Fix selected', 'go') + text(176, 289, 'A backup is saved first. Any mismatch rolls everything back.', 13, '{soft}') + pointer('ptr gone')
+    css += '.go{transform-origin:92px 284px;animation-name:go}' + kf('go', ('0,34', 'transform:none'), ('36', 'transform:scale(.93)'), ('38,100', 'transform:none'))
+    css += '.ptr{opacity:0;animation-name:ptr}' + kf('ptr', ('0,8', 'transform:translate(330px,320px);opacity:0'), ('12', 'opacity:1'), ('32,42', 'transform:translate(104px,288px);opacity:1'), ('58,100', 'transform:translate(330px,330px);opacity:0'))
+    picture('environment', W, H, body, css, '"Command not found", fixed.', 'The Environment Doctor finds 45 kinds of problems, and repairs them.')
+
+
+def memory():
+    parts = [('Programs', 226, '{b}'), ('Cache', 148, '{a}'), ('Idle', 96, '{c}')]
+    body, css, x = box(28, 92, 524, 46, 12), '', 30
+    for i, (name, w, colour) in enumerate(parts):
+        body += f'<g class="p{i}"><rect x="{x}" y="94" width="{w - 2}" height="42" rx="9" fill="{colour}" fill-opacity=".85"/>' + text(x + w / 2, 120, name, 13, '#ffffff', weight=700, anchor='middle') + '</g>'
+        x += w
+    css += '.p1{transform-origin:256px 0;animation-name:p1}' + kf('p1', ('0,36', 'transform:none'), ('46,95', 'transform:scaleX(.72)'), ('100', 'transform:none'))
+    css += '.p2{transform-origin:404px 0;opacity:0;animation-name:p2}' + kf('p2', ('0,36', 'opacity:1;transform:none'), ('44,95', 'opacity:0;transform:scaleX(0)'), ('100', 'opacity:1;transform:none'))
+    css += '.p1{transform:scaleX(.72)}'
+    body += '<g class="free">' + text(462, 120, 'free again', 14, '{ok}', weight=700, anchor='middle') + '</g>'
+    css += '.free{animation-name:free}' + kf('free', ('0,45', 'opacity:0'), ('50,95', 'opacity:1'), ('100', 'opacity:0'))
+    labels = [('Photo editor', 'not responding', 'Ask first', '{warn}'), ('Update helper', 'idle for hours', 'Safe to end', '{ok}'), ('lsass.exe', 'signs you in', 'Windows needs it', '{bad}')]
+    for i, (name, what, verdict, colour) in enumerate(labels):
+        y = 152 + i * 42
+        body += f'<g class="l{i}">' + box(28, y, 524, 36, 9) + f'<circle cx="48" cy="{y + 18}" r="6" fill="{colour}"/>' + text(64, y + 23, name, 14, weight=600) + text(190, y + 23, what, 13, '{soft}') + text(536, y + 23, verdict, 13, colour, weight=700, anchor='end') + '</g>'
+        at = 6 + i * 7
+        css += f'.l{i}{{animation-name:l{i}}}' + kf(f'l{i}', (f'0,{at}', 'opacity:0;transform:translateX(-18px)'), (f'{at + 4},96', 'opacity:1;transform:none'), ('100', 'opacity:0'))
+    body += button(28, 284, 116, 'Quick clean', 'go') + text(162, 305, 'What Windows cannot run without is never ended.', 13, '{soft}')
+    css += '.go{transform-origin:86px 300px;animation-name:go}' + kf('go', ('0,32', 'transform:none'), ('34', 'transform:scale(.92)'), ('36,100', 'transform:none'))
+    picture('memory', W, H, body, css, 'Which program may I end?', 'Memory you can read, safe answers in colour, and leaks found by measuring.')
+
+
+def rename():
+    rows = [('IMG_4021.JPG', 'harbor-001.jpg'), ('IMG_4022.JPG', 'harbor-002.jpg'), ('photo (3).JPG', 'harbor-003.jpg'), ('DSC00017.JPG', 'harbor-004.jpg')]
+    body, css = '', ''
+    for i, (old, new) in enumerate(rows):
+        y = 92 + i * 42
+        body += box(28, y, 524, 36, 9) + page(42, y + 7, .62) + text(72, y + 23, old, 14, '{soft}', mono=True) + f'<path d="M262 {y + 18}h34m-8-7l8 7-8 7" fill="none" stroke="{{b}}" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round" class="a{i}"/>' + text(320, y + 23, new, 14.5, cls=f'n{i}', weight=700, mono=True) + tick(530, y + 18, 8, cls='done')
+        at = 10 + i * 6
+        css += f'.a{i},.n{i}{{animation-name:n{i}}}' + kf(f'n{i}', (f'0,{at}', 'opacity:0;transform:translateX(-26px)'), (f'{at + 5},95', 'opacity:1;transform:none'), ('100', 'opacity:0'))
+    css += '.done{animation-name:done}' + kf('done', ('0,56', 'opacity:0'), ('60,92', 'opacity:1'), ('97,100', 'opacity:0'))
+    body += button(28, 270, 110, 'Rename', 'go') + button(150, 270, 160, 'Undo last batch', '', False) + text(330, 291, 'Clashing names are found first.', 13, '{soft}')
+    css += '.go{transform-origin:83px 286px;animation-name:go}' + kf('go', ('0,50', 'transform:none'), ('52', 'transform:scale(.92)'), ('54,100', 'transform:none'))
+    picture('rename', W, H, body, css, 'A thousand files, one tidy pattern.', 'Eight kinds of rules, a live preview of every name, and undo for the whole batch.')
+
+
 def flow():
     w, h = 1200, 300
     steps = [('Ask', '"Move Harbor to the new drive"', 'You or your assistant'), ('Look', 'Reads, changes nothing', 'Copies, paths, who uses it'), ('Plan', 'Every step written down', 'Before and after'), ('Approve', 'You press the button', 'Never the assistant'), ('Run', 'Each step checked first', 'Goes on after a power cut'), ('Undo', 'One press', 'Back as it was')]
     body, css = '', ''
-    body += '<path d="M110 128H1090" stroke="{line}" stroke-width="4" stroke-linecap="round"/><path d="M110 128H1090" stroke="url(#g)" stroke-width="5" stroke-linecap="round" pathLength="100" class="run"/>'
+    body += '<path d="M110 128H1090" stroke="{line}" stroke-width="4" stroke-linecap="round"/><path d="M110 127.500L1090 128.500" stroke="url(#g)" stroke-width="5" stroke-linecap="round" pathLength="100" class="run"/>'
     css += '.run{stroke-dasharray:100;animation-name:run}' + kf('run', ('0,4', 'stroke-dashoffset:100'), ('84,96', 'stroke-dashoffset:0'), ('100', 'stroke-dashoffset:100;opacity:0'))
     icons = ['<path d="M-13-9a5 5 0 0 1 5-5H8a5 5 0 0 1 5 5V2a5 5 0 0 1-5 5H-2l-7 7V7a4 4 0 0 1-4-4z"/>', '<circle r="9" cx="-3" cy="-3" fill="none" stroke-width="4" stroke="#ffffff"/><path d="M4 4l9 9" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>', '<path d="M-10-13H4l8 8v18h-22z"/><path d="M-5-2H7M-5 4H7" stroke="{b}" stroke-width="2.500"/>', '<path d="M-12 1l8 8 16-17" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>', '<path d="M-7-12L13 0-7 12z"/>', '<path d="M-3-12l-9 7 9 7v-5c8 0 11 3 12 9 4-9-2-14-12-14z"/>']
     for i, (name, line, small) in enumerate(steps):
@@ -358,7 +466,7 @@ def hero():
 
 
 if __name__ == '__main__':
-    for draw in (hero, flow, drives, copies, repair, access, agents, assistants, storage, copy, search, evidence):
+    for draw in (hero, flow, drives, copies, repair, access, agents, assistants, storage, copy, search, evidence, ask, atlas, undelete, environment, memory, rename):
         draw()
     files = [f for f in sorted(os.listdir(HERE)) if f.endswith('.svg')]
     print(len(files), 'pictures,', sum(os.path.getsize(os.path.join(HERE, f)) for f in files) // 1024, 'KB')

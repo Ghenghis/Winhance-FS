@@ -3,7 +3,7 @@
 How Winhance-FS 2.0 is put together: the projects, the Rust engine and its JSON interface, the MCP server, and
 every index and log file the File Manager features write.
 
-For what each feature does, see the [README](../README.md). For the engine's modules, file formats and limits,
+For what each feature does, see [FEATURES.md](FEATURES.md). For the engine's modules, file formats and limits,
 see [RUST_BACKEND.md](RUST_BACKEND.md).
 
 ## Projects

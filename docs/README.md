@@ -1,13 +1,15 @@
 # Winhance-FS documentation
 
-Start with the [main README](../README.md): it lists every feature that ships, with its status.
+Start with the [main README](../README.md): what it does, in moving pictures.
 
 ## For users
 
 | Page | What it covers |
 |------|----------------|
-| [Illustrated guide (index.html)](index.html) | The HTML user guide: every 2.0 feature with screenshots, colour legends, diagrams and step-by-step instructions. Open it in a browser; it works offline. Pages are in `guide/`, shared style in `assets/`; after adding or renaming a page or screenshot run `python docs/assets/update_nav.py` |
-| [README](../README.md) | Installation, every feature, keyboard shortcuts |
+| [Illustrated guide (index.html)](index.html) | The HTML user guide: every feature with screenshots, colour legends, diagrams and step-by-step instructions. Open it in a browser; it works offline. Pages are in `guide/`, shared style in `assets/`; after adding or renaming a page or screenshot run `python docs/assets/update_nav.py` |
+| [README](../README.md) | What it does, moving pictures, installation |
+| [FEATURES.md](FEATURES.md) | Every feature in detail: options, shortcuts, limits |
+| [Interactive tour (tour.html)](tour.html) | Try the main ideas with made-up data; works offline |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Error messages and their fixes: SmartScreen warning, missing engine, damaged index, OCR languages, Administrator rights |
 | [DESTRUCTIVE_ACTIONS.md](DESTRUCTIVE_ACTIONS.md) | Every action that deletes, overwrites or ends something: what it asks, where the data goes, undo, test |
 | [PRIVACY.md](PRIVACY.md) | What is read, what is stored and where, how to delete it, what uses the network |

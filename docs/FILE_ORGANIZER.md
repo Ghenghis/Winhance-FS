@@ -10,8 +10,8 @@
 Undo records are kept in `%LOCALAPPDATA%\Winhance\FileManager\organize-transactions`.
 
 Moving AI model folders to another drive is a separate feature: **Space Recovery → Relocate Selected**. See the
-[README](../README.md#space-recovery--available).
+[FEATURES.md](FEATURES.md#space-recovery--available).
 
 This page lists only what the app does today. The same text, kept current with each release, is in the
-[README](../README.md#smart-organizer--available). The January 2026 version of this page described a larger
+[FEATURES.md](FEATURES.md#smart-organizer--available). The January 2026 version of this page described a larger
 design that was not built. It is in the git history.
