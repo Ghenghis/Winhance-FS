@@ -101,8 +101,11 @@ public sealed record LockOwner(int ProcessId, long Started, string Name)
     /// <summary>Gets a value indicating whether it runs in this Windows session (not another user's desktop, not a service).</summary>
     public bool SameSession { get; init; }
 
-    /// <summary>Gets a value indicating whether it can be asked to close, as its own close button does.</summary>
+    /// <summary>Gets a value indicating whether it can be asked to close, as its own close button does. All its windows are asked.</summary>
     public bool CanClose { get; init; }
+
+    /// <summary>Gets how many windows it shows, on any file.</summary>
+    public int Windows { get; init; }
 
     /// <summary>Gets a value indicating whether it is a service that can be stopped and started again.</summary>
     public bool CanRestart { get; init; }

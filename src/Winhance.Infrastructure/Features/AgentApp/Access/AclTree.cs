@@ -142,7 +142,7 @@ internal static class AclTree
 
     private sealed class Work(SafeAccessTokenHandle account, bool folderLast, CancellationToken cancellationToken)
     {
-        private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0 };
+        private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
         private readonly List<(string Path, RawSecurityDescriptor Before)> _done = new();
 
         public int Left { get; private set; }

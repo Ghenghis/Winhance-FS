@@ -51,10 +51,12 @@ internal static class AccessTarget
     /// Where a plan's target is now. The volume must be the one the plan was made for, certain, and still attached as it
     /// was then: a plan never lands on another drive.
     /// </summary>
-    public static (string? Path, KnownVolume? Volume, string? Problem) Resolve(IVolumeIdentityService volumes, string? target, IReadOnlyDictionary<string, int> planned)
+    /// <param name="undo">The drive may have been unplugged, or the PC restarted, since: what is taken back is compared word
+    /// for word first, so it is enough that it is certainly the same drive.</param>
+    public static (string? Path, KnownVolume? Volume, string? Problem) Resolve(IVolumeIdentityService volumes, string? target, IReadOnlyDictionary<string, int> planned, bool undo = false)
     {
         var (volumeId, relative, problem) = Parse(target);
-        if (problem != null)
+        if (problem != null || !planned.TryGetValue(volumeId, out var generation))
         {
             return (null, null, "The plan does not name its file.");
         }
@@ -65,9 +67,14 @@ internal static class AccessTarget
             return (null, volume, "The drive is not connected.");
         }
 
-        if (volume.Match != VolumeMatch.Unique || !planned.TryGetValue(volumeId, out var generation) || generation != volume.Generation)
+        if (volume.Match != VolumeMatch.Unique)
         {
-            return (null, volume, "The drive was attached again or cannot be told from another one since the plan was made. Check the file again.");
+            return (null, volume, volume.Problem ?? "The drive cannot be told from another one.");
+        }
+
+        if (!undo && generation != volume.Generation)
+        {
+            return (null, volume, "The drive was attached again since the plan was made. Check the file again.");
         }
 
         var path = Path.Combine(root, relative);

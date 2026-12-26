@@ -1,9 +1,10 @@
 using System;
-using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.AgentApp;
 
@@ -29,22 +30,10 @@ internal sealed class WindowsProgramCloser : IProgramCloser
 
     public bool AskToClose(int processId)
     {
-        var windows = new List<IntPtr>();
-        MemoryNative.EnumWindows(
-            (window, _) =>
-            {
-                MemoryNative.GetWindowThreadProcessId(window, out var owner);
-                if (owner == processId && MemoryNative.IsAppWindow(window))
-                {
-                    windows.Add(window);
-                }
-
-                return true;
-            },
-            IntPtr.Zero);
+        var windows = LockOwners.WindowsOf(processId);
 
         // A window that does not take input is behind a question of its own ("Save changes?"): that comes first.
-        return windows.Count > 0 && windows.TrueForAll(IsWindowEnabled) && windows.ConvertAll(Ask).Contains(true);
+        return windows.Count > 0 && windows.All(IsWindowEnabled) && windows.Select(Ask).ToList().Contains(true);
     }
 
     public async Task<string?> RestartServiceAsync(string service, CancellationToken cancellationToken)

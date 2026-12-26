@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -197,6 +198,34 @@ public sealed class AccessDiagnosisTests : AccessBench
         held.Owners.Should().BeEmpty("the Restart Manager only knows files");
         held.Notes.Should().Contain(n => n.Contains("current folder"));
         Service.Diagnose(Ref(folder), AccessOperation.Rename).Cause.Should().Be(AccessCause.None);
+    }
+
+    [Fact]
+    public void A_Folder_That_Was_Not_Looked_At_In_Full_Is_Never_Called_Free()
+    {
+        NewFile(@"Game\readme.txt");
+        var folder = Path.Combine(Work, "Game");
+        Service.Diagnose(Ref(folder), AccessOperation.Rename).Should().Match<AccessReport>(r => r.Cause == AccessCause.None && r.IsCertain && r.Notes.Count == 0);
+
+        void Unsure(AccessReport report, string note)
+        {
+            report.Cause.Should().Be(AccessCause.None);
+            report.IsCertain.Should().BeFalse();
+            report.Summary.Should().Contain("not everything could be looked at");
+            report.Notes.Should().ContainSingle().Which.Should().Contain(note);
+        }
+
+        // No time left, a folder that does not let itself be listed, and no answer from Windows.
+        var hurried = new AccessDiagnosisService(Volumes, Plans, Probe, Owners) { Patience = TimeSpan.Zero };
+        Unsure(hurried.Diagnose(Ref(folder), AccessOperation.Rename), "Only the first");
+
+        var closed = Directory.CreateDirectory(Path.Combine(folder, "Closed")).FullName;
+        Rule(closed, Me, FileSystemRights.ReadData, AccessControlType.Deny);
+        Unsure(WithoutBackupRights(() => Service.Diagnose(Ref(folder), AccessOperation.Rename)), "does not let itself be listed");
+        Directory.Delete(closed);
+
+        Owners.Knows = false;
+        Unsure(Service.Diagnose(Ref(folder), AccessOperation.Rename), "Windows did not say");
     }
 
     [Fact]

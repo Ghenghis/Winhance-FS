@@ -2466,6 +2466,7 @@
   "FM_Access_OtherSession": "not on this desktop",
   "FM_Access_Unsaved": "It shows unsaved work. Save it there first.",
   "FM_Access_CanClose": "It can be asked to close. It may ask you to save, and it may stay open.",
+  "FM_Access_CanCloseAll": "It can be asked to close all its {0} windows, with everything open in them. It may ask you to save, and it may stay open.",
   "FM_Access_CanRestart": "It is a service that can be restarted.",
   "FM_Access_Intro": "Paste or choose a file or folder that cannot be read, written, renamed or moved. Checking changes nothing.",
   "FM_Access_Write": "Write or save",

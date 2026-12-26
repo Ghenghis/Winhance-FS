@@ -29,6 +29,12 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
     /// <summary>The plans offered so far, so that asking twice about the same problem gives the same plan.</summary>
     private readonly ConcurrentDictionary<string, string> _offered = new(StringComparer.Ordinal);
 
+    /// <summary>How long it may take to work out which files in a folder each program holds.</summary>
+    private static readonly TimeSpan WhichFiles = TimeSpan.FromSeconds(10);
+
+    /// <summary>Gets how long a folder is gone through for open files (shorter in tests).</summary>
+    internal TimeSpan Patience { get; init; } = LockScope.Patience;
+
     public AccessReport Diagnose(string targetRef, AccessOperation operation, CancellationToken cancellationToken = default)
     {
         if (AgentFiles.IsId(targetRef, "prj-"))
@@ -249,22 +255,19 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             return full;
         }
 
-        if (InUse(path, name, folder, operation, cancellationToken) is { } held)
+        var (held, missed) = InUse(path, name, folder, operation, cancellationToken);
+        if (held != null)
         {
             return held;
         }
 
-        if (path.Length >= ClassicPathLimit - (folder ? 12 : 0))
-        {
-            return Of(206, path, name);
-        }
-
-        if (operation != AccessOperation.Read && probe.IsControlledFolder(path))
-        {
-            return Controlled(name) with { IsCertain = false };
-        }
-
-        return new AccessReport(AccessCause.None, $"Nothing stops this account from {Doing(operation)} {name} now.", "Try it again. If it fails, check once more while it is failing.") { Options = new[] { "retry" } };
+        var report = path.Length >= ClassicPathLimit - (folder ? 12 : 0) ? Of(206, path, name)
+            : operation != AccessOperation.Read && probe.IsControlledFolder(path) ? Controlled(name) with { IsCertain = false }
+            : new AccessReport(
+                AccessCause.None,
+                missed == null ? $"Nothing stops this account from {Doing(operation)} {name} now." : $"Nothing was found that stops this account from {Doing(operation)} {name}, but not everything could be looked at.",
+                "Try it again. If it fails, check once more while it is failing.") { Options = new[] { "retry" } };
+        return missed == null ? report : report with { IsCertain = false, Notes = report.Notes.Append(missed).ToList() };
     }
 
     /// <summary>It answers "access denied", which Windows says for several different reasons.</summary>
@@ -348,43 +351,44 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
     }
 
     /// <summary>In use although it can be opened: a program shares it with some and not with others, or holds something in
-    /// the folder that is to be renamed. Null when it is not.</summary>
-    private AccessReport? InUse(string path, string name, bool folder, AccessOperation operation, CancellationToken cancellationToken)
+    /// the folder that is to be renamed.</summary>
+    /// <returns>The report when it is; else what could not be looked at, null when everything was.</returns>
+    private (AccessReport? Report, string? Missed) InUse(string path, string name, bool folder, AccessOperation operation, CancellationToken cancellationToken)
     {
         // Reading or adding to a folder is not stopped by open files in it, nor renaming a file by a program that shares it.
         if (folder != (operation is AccessOperation.Rename or AccessOperation.Move))
         {
-            return null;
+            return default;
         }
 
-        var holders = Holders(path, cancellationToken);
+        var look = Holders(path, cancellationToken);
         var held = folder
-            ? holders.Look.Owners.Count > 0 || holders.Folders.Any(f => IsHeld(f, cancellationToken))
-            : holders.Look.Owners.Count > 0 // only then is the stricter way of opening tried, as briefly as the first one
+            ? look.Owners.Count > 0 || look.FolderInUse
+            : look.Owners.Count > 0 // only then is the stricter way of opening tried, as briefly as the first one
               && WindowsError.Cause(probe.Try(path, operation, folder, strict: true)) == AccessCause.SharingViolation;
-        return held ? Held(name, folder, holders) : null;
+        return held ? (Held(name, folder, look), null) : (null, look.Missed ?? (look.Complete ? null : "Windows did not say whether a program has it open."));
     }
 
-    private (LockLook Look, IReadOnlyList<string> Folders, bool Complete) Holders(string path, CancellationToken cancellationToken)
-    {
-        var (files, folders, complete) = LockScope.Of(path, cancellationToken);
-        return (owners.Of(files, cancellationToken), folders, complete);
-    }
-
-    /// <summary>Whether a program works in the folder (it is its current folder), so that it cannot be renamed.</summary>
-    private bool IsHeld(string folder, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return probe.Try(folder, AccessOperation.Rename, folder: true, strict: false) == WindowsError.SharingViolation;
-    }
-
-    private static AccessReport Held(string name, bool folder, (LockLook Look, IReadOnlyList<string> Folders, bool Complete) holders)
-    {
-        var who = holders.Look.Owners;
-        var notes = new List<string>();
-        if (!holders.Complete)
+    private LockLook Holders(string path, CancellationToken cancellationToken) => LockScope.Look(
+        owners,
+        path,
+        Patience,
+        WhichFiles,
+        cancellationToken,
+        inUse: folder =>
         {
-            notes.Add($"Only the first {LockScope.MaxItems} items of the folder were looked at.");
+            // The current folder of a program cannot be renamed, nor any folder around it.
+            cancellationToken.ThrowIfCancellationRequested();
+            return probe.Try(folder, AccessOperation.Rename, folder: true, strict: false) == WindowsError.SharingViolation;
+        });
+
+    private static AccessReport Held(string name, bool folder, LockLook look)
+    {
+        var who = look.Owners;
+        var notes = new List<string>();
+        if (look.Missed != null)
+        {
+            notes.Add(look.Missed);
         }
 
         if (folder && who.Count == 0)
@@ -396,7 +400,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             notes.Add("Windows does not say which program it is. It may have let go already, or run as administrator.");
         }
 
-        var names = string.Join(", ", who.Take(3).Select(o => $"{o.Name} (process {o.ProcessId})")) + (who.Count > 3 ? $" and {who.Count - 3} more" : string.Empty);
+        var names = Listed(who.Select(o => $"{o.Name} (process {o.ProcessId})"));
         var where = folder ? $"Something in {name}" : name;
         var asks = who.Where(o => o.CanClose).ToList();
         var options = new List<string> { "inspect_lock_owner", "wait_and_retry" };
@@ -421,7 +425,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
             Owners = who,
             Options = options,
             Notes = notes,
-            IsCertain = holders.Complete || who.Count > 0,
+            IsCertain = look.Missed == null || who.Count > 0,
         };
     }
 
@@ -478,7 +482,7 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
         }
 
         var target = AccessTarget.Of(volume.Id, root, path);
-        RepairStep Step(string verb, LockOwner owner, string kind) => new(verb, $"{owner.Name} (process {owner.ProcessId})", "It has the file open", "It has let go of the file")
+        RepairStep Step(string verb, LockOwner owner, string kind) => new(verb, $"{owner.Name} (process {owner.ProcessId}{(kind == "app" && owner.Windows > 1 ? $", all {owner.Windows} windows" : string.Empty)})", "It has the file open", "It has let go of the file")
         {
             Data = new Dictionary<string, string>
             {
@@ -488,28 +492,31 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
                 ["started"] = owner.Started.ToString(CultureInfo.InvariantCulture),
                 ["name"] = owner.Name,
                 ["service"] = owner.Service ?? string.Empty,
+                ["windows"] = owner.Windows.ToString(CultureInfo.InvariantCulture),
             },
         };
 
         var name = Name(path);
         if (report.Owners.Where(o => o.CanClose).ToList() is { Count: > 0 } apps)
         {
-            var title = $"Ask {string.Join(", ", apps.Select(o => o.Name).Distinct().Take(3))} to close, to free {name}";
+            var programs = apps.GroupBy(o => o.Name).Select(g => g.Sum(o => o.Windows) is > 1 and var windows ? $"{g.Key} (all {windows} windows)" : g.Key);
+            var title = $"Ask {Listed(programs)} to close, to free {name}";
             report = report with
             {
                 PlanOperation = "request_close",
                 PlanTitle = title,
                 PlanId = Offer("request_close", title, apps.Select(o => Step("ask to close", o, "app")).ToList(), volume, null, false, new[]
                 {
-                    "The program is asked the way its own close button asks. It can ask you to save, and it can stay open: nothing is forced.",
-                    "Whatever else is open in the same window closes with it. A closed program is not started again by undo.",
+                    "All windows of the program are asked to close, not only the one with this file. Other files open in them close too, without a question when they are saved.",
+                    "Each is asked the way its own close button asks. The program can ask you to save, and it can stay open: nothing is forced.",
+                    "A closed program is not started again by undo.",
                 }),
             };
         }
 
         if (report.Owners.Where(o => o.CanRestart).ToList() is { Count: > 0 } services)
         {
-            var title = $"Restart the service {string.Join(", ", services.Select(o => o.Name).Distinct().Take(3))}, to free {name}";
+            var title = $"Restart the service {Listed(services.Select(o => o.Name).Distinct())}, to free {name}";
             report = report with
             {
                 ServicePlanTitle = title,
@@ -587,6 +594,12 @@ internal sealed class AccessDiagnosisService(IVolumeIdentityService volumes, IRe
     }
 
     // --- Words ---
+
+    private static string Listed(IEnumerable<string> names)
+    {
+        var all = names.ToList();
+        return string.Join(", ", all.Take(3)) + (all.Count > 3 ? $" and {all.Count - 3} more" : string.Empty);
+    }
 
     private static string Name(string path) => Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } name ? name : path;
 

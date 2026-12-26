@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentAssertions;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent;
@@ -122,6 +124,34 @@ public abstract class AccessBench : IDisposable
         }
     }
 
+    /// <summary>Looks without the rights of a backup program, which open every folder. Git Bash turns them on for what it starts.</summary>
+    protected static T WithoutBackupRights<T>(Func<T> look)
+    {
+        ImpersonateSelf(2).Should().BeTrue(); // a token for this thread only
+        try
+        {
+            using var own = WindowsIdentity.GetCurrent(TokenAccessLevels.AdjustPrivileges | TokenAccessLevels.Query);
+            AdjustTokenPrivileges(own.AccessToken, false, new[] { 2, 17, 0, 0, 18, 0, 0 }, 0, IntPtr.Zero, IntPtr.Zero).Should().BeTrue();
+            return look();
+        }
+        finally
+        {
+            RevertToSelf().Should().BeTrue();
+        }
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ImpersonateSelf(int level);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RevertToSelf();
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AdjustTokenPrivileges(Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token, [MarshalAs(UnmanagedType.Bool)] bool all, int[] privileges, int length, IntPtr before, IntPtr needed);
+
     private static void Reset(DirectoryInfo folder)
     {
         var security = new DirectorySecurity();
@@ -204,9 +234,14 @@ public abstract class AccessBench : IDisposable
         /// <summary>Gets or sets made-up holders, instead of asking Windows.</summary>
         public Func<IReadOnlyList<LockOwner>>? Says { get; set; }
 
-        public LockLook Of(IReadOnlyList<string> files, CancellationToken cancellationToken = default)
+        /// <summary>Gets or sets a value indicating whether Windows can say who holds a file.</summary>
+        public bool Knows { get; set; } = true;
+
+        public LockLook Of(IReadOnlyList<string> files, TimeSpan whichFiles, CancellationToken cancellationToken = default)
         {
-            var look = Says is { } says ? new LockLook(says(), true) : _windows.Of(files, cancellationToken);
+            var look = !Knows ? new LockLook(Array.Empty<LockOwner>(), false)
+                : Says is { } says ? new LockLook(says(), true)
+                : _windows.Of(files, whichFiles, cancellationToken);
             return look with { Owners = look.Owners.Select(As).ToList() };
         }
 

@@ -43,6 +43,15 @@ def run(c, env, check, folder):
         check('access_diagnose: a lock is about its owner, never about rights', data['options'][:1] == ['inspect_lock_owner'] and data['requiredRights'] == []
               and 'ownership' not in json.dumps(r).lower() and 'repair_acl' not in json.dumps(r), r)
         check('access_diagnose: a file inside holds its folder', ask(ref(os.path.dirname(work)), 'rename')['data'].get('cause') == 'sharing_violation')
+    big = os.path.join(folder, 'Big')
+    os.makedirs(os.path.join(big, 'In'))
+    for i in range(520):
+        open(os.path.join(big, f'{i}.txt'), 'w').close()
+    with open(os.path.join(big, 'In', 'deep.txt'), 'w'):
+        r = ask(ref(big), 'rename')
+        check('access_diagnose finds a file open deep in a big folder', r['data'].get('cause') == 'sharing_violation' and os.getpid() in [o.get('pid') for o in r['data']['owners']], r)
+    os.remove(os.path.join(big, 'In', 'deep.txt'))
+    before.update({k: v for k, v in _state(folder).items() if k.startswith(big)})
     check('access_diagnose: free again after it is closed', ask(ref(scene), 'rename')['data'].get('cause') == 'none')
 
     r = ask(ref(os.path.join(work, 'Old', 'gone.txt')), 'read')

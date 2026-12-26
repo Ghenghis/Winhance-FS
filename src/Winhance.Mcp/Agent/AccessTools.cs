@@ -20,7 +20,7 @@ public sealed class AccessTools(IAccessDiagnosis access, IVolumeIdentityService 
                  "policy, encryption, no space, a file that is only in the cloud, or too long a path. cause names it, nextStep is the " +
                  "least disruptive thing to do. sharing_violation is about a program, not about permissions: wait or have it closed, " +
                  "never change rights for it. Nothing is changed. When Winhance-FS could help, planId names a saved plan the user can " +
-                 "approve in the app: it asks a program to close (never forced) or gives the user's own account one right.")]
+                 "approve in the app: it asks a program to close all its windows (never forced) or gives the user's own account one right.")]
     public string Diagnose(
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("volumeId:relative/path with a volumeId from volume_list (forward slashes, no letter), or a projectId for the project's own folder.")] string targetRef,
@@ -72,6 +72,7 @@ public sealed class AccessTools(IAccessDiagnosis access, IVolumeIdentityService 
                     account = o.SameUser switch { true => "same", false => "other", null => "unknown" },
                     session = o.SameSession ? "same" : "other",
                     canClose = o.CanClose,
+                    windows = o.CanClose ? o.Windows : (int?)null,
                     canRestart = o.CanRestart,
                     whyNot = o.WhyNot,
                     unsavedWork = o.ShowsUnsavedWork ? "shown" : "unknown",

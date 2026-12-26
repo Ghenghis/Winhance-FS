@@ -58,7 +58,7 @@ internal sealed class RepairAclOperation(IVolumeIdentityService volumes) : IRepa
                 return RepairStepResult.Refused("The permissions from before were not kept, so they cannot be put back.");
             }
 
-            var (path, _, problem) = AccessTarget.Resolve(volumes, step.Data.GetValueOrDefault("target"), plan.Volumes);
+            var (path, _, problem) = AccessTarget.Resolve(volumes, step.Data.GetValueOrDefault("target"), plan.Volumes, undo: true);
             if (path == null)
             {
                 return RepairStepResult.Refused(problem!);

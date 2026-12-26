@@ -52,14 +52,16 @@ internal sealed class RequestCloseOperation(IVolumeIdentityService volumes, ILoc
 
         for (var until = DateTime.UtcNow + patience; ;)
         {
-            if (!Holds(now.Files, owner, cancellationToken))
+            var holds = Holds(now.Path!, owner, cancellationToken);
+            if (holds == false)
             {
                 return RepairStepResult.Done;
             }
 
             if (DateTime.UtcNow >= until)
             {
-                return RepairStepResult.Refused(owner.CanRestart
+                return RepairStepResult.Refused(holds == null ? $"{owner.Name} was asked, but not everything could be looked at, so it is not certain that it let go. Check it again."
+                    : owner.CanRestart
                     ? $"{owner.Name} was restarted, but the file is still in use."
                     : $"{owner.Name} is still open and the file is still in use. It may be asking you to save. Nothing was forced; answer it there, then run this again.");
             }
@@ -71,22 +73,25 @@ internal sealed class RequestCloseOperation(IVolumeIdentityService volumes, ILoc
     public Task<RepairStepResult> UndoAsync(RepairPlan plan, RepairStep step, RepairStepResult done, CancellationToken cancellationToken) =>
         Task.FromResult(RepairStepResult.Refused("A program that was closed is not started again by Winhance. Open it yourself."));
 
-    /// <summary>Whether that very program (same number, same start) still holds one of the files.</summary>
-    private bool Holds(IReadOnlyList<string> files, LockOwner owner, CancellationToken cancellationToken)
+    /// <summary>Whether that very program (same number, same start) still holds the item or something in it; null when that cannot be seen.</summary>
+    private bool? Holds(string path, LockOwner owner, CancellationToken cancellationToken)
     {
-        var look = owners.Of(files, cancellationToken);
-        return !look.Complete || look.Owners.Any(o => Same(o, owner.ProcessId, owner.Started));
+        var look = LockScope.Look(owners, path, LockScope.Patience, TimeSpan.Zero, cancellationToken);
+        return look.Owners.Any(o => Same(o, owner.ProcessId, owner.Started)) ? true
+            : look.Complete && look.Missed == null ? false
+            : owners.StartOf(owner.ProcessId) == owner.Started ? null : false; // a program that ended holds nothing
     }
 
     /// <summary>The step as things are now: the holder to ask, none when the file is free, or why it cannot be done.</summary>
-    private (IReadOnlyList<string> Files, LockOwner? Owner, string? Problem) Look(RepairPlan plan, RepairStep step, CancellationToken cancellationToken)
+    private (string? Path, LockOwner? Owner, string? Problem) Look(RepairPlan plan, RepairStep step, CancellationToken cancellationToken)
     {
-        (IReadOnlyList<string> Files, LockOwner? Owner, string? Problem) No(string problem) => (Array.Empty<string>(), null, problem);
+        (string? Path, LockOwner? Owner, string? Problem) No(string problem) => (null, null, problem);
 
         var service = step.Data.GetValueOrDefault("kind") == "service";
         if (plan.Operation != Name || (!service && step.Data.GetValueOrDefault("kind") != "app")
             || !int.TryParse(step.Data.GetValueOrDefault("pid"), NumberStyles.None, CultureInfo.InvariantCulture, out var pid)
-            || !long.TryParse(step.Data.GetValueOrDefault("started"), NumberStyles.None, CultureInfo.InvariantCulture, out var started))
+            || !long.TryParse(step.Data.GetValueOrDefault("started"), NumberStyles.None, CultureInfo.InvariantCulture, out var started)
+            || !int.TryParse(step.Data.GetValueOrDefault("windows"), NumberStyles.None, CultureInfo.InvariantCulture, out var windows))
         {
             return No("The plan does not name a program.");
         }
@@ -97,8 +102,7 @@ internal sealed class RequestCloseOperation(IVolumeIdentityService volumes, ILoc
             return No(problem!);
         }
 
-        var files = LockScope.Of(path, cancellationToken).Files;
-        var look = owners.Of(files, cancellationToken);
+        var look = LockScope.Look(owners, path, LockScope.Patience, TimeSpan.Zero, cancellationToken);
         if (!look.Complete)
         {
             return No("Windows does not say who has the file open now. Try again in a moment.");
@@ -110,14 +114,17 @@ internal sealed class RequestCloseOperation(IVolumeIdentityService volumes, ILoc
                 ? No("That program has ended, and Windows gave its number to another program. Check the file again.")
                 : look.Owners.Count > 0
                     ? No($"{look.Owners[0].Name} has the file open now, not the program this plan is for. Check the file again.")
-                    : (files, null, null);
+                    : look.Missed != null
+                        ? No("The program was not found any more, but not everything in the folder could be looked at. Check the folder again.")
+                        : (path, null, null);
         }
 
         return service
-            ? owner.CanRestart ? (files, owner, null) : No(owner.WhyNot ?? "It is not a service that can be restarted.")
+            ? owner.CanRestart ? (path, owner, null) : No(owner.WhyNot ?? "It is not a service that can be restarted.")
             : !owner.CanClose ? No(owner.WhyNot ?? "It cannot be asked to close.")
             : owner.ShowsUnsavedWork ? No($"{owner.Name} shows unsaved work, so it is not asked to close. Save it there first, then run this again.")
-            : (files, owner, null);
+            : owner.Windows > windows ? No($"{owner.Name} has {owner.Windows} windows open now, and the plan is for {windows}. All of them would be asked to close, so check the file again.")
+            : (path, owner, null);
     }
 
     private static bool Same(LockOwner owner, int pid, long started) => owner.ProcessId == pid && owner.Started == started;

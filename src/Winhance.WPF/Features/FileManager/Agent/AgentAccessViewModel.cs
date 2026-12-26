@@ -39,6 +39,7 @@ public sealed record AccessOwnerRow(LockOwner Owner)
 
     public string CanDo => Owner.ShowsUnsavedWork
         ? DriveAtlasViewModel.T("FM_Access_Unsaved", "It shows unsaved work. Save it there first.")
+        : Owner is { CanClose: true, Windows: > 1 } ? string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_Access_CanCloseAll", "It can be asked to close all its {0} windows, with everything open in them. It may ask you to save, and it may stay open."), Owner.Windows)
         : Owner.CanClose ? DriveAtlasViewModel.T("FM_Access_CanClose", "It can be asked to close. It may ask you to save, and it may stay open.")
         : Owner.CanRestart ? DriveAtlasViewModel.T("FM_Access_CanRestart", "It is a service that can be restarted.")
         : Owner.WhyNot ?? string.Empty;
@@ -198,7 +199,7 @@ public sealed partial class AgentAccessViewModel : ObservableObject
                 await LookAsync(waiting.Token);
             }
 
-            Status = Report?.Cause == AccessCause.None
+            Status = Report is { Cause: AccessCause.None, IsCertain: true }
                 ? DriveAtlasViewModel.T("FM_Access_Free", "It is free now. Try again.")
                 : Report?.Summary ?? string.Empty;
         }

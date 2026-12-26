@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -15,35 +16,89 @@ namespace Winhance.Infrastructure.Features.Agent;
 
 /// <summary>Who holds some files.</summary>
 /// <param name="Complete">False when Windows could not say.</param>
-internal sealed record LockLook(IReadOnlyList<LockOwner> Owners, bool Complete);
+internal sealed record LockLook(IReadOnlyList<LockOwner> Owners, bool Complete)
+{
+    /// <summary>Gets a value indicating whether a program works in one of the folders (it is its current folder).</summary>
+    public bool FolderInUse { get; init; }
+
+    /// <summary>Gets what was not looked at, as a sentence; null when everything was.</summary>
+    public string? Missed { get; init; }
+}
 
 /// <summary>Finds the programs that have files open (agent contract WF-12; a fake in some tests).</summary>
 internal interface ILockOwners
 {
     /// <summary>The programs holding any of these files now. Nothing else is looked at.</summary>
-    LockLook Of(IReadOnlyList<string> files, CancellationToken cancellationToken = default);
+    /// <param name="whichFiles">How long it may take to work out which of the files each program holds; zero to leave that out.</param>
+    LockLook Of(IReadOnlyList<string> files, TimeSpan whichFiles, CancellationToken cancellationToken = default);
 
     /// <summary>When the program with this number started; null when none runs with it, or Windows does not say.</summary>
     long? StartOf(int processId);
 }
 
-/// <summary>The files a lock on an item can be about.</summary>
+/// <summary>Looks for the programs that hold an item, or something in a folder.</summary>
 internal static class LockScope
 {
-    public const int MaxItems = 500;
+    /// <summary>Windows is asked about this many items at a time: a question takes about as long for one file as for thousands.</summary>
+    internal const int PartSize = 5000;
 
-    /// <summary>The file itself, or the files in a folder, nearest first; links are not followed.</summary>
-    /// <returns>The folders below it too, and whether that is all of them.</returns>
-    public static (IReadOnlyList<string> Files, IReadOnlyList<string> Folders, bool Complete) Of(string path, CancellationToken cancellationToken = default)
+    /// <summary>How long a folder is gone through. What was not reached by then is said.</summary>
+    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(8);
+
+    /// <summary>The programs holding the file, or a file in the folder, nearest first; links are not followed.</summary>
+    /// <param name="whichFiles">How long it may take to work out which files each program holds; zero to leave that out.</param>
+    /// <param name="inUse">Whether a program works in a folder; asked while no program is found by its files.</param>
+    public static LockLook Look(ILockOwners owners, string path, TimeSpan patience, TimeSpan whichFiles, CancellationToken cancellationToken = default, Func<string, bool>? inUse = null)
     {
         if (!Directory.Exists(path))
         {
-            return (new[] { path }, Array.Empty<string>(), true);
+            return owners.Of(new[] { path }, whichFiles, cancellationToken);
         }
 
-        var options = new EnumerationOptions { AttributesToSkip = 0 };
+        var clock = Stopwatch.StartNew();
+        var found = new Dictionary<(int, long), LockOwner>();
+        var held = new List<IReadOnlyList<string>>();
         var files = new List<string>();
         var folders = new List<string>();
+        var (looked, unreadable, complete, folderInUse) = (0, false, true, false);
+
+        void Ask()
+        {
+            var look = owners.Of(files, TimeSpan.Zero, cancellationToken);
+            complete &= look.Complete;
+            looked += files.Count + folders.Count;
+            Add(look);
+            if (look.Owners.Count > 0)
+            {
+                held.Add(files);
+            }
+
+            folderInUse = folderInUse || (found.Count == 0 && inUse != null && folders.Exists(f => inUse(f)));
+            files = new List<string>();
+            folders = new List<string>();
+        }
+
+        void Add(LockLook look)
+        {
+            foreach (var owner in look.Owners)
+            {
+                var key = (owner.ProcessId, owner.Started);
+                found[key] = found.TryGetValue(key, out var known) ? known with { Files = known.Files.Concat(owner.Files).ToList() } : owner;
+            }
+        }
+
+        LockLook Result(string? missed)
+        {
+            var since = Stopwatch.StartNew();
+            foreach (var part in held.TakeWhile(_ => since.Elapsed < whichFiles))
+            {
+                Add(owners.Of(part, whichFiles - since.Elapsed, cancellationToken));
+            }
+
+            return new LockLook(found.Values.ToList(), complete) { FolderInUse = folderInUse, Missed = missed };
+        }
+
+        var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
         var pending = new Queue<string>();
         pending.Enqueue(path);
         while (pending.TryDequeue(out var folder))
@@ -53,9 +108,15 @@ internal static class LockScope
                 foreach (var item in new DirectoryInfo(ExactPath.ForNative(folder)).EnumerateFileSystemInfos("*", options))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (files.Count + folders.Count >= MaxItems)
+                    if (files.Count + folders.Count >= PartSize)
                     {
-                        return (files, folders, false);
+                        Ask();
+                    }
+
+                    if (clock.Elapsed >= patience)
+                    {
+                        Ask();
+                        return Result($"Only the first {looked:N0} items of the folder were looked at. A file open further in does not show here.");
                     }
 
                     var name = Path.Combine(folder, item.Name);
@@ -70,13 +131,18 @@ internal static class LockScope
                     }
                 }
             }
+            catch (DirectoryNotFoundException)
+            {
+                // Gone meanwhile: nothing in it can be open.
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Gone or unreadable: the other folders still count.
+                unreadable = true; // the other folders still count
             }
         }
 
-        return (files, folders, true);
+        Ask();
+        return Result(unreadable ? "A folder in it does not let itself be listed, so a file open in there does not show here." : null);
     }
 }
 
@@ -85,10 +151,7 @@ internal sealed partial class LockOwners : ILockOwners
 {
     private const int MoreData = 234;
 
-    /// <summary>Most questions asked to work out which program holds which file of a folder.</summary>
-    private const int MaxQuestions = 64;
-
-    public LockLook Of(IReadOnlyList<string> files, CancellationToken cancellationToken = default)
+    public LockLook Of(IReadOnlyList<string> files, TimeSpan whichFiles, CancellationToken cancellationToken = default)
     {
         if (files.Count == 0)
         {
@@ -101,10 +164,9 @@ internal sealed partial class LockOwners : ILockOwners
         }
 
         var held = found.ToDictionary(p => (p.Process.ProcessId, p.Started), _ => new List<string>());
-        if (found.Count > 0)
+        if (found.Count > 0 && whichFiles > TimeSpan.Zero)
         {
-            var questions = MaxQuestions;
-            Narrow(files, found, held, ref questions, cancellationToken);
+            Narrow(files, found, held, whichFiles, Stopwatch.StartNew(), cancellationToken);
         }
 
         return new LockLook(found.Select(p => Describe(p) with { Files = held[(p.Process.ProcessId, p.Started)] }).ToList(), true);
@@ -132,8 +194,8 @@ internal sealed partial class LockOwners : ILockOwners
     /// <summary>Whether a window title shows unsaved work: the star or dot editors put there.</summary>
     internal static bool ShowsUnsaved(string title) => title.TrimStart() is { Length: > 0 } t && (t[0] is '*' or '●' or '•' || StarPattern().IsMatch(t));
 
-    /// <summary>Halves the files until each program's own are known, or the questions run out.</summary>
-    private static void Narrow(IReadOnlyList<string> files, IReadOnlyList<RmProcessInfo> holders, Dictionary<(int, long), List<string>> held, ref int questions, CancellationToken cancellationToken)
+    /// <summary>Halves the files until each program's own are known, or the time is up.</summary>
+    private static void Narrow(IReadOnlyList<string> files, IReadOnlyList<RmProcessInfo> holders, Dictionary<(int, long), List<string>> held, TimeSpan patience, Stopwatch clock, CancellationToken cancellationToken)
     {
         if (files.Count == 1)
         {
@@ -148,18 +210,20 @@ internal sealed partial class LockOwners : ILockOwners
             return;
         }
 
-        var half = files.Count / 2;
-        foreach (var part in new[] { files.Take(half).ToList(), files.Skip(half).ToList() })
+        IReadOnlyList<RmProcessInfo>? before = null;
+        foreach (var part in new[] { files.Take(files.Count / 2).ToList(), files.Skip(files.Count / 2).ToList() })
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (questions-- <= 0)
+            if (clock.Elapsed >= patience)
             {
                 return;
             }
 
-            if (Ask(part) is { Count: > 0 } some)
+            // When nobody holds the first half, it is all in the second: no need to ask.
+            before = before is { Count: 0 } ? holders : Ask(part);
+            if (before is { Count: > 0 })
             {
-                Narrow(part, some, held, ref questions, cancellationToken);
+                Narrow(part, before, held, patience, clock, cancellationToken);
             }
         }
     }
@@ -211,10 +275,10 @@ internal sealed partial class LockOwners : ILockOwners
         var pid = info.Process.ProcessId;
         var program = ProgramOf(pid);
         var own = pid == Environment.ProcessId;
-        var windows = own ? Array.Empty<string>() : Titles(pid);
+        var windows = own ? Array.Empty<string>() : WindowsOf(pid).Select(Title).ToArray();
         var kind = own ? LockOwnerKind.System : info.ApplicationType switch
         {
-            1 or 2 when windows.Count > 0 => LockOwnerKind.App,
+            1 or 2 when windows.Length > 0 => LockOwnerKind.App,
             3 => LockOwnerKind.Service,
             4 => LockOwnerKind.Explorer,
             5 => LockOwnerKind.Console,
@@ -228,6 +292,7 @@ internal sealed partial class LockOwners : ILockOwners
             Service = info.ServiceShortName is { Length: > 0 } service ? service : null,
             SameUser = IsSameUser(pid),
             SameSession = info.Session == OwnSession,
+            Windows = windows.Length,
             ShowsUnsavedWork = windows.Any(ShowsUnsaved),
         };
         var why = own ? "It is Winhance-FS itself. Wait until it is done."
@@ -303,25 +368,31 @@ internal sealed partial class LockOwners : ILockOwners
         }
     }
 
-    /// <summary>The titles of a program's windows, to see whether it has any and shows unsaved work. They are never passed on.</summary>
-    private static IReadOnlyList<string> Titles(int pid)
+    /// <summary>The windows a program shows the user: each of them is asked when the program is asked to close.</summary>
+    internal static IReadOnlyList<IntPtr> WindowsOf(int pid)
     {
-        var titles = new List<string>();
+        var windows = new List<IntPtr>();
         MemoryNative.EnumWindows(
             (window, _) =>
             {
                 MemoryNative.GetWindowThreadProcessId(window, out var owner);
                 if (owner == pid && MemoryNative.IsAppWindow(window))
                 {
-                    var text = new StringBuilder(512);
-                    MemoryNative.GetWindowText(window, text, text.Capacity);
-                    titles.Add(text.ToString());
+                    windows.Add(window);
                 }
 
                 return true;
             },
             IntPtr.Zero);
-        return titles;
+        return windows;
+    }
+
+    /// <summary>A window's title, only to see whether it shows unsaved work. It is never passed on.</summary>
+    private static string Title(IntPtr window)
+    {
+        var text = new StringBuilder(512);
+        MemoryNative.GetWindowText(window, text, text.Capacity);
+        return text.ToString();
     }
 
     /// <summary>Why a service is not stopped and started again; null when it can be. Its state is read, nothing else.</summary>

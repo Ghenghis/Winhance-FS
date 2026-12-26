@@ -15,6 +15,7 @@ using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent;
 using Winhance.Infrastructure.Features.AgentApp;
 using Winhance.WPF.Features.Common.Services;
+using Winhance.WPF.Features.FileManager.Agent;
 using Xunit;
 
 namespace Winhance.Tests.Agent.Access;
@@ -168,6 +169,56 @@ public sealed class AccessRepairTests : AccessBench
     }
 
     [Fact]
+    public async Task A_Program_Holding_A_File_Deep_In_A_Big_Folder_Is_Found_And_Found_Again_Before_It_Is_Asked()
+    {
+        for (var i = 0; i < 520; i++)
+        {
+            NewFile($@"Game\{i}.txt");
+        }
+
+        var game = Path.Combine(Work, "Game");
+        var file = NewFile(@"Game\Assets\scene.txt");
+        using var holder = await Holder.OpenAsync(file);
+        Owners.As = o => o.ProcessId == holder.Id ? o with { CanClose = true, WhyNot = null } : o;
+
+        var report = Service.Diagnose(Ref(game), AccessOperation.Rename);
+        report.Cause.Should().Be(AccessCause.SharingViolation, "Windows does not rename the folder while the file is open");
+        report.Owners.Should().ContainSingle(o => o.ProcessId == holder.Id).Which.Files.Should().BeSubsetOf(new[] { file }, "on a busy PC there may be no time to find out which file it is");
+        var plan = Plans.Load(report.PlanId!)!;
+        Close.Check(plan, plan.Steps[0]).Should().BeNull();
+        (await Close.RunAsync(plan, plan.Steps[0], default)).Problem.Should().Contain("still open");
+        _closer.Asked.Should().Equal(holder.Id);
+
+        _closer.Answer = _ => holder.Agree();
+        var patient = new RequestCloseOperation(Volumes, Owners, _closer, TimeSpan.FromSeconds(30));
+        (await patient.RunAsync(plan, plan.Steps[0], default)).Ok.Should().BeTrue();
+        Service.Diagnose(Ref(game), AccessOperation.Rename).Should().Match<AccessReport>(r => r.Cause == AccessCause.None && r.IsCertain);
+    }
+
+    [Fact]
+    public async Task The_Plan_Says_That_All_Windows_Of_The_Program_Are_Asked_To_Close_And_Never_More_Than_It_Showed()
+    {
+        var editor = new LockOwner(11, 5, "Editor") { Kind = LockOwnerKind.App, CanClose = true, Windows = 3 };
+        Owners.Says = () => new[] { editor };
+        Probe.TrySays = WindowsError.SharingViolation;
+
+        var report = Service.Diagnose(Ref(NewFile()), AccessOperation.Write);
+        var plan = Plans.Load(report.PlanId!)!;
+
+        plan.Title.Should().Be("Ask Editor (all 3 windows) to close, to free scene.txt").And.Be(report.PlanTitle);
+        plan.Steps.Single().Target.Should().Be("Editor (process 11, all 3 windows)");
+        plan.Notes.Should().Contain(n => n.StartsWith("All windows of the program are asked to close"));
+        new AccessOwnerRow(editor).CanDo.Should().Contain("all its 3 windows");
+        Close.Check(plan, plan.Steps[0]).Should().BeNull();
+
+        editor = editor with { Windows = 4 };
+        Close.Check(plan, plan.Steps[0]).Should().Contain("4 windows open now");
+        (await Close.RunAsync(plan, plan.Steps[0], default)).Ok.Should().BeFalse();
+        _closer.Asked.Should().BeEmpty("the user approved three windows");
+        Service.Diagnose(Ref(NewFile()), AccessOperation.Write).PlanTitle.Should().Contain("all 4 windows");
+    }
+
+    [Fact]
     public async Task A_Plan_For_Another_Attachment_Of_The_Drive_Does_Not_Run()
     {
         var file = NewFile();
@@ -255,6 +306,43 @@ public sealed class AccessRepairTests : AccessBench
     }
 
     [Fact]
+    public async Task Undo_Works_After_The_Drive_Was_Unplugged_And_Plugged_In_Again()
+    {
+        var (parent, project, _, plan) = DeniedProject();
+        var step = plan.Steps.Single();
+        var before = new[] { parent, project, Path.Combine(project, "Assets", "scene.txt") }.ToDictionary(p => p, Permissions);
+        var done = await Permission.RunAsync(plan, step, default);
+        done.Problem.Should().BeNull();
+        var repaired = Permissions(project);
+
+        Drives.Set();
+        (await Permission.UndoAsync(plan, step, done, default)).Problem.Should().Contain("not connected");
+        Drives.Set(Other(Path.GetPathRoot(Root)!));
+        (await Permission.UndoAsync(plan, step, done, default)).Problem.Should().Contain("not connected", "another drive has its letter");
+        Permissions(project).Should().Be(repaired);
+
+        Drives.Set(Media(Path.GetPathRoot(Root)!));
+        Volume.Generation.Should().BeGreaterThan(plan.Volumes[Volume.Id]);
+        Permission.Check(plan, step).Should().Contain("attached again", "a plan only runs on the attachment it was made for");
+        (await Permission.UndoAsync(plan, step, done, default)).Problem.Should().BeNull();
+        before.Should().OnlyContain(p => Permissions(p.Key) == p.Value);
+    }
+
+    [Fact]
+    public async Task Undo_Refuses_While_The_Drive_Cannot_Be_Told_From_Its_Copy()
+    {
+        var (_, project, _, plan) = DeniedProject();
+        var done = await Permission.RunAsync(plan, plan.Steps[0], default);
+        var repaired = Permissions(project);
+
+        var root = Path.GetPathRoot(Root)!;
+        Drives.Set(Media(root), Media(@"Q:\") with { VolumeName = @"\\?\Volume{copy}\" });
+
+        (await Permission.UndoAsync(plan, plan.Steps[0], done, default)).Problem.Should().Contain("same identity");
+        Permissions(project).Should().Be(repaired);
+    }
+
+    [Fact]
     public async Task Only_The_Refused_Rights_Are_Taken_Out_Of_The_Accounts_Own_Refusal()
     {
         NewFile(@"Game\scene.txt");
@@ -277,6 +365,26 @@ public sealed class AccessRepairTests : AccessBench
         ((uint)rules.Single(r => r.AccessControlType == AccessControlType.Allow).FileSystemRights).Should().Be(AccessRights.WriteFile);
         (await Permission.UndoAsync(plan, plan.Steps[0], done, default)).Ok.Should().BeTrue();
         Permissions(project).Should().Be(before);
+    }
+
+    [Fact]
+    public void A_Folder_That_Cannot_Be_Listed_Counts_As_Left_Alone()
+    {
+        var file = NewFile(@"Game\scene.txt");
+        var project = Path.Combine(Work, "Game");
+        Volumes.Pin(project);
+        Rule(project, Me, FileSystemRights.ReadData | FileSystemRights.WriteData | FileSystemRights.AppendData, AccessControlType.Deny);
+        var before = new[] { project, file }.ToDictionary(p => p, Permissions);
+        var change = AclPlanner.Plan(Volumes, project, AccessOperation.Write).Change!;
+
+        var (left, problem) = WithoutBackupRights(() => AclTree.Replace(project, true, change.Before, change.After, default));
+
+        problem.Should().BeNull();
+        left.Should().Be(1, "what is in it could not be changed, and that is said");
+        Permissions(project).Should().NotBe(before[project]);
+        Permissions(file).Should().Be(before[file]);
+        WithoutBackupRights(() => AclTree.Replace(project, true, change.After, change.Before, default, folderLast: true)).Problem.Should().BeNull();
+        before.Should().OnlyContain(p => Permissions(p.Key) == p.Value);
     }
 
     [Fact]
