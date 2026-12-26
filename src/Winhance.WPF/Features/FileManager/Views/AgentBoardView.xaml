@@ -5,6 +5,7 @@
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:agent="clr-namespace:Winhance.WPF.Features.FileManager.Agent"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   d:DataContext="{d:DesignInstance Type=agent:BoardViewModel}" mc:Ignorable="d">
 
   <UserControl.Resources>
@@ -75,7 +76,6 @@
     <TextBlock x:Name="BoardStatus" Margin="0,0,0,8" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Status}" Visibility="{Binding Status, Converter={StaticResource StringToVisibilityConverter}}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel>
-        <TextBlock x:Name="BoardEmpty" Margin="0,0,8,10" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Board_Empty}" Visibility="{Binding IsEmpty, Converter={StaticResource BooleanToVisibilityConverter}}" />
         <TextBlock Margin="0,0,8,10" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Board_Calm}" Visibility="{Binding IsCalm, Converter={StaticResource BooleanToVisibilityConverter}}" />
         <StackPanel Visibility="{Binding Findings.Count, Converter={StaticResource CountToVisibilityConverter}}">
           <TextBlock Margin="0,4,0,6" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Board_FindingsTitle}" AutomationProperties.HeadingLevel="Level2" />
@@ -95,5 +95,6 @@
         </StackPanel>
       </StackPanel>
     </ScrollViewer>
+    <controls:ListState x:Name="BoardEmpty" Grid.Row="1" Count="{Binding Projects.Count}" Icon="AccountGroupOutline" EmptyText="{loc:Localize FM_Board_Empty}" />
   </Grid>
 </UserControl>

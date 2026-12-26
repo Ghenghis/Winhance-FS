@@ -72,6 +72,11 @@ public sealed class AssistantRow(AssistantConnection connection)
 
     public bool HasAction => Action.Length > 0;
 
+    /// <summary>Gets a value indicating whether the action is the one that helps; disconnecting stands back.</summary>
+    public bool HasHelp => HasAction && !CanDisconnect;
+
+    public bool CanDisconnect => HasAction && Connection.Offer == AssistantChange.Disconnect;
+
     public string ActionName => $"{Action} {Name}";
 
     /// <summary>Gets a value indicating whether there is a text to copy, and something to do with it.</summary>

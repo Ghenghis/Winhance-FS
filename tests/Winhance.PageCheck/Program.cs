@@ -26,7 +26,8 @@ namespace Winhance.PageCheck;
 /// nothing recorded yet and with a busy demo library, in both themes, wide and narrow, and with texts a third longer
 /// (as translations are). It reports broken bindings, cut-off, overlapping or unreadable text, and controls that a
 /// keyboard or a screen reader cannot use, and saves a picture of each.
-/// usage: Winhance.PageCheck [folder for the pictures] [part of a page's name]. Exit code 1 when something was found.
+/// usage: Winhance.PageCheck [folder for the pictures] [parts of page names, a,b] [guide]. Exit code 1 when something was found.
+/// With "guide" only the two wide pictures are made, for docs/images.
 /// Everything the pages store goes to a temporary folder; drives are made up; the user's own files are not read.
 /// </summary>
 internal static class Program
@@ -66,7 +67,7 @@ internal static class Program
         {
             try
             {
-                await LookAtAllAsync(pictures, scratch, args.ElementAtOrDefault(1) ?? string.Empty, found);
+                await LookAtAllAsync(pictures, scratch, (args.ElementAtOrDefault(1) ?? string.Empty).Split(','), args.Contains("guide") ? Looks[..2] : Looks, found);
             }
             catch (Exception ex)
             {
@@ -97,7 +98,7 @@ internal static class Program
         return found.Count == 0 ? 0 : 1;
     }
 
-    private static async Task LookAtAllAsync(string pictures, string scratch, string only, List<string> found)
+    private static async Task LookAtAllAsync(string pictures, string scratch, string[] only, IReadOnlyList<Look> looks, List<string> found)
     {
         var bindings = new BindingProblems();
         PresentationTraceSources.Refresh();
@@ -117,10 +118,12 @@ internal static class Program
                 await Demo.FillAsync(host.Services, folder);
             }
 
-            foreach (var page in host.Services.GetServices<IAgentPage>().OrderBy(p => p.Order))
+            // Last the tab itself: the row of buttons with its first page.
+            var pages = host.Services.GetServices<IAgentPage>().OrderBy(p => p.Order).ToList();
+            foreach (var page in pages.Append(new Tab(new AgentHubViewModel(pages))))
             {
                 var name = page.GetType().Name.Replace("Page", string.Empty, StringComparison.Ordinal);
-                if (!name.Contains(only, StringComparison.OrdinalIgnoreCase))
+                if (!only.Any(o => name.Contains(o, StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }
@@ -132,7 +135,7 @@ internal static class Program
                 using var window = new HwndSource(new HwndSourceParameters("Winhance page check", 1050, 760) { ParentWindow = new IntPtr(-3), WindowStyle = 0 }) { RootVisual = paper };
                 await page.ShownAsync();
                 bool? used = null;
-                foreach (var look in Looks)
+                foreach (var look in looks)
                 {
                     strings.Longer = look.Longer;
                     if (busy && used != look.Longer)
@@ -180,6 +183,18 @@ internal static class Program
                 }
             }
         }
+    }
+
+    /// <summary>The whole Projects tab as if it were one page.</summary>
+    private sealed class Tab(AgentHubViewModel hub) : IAgentPage
+    {
+        public string TitleKey => "FM_FileManager_Projects";
+
+        public int Order => int.MaxValue;
+
+        public FrameworkElement CreateView() => new AgentHubView { DataContext = hub };
+
+        public Task ShownAsync() => hub.OpenCommand.ExecuteAsync(null);
     }
 
     private static IHost Build(string folder, bool busy)

@@ -16,7 +16,7 @@
       </ItemsControl.ItemsPanel>
       <ItemsControl.ItemTemplate>
         <DataTemplate>
-          <RadioButton Content="{Binding Title}" GroupName="AgentPage" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,16,4" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{Binding Title}" />
+          <RadioButton Content="{Binding Title}" GroupName="AgentPage" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,4,2" Padding="10,6" Style="{DynamicResource FileManagerTabStyle}" AutomationProperties.Name="{Binding Title}" />
         </DataTemplate>
       </ItemsControl.ItemTemplate>
     </ItemsControl>
