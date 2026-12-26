@@ -94,6 +94,15 @@ internal sealed class EvidencePc : IDisposable
         File.WriteAllText(path, text);
     }
 
+    /// <summary>A folder in the project that is a link to another place.</summary>
+    public string Link(string project, string link, string target)
+    {
+        var path = Path.Combine(Root, project, link);
+        using var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{path}\" \"{Path.Combine(Root, target)}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        made.WaitForExit();
+        return new DirectoryInfo(path) is { Exists: true, LinkTarget: not null } ? path : throw new IOException("The link could not be made.");
+    }
+
     /// <summary>What the project's inputs with these names are now.</summary>
     public async Task<IReadOnlyList<EvidenceInput>> Inputs(KnownProject project, params string[] names) =>
         await Checks.ReadAsync(Volumes.Locate(project.Id)!, names.Select(n => new EvidenceInput(n, string.Empty)).ToList());

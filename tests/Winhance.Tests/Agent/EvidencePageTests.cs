@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Moq;
 using Winhance.Core.Features.Agent;
 using Winhance.WPF.Features.FileManager.Agent;
 using Xunit;
@@ -15,7 +16,8 @@ public sealed class EvidencePageTests : IDisposable
 {
     private readonly EvidencePc _pc = new();
 
-    private EvidenceViewModel Page() => new(new EvidenceServices(_pc.Volumes, _pc.Jobs, _pc.Store, _pc.Checks, _pc.Budget, _pc.Handoffs, _pc.Exchange, _pc.Hermes, _pc.Releases));
+    private EvidenceViewModel Page(IEvidenceChecks? checks = null, IReleaseBundles? releases = null) =>
+        new(new EvidenceServices(_pc.Volumes, _pc.Jobs, _pc.Store, checks ?? _pc.Checks, _pc.Budget, _pc.Handoffs, _pc.Exchange, _pc.Hermes, releases ?? _pc.Releases));
 
     public void Dispose() => _pc.Dispose();
 
@@ -75,6 +77,87 @@ public sealed class EvidencePageTests : IDisposable
         await page.DrillPassedCommand.ExecuteAsync(null);
         page.Blockers.Should().NotContain("Going back to the version before was never tried for this project.");
         page.ReleaseState.Should().StartWith("Not ready.");
+    }
+
+    [Fact]
+    public async Task What_Is_Saved_For_A_Project_Is_Never_What_Was_Written_For_Another()
+    {
+        var (a, b) = (_pc.Game(), _pc.Game("Second Game"));
+        await _pc.Passes(b, "b-tests", "file:README.md");
+        var (forA, forB) = (new ReleaseDraft(a.Id, "1.0.0", "A-1: a-tests", "none", "none", "A rollback"), new ReleaseDraft(b.Id, "7.0.0", "B-1: b-tests", "none", "none", "B rollback"));
+        _pc.Releases.Save(forA, signOff: false);
+        _pc.Releases.Save(forB, signOff: false);
+        var comparing = new TaskCompletionSource();
+        var checks = new Mock<IEvidenceChecks>();
+        checks.Setup(c => c.Cost(It.IsAny<string>(), It.IsAny<string>())).Returns(new EvidenceCost(1, 1));
+        checks.Setup(c => c.LookAsync(b.Id, It.IsAny<string>(), It.IsAny<ReadPriority>(), It.IsAny<IAgentJobProgress?>(), It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await comparing.Task;
+                throw new DirectoryNotFoundException("The drive is gone.");
+            });
+        var page = Page(checks.Object);
+        await page.RefreshCommand.ExecuteAsync(null);
+        page.Project = page.Projects.Single(p => p.Id == a.Id);
+        await EvidencePc.Until(() => !page.IsBusy);
+        (page.Version, page.HasDraft).Should().Be(("1.0.0", true));
+        page.Blockers.Should().NotBeEmpty();
+
+        // The results of the second project are being compared, and that takes long.
+        page.Project = page.Projects.Single(p => p.Id == b.Id);
+        page.Blockers.Should().BeEmpty("they were those of the first project");
+        await EvidencePc.Until(() => page.HasDraft);
+        (page.Version, page.Rollback).Should().Be(("7.0.0", "B rollback"));
+        page.Limitations = "Not tried on ARM64";
+        var saving = page.SaveReleaseCommand.ExecuteAsync(null);
+        await EvidencePc.Until(() => _pc.Releases.Draft(b.Id).Limitations == "Not tried on ARM64");
+        _pc.Releases.Draft(b.Id).Should().Be(forB with { Limitations = "Not tried on ARM64" });
+
+        // And then its drive goes away.
+        await saving;
+        comparing.SetResult();
+        await EvidencePc.Until(() => !page.IsBusy);
+        page.ReleaseState.Should().StartWith("The results could not be compared");
+        await page.SignOffCommand.ExecuteAsync(null);
+        _pc.Releases.Draft(b.Id).Should().Match<ReleaseDraft>(d => d.Version == "7.0.0" && d.Features == "B-1: b-tests" && d.SignedScope != null);
+        _pc.Releases.Draft(a.Id).Should().Be(forA);
+    }
+
+    [Fact]
+    public async Task Nothing_Can_Be_Saved_Before_The_Release_Of_The_Chosen_Project_Is_Read()
+    {
+        var (a, b) = (_pc.Game(), _pc.Game("Second Game"));
+        using var read = new ManualResetEventSlim();
+        var releases = new Mock<IReleaseBundles>();
+        releases.Setup(r => r.Draft(a.Id)).Returns(new ReleaseDraft(a.Id, "1.0.0"));
+        releases.Setup(r => r.Draft(b.Id)).Returns(() =>
+        {
+            read.Wait();
+            return new ReleaseDraft(b.Id, "7.0.0");
+        });
+        var page = Page(releases: releases.Object);
+        page.SignOffCommand.CanExecute(null).Should().BeFalse();
+        await page.RefreshCommand.ExecuteAsync(null);
+        page.Project = page.Projects.Single(p => p.Id == a.Id);
+        await EvidencePc.Until(() => !page.IsBusy);
+        page.DrillNotes = "Went back to 0.9";
+        var commands = new[] { page.SaveReleaseCommand, page.SignOffCommand, page.DrillPassedCommand, page.DrillFailedCommand };
+        commands.Should().OnlyContain(c => c.CanExecute(null));
+
+        page.Project = page.Projects.Single(p => p.Id == b.Id);
+        (page.Version, page.DrillNotes).Should().Be((string.Empty, string.Empty));
+        foreach (var command in commands)
+        {
+            command.CanExecute(null).Should().BeFalse();
+            await command.ExecuteAsync(null);
+        }
+
+        releases.Verify(r => r.Save(It.IsAny<ReleaseDraft>(), It.IsAny<bool>()), Times.Never);
+        releases.Verify(r => r.RecordDrill(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
+        read.Set();
+        await EvidencePc.Until(() => page.HasDraft);
+        page.Version.Should().Be("7.0.0");
+        commands.Should().OnlyContain(c => c.CanExecute(null));
     }
 
     [Fact]

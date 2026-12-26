@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,6 +16,8 @@ namespace Winhance.Infrastructure.Features.Agent;
 /// <para>The worker renews a lease on the job. When its program closes or crashes, a program that joined takes the job
 /// over with the next attempt number. Whatever a worker writes is checked against that number while the folder is held,
 /// so a worker that was replaced can never publish.</para>
+/// <para>Leases are kept in <see cref="AwakeTime"/>, so they do not run out while the PC sleeps, and a job is only called
+/// lost by a program that has itself watched its lease lie there unrenewed.</para>
 /// </summary>
 public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
 {
@@ -23,14 +26,20 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
 
     private const int MaxResultChars = 8 * 1024 * 1024;
     private const int MaxSamples = 12;
+    private const string WorkerLost = "worker_lost";
+    private const string ProgramClosed = "program_closed";
 
     private readonly AgentJobFiles _files;
     private readonly TimeSpan _lease;
     private readonly TimeSpan _tick;
     private readonly Func<DateTime> _clock;
+    private readonly Func<TimeSpan> _awake;
     private readonly bool _ownFolder;
     private readonly object _sync = new();
     private readonly Dictionary<string, Mine> _mine = new(StringComparer.Ordinal);
+
+    // Leases this program found run out: which one, and when it first saw that.
+    private readonly ConcurrentDictionary<string, (TimeSpan Lease, TimeSpan Seen)> _silent = new(StringComparer.Ordinal);
     private readonly Timer _timer;
     private int _ticking;
     private int _starts;
@@ -44,12 +53,13 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Dispose(); // leaves no folder behind
     }
 
-    public AgentJobs(string folder, TimeSpan? lease = null, Func<DateTime>? clock = null)
+    public AgentJobs(string folder, TimeSpan? lease = null, Func<DateTime>? clock = null, Func<TimeSpan>? awake = null)
     {
         _files = new AgentJobFiles(folder);
         _lease = lease ?? DefaultLease;
         _tick = TimeSpan.FromMilliseconds(Math.Clamp(_lease.TotalMilliseconds / 10, 20, 500));
         _clock = clock ?? (() => DateTime.UtcNow);
+        _awake = awake ?? AwakeTime.Now;
         _timer = new Timer(_ => Tick());
     }
 
@@ -72,20 +82,22 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         AgentJobTicket ticket;
         using (_files.Enter())
         {
-            var now = _clock();
             if (_starts++ % 100 == 0)
             {
-                _files.Purge(now);
+                _files.Purge(_clock());
             }
 
             var job = _files.Last(hash);
-            if (job == null || !job.Active() || job.Stopping != null || IsLost(job, now))
+            if (job == null || !job.Active() || job.Stopping != null)
             {
-                job = new JobRecord("job-" + Guid.NewGuid().ToString("N"), kind, hash, 0, now);
+                // The same work goes on where a worker that was lost had come to.
+                var checkpoint = job?.ReasonCode is WorkerLost or ProgramClosed ? job.CheckpointRef : null;
+                job = new JobRecord("job-" + Guid.NewGuid().ToString("N"), kind, hash, 0, _clock()) { CheckpointRef = checkpoint };
             }
 
-            var joined = job.Attempt > 0 && job.LeaseUtc > now;
-            job = job with { Subscribers = new Dictionary<string, DateTime>(job.Subscribers) { [subscription] = now } };
+            var now = _awake();
+            var joined = job.Attempt > 0 && (Holds(job, now) || WorkerHere(job.Id)?.Attempt == job.Attempt);
+            job = job with { Subscribers = new Dictionary<string, TimeSpan>(job.Subscribers) { [subscription] = now } };
             var mine = Remember(job.Id, work, published, subscription);
             if (joined)
             {
@@ -137,9 +149,9 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
                 return null;
             }
 
-            var now = _clock();
+            var now = _awake();
             var others = job.Subscribers.Where(s => s.Key != subscriptionId).ToDictionary(s => s.Key, s => s.Value);
-            continues = job.Active() && job.Stopping == null && others.Values.Any(seen => now - seen < SubscriberLife);
+            continues = job.Active() && job.Stopping == null && others.Values.Any(seen => Waits(seen, now));
             if (job.Active())
             {
                 _files.Write(job with { Subscribers = others, Stopping = continues ? null : job.Stopping ?? "cancelled" });
@@ -243,21 +255,49 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         return new AgentJobPace(rate, total > 0 && rate > 0 ? Math.Max(0, total - last.Completed) / rate : null, confidence);
     }
 
-    /// <summary>The worker's program is gone and nobody took over in time.</summary>
-    private bool IsLost(JobRecord job, DateTime now) => job.Active() && now - job.LeaseUtc > _lease;
+    /// <summary>The worker's program is taken to be alive. <paramref name="now"/> must be asked after the job was read.</summary>
+    private bool Holds(JobRecord job, TimeSpan now) => now < job.Lease && !IsBeforeRestart(job, now);
+
+    /// <summary>The clock starts again with Windows, so a lease further ahead than one can be is older than that.</summary>
+    private bool IsBeforeRestart(JobRecord job, TimeSpan now) => job.Lease - now > _lease;
+
+    /// <summary>Whether someone who waits for a job was seen lately. A moment ahead is from before Windows was restarted.</summary>
+    private bool Waits(TimeSpan seen, TimeSpan now) => (now - seen).Duration() < SubscriberLife;
+
+    /// <summary>
+    /// The worker's program is gone and nobody took over in time: this program has seen the same lease lie there for as
+    /// long as a lease lasts. One look is not enough. When the PC wakes up, or was too busy, the worker may be a moment
+    /// away from renewing it.
+    /// </summary>
+    private bool IsLost(JobRecord job, TimeSpan now)
+    {
+        if (!job.Active() || Holds(job, now))
+        {
+            _silent.TryRemove(job.Id, out _);
+            return false;
+        }
+
+        if (IsBeforeRestart(job, now))
+        {
+            return true; // no worker lives through that
+        }
+
+        var first = _silent.AddOrUpdate(job.Id, _ => (job.Lease, now), (_, before) => before.Lease == job.Lease ? before : (job.Lease, now));
+        return now - first.Seen >= _lease;
+    }
 
     /// <summary>Ends a job nobody works on any more, so that everybody reads the same end.</summary>
     private JobRecord Settle(JobRecord job)
     {
-        var now = _clock();
-        if (!job.Active() || !(IsLost(job, now) || (job.Stopping != null && job.LeaseUtc < now)))
+        var now = _awake();
+        if (!IsLost(job, now) && (!job.Active() || job.Stopping == null || Holds(job, now)))
         {
             return job;
         }
 
         using (_files.Enter())
         {
-            if (_files.Read(job.Id) is not { } current || current.Attempt != job.Attempt || current.LeaseUtc != job.LeaseUtc || !current.Active())
+            if (_files.Read(job.Id) is not { } current || current.Attempt != job.Attempt || current.Lease != job.Lease || !current.Active())
             {
                 return _files.Read(job.Id) ?? job;
             }
@@ -266,30 +306,25 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
             {
                 Attempt = current.Attempt + 1,
                 State = current.Stopping != null ? AgentJobState.Cancelled : AgentJobState.Failed,
-                ReasonCode = current.Stopping ?? "worker_lost",
+                ReasonCode = current.Stopping ?? WorkerLost,
                 Error = current.Stopping != null ? null : "The program that did this work closed. Ask for it again.",
-                EndedUtc = now,
+                EndedUtc = _clock(),
             };
             _files.Write(ended);
+            _silent.TryRemove(job.Id, out _);
             return ended;
         }
     }
 
     private AgentJobView View(JobRecord job, bool withResult)
     {
-        Worker? here;
-        lock (_sync)
-        {
-            here = _mine.GetValueOrDefault(job.Id)?.Worker;
-        }
-
-        if (job.Active() && here != null && here.Attempt == job.Attempt)
+        if (job.Active() && WorkerHere(job.Id) is { } here && here.Attempt == job.Attempt)
         {
             job = here.Over(job); // newer than what was last written
         }
 
-        var now = _clock();
-        var status = new AgentJobStatus(job.Id, job.Kind, job.State, job.Completed, job.Total, job.Unit, job.Subscribers.Values.Count(seen => now - seen < SubscriberLife))
+        var now = _awake();
+        var status = new AgentJobStatus(job.Id, job.Kind, job.State, job.Completed, job.Total, job.Unit, job.Subscribers.Values.Count(seen => Waits(seen, now)))
         {
             ResultJson = withResult && job.State == AgentJobState.Done ? _files.Result(job.Id) : null,
             ReasonCode = job.ReasonCode ?? (job.Active() ? job.Stopping : null),
@@ -298,7 +333,7 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
             StartedUtc = job.StartedUtc,
             EndedUtc = job.EndedUtc,
         };
-        return new AgentJobView(status, job.Active() ? Pace(job.Samples, job.Total, now) : null, job.Attempt);
+        return new AgentJobView(status, job.Active() ? Pace(job.Samples, job.Total, _clock()) : null, job.Attempt);
     }
 
     private Mine Remember(string jobId, Func<IAgentJobProgress, CancellationToken, Task<object>> work, Action? published, string subscription)
@@ -316,9 +351,9 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
     }
 
     /// <summary>Makes this program the job's worker. Called while the folder is held.</summary>
-    private Worker Take(Mine mine, JobRecord job, DateTime now)
+    private Worker Take(Mine mine, JobRecord job, TimeSpan now)
     {
-        job = job with { Attempt = job.Attempt + 1, State = AgentJobState.Queued, LeaseUtc = now + _lease, Samples = Array.Empty<JobSample>() };
+        job = job with { Attempt = job.Attempt + 1, State = AgentJobState.Queued, Lease = now + _lease, Samples = Array.Empty<JobSample>() };
         _files.Write(job);
         var worker = new Worker(this, mine, job.Attempt, job.CheckpointRef);
         lock (_sync)
@@ -329,15 +364,14 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         return worker;
     }
 
-    private void CancelHere(string jobId)
+    private void CancelHere(string jobId) => WorkerHere(jobId)?.Cancel();
+
+    private Worker? WorkerHere(string jobId)
     {
-        Worker? worker;
         lock (_sync)
         {
-            worker = _mine.GetValueOrDefault(jobId)?.Worker;
+            return _mine.GetValueOrDefault(jobId)?.Worker;
         }
-
-        worker?.Cancel();
     }
 
     private async Task RunAsync(Worker worker)
@@ -461,7 +495,6 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
     /// <summary>Looks after one job of this program: renews its lease, notices that it is to stop, or takes it over.</summary>
     private void Tend(Mine mine)
     {
-        var now = _clock();
         var worker = mine.Worker;
         if (_files.Read(mine.Id) is not { } job || !job.Active())
         {
@@ -474,25 +507,26 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
             return;
         }
 
+        var now = _awake();
         if (worker != null)
         {
             if (job.Attempt != worker.Attempt || job.Stopping != null)
             {
                 worker.Cancel();
             }
-            else if (job.LeaseUtc - now < _lease * (2.0 / 3) || worker.IsNews(now))
+            else if (job.Lease - now < _lease * (2.0 / 3) || worker.IsNews(now))
             {
-                Renew(mine, worker, now);
+                Renew(mine, worker);
             }
 
             return;
         }
 
-        if (job.LeaseUtc <= now)
+        if (!Holds(job, now))
         {
             if (Settle(job).Active() && job.Stopping == null)
             {
-                TakeOver(mine, now);
+                TakeOver(mine);
             }
         }
         else if (!mine.Subscriptions.Any(job.Subscribers.ContainsKey))
@@ -501,11 +535,11 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         }
         else if (mine.Subscriptions.Any(s => job.Subscribers.TryGetValue(s, out var seen) && now - seen > _lease))
         {
-            Renew(mine, null, now);
+            Renew(mine, null);
         }
     }
 
-    private void Renew(Mine mine, Worker? worker, DateTime now)
+    private void Renew(Mine mine, Worker? worker)
     {
         using (_files.Enter())
         {
@@ -514,14 +548,16 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
                 return;
             }
 
-            job = job with { Subscribers = job.Subscribers.ToDictionary(s => s.Key, s => mine.Subscriptions.Contains(s.Key) ? now : s.Value) };
+            var now = _awake();
+            var stoodStill = worker != null && now > job.Lease; // and so may have those who wait: they get time to show up
+            job = job with { Subscribers = job.Subscribers.ToDictionary(s => s.Key, s => stoodStill || mine.Subscriptions.Contains(s.Key) ? now : s.Value) };
             if (worker != null)
             {
                 worker.Written(now);
                 job = worker.Over(job) with
                 {
-                    LeaseUtc = now + _lease,
-                    Stopping = job.Stopping ?? (job.Subscribers.Values.Any(seen => now - seen < SubscriberLife) ? null : "cancelled"),
+                    Lease = now + _lease,
+                    Stopping = job.Stopping ?? (job.Subscribers.Values.Any(seen => Waits(seen, now)) ? null : "cancelled"),
                 };
             }
 
@@ -529,17 +565,17 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         }
     }
 
-    private void TakeOver(Mine mine, DateTime now)
+    private void TakeOver(Mine mine)
     {
         Worker worker;
         using (_files.Enter())
         {
-            if (_files.Read(mine.Id) is not { } job || !job.Active() || job.LeaseUtc > now || job.Stopping != null || !mine.Subscriptions.Any(job.Subscribers.ContainsKey))
+            if (_files.Read(mine.Id) is not { } job || !job.Active() || Holds(job, _awake()) || job.Stopping != null || !mine.Subscriptions.Any(job.Subscribers.ContainsKey))
             {
                 return;
             }
 
-            worker = Take(mine, job, now);
+            worker = Take(mine, job, _awake());
         }
 
         _ = Task.Run(() => RunAsync(worker));
@@ -554,17 +590,17 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
                 return;
             }
 
-            var now = _clock();
+            var now = _awake();
             var others = job.Subscribers.Where(s => !mine.Subscriptions.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Value);
-            var wanted = others.Values.Any(seen => now - seen < SubscriberLife);
+            var wanted = others.Values.Any(seen => Waits(seen, now));
             var working = mine.Worker?.Attempt == job.Attempt;
             job = job with { Subscribers = others, Stopping = wanted ? job.Stopping : job.Stopping ?? "cancelled" };
             if (working)
             {
-                job = mine.Worker!.Over(job) with { LeaseUtc = now };
+                job = mine.Worker!.Over(job) with { Lease = now };
                 if (!wanted)
                 {
-                    job = job with { State = AgentJobState.Cancelled, ReasonCode = "program_closed", EndedUtc = now };
+                    job = job with { State = AgentJobState.Cancelled, ReasonCode = ProgramClosed, EndedUtc = _clock() };
                 }
             }
 
@@ -596,7 +632,7 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         private (long Completed, long Total, string Unit) _at = (0, 0, string.Empty);
         private string? _checkpoint = checkpoint;
         private bool _news;
-        private DateTime _written;
+        private TimeSpan _written;
 
         public Mine Mine { get; } = mine;
 
@@ -640,7 +676,7 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         }
 
         /// <summary>Whether there is something to write, at most once a second.</summary>
-        public bool IsNews(DateTime now)
+        public bool IsNews(TimeSpan now)
         {
             lock (_lock)
             {
@@ -658,7 +694,7 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         }
 
         /// <summary>Notes that what is known is about to be written.</summary>
-        public void Written(DateTime now)
+        public void Written(TimeSpan now)
         {
             lock (_lock)
             {

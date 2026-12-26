@@ -48,8 +48,9 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
         }
 
         var problems = new List<string>();
-        var tasks = Files(folder, "tasks", problems).Concat(new[] { "pending", "claimed", "done" }.SelectMany(s => Files(folder, Path.Combine("tasks", s), problems)))
-            .Select(f => Task(Parse(f, problems))).OfType<HermesTask>().DistinctBy(t => t.Id).ToList();
+        var tasks = Files(folder, "tasks", problems).Select(f => Task(Parse(f, problems), null))
+            .Concat(new[] { "pending", "claimed", "blocked", "done" }.SelectMany(s => Files(folder, Path.Combine("tasks", s), problems).Select(f => Task(Parse(f, problems), s))))
+            .OfType<HermesTask>().DistinctBy(t => t.Id).ToList();
         var locks = Files(folder, "locks", problems).Select(f => Parse(f, problems))
             .Select(l => l != null && Word(l, "file") is { } file ? new HermesLock(file.Replace('\\', '/'), Word(l, "owner") ?? "unknown", Word(l, "task_id") ?? string.Empty, Time(l, "expires_utc")) : null)
             .OfType<HermesLock>().ToList();
@@ -72,12 +73,38 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
             return $"HermesProof's locks are not certain ({state.Problem})";
         }
 
-        var path = relativePath.Replace('\\', '/').TrimStart('/');
-        var held = state.Locks.Where(l => l.ExpiresUtc == null || l.ExpiresUtc > _clock())
-            .FirstOrDefault(l => path.Equals(l.File, StringComparison.OrdinalIgnoreCase) || path.StartsWith(l.File.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase));
-        return held == null ? $"Nobody has locked {path} in HermesProof. Claim it there first."
-            : held.Owner == agent ? null
-            : $"{path} is locked by {held.Owner} for {held.TaskId}.";
+        var path = relativePath.Replace('\\', '/');
+        if (!IsPlain(path) || volumes.Locate(projectId)?.Path is not { } root || EvidenceChecks.Inside(root, "file:" + path) == null)
+        {
+            return "That is not a plain place in the project, so no lock can speak for it. Give the path from the project's folder, without '..', a drive, a shortened name or a link in it.";
+        }
+
+        // Every lock on it, above it or below it counts, not only the agent's own.
+        var live = state.Locks.Where(l => l.ExpiresUtc == null || l.ExpiresUtc > _clock()).Select(l => (Lock: l, File: Place(l.File))).ToList();
+        if (live.FirstOrDefault(l => l.File == null && l.Lock.Owner != agent).Lock is { } odd)
+        {
+            return $"{odd.Owner} has a lock that names no plain place in the project ({odd.File}), so it is not certain what may be edited.";
+        }
+
+        var held = live.Where(l => l.File != null && (Covers(l.File, path) || Covers(path, l.File))).ToList();
+        return held.FirstOrDefault(l => l.Lock.Owner != agent).Lock is { } other ? $"{path} is locked by {other.Owner} for {other.TaskId}."
+            : held.Any(l => Covers(l.File!, path)) ? null
+            : $"Nobody has locked {path} in HermesProof. Claim it there first.";
+    }
+
+    private static bool Covers(string folder, string path) =>
+        folder.Length == 0 || path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a path is written in the one way that can be compared with a lock. PHYSIC~1 is a second name
+    /// Windows gives a folder.</summary>
+    private static bool IsPlain(string path) =>
+        path.Split('/').All(p => p.Length > 0 && p is not ("." or "..") && p.AsSpan().IndexOfAny(":*?") < 0 && !p.Zip(p.Skip(1)).Any(c => c.First == '~' && char.IsAsciiDigit(c.Second)));
+
+    /// <summary>What a lock is on, as "Assets/Physics" (empty for the whole project); null when that cannot be told.</summary>
+    private static string? Place(string file)
+    {
+        var path = string.Join('/', file.Split('/', StringSplitOptions.RemoveEmptyEntries).Where(p => p != "."));
+        return !file.StartsWith('/') && (path.Length == 0 || IsPlain(path)) ? path : null;
     }
 
     /// <inheritdoc/>
@@ -94,7 +121,8 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
 
     internal static string RootRef(KnownProject project) => $"{project.VolumeId}:{project.RelativePath.Replace('\\', '/')}";
 
-    private static HermesTask? Task(JsonObject? t)
+    /// <param name="folder">The queue folder it lies in, which says how it stands when the task itself does not.</param>
+    private static HermesTask? Task(JsonObject? t, string? folder)
     {
         var id = t == null ? null : Word(t, "id") ?? Word(t, "task_id");
         if (id == null)
@@ -102,7 +130,7 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
             return null;
         }
 
-        var state = Word(t!, "status") ?? (t!["done_utc"] != null ? "done" : Word(t, "claimed_by") != null ? "claimed" : "pending");
+        var state = Word(t!, "status") ?? folder ?? (t!["done_utc"] != null ? "done" : Word(t, "claimed_by") != null ? "claimed" : "pending");
         var needs = (t!["depends_on"] ?? t["dependencies"] ?? (t["data"] as JsonObject)?["depends_on"] ?? (t["data"] as JsonObject)?["dependencies"]) as JsonArray;
         return new HermesTask(id, Word(t, "title") ?? string.Empty, Word(t, "owner") ?? Word(t, "claimed_by") ?? string.Empty, state,
             needs?.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? Clean(s) : null).OfType<string>().Take(50).ToList() ?? new List<string>());

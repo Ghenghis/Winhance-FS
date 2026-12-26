@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Winhance.Core.Features.Agent;
 
@@ -18,8 +19,8 @@ internal sealed record JobRecord(string Id, string Kind, string Key, int Attempt
 {
     public AgentJobState State { get; init; }
 
-    /// <summary>Gets until when the worker's program is taken to be alive; it renews this while it works.</summary>
-    public DateTime LeaseUtc { get; init; }
+    /// <summary>Gets until when the worker's program is taken to be alive, in <see cref="AwakeTime"/>; it renews this while it works.</summary>
+    public TimeSpan Lease { get; init; }
 
     /// <summary>Gets why it is being stopped; null when it is not.</summary>
     public string? Stopping { get; init; }
@@ -38,8 +39,8 @@ internal sealed record JobRecord(string Id, string Kind, string Key, int Attempt
 
     public string? Error { get; init; }
 
-    /// <summary>Gets who waits for it, and when their program was last seen.</summary>
-    public IReadOnlyDictionary<string, DateTime> Subscribers { get; init; } = new Dictionary<string, DateTime>();
+    /// <summary>Gets who waits for it, and when their program was last seen, in <see cref="AwakeTime"/>.</summary>
+    public IReadOnlyDictionary<string, TimeSpan> Subscribers { get; init; } = new Dictionary<string, TimeSpan>();
 
     public IReadOnlyList<JobSample> Samples { get; init; } = Array.Empty<JobSample>();
 
@@ -177,6 +178,21 @@ internal sealed class AgentJobFiles(string folder)
     private string PointerOf(string key) => Path.Combine(Folder, "key-" + key + ".json");
 
     private sealed record Pointer(string JobId);
+}
+
+/// <summary>
+/// How long Windows has been running without the time it slept, the same for every program. A lease in ordinary time has
+/// run out for every job when the PC wakes up, though each worker is still there; this clock stood still with them.
+/// </summary>
+internal static class AwakeTime
+{
+    public static TimeSpan Now() => QueryUnbiasedInterruptTime(out var ticks)
+        ? TimeSpan.FromTicks((long)ticks)
+        : TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryUnbiasedInterruptTime(out ulong ticks);
 }
 
 /// <summary>A file that one program at a time holds open.</summary>

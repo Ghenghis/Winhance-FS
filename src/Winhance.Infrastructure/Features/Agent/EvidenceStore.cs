@@ -19,6 +19,8 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
     public const int KeepPerCheck = 20;
 
     private readonly string _folder = folder ?? AgentFiles.Folder("evidence");
+    private readonly object _sync = new();
+    private Known _known = new(string.Empty);
 
     public void Record(EvidenceReceipt receipt)
     {
@@ -29,20 +31,46 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
         }
 
         AgentFiles.Write(FileOf(receipt), receipt);
+        lock (_sync)
+        {
+            _known.Files.Remove(receipt.Id + ".json"); // written twice within one tick of the clock, it would look the same
+        }
+
         foreach (var old in Of(receipt.ProjectId).Where(r => r.CheckId == receipt.CheckId).Skip(KeepPerCheck))
         {
             File.Delete(FileOf(old));
         }
     }
 
+    /// <inheritdoc/>
     public IReadOnlyList<EvidenceReceipt> Of(string projectId)
     {
-        var folder = Path.Combine(_folder, projectId);
-        return !AgentFiles.IsId(projectId, "prj-") || !Directory.Exists(folder)
-            ? Array.Empty<EvidenceReceipt>()
-            : Directory.EnumerateFiles(folder, "rcp-*.json").Select(AgentFiles.Read<EvidenceReceipt>).OfType<EvidenceReceipt>()
-                .Where(r => r.ProjectId == projectId && r.Inputs != null && AgentFiles.IsId(r.Id, "rcp-"))
-                .OrderByDescending(r => r.EndedUtc).ToList();
+        if (!AgentFiles.IsId(projectId, "prj-"))
+        {
+            return Array.Empty<EvidenceReceipt>();
+        }
+
+        // Asked several times for every check, and a receipt can name thousands of files: each is read once.
+        lock (_sync)
+        {
+            var before = _known.ProjectId == projectId ? _known : new Known(projectId);
+            var now = new Known(projectId) { Inputs = before.Inputs };
+            var folder = new DirectoryInfo(Path.Combine(_folder, projectId));
+            foreach (var file in folder.Exists ? folder.EnumerateFiles("rcp-*.json") : Array.Empty<FileInfo>())
+            {
+                if (before.Files.TryGetValue(file.Name, out var kept) && kept.WrittenUtc == file.LastWriteTimeUtc && kept.Length == file.Length)
+                {
+                    now.Files[file.Name] = kept;
+                }
+                else if (AgentFiles.Read<EvidenceReceipt>(file.FullName) is { Inputs: not null } receipt && receipt.ProjectId == projectId && AgentFiles.IsId(receipt.Id, "rcp-"))
+                {
+                    now.Files[file.Name] = (file.LastWriteTimeUtc, file.Length, receipt with { Inputs = receipt.Inputs.Select(now.Shared).ToList() });
+                }
+            }
+
+            _known = now;
+            return now.Files.Values.Select(f => f.Receipt).OrderByDescending(r => r.EndedUtc).ToList();
+        }
     }
 
     /// <summary>Remembers which job runs a check, and on what, so that the same check is joined and not run twice.</summary>
@@ -130,4 +158,26 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
     private string FileOf(EvidenceReceipt receipt) => Path.Combine(_folder, receipt.ProjectId, receipt.Id + ".json");
 
     private string RunFile(string projectId, string checkId) => Path.Combine(_folder, projectId, "run-" + AgentFiles.Hash(checkId) + ".json");
+
+    /// <summary>The receipts of the project that was asked for last, as their files were.</summary>
+    private sealed class Known(string projectId)
+    {
+        public string ProjectId { get; } = projectId;
+
+        public Dictionary<string, (DateTime WrittenUtc, long Length, EvidenceReceipt Receipt)> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public HashSet<EvidenceInput> Inputs { get; init; } = new();
+
+        /// <summary>Twenty receipts of a check name mostly the same files with the same contents; those are held once.</summary>
+        public EvidenceInput Shared(EvidenceInput input)
+        {
+            if (Inputs.TryGetValue(input, out var same))
+            {
+                return same;
+            }
+
+            Inputs.Add(input);
+            return input;
+        }
+    }
 }

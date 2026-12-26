@@ -18,7 +18,8 @@ namespace Winhance.Infrastructure.Features.Agent;
 /// reads these inputs itself; other names are asked of the registered <see cref="IEvidenceInputSource"/>s:
 /// <list type="bullet">
 /// <item><c>file:relative/path</c> and <c>folder:relative/path</c>: SHA-256 of the contents (of a folder: of every name
-/// and content in it, so that a new file counts too);</item>
+/// and content in it, so that a new file counts too; a folder with a link in it cannot be told, because what lies behind
+/// the link can change);</item>
 /// <item><c>commit</c>, <c>project</c>: the commit checked out, and what the project is recognised by;</item>
 /// <item><c>volume</c>: the drive and how often it was attached, for measurements that a reconnection makes worthless;</item>
 /// <item><c>windows</c>: the version of Windows;</item>
@@ -119,8 +120,14 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
                 return Missing;
             }
 
+            var files = FilesIn(path).ToList();
+            if (files.Any(f => f.IsLink))
+            {
+                return null;
+            }
+
             var lines = new StringBuilder();
-            foreach (var (file, relative) in FilesIn(path).OrderBy(f => f.Relative, StringComparer.Ordinal))
+            foreach (var (file, relative, _) in files.OrderBy(f => f.Relative, StringComparer.Ordinal))
             {
                 lines.Append(relative).Append('|').Append(await HashAsync(file).ConfigureAwait(false)).Append('\n');
             }
@@ -206,7 +213,7 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
 
             try
             {
-                foreach (var file in name.StartsWith("folder:", StringComparison.Ordinal) ? FilesIn(path).Select(f => f.Path) : new[] { path })
+                foreach (var file in name.StartsWith("folder:", StringComparison.Ordinal) ? FilesIn(path).Where(f => !f.IsLink).Select(f => f.Path) : new[] { path })
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     cost = new EvidenceCost(cost.Files + 1, cost.Bytes + (File.Exists(file) ? new FileInfo(file).Length : 0));
@@ -261,18 +268,23 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
         return path;
     }
 
-    /// <summary>Every file below a folder, links and Git's own folder left out.</summary>
-    private static IEnumerable<(string Path, string Relative)> FilesIn(string folder) =>
-        !Directory.Exists(folder)
-            ? Array.Empty<(string, string)>()
-            : new System.IO.Enumeration.FileSystemEnumerable<(string, string)>(
+    /// <summary>Every file and link below a folder, Git's own folder left out. Links are named, not followed.</summary>
+    private static IEnumerable<(string Path, string Relative, bool IsLink)> FilesIn(string folder)
+    {
+        return !Directory.Exists(folder)
+            ? Array.Empty<(string, string, bool)>()
+            : new System.IO.Enumeration.FileSystemEnumerable<(string, string, bool)>(
                 folder,
-                (ref System.IO.Enumeration.FileSystemEntry e) => (e.ToFullPath(), Path.GetRelativePath(folder, e.ToFullPath()).Replace('\\', '/')),
-                new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint })
+                (ref System.IO.Enumeration.FileSystemEntry e) => (e.ToFullPath(), Path.GetRelativePath(folder, e.ToFullPath()).Replace('\\', '/'), IsLink(ref e)),
+                new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = 0 })
             {
-                ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.IsDirectory,
-                ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.FileName.Equals(".git", StringComparison.OrdinalIgnoreCase),
+                ShouldIncludePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !e.IsDirectory || (IsLink(ref e) && !IsGit(ref e)),
+                ShouldRecursePredicate = (ref System.IO.Enumeration.FileSystemEntry e) => !IsLink(ref e) && !IsGit(ref e),
             };
+
+        static bool IsLink(ref System.IO.Enumeration.FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) != 0;
+        static bool IsGit(ref System.IO.Enumeration.FileSystemEntry e) => e.FileName.Equals(".git", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static string? Known(ProjectLocation at, string name) => name switch
     {

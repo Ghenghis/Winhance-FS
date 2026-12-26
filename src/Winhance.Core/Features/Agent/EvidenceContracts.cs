@@ -39,7 +39,8 @@ public interface IAgentJobBoard
 /// <summary>The progress object a job gets offers this too: where to go on when another program takes the job over.</summary>
 public interface IAgentJobCheckpoints
 {
-    /// <summary>Gets the last checkpoint an earlier worker of this job saved; null when there is none.</summary>
+    /// <summary>Gets the last checkpoint an earlier worker of this job saved, or that of a lost job for the same work;
+    /// null when there is none.</summary>
     string? Last { get; }
 
     /// <param name="reference">A short reference of the work's own, with no secret in it (shown in job_status).</param>
@@ -178,7 +179,8 @@ public interface IHermesBridge
     HermesState Read(string projectId);
 
     /// <summary>Why this assistant may not edit a file of the project itself; null only when HermesProof has given it the
-    /// file. Without HermesProof every direct edit stays blocked and changes go through a proposal.</summary>
+    /// file, and no one else a lock on it, above it or below it. The path must be plain: no "..", drive or link in it.
+    /// Without HermesProof every direct edit stays blocked and changes go through a proposal.</summary>
     string? WhyNotEditable(string projectId, string relativePath, string? agent);
 
     /// <summary>What is given to the coordinator; null when no project has that id.</summary>

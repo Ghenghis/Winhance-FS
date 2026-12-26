@@ -38,7 +38,7 @@ public sealed partial class EvidenceViewModel : ObservableObject
     private readonly EvidenceServices _services;
     private CancellationTokenSource? _comparing;
     private bool _filling;
-    private string? _draftOf;
+    private int _running;
 
     [ObservableProperty]
     private bool _isBusy;
@@ -66,6 +66,10 @@ public sealed partial class EvidenceViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _pauseForBuilds = true;
+
+    /// <summary>The project the release fields below belong to; null while its draft is not read yet.</summary>
+    [ObservableProperty]
+    private string? _draftOf;
 
     [ObservableProperty]
     private string _version = string.Empty;
@@ -108,6 +112,9 @@ public sealed partial class EvidenceViewModel : ObservableObject
     public bool HasPreview => Preview.Length > 0;
 
     public bool HasProject => Project != null;
+
+    /// <summary>Gets a value indicating whether the release fields show the chosen project; only then may they be saved.</summary>
+    public bool HasDraft => Project != null && DraftOf == Project.Id;
 
     /// <summary>Asks for a folder (replaced in tests); null when none was chosen.</summary>
     internal Func<string, string?> PickFolder { get; set; } = title =>
@@ -173,10 +180,22 @@ public sealed partial class EvidenceViewModel : ObservableObject
     partial void OnProjectChanged(EvidenceProject? value)
     {
         OnPropertyChanged(nameof(HasProject));
+        DraftMayHaveChanged();
         if (!_filling)
         {
             _ = RunAsync(ShowProjectAsync);
         }
+    }
+
+    partial void OnDraftOfChanged(string? value) => DraftMayHaveChanged();
+
+    private void DraftMayHaveChanged()
+    {
+        OnPropertyChanged(nameof(HasDraft));
+        SaveReleaseCommand.NotifyCanExecuteChanged();
+        SignOffCommand.NotifyCanExecuteChanged();
+        DrillPassedCommand.NotifyCanExecuteChanged();
+        DrillFailedCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnPreviewChanged(string value) => OnPropertyChanged(nameof(HasPreview));
@@ -228,7 +247,7 @@ public sealed partial class EvidenceViewModel : ObservableObject
     private Task PreviewHandoffAsync() => WithProject(async project =>
     {
         var manifest = await Task.Run(() => _services.Handoffs.BuildAsync(project.Id));
-        if (manifest == null)
+        if (manifest == null || Project?.Id != project.Id)
         {
             return;
         }
@@ -303,29 +322,29 @@ public sealed partial class EvidenceViewModel : ObservableObject
             : string.Join(Environment.NewLine, matches.Select(m => $"{m.CheckId}: {m.Detail}"));
     });
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasDraft))]
     private Task SaveReleaseAsync() => StoreReleaseAsync(false);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasDraft))]
     private Task SignOffAsync() => StoreReleaseAsync(true);
 
-    private Task StoreReleaseAsync(bool signOff) => WithProject(async project =>
+    private Task StoreReleaseAsync(bool signOff) => WithDraft(async project =>
     {
         var draft = new ReleaseDraft(project.Id, Version, Features, Limitations, Migration, Rollback);
         var saved = await Task.Run(() => _services.Releases.Save(draft, signOff));
         Status = !signOff ? T("FM_Evidence_ReleaseSaved", "Saved. A change needs a new sign-off.")
             : saved.SignedScope != null ? T("FM_Evidence_SignedOff", "Signed off for the commit checked out now.")
             : T("FM_Evidence_NoCommit", "The commit of this project is not known, so there is nothing to sign off.");
-        await ShowReleaseAsync(project);
+        await ShowReadinessAsync(project);
     });
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasDraft))]
     private Task DrillPassedAsync() => RecordDrillAsync(true);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasDraft))]
     private Task DrillFailedAsync() => RecordDrillAsync(false);
 
-    private Task RecordDrillAsync(bool passed) => WithProject(async project =>
+    private Task RecordDrillAsync(bool passed) => WithDraft(async project =>
     {
         var recorded = await Task.Run(() => _services.Releases.RecordDrill(project.Id, passed, DrillNotes));
         Status = recorded
@@ -346,8 +365,12 @@ public sealed partial class EvidenceViewModel : ObservableObject
 
     private Task WithProject(Func<EvidenceProject, Task> work) => Project is not { } project ? Task.CompletedTask : RunAsync(() => work(project));
 
+    /// <summary>For what writes the release fields: never while they are those of another project.</summary>
+    private Task WithDraft(Func<EvidenceProject, Task> work) => HasDraft ? WithProject(work) : Task.CompletedTask;
+
     private async Task RunAsync(Func<Task> work)
     {
+        Interlocked.Increment(ref _running);
         IsBusy = true;
         try
         {
@@ -363,7 +386,7 @@ public sealed partial class EvidenceViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            IsBusy = Interlocked.Decrement(ref _running) > 0;
         }
     }
 
@@ -383,23 +406,56 @@ public sealed partial class EvidenceViewModel : ObservableObject
         var token = (_comparing = new CancellationTokenSource()).Token;
         Receipts.Clear();
         Preview = string.Empty;
+        if (!HasDraft)
+        {
+            // Another project: nothing of the one before stays, however long it takes to read this one.
+            (DraftOf, Coordination) = (null, string.Empty);
+            (Version, Features, Limitations, Migration, Rollback, DrillNotes) = (string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
+            Blockers.Clear();
+            ReleaseState = string.Empty;
+        }
+
         if (Project is not { } project)
         {
             Coordination = T("FM_Evidence_NoProject", "Pin a project in the drive library first. Results, handoffs and releases belong to a project.");
-            Blockers.Clear();
-            ReleaseState = string.Empty;
             return;
+        }
+
+        if (!HasDraft)
+        {
+            // Before anything is compared, which can take long or fail. What the user types later stays until it is saved.
+            var draft = await Task.Run(() => _services.Releases.Draft(project.Id), token);
+            token.ThrowIfCancellationRequested();
+            (Version, Features, Limitations, Migration, Rollback) = (draft.Version, draft.Features, draft.Limitations, draft.Migration, draft.Rollback);
+            DraftOf = project.Id;
+            ReleaseState = T("FM_Evidence_ReleaseComparing", "The results are being compared with the project first.");
         }
 
         var (receipts, hermes) = await Task.Run(() => (_services.Evidence.Of(project.Id).DistinctBy(r => r.CheckId).ToList(), _services.Hermes.Read(project.Id)), token);
         token.ThrowIfCancellationRequested();
         Coordination = !hermes.Present ? hermes.Problem ?? T("FM_Evidence_NoHermes", "This project has no HermesProof folder. Everything can be read; files are only changed through proposals you approve.")
-            : hermes.Problem ?? F("FM_Evidence_Hermes", "HermesProof looks after this project: {0} open tasks, {1} locks. It gives the locks and approvals, not Winhance.", hermes.Tasks.Count(t => t.IsOpen), hermes.Locks.Count);
+            : hermes.Problem ?? F("FM_Evidence_Coordinated", "HermesProof looks after this project: {0} open tasks, {1} locks. It gives the locks and approvals, not Winhance.", hermes.Tasks.Count(t => t.IsOpen), hermes.Locks.Count);
         foreach (var receipt in receipts)
         {
             Receipts.Add(new EvidenceReceiptRow(receipt));
         }
 
+        try
+        {
+            await CompareAllAsync(project, token);
+            await ShowReadinessAsync(project);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            token.ThrowIfCancellationRequested(); // the trouble of a project that is not shown any more
+            Blockers.Clear();
+            ReleaseState = T("FM_Evidence_ReleaseUnknown", "The results could not be compared, so nothing can be said about the release now.");
+            throw;
+        }
+    }
+
+    private async Task CompareAllAsync(EvidenceProject project, CancellationToken token)
+    {
         foreach (var row in Receipts.ToList())
         {
             // Quick ones are compared at once; the others when the user asks.
@@ -414,23 +470,19 @@ public sealed partial class EvidenceViewModel : ObservableObject
                 row.Show(decision);
             }
         }
-
-        await ShowReleaseAsync(project);
     }
 
-    private async Task ShowReleaseAsync(EvidenceProject project)
+    /// <summary>What the release still needs, unless that takes much reading.</summary>
+    private async Task ShowReadinessAsync(EvidenceProject project)
     {
-        var token = _comparing?.Token ?? default;
-        var large = Receipts.Any(r => r.CanCompare);
-        var (draft, bundle) = await Task.Run(async () => (_services.Releases.Draft(project.Id), large ? null : await _services.Releases.BuildAsync(project.Id, token)), token);
-        token.ThrowIfCancellationRequested();
-        if (_draftOf != project.Id)
+        if (Project?.Id != project.Id)
         {
-            // Only for another project: what the user is typing stays until it is saved.
-            _draftOf = project.Id;
-            (Version, Features, Limitations, Migration, Rollback, DrillNotes) = (draft.Version, draft.Features, draft.Limitations, draft.Migration, draft.Rollback, string.Empty);
+            return; // another one was chosen while this one was saved
         }
 
+        var token = _comparing?.Token ?? default;
+        var bundle = await Task.Run(async () => _services.Evidence.Of(project.Id).Select(r => r.CheckId).Distinct().Any(c => _services.Checks.Cost(project.Id, c).IsLarge) ? null : await _services.Releases.BuildAsync(project.Id, token), token);
+        token.ThrowIfCancellationRequested();
         Blockers.Clear();
         foreach (var blocker in bundle?.Blockers ?? Array.Empty<ReleaseBlocker>())
         {

@@ -36,7 +36,10 @@ public sealed class EvidenceJobsTests : IDisposable
         }
     }
 
-    private AgentJobs Program(Func<DateTime>? clock = null) => new(_folder, Lease, clock);
+    private AgentJobs Program(Func<TimeSpan>? awake = null) => new(_folder, Lease, null, awake);
+
+    /// <summary>A clock for a program that can be made to hang: whatever it wants to do then fails.</summary>
+    private static Func<TimeSpan> Unless(Func<bool> hangs, Func<TimeSpan>? clock = null) => () => hangs() ? throw new IOException("It hangs.") : (clock ?? AwakeTime.Now)();
 
     private async Task<object> Work(IAgentJobProgress progress, CancellationToken cancel)
     {
@@ -99,11 +102,11 @@ public sealed class EvidenceJobsTests : IDisposable
     [Fact]
     public async Task A_Stale_Worker_Cannot_Publish_And_The_Waiting_Program_Takes_The_Work_Over()
     {
-        // The first program hangs: its clock stands still, so it never renews its lease, and its work ignores cancellation.
-        var stopped = DateTime.UtcNow;
+        // The first program hangs, so it does not renew its lease, and its work ignores cancellation.
+        var hangs = false;
         var hung = new TaskCompletionSource();
         var published = 0;
-        using var a = Program(() => stopped);
+        using var a = Program(Unless(() => hangs));
         using var b = Program();
         string? checkpoint = null;
         var first = a.Start("hash", "models", async (progress, _) =>
@@ -112,8 +115,8 @@ public sealed class EvidenceJobsTests : IDisposable
             await hung.Task;
             return new { from = "stale" };
         }, () => Interlocked.Increment(ref published));
-        stopped += TimeSpan.FromSeconds(1); // long enough for one write of what it knows
         await Until(() => b.Status(first.JobId)!.CheckpointRef == "file-7");
+        hangs = true;
 
         var second = b.Start("hash", "models", async (progress, cancel) =>
         {
@@ -125,7 +128,8 @@ public sealed class EvidenceJobsTests : IDisposable
         await Until(() => b.Find(first.JobId)!.Attempt == 2);
         checkpoint.Should().Be("file-7", "the next worker goes on where the last one was");
 
-        hung.SetResult(); // the stale worker finishes now, with the wrong attempt number
+        hangs = false;
+        hung.SetResult(); // the stale worker is back and finishes now, with the wrong attempt number
         await Task.Delay(300);
         b.Status(first.JobId)!.State.Should().Be(AgentJobState.Running);
         a.Find(first.JobId)!.Status.ResultJson.Should().BeNull();
@@ -150,14 +154,88 @@ public sealed class EvidenceJobsTests : IDisposable
         b.Status(first.JobId)!.Subscribers.Should().Be(1, "the closed program does not wait any more");
 
         // Nobody else waits for this one, and its program dies without a word.
-        var stopped = DateTime.UtcNow;
-        using var dead = Program(() => stopped);
+        var died = false;
+        using var dead = Program(Unless(() => died));
         var lost = dead.Start("scan", "y", Work);
+        died = true;
         await Until(() => b.Status(lost.JobId)!.State == AgentJobState.Failed);
         b.Status(lost.JobId)!.ReasonCode.Should().Be("worker_lost");
         var again = b.Start("scan", "y", Work);
         again.Joined.Should().BeFalse();
         again.JobId.Should().NotBe(lost.JobId, "what was reported as lost stays lost");
+    }
+
+    [Fact]
+    public async Task A_Job_Goes_On_After_The_PC_Slept()
+    {
+        // An hour passes on the clock on the wall; both programs stood still, as did the time Windows was awake.
+        var slept = TimeSpan.Zero;
+        using var a = new AgentJobs(_folder, Lease, () => DateTime.UtcNow + slept);
+        using var b = new AgentJobs(_folder, Lease, () => DateTime.UtcNow + slept);
+        var first = a.Start("hash", "models", Work);
+        b.Start("hash", "models", Work);
+        await Until(() => _runs == 1);
+        slept = TimeSpan.FromHours(1);
+
+        b.Status(first.JobId)!.Should().Match<AgentJobStatus>(s => s.EndedUtc == null && s.Subscribers == 2);
+        b.Start("hash", "models", Work).Should().Match<AgentJobTicket>(t => t.Joined && t.JobId == first.JobId);
+        _go.SetResult();
+        (await EndOf(b, first.JobId)).State.Should().Be(AgentJobState.Done);
+        _runs.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task One_Look_At_A_Late_Lease_Does_Not_End_A_Job_And_A_Lost_One_Is_Continued()
+    {
+        // The worker's program is held up for an hour that counts, and another one looks before it can renew its lease.
+        var (held, passed) = (false, TimeSpan.Zero);
+        TimeSpan Clock() => AwakeTime.Now() + passed;
+        using var a = Program(Unless(() => held, Clock));
+        using var b = Program(Clock);
+        async Task<object> Hash(IAgentJobProgress progress, CancellationToken cancel)
+        {
+            var last = ((IAgentJobCheckpoints)progress).Last;
+            ((IAgentJobCheckpoints)progress).Save("file-7");
+            await _go.Task.WaitAsync(cancel);
+            return new { from = last };
+        }
+
+        var first = a.Start("hash", "models", Hash);
+        await Until(() => b.Status(first.JobId)!.CheckpointRef == "file-7");
+        held = true;
+        passed = TimeSpan.FromHours(1);
+        b.Status(first.JobId)!.EndedUtc.Should().BeNull("its program may be about to renew the lease");
+        held = false;
+        await Task.Delay(Lease * 1.5);
+        b.Find(first.JobId)!.Should().Match<AgentJobView>(j => j.Status.EndedUtc == null && j.Attempt == 1 && j.Status.Subscribers == 1);
+
+        // Now it never comes back.
+        held = true;
+        await Until(() => b.Status(first.JobId)!.State == AgentJobState.Failed);
+        b.Status(first.JobId)!.ReasonCode.Should().Be("worker_lost");
+        var again = b.Start("hash", "models", Hash);
+        again.JobId.Should().NotBe(first.JobId, "what was reported as lost stays lost");
+        _go.SetResult();
+        (await EndOf(b, again.JobId)).ResultJson.Should().Be("{\"from\":\"file-7\"}", "the work goes on where it was");
+        var anew = b.Start("hash", "models", (progress, _) => Task.FromResult<object>(new { from = ((IAgentJobCheckpoints)progress).Last ?? "the start" }));
+        (await EndOf(b, anew.JobId)).ResultJson.Should().Be("{\"from\":\"the start\"}", "work that was done is not continued");
+    }
+
+    [Fact]
+    public void A_Job_From_Before_Windows_Was_Restarted_Is_Lost_At_Once()
+    {
+        var (gone, passed) = (false, TimeSpan.FromHours(5));
+        using var before = Program(Unless(() => gone, () => AwakeTime.Now() + passed));
+        var left = before.Start("scan", "x", Work);
+        var other = before.Start("scan", "y", Work);
+        gone = true;
+        passed = TimeSpan.Zero; // the clock starts again with Windows
+
+        using var after = Program();
+        after.Status(left.JobId)!.Should().Match<AgentJobStatus>(s => s.State == AgentJobState.Failed && s.ReasonCode == "worker_lost" && s.Subscribers == 0);
+        var again = after.Start("scan", "y", Work);
+        again.Joined.Should().BeFalse();
+        after.Find(other.JobId)!.Should().Match<AgentJobView>(j => j.Status.JobId == again.JobId && j.Attempt == 2 && j.Status.Subscribers == 1, "it was not reported as lost yet, so it goes on");
     }
 
     [Fact]

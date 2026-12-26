@@ -185,12 +185,7 @@ public sealed class EvidenceTests : IDisposable
         File.WriteAllText(Path.Combine(_pc.Root, "outside.txt"), "x");
         Directory.CreateDirectory(Path.Combine(_pc.Root, "elsewhere"));
         File.WriteAllText(Path.Combine(_pc.Root, "elsewhere", "secret.txt"), "x");
-        var link = Path.Combine(_pc.Root, "Harbor Game", "link");
-        using (var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{Path.Combine(_pc.Root, "elsewhere")}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!)
-        {
-            await made.WaitForExitAsync();
-        }
-
+        var link = _pc.Link("Harbor Game", "link", "elsewhere");
         try
         {
             File.Exists(Path.Combine(link, "secret.txt")).Should().BeTrue("the link is there");
@@ -201,6 +196,72 @@ public sealed class EvidenceTests : IDisposable
         {
             Directory.Delete(link);
         }
+    }
+
+    [Fact]
+    public async Task Code_That_Comes_In_Through_A_Link_Is_Never_Taken_As_Unchanged()
+    {
+        var game = _pc.Game();
+        _pc.Write("elsewhere", "Wall.cs", "class Wall { }");
+        await _pc.Passes(game, "physics-tests", "folder:Assets/Physics");
+        (await _pc.Checks.LookAsync(game.Id, "physics-tests")).Decision.Should().Be("reuse");
+        var link = _pc.Link("Harbor Game", @"Assets\Physics\Shared", "elsewhere");
+        try
+        {
+            var look = await _pc.Checks.LookAsync(game.Id, "physics-tests");
+            look.Decision.Should().Be("rerun_affected", "what is behind the link can change without a sign");
+            look.InputsMissing.Should().Equal("folder:Assets/Physics");
+            look.Reasons.Should().Equal("Cannot be told now: Assets/Physics.");
+            (await _pc.Inputs(game, "folder:Assets", "folder:Assets/Physics", "file:Assets/Physics/Player.cs")).Select(i => i.Name).Should().Equal("file:Assets/Physics/Player.cs");
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+
+        (await _pc.Checks.LookAsync(game.Id, "physics-tests")).Decision.Should().Be("reuse", "the link is gone and the rest is what it was");
+    }
+
+    [Fact]
+    public async Task Each_Receipt_Is_Read_Once_However_Many_Checks_There_Are()
+    {
+        var game = _pc.Game();
+        foreach (var check in new[] { "physics-tests", "input-tests", "gate:collision" })
+        {
+            await _pc.Passes(game, check, "file:Assets/Physics/Collider.cs");
+            await _pc.Passes(game, check + "-again", "file:README.md");
+        }
+
+        _pc.Store.Of(game.Id).Should().HaveCount(6);
+        var files = Directory.GetFiles(Path.Combine(_pc.Data("evidence"), game.Id), "rcp-*.json");
+        var held = files.Select(f => new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.None)).ToList();
+        try
+        {
+            // Nobody can open a receipt now, so what is known of them was not read again.
+            (await _pc.Handoffs.BuildAsync(game.Id))!.Evidence.Should().HaveCount(6).And.OnlyContain(e => e.Decision == "reuse");
+            (await _pc.Releases.BuildAsync(game.Id))!.Tests.Should().HaveCount(6).And.OnlyContain(t => t.Decision == "reuse");
+        }
+        finally
+        {
+            held.ForEach(f => f.Dispose());
+        }
+
+        // Another program writes one, writes one again and removes one.
+        var known = _pc.Store.Of(game.Id);
+        var other = new EvidenceStore(_pc.Data("evidence"));
+        other.Record(known[0] with { Id = "rcp-new", CheckId = "new" });
+        other.Record(known[0] with { Outcome = EvidenceOutcome.Failed, Summary = "3 failed" });
+        File.Delete(Path.Combine(_pc.Data("evidence"), game.Id, known[1].Id + ".json"));
+        var now = _pc.Store.Of(game.Id);
+        now.Should().HaveCount(6);
+        now.Single(r => r.Id == known[0].Id).Summary.Should().Be("3 failed");
+        now.Should().Contain(r => r.CheckId == "new").And.NotContain(r => r.Id == known[1].Id);
+
+        // And this one twice within a moment, equally long.
+        _pc.Store.Record(known[0] with { Summary = "one" });
+        _pc.Store.Of(game.Id);
+        _pc.Store.Record(known[0] with { Summary = "two" });
+        _pc.Store.Of(game.Id).Single(r => r.Id == known[0].Id).Summary.Should().Be("two");
     }
 
     [Fact]

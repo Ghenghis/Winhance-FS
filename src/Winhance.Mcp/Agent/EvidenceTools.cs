@@ -24,6 +24,7 @@ public sealed class EvidenceTools(
     ResultPager pager) : IAgentTools
 {
     private const string None = "none";
+    private const int KnownChecksShown = 20;
 
     [McpServerTool(Name = "evidence_lookup", Title = "Does an earlier check still hold?", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Call this before running a test or check of a pinned project again. It compares what the last result depended on " +
@@ -51,8 +52,9 @@ public sealed class EvidenceTools(
             return UnknownProject(requestId, now);
         }
 
-        var known = evidence.Of(projectId).Select(r => r.CheckId).Distinct(StringComparer.Ordinal).Take(20).ToList();
-        var check = known.FirstOrDefault(k => k == checkId) ?? known.FirstOrDefault(k => k.Replace(':', '.') == checkId) ?? checkId;
+        var all = evidence.Of(projectId).Select(r => r.CheckId).Distinct(StringComparer.Ordinal).ToList();
+        var check = all.FirstOrDefault(k => k == checkId) ?? all.FirstOrDefault(k => k.Replace(':', '.') == checkId) ?? checkId;
+        var known = all.Take(KnownChecksShown).ToList();
         var scope = $"evidence_lookup|{projectId}|{check}";
         if (cursor != null)
         {
@@ -225,7 +227,7 @@ public sealed class EvidenceTools(
                 rule = !state.Present || state.Problem != null
                     ? "No locks can be confirmed, so no file may be edited directly: propose changes and the user decides in Winhance-FS."
                     : "Only the owner of a HermesProof lock may edit that file. Claim it there; Winhance does not give locks.",
-                locks = state.Locks.Select(l => new { file = Redactor.Text(l.File, found), owner = Redactor.Text(l.Owner, found), taskId = l.TaskId, expiresAt = l.ExpiresUtc }),
+                locks = state.Locks.Select(l => new { file = Redactor.Text(l.File, found), owner = Redactor.Text(l.Owner, found), taskId = Redactor.Text(l.TaskId, found), expiresAt = l.ExpiresUtc }),
             },
             release = release == null ? null : new { version = release.Version, ready = release.Ready, blockers = release.Blockers },
         };
@@ -241,7 +243,7 @@ public sealed class EvidenceTools(
         jobId = d.JobId,
         outcome = d.Receipt?.Outcome,
         checkedAt = d.Receipt == null ? null : Reply.Iso(d.Receipt.EndedUtc),
-        summary = d.Receipt?.Summary is { Length: > 0 } summary ? summary : null,
+        summary = d.Receipt?.Summary is { Length: > 0 } summary ? Redactor.Text(summary, new HashSet<string>()) : null,
         numbers = d.Receipt is { Numbers.Count: > 0 } receipt ? receipt.Numbers : null,
         knownChecks = d.Receipt == null ? known : null,
     };

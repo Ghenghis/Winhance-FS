@@ -72,6 +72,15 @@ def run(c, env, check, folder):
     r = c.tool('evidence_lookup', requestId='ev-9', projectId=PROJECT, checkId='never-ran')
     check('evidence_lookup: a check without a result names the known ones', r['data'].get('decision') == 'rerun_affected' and r['data'].get('knownChecks') == ['gate:collision'], r)
 
+    for i in range(20):
+        receipt(f'rcp-replay{i}', f'replay:{i}', [('tool:x', '1')], at='2026-12-26T14:00:00Z')
+    r = c.tool('evidence_lookup', requestId='ev-9b', projectId=PROJECT, checkId='gate.collision')
+    check('evidence_lookup: a check is found however many newer ones there are', r['data'].get('receiptId') == 'rcp-1' and r['data'].get('invalidatedBy') == ['file:Assets/Collider.cs'], r)
+    r = c.tool('evidence_lookup', requestId='ev-9c', projectId=PROJECT, checkId='never-ran')
+    check('evidence_lookup: at most 20 known checks are named', len(r['data'].get('knownChecks', [])) == 20, r)
+    for i in range(20):
+        os.remove(os.path.join(data, 'evidence', PROJECT, f'rcp-replay{i}.json'))
+
     # WF-07: pages of the same moment, and a cursor that belongs to another request.
     receipt('rcp-2', 'many', [(f'tool:part{i}', '1') for i in range(120)])
     r = c.tool('evidence_lookup', requestId='ev-10', projectId=PROJECT, checkId='many', limit=50)
@@ -144,6 +153,8 @@ def run(c, env, check, folder):
 
     # WF-29, WF-40, WF-50: the handoff, without and with HermesProof.
     receipt('rcp-5', 'leaky', [('file:README.md', 'old')], 'Failed', 'see C:\\Users\\Jo Smith\\run 1.log token=ghp_abcdefghijklmnopqrst')
+    r = c.tool('evidence_lookup', requestId='ev-30a', projectId=PROJECT, checkId='leaky')
+    check('evidence_lookup tells no path or secret someone wrote into a summary', r['data'].get('receiptId') == 'rcp-5' and not any(t in json.dumps(r) for t in ('Jo Smith', 'ghp_')), r)
     r = c.tool('agent_handoff', requestId='ev-30', projectId=PROJECT)
     text, d = json.dumps(r), r.get('data', {})
     check('agent_handoff has every part and waits for the user\'s review', r.get('status') == 'ok' and {'manifest', 'unresolved', 'redactions', 'reviewState'} <= set(d) and d['reviewState'] == 'pending', r)

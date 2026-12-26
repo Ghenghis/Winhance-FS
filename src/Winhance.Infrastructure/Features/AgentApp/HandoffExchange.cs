@@ -167,8 +167,12 @@ public sealed class HandoffExchange(Handoffs handoffs, IReleaseBundles releases,
             }
 
             var here = (await checks.ReadAsync(at, e.Inputs, ReadPriority.Background, null, cancellationToken).ConfigureAwait(false)).ToDictionary(i => i.Name, i => i.Fingerprint, StringComparer.Ordinal);
-            var different = e.Inputs.Where(i => here.TryGetValue(i.Name, out var f) && f != i.Fingerprint).Select(i => i.Name).ToList();
-            var unknown = e.Inputs.Where(i => !here.ContainsKey(i.Name)).Select(i => i.Name).ToList();
+
+            // A name something was taken out of names no file here, so only equal contents say anything about it.
+            static bool IsVague(EvidenceInput i) => Redactor.IsRedacted(i.Name) || Redactor.IsRedacted(i.Fingerprint);
+            bool Fits(EvidenceInput i) => here.TryGetValue(i.Name, out var f) && f == i.Fingerprint && !(IsVague(i) && f == EvidenceChecks.Missing);
+            var different = e.Inputs.Where(i => here.ContainsKey(i.Name) && !Fits(i) && !IsVague(i)).Select(i => i.Name).ToList();
+            var unknown = e.Inputs.Where(i => !Fits(i) && (IsVague(i) || !here.ContainsKey(i.Name))).Select(i => i.Name).ToList();
             matches.Add(different.Count > 0 ? new HandoffMatch(e.Reference.CheckId, "different", $"Different here: {EvidenceStore.Names(different)}.")
                 : unknown.Count > 0 || e.InputsOmitted > 0 || e.Inputs.Count == 0 ? new HandoffMatch(e.Reference.CheckId, "unknown", unknown.Count > 0 ? $"Cannot be told here: {EvidenceStore.Names(unknown)}." : "The handoff does not name everything it depended on.")
                 : new HandoffMatch(e.Reference.CheckId, "same", $"It {(e.Reference.Outcome == EvidenceOutcome.Passed ? "passed" : "did not pass")} there on the same contents as here."));
