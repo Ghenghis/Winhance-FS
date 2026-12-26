@@ -1059,7 +1059,7 @@ public static class SafeDirectoryCopy
     /// cannot store any. Any other failure to list them throws, so a move never treats an incomplete list as all of
     /// them.
     /// </summary>
-    private static List<string> NamedStreams(string path)
+    internal static List<string> NamedStreams(string path)
     {
         var names = new List<string>();
         var find = FindFirstStreamW(path, 0, out var data, 0);
@@ -1129,7 +1129,7 @@ public static class SafeDirectoryCopy
     private static IOException StreamListError(string path, int error) =>
         new($"The extra data of '{Path.GetFileName(path)}' could not be listed (Windows error {error}); it was not moved.");
 
-    private static bool DriveHasNamedStreams(string path)
+    internal static bool DriveHasNamedStreams(string path)
     {
         var root = Path.GetPathRoot(Path.GetFullPath(path));
         return string.IsNullOrEmpty(root) ||
@@ -1142,7 +1142,7 @@ public static class SafeDirectoryCopy
     /// <paramref name="input"/> the streams are also copied to that file (it must be new); a drive that cannot store
     /// them fails the copy.
     /// </summary>
-    private static byte[]? HashStreams(string path, string? input, CancellationToken ct = default, Action<long>? bytesCopied = null)
+    internal static byte[]? HashStreams(string path, string? input, CancellationToken ct = default, Action<long>? bytesCopied = null)
     {
         var names = NamedStreams(path);
         if (names.Count == 0)

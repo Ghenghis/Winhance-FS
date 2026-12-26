@@ -16,7 +16,12 @@ public sealed class SystemVolumeObservationSource : IVolumeObservationSource
 {
     private readonly SystemRemovableVolumeSource _letters = new();
 
-    public string Fingerprint() => _letters.Fingerprint();
+    /// <summary>Counts the PC's starts, so that a mark of an attachment never outlives one.</summary>
+    private static readonly string? Boot = Microsoft.Win32.Registry.GetValue(
+        @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters", "BootId", null) is int id ? id.ToString("x") : null;
+
+    /// <summary>The attachments too: a disk unplugged and plugged in again between two looks has another one.</summary>
+    public string Fingerprint() => _letters.Fingerprint() + string.Join('|', Array.ConvertAll(Directory.GetLogicalDrives(), Mount));
 
     public IReadOnlyList<VolumeObservation> Observe()
     {
@@ -60,6 +65,7 @@ public sealed class SystemVolumeObservationSource : IVolumeObservationSource
             TotalBytes = total,
             FreeBytes = free,
             VolumeName = SystemRemovableVolumeSource.VolumeName(root),
+            Mount = Mount(root),
         };
 
         using var volume = Open($@"\\.\{root[0]}:");
@@ -78,6 +84,13 @@ public sealed class SystemVolumeObservationSource : IVolumeObservationSource
         var (id, length) = Partition(volume, disk);
         var (model, reported, external) = Descriptor(volume);
         return seen with { DiskNumber = disk, PartitionId = id, PartitionLength = length, Model = model, ReportedSerial = reported, IsExternal = external };
+    }
+
+    /// <summary>Windows gives a volume a new device (<c>\Device\HarddiskVolume12</c>) each time it is attached.</summary>
+    private static string? Mount(string root)
+    {
+        var device = new StringBuilder(260);
+        return Boot != null && QueryDosDevice(root.TrimEnd('\\'), device, device.Capacity) != 0 ? $"{Boot}:{device}" : null;
     }
 
     private static (string? Id, long Length) Partition(SafeFileHandle volume, int? disk)
@@ -146,6 +159,9 @@ public sealed class SystemVolumeObservationSource : IVolumeObservationSource
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetThreadErrorMode(uint newMode, out uint oldMode);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "QueryDosDeviceW", SetLastError = true)]
+    private static extern uint QueryDosDevice(string name, StringBuilder device, int size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateFileW", SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string name, uint access, FileShare share, IntPtr security, FileMode mode, uint flags, IntPtr template);
