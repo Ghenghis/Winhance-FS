@@ -27,6 +27,9 @@ public interface IAppRunSource
 /// </summary>
 internal static class AppSmoke
 {
+    /// <summary>The input that says whether the build crashed: a crash ends an earlier pass though no file of it changed.</summary>
+    public const string CrashInput = "crashes";
+
     /// <summary>Engines keep a handful of older logs; more say nothing new.</summary>
     private const int MaxLogs = 10;
 
@@ -61,23 +64,14 @@ internal static class AppSmoke
 
         var builtUtc = build.Max(File.GetLastWriteTimeUtc);
         var running = programs.SelectMany(runs.Running).Where(r => r.StartedUtc >= builtUtc).ToList();
-        var recorded = programs.Select(p => runs.Crashes(p, builtUtc)).ToList();
-        var crashes = recorded.Contains(null) ? null : recorded.SelectMany(c => c!).ToList();
-        var own = AppRecords.Of(exe, root, pc);
-        var logs = (setup.AppLog != null ? new[] { setup.AppLog } : own.Logs).Where(File.Exists).Select(l => (File: l, Utc: File.GetLastWriteTimeUtc(l)))
-            .Where(l => l.Utc >= builtUtc).OrderByDescending(l => l.Utc).Take(MaxLogs).Select(l => (l.Utc, Text: ProjectFiles.Tail(l.File))).Where(l => l.Text != null).ToList();
-        var logCrash = logs.Select(l => CrashMarks.FirstOrDefault(m => l.Text!.Contains(m, StringComparison.Ordinal))).FirstOrDefault(m => m != null);
+        var (crashes, found, logs, logCrash, keepsCrashes) = Look(setup, exe, root, pc, runs, programs, builtUtc);
         var pictures = setup.AppSamples == null ? 0 : ProjectFiles.Files(setup.AppSamples, "*").Count(f => Pictures.Contains(Path.GetExtension(f).ToLowerInvariant()) && File.GetLastWriteTimeUtc(f) >= builtUtc);
-
-        // The same crash can be with Windows and with the engine, a few seconds apart.
-        var known = crashes ?? new List<AppCrash>();
-        var found = known.Concat(own.Crashes(builtUtc).Where(c => !known.Exists(k => (k.TimeUtc - c.TimeUtc).Duration() < TimeSpan.FromMinutes(1)))).OrderByDescending(c => c.TimeUtc).ToList();
         var result = new AppSmokeResult("unknown", string.Empty)
         {
             Launched = running.Count > 0 || logs.Count > 0 || found.Count > 0 || pictures > 0,
             WindowSeen = running.Exists(r => r.HasWindow) || pictures > 0,
             Crashes = found,
-            LogErrors = logs.SelectMany(l => l.Text!.Split('\n')).Count(l => ErrorMarks.Any(m => l.Contains(m, StringComparison.Ordinal))),
+            LogErrors = logs.SelectMany(l => l.Text.Split('\n')).Count(l => ErrorMarks.Any(m => l.Contains(m, StringComparison.Ordinal))),
             Screenshots = pictures,
         };
         var (state, reason) =
@@ -86,7 +80,7 @@ internal static class AppSmoke
             : !result.Launched ? ("unknown", "Nothing shows that this build was opened yet.")
             : crashes == null ? ("unknown", "It was opened, but Windows' crash records cannot be read, so a crash cannot be ruled out.")
             : !result.WindowSeen ? ("unknown", "It was opened and did not crash, but nothing shows its window. Leave it open while you check, or save a screenshot.")
-            : logs.Count == 0 && !own.KeepsCrashes ? ("unknown", "It opened and Windows recorded no crash, but many games handle a crash themselves, and no log of this build was found. Choose its log file in Winhance-FS > Projects > Tools and builds.")
+            : logs.Count == 0 && !keepsCrashes ? ("unknown", "It opened and Windows recorded no crash, but many games handle a crash themselves, and no log of this build was found. Choose its log file in Winhance-FS > Projects > Tools and builds.")
             : ("passed", "This build opened, showed its window and has no crash on record.");
         result = result with { State = state, Reason = reason };
         if (!result.Launched)
@@ -102,12 +96,50 @@ internal static class AppSmoke
             builtUtc,
             endUtc,
             Array.Empty<string>(),
-            build.Select(f => new EvidenceInput("app:" + Path.GetFileName(f), ProjectFiles.Fingerprint(f) ?? "gone")).ToList(),
+            build.Select(f => new EvidenceInput("app:" + Path.GetFileName(f), ProjectFiles.Fingerprint(f) ?? "gone")).Append(new EvidenceInput(CrashInput, Told(found, logCrash))).ToList(),
             reason)
         {
             Numbers = new Dictionary<string, double> { ["crashes"] = found.Count, ["logErrors"] = result.LogErrors, ["screenshots"] = pictures },
         });
         return result with { ReceiptId = standing.ReceiptId };
+    }
+
+    /// <summary>The input <see cref="CrashInput"/> as it is now; null when it cannot be told.</summary>
+    public static string? Crashes(ProjectSetup setup, string root, ToolMachine pc, IVolumeGuard volumes, IAppRunSource runs)
+    {
+        if (setup.AppExe is not { } exe || (setup.AppVolumeId != null && volumes.VolumeIdOf(exe) != setup.AppVolumeId))
+        {
+            return null;
+        }
+
+        var programs = AppRecords.Programs(exe);
+        var build = programs.SelectMany(BuildFiles).ToList();
+        if (build.Count == 0)
+        {
+            return null;
+        }
+
+        var seen = Look(setup, exe, root, pc, runs, programs, build.Max(File.GetLastWriteTimeUtc));
+        return seen.Recorded == null && seen.Found.Count == 0 && seen.LogCrash == null ? null : Told(seen.Found, seen.LogCrash);
+    }
+
+    private static string Told(List<AppCrash> found, string? logCrash) => found.Count == 0 && logCrash == null ? "none" : $"{found.Count}{(logCrash == null ? string.Empty : " and in a log")}";
+
+    /// <summary>What tells of crashes of a build: Windows' records (null when they cannot be read), those with the engine's
+    /// own, the logs, the crash a log tells of, and whether the engine keeps records at all.</summary>
+    private static (List<AppCrash>? Recorded, List<AppCrash> Found, List<(DateTime Utc, string Text)> Logs, string? LogCrash, bool KeepsCrashes) Look(ProjectSetup setup, string exe, string root, ToolMachine pc, IAppRunSource runs, IReadOnlyList<string> programs, DateTime builtUtc)
+    {
+        var recorded = programs.Select(p => runs.Crashes(p, builtUtc)).ToList();
+        var crashes = recorded.Contains(null) ? null : recorded.SelectMany(c => c!).ToList();
+        var own = AppRecords.Of(exe, root, pc);
+        var logs = (setup.AppLog != null ? new[] { setup.AppLog } : own.Logs).Where(File.Exists).Select(l => (File: l, Utc: File.GetLastWriteTimeUtc(l)))
+            .Where(l => l.Utc >= builtUtc).OrderByDescending(l => l.Utc).Take(MaxLogs).Select(l => (l.Utc, Text: ProjectFiles.Tail(l.File)!)).Where(l => l.Text != null).ToList();
+        var logCrash = logs.Select(l => CrashMarks.FirstOrDefault(m => l.Text.Contains(m, StringComparison.Ordinal))).FirstOrDefault(m => m != null);
+
+        // The same crash can be with Windows and with the engine, a few seconds apart.
+        var known = crashes ?? new List<AppCrash>();
+        var found = known.Concat(own.Crashes(builtUtc).Where(c => !known.Exists(k => (k.TimeUtc - c.TimeUtc).Duration() < TimeSpan.FromMinutes(1)))).OrderByDescending(c => c.TimeUtc).ToList();
+        return (crashes, found, logs, logCrash, own.KeepsCrashes);
     }
 
     /// <summary>The program file and what engines put beside it: the stub itself is often the same in every build.</summary>

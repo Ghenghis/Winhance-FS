@@ -123,7 +123,8 @@ public static partial class GateChecks
         }
 
         var homes = tests.Select(t => graph.Homes(t.Home)).ToList();
-        var files = homes.Exists(h => h.Count == 0)
+        var any = homes.Exists(h => h.Count == 0);
+        var files = any
             ? graph.Behaviour.Select(f => f.Relative).Except(results, StringComparer.OrdinalIgnoreCase).ToList() // a test whose code is not found may depend on anything
             : graph.DependsOn(homes.SelectMany(h => h));
         files = files.Concat((Settings.GetValueOrDefault(id) ?? Array.Empty<string>()).Append("Packages/packages-lock.json").Where(f => graph.File(f) != null)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -135,7 +136,7 @@ public static partial class GateChecks
             tests.Min(t => t.StartedUtc),
             tests.Max(t => t.EndedUtc),
             files,
-            new[] { new EvidenceInput("tool:engine", engine) },
+            new[] { new EvidenceInput("tool:engine", engine), any ? new EvidenceInput("graph:all", graph.Names(null, results)) : new EvidenceInput("graph", graph.Names(files, results)) },
             $"{ran.Count - bad.Count} of {ran.Count} tests passed.")
         {
             Numbers = new Dictionary<string, double> { ["passed"] = ran.Count - bad.Count, ["failed"] = bad.Count, ["skipped"] = tests.Count - ran.Count },

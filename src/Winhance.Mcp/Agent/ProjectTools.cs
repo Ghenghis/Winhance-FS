@@ -27,7 +27,7 @@ public sealed class ProjectTools(IVolumeIdentityService volumes, IProjectInvento
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("Where to look: a rootRef of volume_list or project_brief (volumeId:folder/below), or the projectId of a pinned project.")] string rootRef,
         [Description("nextCursor of the previous page; or the jobId of an inventory, for its result.")] string? cursor = null,
-        [Description("Most variants per page, 1-100 (default 25).")] int limit = 25,
+        [Description("Most variants per page, 1-100 (default 25). The first page of a search someone else started is as long as they asked.")] int limit = 25,
         [Description("deltaToken of an earlier inventory: when nothing changed since, nothing is listed.")] string? since = null)
     {
         var now = volumes.Current();
@@ -53,7 +53,7 @@ public sealed class ProjectTools(IVolumeIdentityService volumes, IProjectInvento
             return Page(requestId, now, root, cursor, size);
         }
 
-        var ticket = jobs.Start(Kind, $"{root.Folder.ToUpperInvariant()}|{root.Volume!.Id}|{root.Volume.Generation}|{size}|{since}",
+        var ticket = jobs.Start(Kind, $"{root.Folder.ToUpperInvariant()}|{root.Volume!.Id}|{root.Volume.Generation}|{since}",
             async (progress, cancellationToken) => ProjectInventoryPage.Of(await inventory.ScanAsync(root, progress, cancellationToken), 0, size, since));
         return Reply.Queued(requestId, now, ticket, root.Volume.Id);
     }

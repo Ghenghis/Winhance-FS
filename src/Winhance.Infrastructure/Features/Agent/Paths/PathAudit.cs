@@ -12,7 +12,7 @@ using Winhance.Core.Features.FileManager.Interfaces;
 namespace Winhance.Infrastructure.Features.Agent.Paths;
 
 /// <summary>Finds what a moved project left behind (see <see cref="IPathAudit"/>).</summary>
-public sealed class PathAudit(IVolumeIdentityService volumes, IPathSources sources, IRepairPlans plans, IVolumeLeases? leases = null) : IPathAudit
+public sealed class PathAudit(IVolumeIdentityService volumes, IPathSources sources, IRepairPlans plans, IVolumeLeases? leases = null, ReadPace? pace = null) : IPathAudit
 {
     /// <summary>Most missing assets listed whose place is not known.</summary>
     private const int MaxUnknownAssets = 100;
@@ -25,7 +25,7 @@ public sealed class PathAudit(IVolumeIdentityService volumes, IPathSources sourc
     private static readonly HashSet<string> NoLinks = new(new[] { ".git", ".godot", "node_modules", "Library", "Temp", "Intermediate", "DerivedDataCache", "obj", "bin" }, StringComparer.OrdinalIgnoreCase);
 
     public Task<PathAuditReport?> AuditAsync(string projectId, IAgentJobProgress? progress = null, CancellationToken cancellationToken = default) =>
-        Task.Run(() => DriveWork.ReadAsync(leases, new[] { volumes.Locate(projectId)?.Volume is { IsOnline: true } v ? v.Id : null }, "Path check", token => Task.FromResult(Audit(projectId, progress, token)), cancellationToken), cancellationToken);
+        Task.Run(() => DriveWork.ReadAsync(leases, new[] { volumes.Locate(projectId)?.Volume is { IsOnline: true } v ? v.Id : null }, "Path check", token => Task.FromResult(Audit(projectId, progress, token)), cancellationToken, pace), cancellationToken);
 
     public RepairPlan? Propose(PathAuditReport report, string? principal = null)
     {

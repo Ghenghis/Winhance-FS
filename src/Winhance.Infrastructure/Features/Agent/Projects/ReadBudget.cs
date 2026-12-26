@@ -40,7 +40,7 @@ internal sealed class ReadBudget(long bytes)
 internal static class SharedFile
 {
     public static FileStream Open(string path) =>
-        new(FileManager.Services.ExactPath.For(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
+        ReadPace.Open(FileManager.Services.ExactPath.For(path), FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
 
     /// <summary>A small text file, or null when it is missing, unreadable or larger than <paramref name="most"/>.</summary>
     public static string? Text(string path, int most = 8 << 20) => File.Exists(path) ? Text(path, out _, most) : null;

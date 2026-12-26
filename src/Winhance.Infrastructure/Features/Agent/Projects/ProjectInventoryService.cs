@@ -28,11 +28,15 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
     private readonly ReadLimits _limits;
     private readonly ReadLimits _oneFolder;
     private readonly IVolumeLeases? _leases;
+    private readonly ReadPace? _pace;
+    private readonly string? _folder;
     private readonly List<ProjectInventoryResult> _recent = new();
 
-    public ProjectInventoryService(IVolumeIdentityService volumes, IVolumeLeases? leases = null)
+    public ProjectInventoryService(IVolumeIdentityService volumes, IVolumeLeases? leases = null, ReadPace? pace = null)
         : this(volumes, ReadLimits.Default, ReadLimits.OneFolder, leases)
     {
+        _pace = pace;
+        _folder = AgentFiles.Folder("inventories");
     }
 
     internal ProjectInventoryService(IVolumeIdentityService volumes, ReadLimits limits, ReadLimits oneFolder, IVolumeLeases? leases = null)
@@ -87,7 +91,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
     {
         ArgumentNullException.ThrowIfNull(root);
         return root is { Folder: { } folder, Volume: { } volume }
-            ? Task.Run(() => DriveWork.ReadAsync(_leases, new[] { volume.Id }, "Project search", token => Task.FromResult(Scan(root, folder, volume, progress, token)), cancellationToken), cancellationToken)
+            ? Task.Run(() => DriveWork.ReadAsync(_leases, new[] { volume.Id }, "Project search", token => Task.FromResult(Scan(root, folder, volume, progress, token)), cancellationToken, _pace), cancellationToken)
             : throw new ArgumentException("There is no folder to look through.", nameof(root));
     }
 
@@ -96,8 +100,14 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
     {
         lock (_recent)
         {
-            return _recent.FirstOrDefault(r => r.Id == id);
+            if (_recent.FirstOrDefault(r => r.Id == id) is { } mine)
+            {
+                return mine;
+            }
         }
+
+        // One scan answers every program that asked for it, and each asks its own server for the next page.
+        return _folder != null && AgentFiles.IsId(id, "inv-") ? AgentFiles.Read<ProjectInventoryResult>(FileOf(id)) : null;
     }
 
     /// <inheritdoc/>
@@ -227,8 +237,33 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
             _recent.RemoveRange(Math.Min(MostKept, _recent.Count), Math.Max(0, _recent.Count - MostKept));
         }
 
+        Share(result);
         return result;
     }
+
+    /// <summary>Keeps a result where the other programs of this user find it.</summary>
+    private void Share(ProjectInventoryResult result)
+    {
+        if (_folder == null)
+        {
+            return;
+        }
+
+        try
+        {
+            AgentFiles.Write(FileOf(result.Id), result);
+            foreach (var old in new DirectoryInfo(_folder).GetFiles("inv-*.json").OrderByDescending(f => f.LastWriteTimeUtc).Skip(MostKept))
+            {
+                old.Delete();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // This program still has it.
+        }
+    }
+
+    private string FileOf(string id) => Path.Combine(_folder!, id + ".json");
 
     private ProjectFamily Describe(List<Place> group, CheckoutReader reader, Action alive, CancellationToken cancellationToken)
     {

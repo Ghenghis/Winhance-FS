@@ -22,10 +22,15 @@ internal static class ReplayLibrary
     /// <summary>Whether a project has any trace.</summary>
     public static bool Any(ProjectListing listing) => listing.Files.Any(IsTrace);
 
+    /// <summary>The checks of all traces the project has.</summary>
+    public static IEnumerable<string> Checks(ProjectListing listing) => listing.Files.Where(IsTrace).Select(CheckOf);
+
     public static IReadOnlyList<ReplayResult> Read(ProjectGraph graph, ReceiptBook book, EditorPin? engine) =>
         graph.Listing.Files.Where(IsTrace)
             .OrderBy(f => f.Relative, StringComparer.OrdinalIgnoreCase).Take(MaxTraces)
             .Select(f => One(f, graph, book, engine)).ToList();
+
+    private static string CheckOf(ProjectFile file) => "replay:" + AgentFiles.Hash(file.Relative.ToLowerInvariant());
 
     private static bool IsTrace(ProjectFile file) => !file.Generated && file.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
 
@@ -84,14 +89,15 @@ internal static class ReplayLibrary
 
         var same = endState == ToolPins.String(trace, "endState");
         var (started, ended) = EngineTestResults.Span(file, null, DateTimeOffset.TryParse(ToolPins.String(again, "atUtc"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at.UtcDateTime : null, replay.DurationMs / 1000);
+        var files = graph.DependsOn(controllers.SelectMany(graph.Homes));
         var standing = book.Stand(new CheckRun(
-            "replay:" + AgentFiles.Hash(file.Relative.ToLowerInvariant()),
+            CheckOf(file),
             same ? EvidenceOutcome.Passed : EvidenceOutcome.Failed,
             ProjectFiles.Fingerprint(path) ?? "gone",
             started,
             ended,
-            graph.DependsOn(controllers.SelectMany(graph.Homes)),
-            new[] { new EvidenceInput("tool:engine", Engine(engine, replay.Engine)) },
+            files,
+            new[] { new EvidenceInput("tool:engine", Engine(engine, replay.Engine)), new EvidenceInput("graph", graph.Names(files, Array.Empty<string>())) },
             $"Build {replay.Build[..Math.Min(replay.Build.Length, 40)]}, {replay.Inputs} inputs: played again, it ended {(same ? "the same" : "differently")}.")
         {
             Numbers = new Dictionary<string, double> { ["seed"] = replay.Seed!.Value, ["stepMs"] = replay.StepMs, ["durationMs"] = replay.DurationMs, ["inputs"] = replay.Inputs },

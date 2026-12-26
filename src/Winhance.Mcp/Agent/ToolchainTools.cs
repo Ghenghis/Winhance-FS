@@ -13,7 +13,7 @@ namespace Winhance.Mcp;
 /// WF-45, WF-47 to WF-49). Everything is read from files: no tool, engine or test is started, and nothing is approved.
 /// </summary>
 [McpServerToolType]
-public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectChecks checks, IAgentJobs jobs) : IAgentTools
+public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectChecks checks, IAgentJobs jobs, ResultPager pager) : IAgentTools
 {
     /// <summary>How long a call waits before it answers "queued": most projects are read well within it.</summary>
     private static readonly TimeSpan Foreground = TimeSpan.FromSeconds(8);
@@ -28,7 +28,9 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("The projectId from volume_list.")] string projectId,
         [Description("deltaToken of an earlier reply: when nothing changed since, the lists are empty.")] string? since = null,
-        CancellationToken cancellationToken = default) => RunAsync("toolchain_check", requestId, projectId, since, new { resolvedTools = Array.Empty<object>(), conflicts = Array.Empty<object>(), missing = Array.Empty<object>() }, ct => Shape(checks.Tools(projectId, ct)), cancellationToken);
+        [Description("nextCursor of the previous page.")] string? cursor = null,
+        [Description("Most entries of each list per page, 1-100 (default 50).")] int limit = ResultPager.DefaultLimit,
+        CancellationToken cancellationToken = default) => RunAsync("toolchain_check", requestId, projectId, since, cursor, limit, ct => Shape(checks.Tools(projectId, ct)), cancellationToken);
 
     [McpServerTool(Name = "gate_summary", Title = "Which gates a game project passed, and what waits for the user", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Reads the engine's own test results (Unity, Godot GUT or gdUnit, Unreal automation) for input, controls, camera, " +
@@ -46,12 +48,9 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("The projectId from volume_list.")] string projectId,
         [Description("deltaToken of an earlier reply: when nothing changed since, the lists are empty.")] string? since = null,
-        [Description("Most entries per list, 1-100 (default 20).")] int limit = 20,
-        CancellationToken cancellationToken = default)
-    {
-        var most = Math.Clamp(limit, 1, 100);
-        return RunAsync("gate_summary", requestId, projectId, since, new { gates = Array.Empty<object>(), stale = Array.Empty<object>(), replayRefs = Array.Empty<object>(), pendingFeedback = Array.Empty<object>() }, ct => Shape(checks.Gates(projectId, ct), most), cancellationToken, most);
-    }
+        [Description("nextCursor of the previous page.")] string? cursor = null,
+        [Description("Most entries of each list per page, 1-100 (default 20); page has the totals when a list is longer.")] int limit = 20,
+        CancellationToken cancellationToken = default) => RunAsync("gate_summary", requestId, projectId, since, cursor, limit, ct => Shape(checks.Gates(projectId, ct)), cancellationToken);
 
     private static object Shape(ToolchainReport report) => new
     {
@@ -81,7 +80,7 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
         partial = report.Tools.Any(t => t.State == ToolState.Unknown) ? true : (bool?)null,
     };
 
-    private static object Shape(GateSummary s, int most) => new
+    private static object Shape(GateSummary s) => new
     {
         gates = s.Gates.Select(g => new { id = g.Id, passed = g.State == GateState.Passed, state = Reply.Snake(g.State), tests = g.Tests, failures = g.Failures, reason = g.Reason, review = Reply.Snake(g.Review), receiptId = g.ReceiptId }),
         decision = s.Decision.Decision,
@@ -90,9 +89,9 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
         stale = s.Gates.Where(g => g.State == GateState.Stale).Select(g => (Id: "gate:" + g.Id, g.Changed))
             .Concat(s.Replays.Where(r => r.State == ReplayState.Stale).Select(r => (Id: "replay:" + r.Name, r.Changed)))
             .Concat(new[] { s.Performance }.Where(p => p.Verdict == "stale").Select(p => (Id: "performance", Changed: p.Reasons)))
-            .Select(r => new { id = r.Id, changed = r.Changed.Take(5) }),
-        replayRefs = s.Replays.Take(most).Select(r => new { name = r.Name, @ref = r.File, state = Reply.Snake(r.State), reason = r.Reason, engine = r.Engine, build = r.Build, seed = r.Seed, stepMs = r.StepMs, durationMs = r.DurationMs, inputs = r.Inputs, gates = r.Gates, samples = r.Samples, receiptId = r.ReceiptId }),
-        pendingFeedback = s.Feedback.Where(f => f.State == FeedbackState.Pending).Take(most).Select(f => new
+            .Select(r => new { id = r.Id, changed = r.Changed.Take(5), changedTotal = r.Changed.Count }),
+        replayRefs = s.Replays.Select(r => new { name = r.Name, @ref = r.File, state = Reply.Snake(r.State), reason = r.Reason, engine = r.Engine, build = r.Build, seed = r.Seed, stepMs = r.StepMs, durationMs = r.DurationMs, inputs = r.Inputs, gates = r.Gates, samples = r.Samples, receiptId = r.ReceiptId }),
+        pendingFeedback = s.Feedback.Where(f => f.State == FeedbackState.Pending).Select(f => new
         {
             id = f.Id,
             about = f.Affects,
@@ -101,8 +100,8 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
             continuedMeanwhile = f.ContinuedUtc != null,
             links = f.Links.Select(Path.GetFileName),
         }),
-        changesAsked = s.Feedback.Where(f => f.State == FeedbackState.Changes && f.Affects.Any(s.Decision.Reopened.Contains)).Take(most).Select(f => new { id = f.Id, about = f.Affects.Where(s.Decision.Reopened.Contains), text = f.Text, note = f.Note.Length > 0 ? f.Note : null }),
-        application = new { state = s.App.State, reason = s.App.Reason, launched = s.App.Launched, windowSeen = s.App.WindowSeen, crashes = s.App.Crashes.Take(5).Select(c => new { at = Reply.Iso(c.TimeUtc), kind = c.Kind, module = c.Module, code = c.Code }), logErrors = s.App.LogErrors, screenshots = s.App.Screenshots, receiptId = s.App.ReceiptId },
+        changesAsked = s.Feedback.Where(f => f.State == FeedbackState.Changes && f.Affects.Any(s.Decision.Reopened.Contains)).Select(f => new { id = f.Id, about = f.Affects.Where(s.Decision.Reopened.Contains), text = f.Text, note = f.Note.Length > 0 ? f.Note : null }),
+        application = new { state = s.App.State, reason = s.App.Reason, launched = s.App.Launched, windowSeen = s.App.WindowSeen, crashes = s.App.Crashes.Select(c => new { at = Reply.Iso(c.TimeUtc), kind = c.Kind, module = c.Module, code = c.Code }), logErrors = s.App.LogErrors, screenshots = s.App.Screenshots, receiptId = s.App.ReceiptId },
         performance = s.Performance.Verdict == "none" ? null : new
         {
             verdict = s.Performance.Verdict,
@@ -120,15 +119,16 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
             withoutSource = s.Assets.Assets.Count(a => a.Source == null),
             withoutLicence = s.Assets.Assets.Count(a => a.Licence == null),
             changed = s.Assets.Assets.Count(a => a.Changes != null),
-            protectedInCache = s.Assets.Assets.Where(a => a.InCache && a.Protected).OrderByDescending(a => a.UsedBy.Count).Take(Math.Min(most, 20)).Select(a => new { @ref = a.File, kind = a.Kind, because = a.ProtectedBecause }),
+            protectedInCacheTotal = s.Assets.Assets.Count(a => a.InCache && a.Protected),
+            protectedInCache = s.Assets.Assets.Where(a => a.InCache && a.Protected).OrderByDescending(a => a.UsedBy.Count).Take(20).Select(a => new { @ref = a.File, kind = a.Kind, because = a.ProtectedBecause }),
             complete = s.Assets.Complete,
         },
-        notes = s.Notes.Count > 0 ? s.Notes.Take(10) : null,
+        notes = s.Notes.Count > 0 ? s.Notes : null,
         partial = s.Notes.Count > 0 || !s.Assets.Complete ? true : (bool?)null,
     };
 
     /// <summary>Runs a check as a job, waits a little for it and answers with its result, or "queued" when it takes longer.</summary>
-    private async Task<string> RunAsync(string tool, string requestId, string projectId, string? since, object nothing, Func<CancellationToken, object> check, CancellationToken cancellationToken, int variant = 0)
+    private async Task<string> RunAsync(string tool, string requestId, string projectId, string? since, string? cursor, int limit, Func<CancellationToken, object> check, CancellationToken cancellationToken)
     {
         if (!Reply.IsId(requestId))
         {
@@ -141,12 +141,18 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
             return Reply.Fail(requestId, now, "unknown_project", "No pinned project has that id. volume_list shows them; the user pins projects in Winhance-FS > Drive library.");
         }
 
+        var scope = $"{tool}|{projectId}";
+        if (cursor != null)
+        {
+            return Page(pager.Next(scope, cursor, limit));
+        }
+
         if (at.State != ProjectState.Ready)
         {
             return Reply.Fail(requestId, now, Reply.Snake(at.State), at.Problem ?? "The project cannot be worked on now.", at.State switch { ProjectState.Offline => "offline", ProjectState.Ambiguous => "ambiguous", _ => "blocked" });
         }
 
-        var ticket = jobs.Start(tool, $"{projectId}|{at.Path}|{at.Volume?.Generation}|{variant}", (_, ct) => Task.FromResult(check(ct)));
+        var ticket = jobs.Start(tool, $"{projectId}|{at.Path}|{at.Volume?.Generation}", (_, ct) => Task.FromResult(check(ct)));
         try
         {
             for (var end = DateTime.UtcNow + Foreground; DateTime.UtcNow < end; await Task.Delay(50, cancellationToken))
@@ -161,16 +167,7 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
                     return Reply.Fail(requestId, volumes.Current(), job.ReasonCode ?? "failed", job.ReasonCode == "source_removed" ? "The project's drive was removed while it was being looked at. Nothing was concluded." : job.Error ?? "The check did not finish.", job.State == AgentJobState.Cancelled ? "cancelled" : "failed");
                 }
 
-                var token = AgentFiles.Hash(job.ResultJson!);
-                var unchanged = since == token;
-                return Reply.Of(
-                    requestId,
-                    now,
-                    unchanged ? nothing : data,
-                    unchanged || data["partial"] == null ? "ok" : "partial",
-                    volumeId: at.Project.VolumeId,
-                    reasonCode: unchanged ? "unchanged" : null,
-                    deltaToken: token);
+                return Page(pager.First(scope, data, limit, since));
             }
         }
         catch (OperationCanceledException)
@@ -180,5 +177,17 @@ public sealed class ToolchainTools(IVolumeIdentityService volumes, IProjectCheck
         }
 
         return Reply.Queued(requestId, now, ticket, at.Project.VolumeId);
+
+        string Page(ResultPage page) => page.IsRefused
+            ? Reply.Fail(requestId, now, page.Problem!, ResultPager.Explain(page.Problem), page.Problem == "stale_cursor" ? "stale" : "failed")
+            : Reply.Of(
+                requestId,
+                now,
+                page.Data!,
+                page.Problem == "unchanged" || page.Data!["partial"] == null ? "ok" : "partial",
+                volumeId: at.Project.VolumeId,
+                reasonCode: page.Problem,
+                nextCursor: page.NextCursor,
+                deltaToken: page.DeltaToken);
     }
 }

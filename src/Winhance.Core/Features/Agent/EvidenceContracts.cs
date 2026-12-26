@@ -55,6 +55,10 @@ public interface IEvidenceInputSource
 
     /// <summary>The fingerprint now; null when it cannot be told.</summary>
     string? Read(ProjectLocation at, string name);
+
+    /// <summary>The same for an input that is about the others of its check, such as which files it uses.</summary>
+    /// <param name="all">All inputs of the check as they were: one list for one reading, and another for the next.</param>
+    string? Read(ProjectLocation at, string name, IReadOnlyList<EvidenceInput> all) => Read(at, name);
 }
 
 /// <summary>What reading a check's inputs costs.</summary>

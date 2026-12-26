@@ -65,10 +65,12 @@ public sealed class DriveWork : IDisposable
     }
 
     /// <summary>Runs a long read. A result of a drive that went meanwhile is never returned.</summary>
-    public static async Task<T> ReadAsync<T>(IVolumeLeases? leases, IEnumerable<string?> volumeIds, string holder, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    /// <param name="pace">Holds its reads to the shared reading limit; null reads as fast as the drive can (tests).</param>
+    public static async Task<T> ReadAsync<T>(IVolumeLeases? leases, IEnumerable<string?> volumeIds, string holder, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken, ReadPace? pace = null)
     {
         ArgumentNullException.ThrowIfNull(work);
         using var drives = new DriveWork(leases, volumeIds, VolumeLeaseKind.Read, holder, cancellationToken);
+        pace?.Begin(drives.Token);
         try
         {
             var result = await work(drives.Token).ConfigureAwait(false);

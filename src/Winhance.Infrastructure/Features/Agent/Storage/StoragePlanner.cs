@@ -20,7 +20,8 @@ public sealed class StoragePlanner(
     IModelProgramProbe programs,
     StoragePlanStore store,
     IWorkCoverage? coverage = null,
-    IVolumeLeases? leases = null) : IStoragePlanner
+    IVolumeLeases? leases = null,
+    ReadPace? pace = null) : IStoragePlanner
 {
     private readonly IDuplicateFinderService _duplicates = duplicates;
     private readonly IVolumeIdentityService _volumes = volumes;
@@ -34,7 +35,7 @@ public sealed class StoragePlanner(
     {
         ArgumentNullException.ThrowIfNull(request);
         return Task.Run(
-            () => DriveWork.ReadAsync(leases, request.Roots.Select(_volumes.VolumeIdOf), "Storage plan", token => new Run(this, request, progress, token).MakeAsync(), cancellationToken),
+            () => DriveWork.ReadAsync(leases, request.Roots.Select(_volumes.VolumeIdOf), "Storage plan", token => new Run(this, request, progress, token).MakeAsync(), cancellationToken, pace),
             cancellationToken);
     }
 

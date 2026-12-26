@@ -185,7 +185,7 @@ public sealed class VolumeTools(
                 changed = brief.Changed,
                 blockers = at.Problem == null ? Array.Empty<string>() : new[] { at.Problem },
                 nextAction = brief.NextAction,
-                evidenceRefs = evidence.Of(projectId).Where(r => r.Outcome == EvidenceOutcome.Passed).Take(5).Select(r => r.Id),
+                evidenceRefs = evidence.Of(projectId).DistinctBy(r => r.CheckId).Where(r => r.Outcome == EvidenceOutcome.Passed).Take(5).Select(r => r.Id),
             },
             status: at.State switch
             {

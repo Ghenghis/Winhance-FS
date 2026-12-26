@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services
 {
@@ -504,7 +505,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             var fileInfo = new FileInfo(ExactPath.For(path));
 
             using var md5 = MD5.Create();
-            await using var stream = new FileStream(ExactPath.For(path), FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
+            await using var stream = ReadPace.Open(ExactPath.For(path), FileShare.Read, 4096, FileOptions.Asynchronous);
 
             var buffer = new byte[(sampleSize * 2) + 8];
             var pos = 0;
@@ -532,7 +533,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         private async Task<string> ComputeFullHashAsync(string path, CancellationToken ct)
         {
             using var sha256 = SHA256.Create();
-            await using var stream = new FileStream(ExactPath.For(path), FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+            await using var stream = ReadPace.Open(ExactPath.For(path), FileShare.Read, 81920, FileOptions.Asynchronous);
             var hash = await sha256.ComputeHashAsync(stream, ct);
             return BitConverter.ToString(hash).Replace("-", string.Empty, StringComparison.Ordinal);
         }

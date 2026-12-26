@@ -32,7 +32,7 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
         [Description("Where to look: rootRef from volume_list or project_brief, 'volumeId:folder/on/the/drive'. 'volumeId:' is the whole drive.")] string rootRef,
         [Description("inspect, backup, retire or relocate.")] string goal,
         [Description("nextCursor of a finished plan, for more of it. Give the same rootRef and goal; nothing is read again.")] string? cursor = null,
-        [Description("Most candidates or omissions per answer, 1-100 (default 20).")] int limit = 20,
+        [Description("Most candidates or omissions per answer, 1-100 (default 20). The first answer of a plan someone else started is as long as they asked.")] int limit = 20,
         [Description("For backup and relocate: the folder the copy goes into, 'volumeId:folder/on/the/drive'. Nothing is copied before the user approves it.")] string? copyTo = null)
     {
         var now = volumes.Current();
@@ -82,7 +82,7 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
 
         var client = Caller.NameOf(server);
         var copy = string.IsNullOrEmpty(copyTo) ? string.Empty : $"|{target.Volume!.Id}|{target.Volume.Generation}|{target.Folder.ToUpperInvariant()}|{client}";
-        var ticket = jobs.Start("storage_plan", $"1|{volume.Id}|{volume.Generation}|{folder.ToUpperInvariant()}|{goal}|{size}{copy}", async (progress, stop) =>
+        var ticket = jobs.Start("storage_plan", $"1|{volume.Id}|{volume.Generation}|{folder.ToUpperInvariant()}|{goal}{copy}", async (progress, stop) =>
         {
             var plan = await planner.MakeAsync(new StorageRequest(asked, new[] { folder }), progress, stop);
             return Describe(plan, 0, size, out _, copy.Length == 0 ? null : Copy(folder, target.Folder, client, stop));

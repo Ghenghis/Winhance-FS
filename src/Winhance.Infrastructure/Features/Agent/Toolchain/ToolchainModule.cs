@@ -21,7 +21,8 @@ public sealed class ToolchainModule : IAgentModule
             sp.GetRequiredService<IProjectSetups>(),
             sp.GetRequiredService<IAppRunSource>(),
             remember: inApp,
-            leases: sp.GetService<IVolumeLeases>()));
-        services.AddSingleton<IEvidenceInputSource>(sp => new ToolInputs(sp.GetRequiredService<IProjectSetups>(), sp.GetRequiredService<IVolumeIdentityService>()));
+            leases: sp.GetService<IVolumeLeases>(),
+            pace: new ReadPace(sp.GetRequiredService<IReadBudget>(), ReadPriority.Interactive))); // whoever asks waits for the answer
+        services.AddSingleton<IEvidenceInputSource>(sp => new ToolInputs(sp.GetRequiredService<IProjectSetups>(), sp.GetRequiredService<IVolumeIdentityService>(), runs: sp.GetRequiredService<IAppRunSource>()));
     }
 }

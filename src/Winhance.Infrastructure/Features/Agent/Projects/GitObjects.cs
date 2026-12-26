@@ -643,6 +643,7 @@ internal sealed class GitObjects
 
                 hash.AppendData(buffer, 0, read);
                 at += read;
+                ReadPace.Count(File, read);
             }
 
             Span<byte> end = stackalloc byte[32];

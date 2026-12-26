@@ -405,7 +405,7 @@ internal sealed partial class AssetGraph
                 return null;
             }
 
-            using var reader = new StreamReader(new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1), Encoding.UTF8, true, 4096);
+            using var reader = new StreamReader(ReadPace.Open(file.FullName, FileShare.ReadWrite | FileShare.Delete, 1), Encoding.UTF8, true, 4096);
             var start = new char[(int)Math.Min(4096, Math.Min(max, file.Length + 1))];
             var count = reader.ReadBlock(start);
             var head = new string(start, 0, count);

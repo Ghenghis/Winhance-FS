@@ -3045,7 +3045,7 @@
   "FM_Evidence_StopName": "Stop {0}",
   "FM_Evidence_ProgressName": "Progress of {0}",
   "FM_Evidence_Limits": "Reading limits",
-  "FM_Evidence_LimitsNote": "All programs together read no faster than this from the drives on one USB controller, so that the drives stay usable. Someone who waits for an answer goes first.",
+  "FM_Evidence_LimitsNote": "Searches, plans and checks of all programs together read no faster than this from the drives on one USB controller, so that the drives stay usable. Someone who waits for an answer goes first. Copies you approved and speed tests are not held back.",
   "FM_Evidence_LimitExternal": "External drives, MB a second",
   "FM_Evidence_LimitExternalTip": "Leave it empty for automatic (by the speed of the USB link), or write 0 for no limit.",
   "FM_Evidence_LimitInternal": "Built-in drives, MB a second",
