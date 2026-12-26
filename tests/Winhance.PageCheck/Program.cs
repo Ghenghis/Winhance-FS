@@ -43,6 +43,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        _ = SetErrorMode(0x8003); // a crash is an exit code, not a box on the screen
         var pictures = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "winhance-pages"));
         Directory.CreateDirectory(pictures);
         var scratch = Path.Combine(Environment.GetEnvironmentVariable("WINHANCE_PAGECHECK_ROOT") ?? Path.GetTempPath(), "check-" + Guid.NewGuid().ToString("N")[..8]);
@@ -196,6 +197,9 @@ internal static class Program
 
         public Task ShownAsync() => hub.OpenCommand.ExecuteAsync(null);
     }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint SetErrorMode(uint mode);
 
     private static IHost Build(string folder, bool busy)
     {

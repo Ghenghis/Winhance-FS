@@ -21,6 +21,7 @@ import time
 import uuid
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ctypes.windll.kernel32.SetErrorMode(0x8003)  # a server that crashes ends with an error, not with a box on the screen
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'src', 'Winhance.Mcp', 'bin', 'Debug', 'net9.0-windows', 'Winhance-FS-MCP.exe')
 SB = rf'C:\Temp\fmtest\mcp-{os.getpid()}'
 atexit.register(shutil.rmtree, SB, ignore_errors=True)

@@ -63,6 +63,7 @@ if (args.Any(a => a is "--help" or "-h" or "/?" or "--config") || !Console.IsInp
     return 0;
 }
 
+NoErrorBoxes.Set();
 var builder = Host.CreateApplicationBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = Microsoft.Extensions.Logging.LogLevel.Trace);

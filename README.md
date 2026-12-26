@@ -51,9 +51,18 @@ with its explanation, in light and dark.
 | Assistants: connect or repair with one press | Agents: who works on what, and what is stuck |
 |:---:|:---:|
 | ![Assistants](docs/images/projects-assistants.png) | ![Agents](docs/images/projects-agents.png) |
-| **Repairs: every step before it happens** | **Drive library: drives by what they are** |
+| **Repairs: every step before it happens, with undo** | **Drive library: drives by what they are, not by letter** |
 | ![Repairs](docs/images/projects-repairs.png) | ![Drive library](docs/images/projects-drives.png) |
+| **Projects: copies, and work that exists only once** | **Path fixes: what still names the old folder** |
+| ![Projects](docs/images/projects-copies.png) | ![Path fixes](docs/images/projects-paths.png) |
+| **Access problems: why a file will not save** | **Storage plan: what can go, what is protected** |
+| ![Access problems](docs/images/projects-access.png) | ![Storage plan](docs/images/projects-storage.png) |
+| **Drive care: health, speed, eject, backup guards** | **Tools and builds: versions, gates, exports** |
+| ![Drive care](docs/images/projects-drive-care.png) | ![Tools and builds](docs/images/projects-tools.png) |
+| **Evidence: which results still hold** |  |
+| ![Evidence](docs/images/projects-evidence.png) |  |
 
+The pictures come from the automated page check (`tests/Winhance.PageCheck`) with a made-up project and made-up drives.
 Everything on this tab: [docs/guide/projects.html](docs/guide/projects.html).
 
 ### New in 2.0

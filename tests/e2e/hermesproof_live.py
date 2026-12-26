@@ -7,6 +7,7 @@ Sample files can be wrong in the same way as the program that reads them; this c
 <id>.lockdir folders were missed). HermesProof runs with a home folder of its own, so nothing of the user's setup is touched.
 Not part of CI: it needs a HermesProof checkout or release with its packages, and Node.
 """
+import ctypes
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ import tempfile
 import time
 
 FAILED = []
+ctypes.windll.kernel32.SetErrorMode(0x8003)  # a server that crashes ends with an error, not with a box on the screen
 
 
 def check(name, ok, seen=None):

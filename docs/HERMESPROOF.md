@@ -3,7 +3,7 @@
 [HermesProof](https://github.com/Ghenghis/HermesProof) (MIT) coordinates coding agents inside **one** project: tasks, file locks,
 handoffs, an evidence ledger and release gates. Winhance-FS looks at the **whole PC**: every drive, project and assistant, and the
 person who decides. This page says what Winhance-FS takes from HermesProof, what it does better from where it stands, and what it leaves
-alone. Based on HermesProof v0.9.2.
+alone. Based on the released HermesProof v0.9.0, and checked beside it (`tests/e2e/hermesproof_live.py`).
 
 **The rule:** HermesProof stays the only owner of tasks, locks and approvals of agents. Winhance-FS reads its folder and never writes there,
 gives no locks, and is no second coordinator. Two coordinators for one project would be worse than none.
