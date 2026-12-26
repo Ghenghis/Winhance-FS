@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -138,7 +137,7 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
         }
 
         return reasons.Count == 0
-            ? new EvidenceDecision("reuse", last, changed, missing) { Reasons = new[] { $"It passed on {last.EndedUtc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC and nothing it depends on has changed." } }
+            ? new EvidenceDecision("reuse", last, changed, missing) { Reasons = new[] { "It passed, and nothing it depends on has changed since." } }
             : new EvidenceDecision("rerun_affected", last, changed, missing) { Reasons = reasons };
     }
 

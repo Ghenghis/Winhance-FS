@@ -30,7 +30,7 @@ public sealed class EvidenceTests : IDisposable
         _pc.Write("Harbor Game", "README.md", "Something else entirely");
         var kept = await _pc.Checks.LookAsync(game.Id, "physics-tests");
         kept.Decision.Should().Be("reuse");
-        kept.Reasons.Should().ContainSingle().Which.Should().StartWith("It passed on ");
+        kept.Reasons.Should().ContainSingle().Which.Should().StartWith("It passed, and nothing");
 
         _pc.Write("Harbor Game", @"Assets\Physics\Collider.cs", "class Collider { float radius = 2; }");
         var expired = await _pc.Checks.LookAsync(game.Id, "physics-tests");

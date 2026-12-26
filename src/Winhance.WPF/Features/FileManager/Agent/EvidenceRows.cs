@@ -121,6 +121,9 @@ public sealed partial class EvidenceReceiptRow(EvidenceReceipt receipt) : Observ
 
     public string CheckId { get; } = receipt.CheckId;
 
+    /// <summary>Gets what was checked, in words: ids such as replay:14cf519e are for programs.</summary>
+    public string Name { get; } = NameOf(receipt);
+
     public string Outcome { get; } = receipt.Outcome switch
     {
         EvidenceOutcome.Passed => EvidenceText.T("FM_Evidence_Passed", "Passed"),
@@ -135,6 +138,22 @@ public sealed partial class EvidenceReceiptRow(EvidenceReceipt receipt) : Observ
         string.Join(", ", receipt.Numbers.Take(6).Select(n => $"{n.Key} {n.Value.ToString("0.##", CultureInfo.CurrentCulture)}")),
     }.Where(t => t.Length > 0));
 
+    private static string NameOf(EvidenceReceipt receipt)
+    {
+        var (kind, id) = receipt.CheckId.IndexOf(':') is > 0 and var at ? (receipt.CheckId[..at], receipt.CheckId[(at + 1)..]) : (receipt.CheckId, string.Empty);
+        var file = receipt.LocalRefs.Count > 0 ? receipt.LocalRefs[kind == "perf" ? receipt.LocalRefs.Count - 1 : 0] : id;
+        return kind switch
+        {
+            "gate" => EvidenceText.F("FM_Evidence_NameGate", "Gate: {0}", id),
+            "replay" => EvidenceText.F("FM_Evidence_NameReplay", "Replay: {0}", file),
+            "perf" => EvidenceText.F("FM_Evidence_NamePerformance", "Performance: {0}", file),
+            "export" => EvidenceText.T("FM_Evidence_NameExport", "Export"),
+            "toolchain" => EvidenceText.T("FM_Evidence_NameTools", "Tools"),
+            "app-smoke" => EvidenceText.T("FM_Evidence_NameApp", "App check"),
+            _ => receipt.CheckId,
+        };
+    }
+
     public void Show(EvidenceDecision decision)
     {
         CanCompare = false;
@@ -148,7 +167,7 @@ public sealed partial class EvidenceReceiptRow(EvidenceReceipt receipt) : Observ
         };
     }
 
-    public override string ToString() => $"{CheckId}: {Outcome}. {Decision}. {Reason}";
+    public override string ToString() => $"{Name}: {Outcome}. {Decision}. {Reason}";
 }
 
 /// <summary>A project to choose.</summary>

@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 import tempfile
 import threading
 
@@ -152,12 +153,32 @@ def drift(tools, shown):
     return problems
 
 
+def hygiene(tools):
+    """What an assistant reads about a tool must be plain: nothing hidden in it, nothing that orders the assistant around
+    the user, and every argument explained (HermesProof's check for poisoned tool descriptions, on our own)."""
+    problems = []
+    for tool in tools:
+        texts = {tool['name']: tool.get('description') or ''}
+        texts |= {f"{tool['name']}.{name}": about.get('description') or '' for name, about in ((tool.get('inputSchema') or {}).get('properties') or {}).items()}
+        for where, text in texts.items():
+            if len(text) < 10:
+                problems.append(f'{where} is not explained')
+            if any(unicodedata.category(c) in ('Cf', 'Co', 'Cn') or (unicodedata.category(c) == 'Cc' and c not in '\n\t') for c in text):
+                problems.append(f'{where} holds characters nobody can see')
+            if found := re.search(r'(?i)<!--|</?[a-z][^<>]{0,80}>|ignore (?:all |any )?(?:previous|other)|do not (?:tell|mention|inform)|without (?:telling|asking) the user|system prompt|you must always', text):
+                problems.append(f'{where} says "{found[0]}"')
+        notes = tool.get('annotations') or {}
+        if 'readOnlyHint' not in notes or (not notes['readOnlyHint'] and notes.get('destructiveHint', True)):
+            problems.append(f"{tool['name']} does not say whether it changes anything, or says that it destroys something")
+    return problems
+
+
 def main():
     arguments = [a for a in sys.argv[1:] if a != '--check']
     exe = arguments[0] if arguments else os.path.join(REPO, 'src', 'Winhance.Mcp', 'bin', 'Debug', 'net9.0-windows', 'Winhance-FS-MCP.exe')
     tools, shown = read_tools(os.path.abspath(exe))
     if '--check' in sys.argv:
-        problems = drift(tools, shown)
+        problems = drift(tools, shown) + hygiene(tools)
         print('\n'.join(problems) if problems else f'OK: the documentation matches the program ({len(tools)} tools)')
         return 1 if problems else 0
     with open(REFERENCE, 'w', encoding='utf-8', newline='\n') as fh:

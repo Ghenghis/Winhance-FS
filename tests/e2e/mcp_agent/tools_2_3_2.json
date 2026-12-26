@@ -1,0 +1,552 @@
+[
+ {
+  "name": "search_files",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "query": {
+     "description": "What to look for, using the rules above. May be empty when sort is 'size' or 'modified'.",
+     "type": "string"
+    },
+    "sort": {
+     "description": "'relevance' (best name match, default), 'size' (largest first) or 'modified' (newest first).",
+     "type": "string",
+     "default": "relevance"
+    },
+    "limit": {
+     "description": "Maximum results to return, 1-500 (default 50).",
+     "type": "integer",
+     "default": 50
+    },
+    "catalogFile": {
+     "description": "Optional: path of an exported catalog file (.wfscatalog) to search instead of the index. It is only read.",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "query"
+   ]
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "recent_changes",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "period": {
+     "description": "How far back: 'hour', 'today' (default), 'week' or 'month', or a number of hours such as '6'.",
+     "type": "string",
+     "default": "today"
+    },
+    "kinds": {
+     "description": "Only these kinds, comma-separated: created, modified, renamed, moved, deleted (default: all).",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "filter": {
+     "description": "Only changes whose path (or old path) contains this text (optional).",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "myFilesOnly": {
+     "description": "Hide Windows, program and temporary files (default true).",
+     "type": "boolean",
+     "default": true
+    },
+    "limit": {
+     "description": "Maximum changes to list, 1-500 (default 50).",
+     "type": "integer",
+     "default": 50
+    }
+   }
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "largest_files",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "folder": {
+     "description": "Folder to look in, e.g. C:\\Users\\Me\\Downloads. Empty = everything indexed.",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "extensions": {
+     "description": "Only these extensions, e.g. 'mp4;mkv' or 'iso'. Empty = all types.",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "count": {
+     "description": "How many files to return, 1-200 (default 25).",
+     "type": "integer",
+     "default": 25
+    }
+   }
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "folder_sizes",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "folder": {
+     "description": "Folder or drive, e.g. C:\\ or C:\\Users\\Me. Empty = the indexed drives and folders.",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "largest": {
+     "description": "false (default): what is directly inside. true: the largest folders anywhere below.",
+     "type": "boolean",
+     "default": false
+    },
+    "count": {
+     "description": "How many rows to return, 1-200 (default 25).",
+     "type": "integer",
+     "default": 25
+    }
+   }
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "search_index_status",
+  "inputSchema": {
+   "type": "object",
+   "properties": {}
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "build_search_index",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "roots": {
+     "description": "Drives and folders to index, e.g. [\"C:\\\\\", \"D:\\\\Projects\"]. Replaces the previous index.",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "replace": {
+     "description": "Set to true to replace an index that covers drives or folders not listed in 'roots'.",
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "required": [
+    "roots"
+   ]
+  },
+  "readOnlyHint": false
+ },
+ {
+  "name": "file_kinds",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "folder": {
+     "description": "Drive or folder, e.g. D:\\ or C:\\Users\\Me. Empty = every indexed drive and folder.",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "types": {
+     "description": "How many file types to list per drive or folder, 0-100 (default 10).",
+     "type": "integer",
+     "default": 10
+    }
+   }
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "largest_of_kind",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "description": "The kind, e.g. 'video', 'pictures', 'disk images' or 'archives'.",
+     "type": "string"
+    },
+    "folder": {
+     "description": "Folder or drive to look in, e.g. D:\\ or C:\\Users\\Me\\Downloads. Empty = everything indexed.",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "count": {
+     "description": "How many files to return, 1-200 (default 25).",
+     "type": "integer",
+     "default": 25
+    }
+   },
+   "required": [
+    "kind"
+   ]
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "photos_by_year",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "year": {
+     "description": "Optional year, e.g. 2019. Empty = a count per year.",
+     "type": [
+      "integer",
+      "null"
+     ],
+     "default": null
+    },
+    "folder": {
+     "description": "Folder or drive to look in, e.g. D:\\ or C:\\Users\\Me\\Pictures. Empty = everything indexed.",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "kind": {
+     "description": "Kind of file (default 'pictures'; also video, music, documents...).",
+     "type": "string",
+     "default": "pictures"
+    },
+    "count": {
+     "description": "With a year: how many files to list, 1-500 (default 50).",
+     "type": "integer",
+     "default": 50
+    }
+   }
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "find_duplicates",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "folders": {
+     "description": "Folders to compare, e.g. [\"C:\\\\Users\\\\Me\\\\Pictures\", \"D:\\\\Backup\"].",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "minSizeMb": {
+     "description": "Ignore files smaller than this many megabytes (default 1).",
+     "type": "number",
+     "default": 1
+    },
+    "maxSets": {
+     "description": "Maximum duplicate sets to list (default 20).",
+     "type": "integer",
+     "default": 20
+    }
+   },
+   "required": [
+    "folders"
+   ]
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "hidden_streams",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "description": "File or folder to check.",
+     "type": "string"
+    },
+    "recursive": {
+     "description": "Include subfolders (default true).",
+     "type": "boolean",
+     "default": true
+    }
+   },
+   "required": [
+    "path"
+   ]
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "check_file_contents",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "description": "File or folder to check.",
+     "type": "string"
+    },
+    "recursive": {
+     "description": "Include subfolders (default true).",
+     "type": "boolean",
+     "default": true
+    }
+   },
+   "required": [
+    "path"
+   ]
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "previous_versions",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "description": "File or folder path. It may already be deleted.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "path"
+   ]
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "recycle_bin",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "filter": {
+     "description": "Only items whose original path contains this text (optional).",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "limit": {
+     "description": "Maximum items (default 50).",
+     "type": "integer",
+     "default": 50
+    }
+   }
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "deleted_files",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "drive": {
+     "description": "Drive to read, e.g. \"C:\\\\\" or \"E:\", or the full path of a FAT32/exFAT disk image file.",
+     "type": "string"
+    },
+    "filter": {
+     "description": "Only files whose name or old path contains this text (optional).",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "includeOverwritten": {
+     "description": "Also list files whose space was entirely reused (default false).",
+     "type": "boolean",
+     "default": false
+    },
+    "limit": {
+     "description": "Maximum files (default 50).",
+     "type": "integer",
+     "default": 50
+    }
+   },
+   "required": [
+    "drive"
+   ]
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "search_file_contents",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "query": {
+     "description": "Words to find, e.g. 'invoice acme' or '\"rental agreement\" 2026'.",
+     "type": "string"
+    },
+    "kinds": {
+     "description": "Only these kinds, comma-separated: text, html, rtf, office, pdf, image, mail, archive, media (default: all).",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "folder": {
+     "description": "Only files below this folder (optional).",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "limit": {
+     "description": "Maximum files to list, 1-200 (default 25).",
+     "type": "integer",
+     "default": 25
+    }
+   },
+   "required": [
+    "query"
+   ]
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "memory_status",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "top": {
+     "description": "How many of the programs using the most memory to list (default 15).",
+     "type": "integer",
+     "default": 15
+    }
+   }
+  },
+  "readOnlyHint": true
+ },
+ {
+  "name": "propose_moves",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "paths": {
+     "description": "Full paths of the files or folders to move (up to 500).",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "destinationFolder": {
+     "description": "Full path of the existing folder to move them into.",
+     "type": "string"
+    },
+    "reason": {
+     "description": "Why, in a sentence the user will read (for example 'Sort the 2019 holiday photos into one folder').",
+     "type": "string"
+    }
+   },
+   "required": [
+    "paths",
+    "destinationFolder",
+    "reason"
+   ]
+  },
+  "readOnlyHint": false
+ },
+ {
+  "name": "propose_renames",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "paths": {
+     "description": "Full paths of the files or folders to rename.",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "newNames": {
+     "description": "The new name of each item, in the same order as paths (a name only, such as 'Holiday 2019.jpg').",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "reason": {
+     "description": "Why, in a sentence the user will read.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "paths",
+    "newNames",
+    "reason"
+   ]
+  },
+  "readOnlyHint": false
+ },
+ {
+  "name": "propose_recycle",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "paths": {
+     "description": "Full paths of the files or folders to send to the Recycle Bin.",
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "reason": {
+     "description": "Why, in a sentence the user will read (for example 'These 12 installers are already installed').",
+     "type": "string"
+    }
+   },
+   "required": [
+    "paths",
+    "reason"
+   ]
+  },
+  "readOnlyHint": false
+ },
+ {
+  "name": "proposal_status",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "description": "The proposalId a propose_ tool returned. Leave empty to list the latest proposals.",
+     "type": [
+      "string",
+      "null"
+     ],
+     "default": null
+    },
+    "limit": {
+     "description": "When listing: how many, 1-50 (default 10).",
+     "type": "integer",
+     "default": 10
+    }
+   }
+  },
+  "readOnlyHint": true
+ }
+]
