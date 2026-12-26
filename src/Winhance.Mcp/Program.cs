@@ -9,6 +9,7 @@ using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
 using Winhance.Infrastructure.Features.Agent;
+using Winhance.Infrastructure.Features.Common.Services;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.Mcp;
 

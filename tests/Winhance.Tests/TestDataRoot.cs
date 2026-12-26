@@ -1,8 +1,8 @@
 using System;
 using System.IO;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using Winhance.Core.Features.Common.Helpers;
+using Winhance.Infrastructure.Features.Common.Services;
 
 namespace Winhance.Tests;
 
@@ -13,13 +13,10 @@ namespace Winhance.Tests;
 /// </summary>
 internal static class TestDataRoot
 {
-    /// <summary>SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX and SEM_NOOPENFILEERRORBOX; programs a test starts inherit them.</summary>
-    internal const uint NoErrorBoxes = 0x0001 | 0x0002 | 0x8000;
-
     [ModuleInitializer]
     internal static void Use()
     {
-        _ = SetErrorMode(NoErrorBoxes);
+        NoErrorBoxes.Set(keep: true);
         if (Environment.GetEnvironmentVariable(AppDataPaths.DataRootVariable) is { Length: > 0 })
         {
             return;
@@ -39,10 +36,4 @@ internal static class TestDataRoot
             }
         };
     }
-
-    [DllImport("kernel32.dll")]
-    internal static extern uint GetErrorMode();
-
-    [DllImport("kernel32.dll")]
-    private static extern uint SetErrorMode(uint mode);
 }

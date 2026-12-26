@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Winhance.Core.Features.Common.Helpers;
 using Winhance.Core.Features.Common.Interfaces;
+using Winhance.Infrastructure.Features.Common.Services;
 using Winhance.WPF.Features.Common.Extensions.DI;
 using Winhance.WPF.Features.Common.Resources.Theme;
 using Winhance.WPF.Features.Common.Services;
@@ -28,6 +29,7 @@ namespace Winhance.PageCheck;
 /// keyboard or a screen reader cannot use, and saves a picture of each.
 /// usage: Winhance.PageCheck [folder for the pictures] [parts of page names, a,b] [guide]. Exit code 1 when something was found.
 /// With "guide" only the two wide pictures are made, for docs/images.
+/// WINHANCE_PAGECHECK_DEMO names a new folder for the made-up PC, such as C:\Demo, so that the paths in the pictures read well.
 /// Everything the pages store goes to a temporary folder; drives are made up; the user's own files are not read.
 /// </summary>
 internal static class Program
@@ -43,10 +45,17 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        _ = SetErrorMode(0x8003); // a crash is an exit code, not a box on the screen
+        NoErrorBoxes.Set(keep: true);
         var pictures = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "winhance-pages"));
         Directory.CreateDirectory(pictures);
         var scratch = Path.Combine(Environment.GetEnvironmentVariable("WINHANCE_PAGECHECK_ROOT") ?? Path.GetTempPath(), "check-" + Guid.NewGuid().ToString("N")[..8]);
+        var demo = Environment.GetEnvironmentVariable("WINHANCE_PAGECHECK_DEMO") is { Length: > 0 } named ? Path.GetFullPath(named) : Path.Combine(scratch, "busy");
+        if (Directory.Exists(demo))
+        {
+            Console.WriteLine($"{demo} exists already. Name a folder that does not, because it is deleted afterwards.");
+            return 2;
+        }
+
         Environment.SetEnvironmentVariable("WINHANCE_THEME", "dark");
         Environment.SetEnvironmentVariable("WINHANCE_SCHEME", "classic");
         Environment.SetEnvironmentVariable("WINHANCE_COLORS", "color");
@@ -68,7 +77,7 @@ internal static class Program
         {
             try
             {
-                await LookAtAllAsync(pictures, scratch, (args.ElementAtOrDefault(1) ?? string.Empty).Split(','), args.Contains("guide") ? Looks[..2] : Looks, found);
+                await LookAtAllAsync(pictures, Path.Combine(scratch, "empty"), demo, (args.ElementAtOrDefault(1) ?? string.Empty).Split(','), args.Contains("guide") ? Looks[..2] : Looks, found);
             }
             catch (Exception ex)
             {
@@ -87,19 +96,22 @@ internal static class Program
         }
 
         Console.WriteLine($"{(found.Count == 0 ? "OK" : "FOUND " + found.Distinct().Count())}; pictures in {pictures}");
-        try
+        foreach (var folder in new[] { scratch, demo }.Where(Directory.Exists))
         {
-            Directory.Delete(scratch, true);
-        }
-        catch (IOException)
-        {
-            // Windows removes its temporary files later.
+            try
+            {
+                Directory.Delete(folder, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"{folder} could not be deleted: {ex.Message}");
+            }
         }
 
         return found.Count == 0 ? 0 : 1;
     }
 
-    private static async Task LookAtAllAsync(string pictures, string scratch, string[] only, IReadOnlyList<Look> looks, List<string> found)
+    private static async Task LookAtAllAsync(string pictures, string empty, string demo, string[] only, IReadOnlyList<Look> looks, List<string> found)
     {
         var bindings = new BindingProblems();
         PresentationTraceSources.Refresh();
@@ -109,7 +121,7 @@ internal static class Program
         var styles = new FileManagerView().Resources;
         foreach (var busy in new[] { false, true })
         {
-            var folder = Path.Combine(scratch, busy ? "busy" : "empty");
+            var folder = busy ? demo : empty;
             using var host = Build(folder, busy);
             var strings = (LongerStrings)host.Services.GetRequiredService<ILocalizationService>();
             LocalizationManager.Instance.Initialize(strings);
@@ -197,9 +209,6 @@ internal static class Program
 
         public Task ShownAsync() => hub.OpenCommand.ExecuteAsync(null);
     }
-
-    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-    private static extern uint SetErrorMode(uint mode);
 
     private static IHost Build(string folder, bool busy)
     {
