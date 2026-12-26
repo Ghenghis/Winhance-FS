@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.AccessControl;
@@ -13,6 +14,7 @@ using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent;
 using Winhance.Infrastructure.Features.Agent.Repairs;
+using Winhance.Infrastructure.Features.Agent.Storage;
 using Winhance.Infrastructure.Features.Agent.Toolchain;
 using Winhance.Infrastructure.Features.AgentApp;
 using Winhance.Infrastructure.Features.AgentApp.Repairs;
@@ -211,8 +213,19 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
     private static RepairProposal Propose(IServiceProvider app, string planId, string operation, string? who = "Claude") =>
         app.GetRequiredService<IRepairQueue>().Propose("r-" + planId, planId, operation, who) is { Proposal: { } proposal } ? proposal : throw new InvalidOperationException("Not queued.");
 
-    /// <summary>A pinned project whose folder above refuses the account to read, and the plan the access page makes for it.</summary>
-    private (string Parent, string Project, AccessReport Report) Denied(IServiceProvider app)
+    /// <summary>What a crash leaves of the only journal: everything up to the last line of a kind.</summary>
+    private static void CrashAfter(string kind)
+    {
+        var journal = Directory.GetFiles(AgentFiles.Folder("runs"), "run-*.jsonl").Single();
+        var lines = File.ReadAllLines(journal).ToList();
+        var last = lines.FindLastIndex(l => l.Contains($"\"kind\":\"{kind}\"", StringComparison.Ordinal));
+        last.Should().BePositive();
+        File.WriteAllText(journal, string.Concat(lines.Take(last + 1).Select(l => l + "\n")));
+    }
+
+    /// <summary>A pinned project whose folder above refuses the account to read, and the plan made for it.</summary>
+    /// <param name="server">The assistants' server, when "Claude" asks there; null for the app itself.</param>
+    private (string Parent, string Project, AccessReport Report) Denied(IServiceProvider app, IServiceProvider? server = null)
     {
         var parent = Path.Combine(Home, "Parent");
         var project = Path.Combine(parent, "Game");
@@ -220,14 +233,15 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
         Write(Path.Combine(parent, "Sibling", "private.txt"), "x");
         var pinned = app.GetRequiredService<IVolumeIdentityService>().Pin(project);
         Rule(parent);
-        var report = app.GetRequiredService<IAccessDiagnosis>().Diagnose(pinned.Id, AccessOperation.Read);
+        var report = (server ?? app).GetRequiredService<IAccessDiagnosis>().Diagnose(pinned.Id, AccessOperation.Read, server == null ? null : "Claude");
         report.Cause.Should().Be(AccessCause.AclDenied, report.Summary);
         return (parent, project, report);
     }
 
     // ------------------------------------------------------------ WF-30
 
-    /// <summary>CASE-27 to CASE-32 of the kit, with the repairs that ship instead of made-up ones.</summary>
+    /// <summary>CASE-27 to CASE-32 of the kit, with the repairs that ship instead of made-up ones: the assistants' server makes
+    /// and proposes the plan, the app decides and runs.</summary>
     [Theory]
     [InlineData("CASE-27", "refused")]
     [InlineData("CASE-28", "replan")]
@@ -243,7 +257,8 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
         broker.Kinds().Select(k => k.Operation).Should().BeEquivalentTo(RepairOperations.Names, "every kind the contract names has its operation in the app, and there is no other");
         broker.Allow("request_close", true);
         broker.Allow("repair_acl", kitCase != "CASE-31"); // off is how a user says no to a whole kind
-        var (_, project, report) = Denied(app);
+        var server = Server();
+        var (_, project, report) = Denied(app, server);
         var before = Permissions(project);
         RepairRuling ruling;
         switch (kitCase)
@@ -256,7 +271,7 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
                 ruling = (await ApproveAndRun(app, forged)).Ruling;
                 break;
             case "CASE-28":
-                var stale = Propose(app, report.PlanId!, "repair_acl");
+                var stale = Propose(server, report.PlanId!, "repair_acl");
                 var early = broker.Approve(stale.Id, stale.PlanDigest).Approval!;
                 Detach("PC");
                 app.GetRequiredService<IVolumeIdentityService>().Current();
@@ -271,7 +286,7 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
                 ruling = ((RepairBroker)broker).Rule(broker.Waiting().Single().Plan!, null);
                 break;
             case "CASE-32":
-                var once = Propose(app, report.PlanId!, "repair_acl");
+                var once = Propose(server, report.PlanId!, "repair_acl");
                 var used = broker.Approve(once.Id, once.PlanDigest).Approval!;
                 var run = (await broker.RunAsync(used)).Run!;
                 run.State.Should().Be(RepairRunState.Done, run.Problem);
@@ -281,7 +296,8 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
                 broker.Approve(once.Id, once.PlanDigest).Ruling.Decision.Should().Be(RepairDecision.Refused, "a plan runs once, whatever the queue says");
                 break;
             default:
-                ruling = (await ApproveAndRun(app, Propose(app, report.PlanId!, "repair_acl"))).Ruling;
+                ruling = (await ApproveAndRun(app, Propose(server, report.PlanId!, "repair_acl"))).Ruling;
+                Propose(server, report.PlanId!, "repair_acl").State.Should().Be(kitCase == "CASE-30" ? RepairProposalState.Done : RepairProposalState.Waiting, "asked again, the server tells what became of it");
                 break;
         }
 
@@ -441,6 +457,33 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
         before.Should().OnlyContain(p => Permissions(p.Key) == p.Value);
     }
 
+    /// <summary>The descriptor is on the disk before it is changed, so a crash at any moment leaves a way back (WF-36).</summary>
+    [Theory]
+    [InlineData("Prepared")]
+    [InlineData("Undoing")]
+    public async Task WF_32_The_Original_Permissions_Come_Back_After_A_Crash_In_The_Middle(string last)
+    {
+        var app = App();
+        var (_, project, report) = Denied(app);
+        var all = new[] { project, Path.Combine(project, "project.godot") };
+        var before = all.ToDictionary(p => p, Permissions);
+        var broker = app.GetRequiredService<IRepairBroker>();
+        broker.Allow("repair_acl", true);
+        var run = (await ApproveAndRun(app, Propose(app, report.PlanId!, "repair_acl"))).Run!;
+        run.State.Should().Be(RepairRunState.Done, run.Problem);
+        if (last == "Undoing")
+        {
+            await broker.UndoAsync(run.Id);
+        }
+
+        CrashAfter(last);
+        broker = App().GetRequiredService<IRepairBroker>();
+        run = (await broker.UndoAsync(run.Id)).Run!;
+
+        run.State.Should().Be(RepairRunState.Undone, string.Join(" ", run.Steps.Select(s => s.Problem)));
+        before.Should().OnlyContain(p => Permissions(p.Key) == p.Value);
+    }
+
     // ------------------------------------------------------------ WF-35
 
     [Fact]
@@ -531,11 +574,7 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
         var plan = app.GetRequiredService<ICopyPlanner>().PlanCopy(Path.Combine(DriveA, "Work"), Path.Combine(DriveB, "Backup"));
         (await ApproveAndRun(app, Propose(app, plan.Id, plan.Operation))).Run!.State.Should().Be(RepairRunState.Done);
 
-        // The app died before its journal said "verified".
-        var journal = Directory.GetFiles(AgentFiles.Folder("runs"), "run-*.jsonl").Single();
-        var lines = File.ReadAllLines(journal).TakeWhile(l => !l.Contains("\"kind\":\"Verified\"", StringComparison.Ordinal)).ToList();
-        lines[^1].Should().Contain("\"kind\":\"Applied\"");
-        File.WriteAllText(journal, string.Concat(lines.Select(l => l + "\n")));
+        CrashAfter("Applied"); // before its journal said "verified"
         app = App();
         var writes = 0;
         app.GetRequiredService<CopyVerifiedOperation>().Written = _ => writes++;
@@ -582,6 +621,25 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
         (await app.GetRequiredService<IRepairBroker>().ContinueAsync(run.Id)).Run!.State.Should().Be(RepairRunState.Done);
     }
 
+    [Fact]
+    public void WF_37_The_Repairs_And_The_Storage_Plan_See_The_Same_Model_Program_Running()
+    {
+        // LM Studio's service without a window. The child is a command window's program under its name.
+        var service = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "bin")).FullName, "llmster.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), service);
+        using var child = Process.Start(new ProcessStartInfo(service, "/q /k") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true })!;
+        try
+        {
+            new ModelRuntimes().Running(ModelStores.LmStudio).Should().Contain("llmster");
+            new ModelProgramProbe().Running().Should().Contain("LM Studio");
+        }
+        finally
+        {
+            child.StandardInput.Close();
+            child.WaitForExit(10_000).Should().BeTrue();
+        }
+    }
+
     // ------------------------------------------------------------ WF-45 and WF-20
 
     [Fact]
@@ -608,6 +666,25 @@ public sealed class AcceptanceDTests : IDisposable, IVolumeObservationSource, IM
         var offered = plan.Candidates.Where(c => c.Blocked == null).SelectMany(c => c.Items).Select(i => i.Path).ToList();
         custom.Select(n => Path.Combine(game, ".godot", "imported", n)).Where(f => offered.Exists(o => VolumeRef.IsBelow(f, o))).Should().BeEmpty();
         plan.Reasons.Where(r => r.Class == StorageClass.Generated).Sum(r => r.Files).Should().Be(2, "only what Godot itself wrote is made again");
+    }
+
+    /// <summary>A project need not have an engine: one the user pinned is a project to the storage plan too.</summary>
+    [Fact]
+    public async Task WF_45_A_Texture_A_Pinned_Project_Uses_Is_Not_Offered_As_A_Spare_Copy()
+    {
+        var app = App();
+        var site = Path.Combine(Home, "site");
+        var used = RepairsBench.Write(Path.Combine(site, "cache", "rust.png"), 2_000_000, seed: 7);
+        RepairsBench.Write(Path.Combine(Home, "a", "rust original.png"), 2_000_000, seed: 7);
+        File.SetLastWriteTimeUtc(used, DateTime.UtcNow.AddDays(-1));
+        File.SetLastWriteTimeUtc(Path.Combine(Home, "a", "rust original.png"), DateTime.UtcNow.AddDays(-9));
+        Write(Path.Combine(site, "index.html"), "<img src=\"cache/rust.png\">");
+        var project = app.GetRequiredService<IVolumeIdentityService>().Pin(site);
+        app.GetRequiredService<IProjectChecks>().Gates(project.Id).Assets.Assets.Single().Should().Match<AssetRecord>(a => a.InCache && a.Protected && a.UsedBy.Single() == "index.html");
+
+        var plan = await app.GetRequiredService<IStoragePlanner>().MakeAsync(new StorageRequest(StorageGoal.Inspect, new[] { Home }));
+
+        plan.Candidates.SelectMany(c => c.Items).Select(i => i.Path).Should().NotContain(used);
     }
 
     // ------------------------------------------------------------ WF-43, WF-49

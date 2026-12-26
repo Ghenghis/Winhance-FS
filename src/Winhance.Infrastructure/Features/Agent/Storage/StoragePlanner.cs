@@ -71,6 +71,7 @@ public sealed class StoragePlanner(
         private HashSet<StoredFileId>? _roots;
         private StorageTally _tally = null!;
         private IReadOnlyList<string> _running = Array.Empty<string>();
+        private IReadOnlyList<string> _pinned = Array.Empty<string>();
         private bool _compareCut;
         private long _downloadsNotListed;
         private long _nested;
@@ -81,6 +82,7 @@ public sealed class StoragePlanner(
         {
             _places = Places();
             _running = owner._programs.Running();
+            _pinned = Pinned();
             var id = StoragePlanStore.NewId();
             using var ledger = owner._store.StartLedger(id);
             _tally = new StorageTally(request.Goal, ledger.Write);
@@ -106,6 +108,14 @@ public sealed class StoragePlanner(
             ledger.Finish();
             owner._store.Save(plan);
             return plan;
+        }
+
+        /// <summary>The folders the user pinned as projects. One without an engine or a repository shows in no other way that its
+        /// files are used where they are.</summary>
+        private List<string> Pinned()
+        {
+            var now = owner._volumes.Current();
+            return now.Projects.Select(p => now.Volumes.FirstOrDefault(v => v.Id == p.VolumeId)?.Root is { } root ? Path.Combine(root, p.RelativePath) : null).OfType<string>().ToList();
         }
 
         /// <summary>The folders to look at: real ones, each once, none inside another.</summary>
@@ -177,6 +187,11 @@ public sealed class StoragePlanner(
                 {
                     _nested++; // another root, looked at on its own
                     continue;
+                }
+
+                if (at is { InProject: false, Whole: null } && _pinned.Any(p => ChangeProposalRules.IsSameOrInside(at.Path, p)))
+                {
+                    at = at with { InProject = true };
                 }
 
                 if (at.Ollama is { } ollama)

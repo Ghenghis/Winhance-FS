@@ -260,6 +260,7 @@ public sealed class ModelProgramProbe : IModelProgramProbe
         ("ollama app", "Ollama"),
         ("LM Studio", "LM Studio"),
         ("lms", "LM Studio"),
+        ("llmster", "LM Studio"), // its service without a window
         ("llama-server", "llama.cpp"),
         ("koboldcpp", "KoboldCpp"),
         ("jan", "Jan"),
