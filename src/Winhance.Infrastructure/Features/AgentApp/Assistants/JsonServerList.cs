@@ -4,7 +4,6 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.AgentApp.Assistants;
@@ -13,8 +12,10 @@ namespace Winhance.Infrastructure.Features.AgentApp.Assistants;
 /// assistant allows them.</summary>
 internal sealed class JsonServerList : ServerList
 {
+    private const int MaxDepth = 256;
+
     private static readonly UTF8Encoding Strict = new(false, true);
-    private static readonly JsonDocumentOptions Lenient = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+    private static readonly JsonDocumentOptions Lenient = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip, MaxDepth = MaxDepth };
 
     private readonly AssistantFile _file;
     private readonly Part? _root;
@@ -45,7 +46,12 @@ internal sealed class JsonServerList : ServerList
         }
     }
 
-    public override bool IsSame(ServerEntry a, ServerEntry b) => JsonNode.DeepEquals(JsonNode.Parse(a.Text, null, Lenient), JsonNode.Parse(b.Text, null, Lenient));
+    public override bool IsSame(ServerEntry a, ServerEntry b)
+    {
+        using var one = JsonDocument.Parse(a.Text, Lenient);
+        using var other = JsonDocument.Parse(b.Text, Lenient);
+        return JsonElement.DeepEquals(one.RootElement, other.RootElement);
+    }
 
     protected override ServerList Again(string text) => new JsonServerList(text, _file);
 
@@ -222,7 +228,7 @@ internal sealed class JsonServerList : ServerList
 
     private static Part Parse(byte[] bytes, string section, bool isStrict)
     {
-        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { AllowTrailingCommas = !isStrict, CommentHandling = isStrict ? JsonCommentHandling.Disallow : JsonCommentHandling.Skip, MaxDepth = 256 });
+        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { AllowTrailingCommas = !isStrict, CommentHandling = isStrict ? JsonCommentHandling.Disallow : JsonCommentHandling.Skip, MaxDepth = MaxDepth });
         reader.Read();
         var root = Next(ref reader, new Places(bytes), section);
         reader.Read(); // Throws when something follows the end.

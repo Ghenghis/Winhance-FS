@@ -81,11 +81,23 @@ internal abstract class ServerList(string text)
 
     protected abstract string Quote(string text);
 
+    /// <summary>What of an entry must stay as it is when another one is changed.</summary>
+    protected virtual string Written(ServerEntry entry) => entry.Text;
+
     private string Checked(string changed, Func<ServerEntry?, bool> isWanted)
     {
-        var after = Again(changed);
+        ServerList after;
+        try
+        {
+            after = Again(changed);
+        }
+        catch (FormatException ex)
+        {
+            throw new FormatException(Unusual, ex); // the changed text, not the user's file, would be wrong
+        }
+
         var name = Ours?.Name ?? after.Ours?.Name;
-        IEnumerable<(string, string)> Others(ServerList list) => list.Entries.Where(e => e.Name != name).Select(e => (e.Name, e.Text));
+        IEnumerable<(string, string)> Others(ServerList list) => list.Entries.Where(e => e.Name != name).Select(e => (e.Name, Written(e)));
         return isWanted(after.Entries.FirstOrDefault(e => e.Name == name)) && after.Rest == Rest && Others(this).SequenceEqual(Others(after)) ? changed : throw new FormatException(Unusual);
     }
 }
