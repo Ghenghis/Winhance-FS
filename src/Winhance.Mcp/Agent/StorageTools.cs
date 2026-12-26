@@ -2,6 +2,7 @@ using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 
 namespace Winhance.Mcp;
 
@@ -24,8 +25,10 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
                  "another drive). Sparse and compressed files count for the room they take, hard links once, cloud files are never " +
                  "fetched. It runs as a job: poll job_status with the jobId; the plan is its result. It changes nothing. Give the " +
                  "paths of candidates that are not blocked to propose_recycle when the user wants them gone; the user approves there. " +
-                 "With copyTo, backup and relocate also prepare a copy (copy.planId): give it to propose_repair with operation " +
-                 "copy_verified. nextCursor lists the rest of the candidates, then every file or folder the plan leaves out and why.")]
+                 "With copyTo, backup and relocate also prepare a copy (copy.planId, not planId): give it to propose_repair with operation " +
+                 "copy_verified. It copies the whole folder, also what the plan would leave out; relocating a model folder of Ollama or " +
+                 "LM Studio copies its complete models, and copy.notCopied names the rest. nextCursor lists the rest of the candidates, " +
+                 "then every file or folder the plan leaves out and why.")]
     public string Plan(
         McpServer server,
         [Description(Reply.RequestIdHelp)] string requestId,
@@ -85,25 +88,33 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
         var ticket = jobs.Start("storage_plan", $"1|{volume.Id}|{volume.Generation}|{folder.ToUpperInvariant()}|{goal}{copy}", async (progress, stop) =>
         {
             var plan = await planner.MakeAsync(new StorageRequest(asked, new[] { folder }), progress, stop);
-            return Describe(plan, 0, size, out _, copy.Length == 0 ? null : Copy(folder, target.Folder, client, stop));
+            return Describe(plan, 0, size, out _, copy.Length == 0 ? null : Copy(asked, folder, target.Folder, client, stop));
         });
         return Reply.Queued(requestId, now, ticket, volume.Id);
     }
 
-    /// <summary>A copy of the whole folder for the user's review; of a model folder, all models that are complete.</summary>
-    private object Copy(string folder, string destination, string? client, CancellationToken stop)
+    /// <summary>A copy for the user's review: of the whole folder, or, when a model folder moves, of all its models that are
+    /// complete. A backup of a model folder holds everything in it, like any other.</summary>
+    private object Copy(StorageGoal goal, string folder, string destination, string? client, CancellationToken stop)
     {
         try
         {
-            var models = copies.ReadModels(folder)?.Models.Where(m => m.Problem == null).Select(m => m.Name).ToList();
+            var store = goal == StorageGoal.Relocate ? ModelFolder(folder) : null;
+            var models = store?.Models.Where(m => m.Problem == null).Select(m => m.Name).ToList();
             var plan = models is { Count: > 0 } ? copies.PlanModels(folder, models, destination, client, stop) : copies.PlanCopy(folder, destination, client, null, stop);
-            return new { planId = plan.Id, operation = plan.Operation, title = plan.Title, expiresAt = Reply.Iso(plan.ExpiresUtc), notes = plan.Notes };
+            var left = models is { Count: > 0 } ? store!.Models.Where(m => m.Problem != null).Select(m => $"{m.Name}: {m.Problem}").Append("files in this folder that belong to none of its models, if there are any").ToList() : null;
+            return new { planId = plan.Id, operation = plan.Operation, title = plan.Title, expiresAt = Reply.Iso(plan.ExpiresUtc), notes = plan.Notes, notCopied = left };
         }
         catch (InvalidOperationException ex)
         {
             return new { problem = ex.Message };
         }
     }
+
+    /// <summary>The model store a folder is; null for any other. An LM Studio store is two levels of folders with a model file
+    /// somewhere below, and so is many a folder of projects: there only the folders LM Studio itself uses count.</summary>
+    private ModelStore? ModelFolder(string folder) =>
+        copies.ReadModels(folder) is { } store && (store.Kind == ModelStores.Ollama || copies.ModelFolders().Contains(folder.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase)) ? store : null;
 
     /// <summary>A place given as 'volumeId:folder', or what is wrong with it as a code, a sentence and a status.</summary>
     private static (KnownVolume? Volume, string? Folder, string? Code, string? Problem, string Status) Place(VolumeSnapshot now, string? reference)

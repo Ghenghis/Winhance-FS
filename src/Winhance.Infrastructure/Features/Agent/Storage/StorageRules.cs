@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Winhance.Core.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 
 namespace Winhance.Infrastructure.Features.Agent.Storage;
 
@@ -71,10 +72,11 @@ internal static partial class StorageRules
 
     public static bool IsInstaller(string name) => Installers.Contains(Path.GetExtension(name));
 
-    /// <summary>A name that programs give a download while it runs.</summary>
+    /// <summary>A name that programs give a download while it runs. What an interrupted copy of Winhance left is none.</summary>
     public static bool IsPartial(string name) =>
-        Partials.Contains(Path.GetExtension(name)) || name.StartsWith("downloading_", StringComparison.OrdinalIgnoreCase)
-        || (name.StartsWith("sha256-", StringComparison.Ordinal) && name.Contains("-partial", StringComparison.Ordinal));
+        !CopyManifests.IsPart(name)
+        && (Partials.Contains(Path.GetExtension(name)) || name.StartsWith("downloading_", StringComparison.OrdinalIgnoreCase)
+            || (name.StartsWith("sha256-", StringComparison.Ordinal) && name.Contains("-partial", StringComparison.Ordinal)));
 
     /// <summary>Whether a file in a folder that a tool fills by itself was probably not made by the tool.</summary>
     /// <param name="packages">The folder holds other people's packages, where scripts and pictures are normal.</param>

@@ -40,7 +40,8 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
     private readonly Dictionary<(GitStore Store, GitStore There, bool OwnsStore), Followed> _followed = new();
     private readonly Dictionary<string, Dictionary<(string Name, long Length), List<string>>?> _listed = new(StringComparer.OrdinalIgnoreCase);
 
-    public WorkCoverage Check(string folder, IEnumerable<string> others)
+    /// <param name="mostNamed">Most things that are only here to name; the reason gives their number.</param>
+    public WorkCoverage Check(string folder, IEnumerable<string> others, int mostNamed = MostChecks)
     {
         var state = reader.Read(folder);
         var repository = reader.Repository(folder, out _);
@@ -71,7 +72,7 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
         // Work is only here when none of the places has it.
         var only = compared.Select(c => c.Work).Aggregate((a, b) => a.IntersectBy(b.Select(Key), Key).ToList()).OrderBy(o => o.Detail != null).ToList();
         return only.Count > 0
-            ? new WorkCoverage(folder, CoverageDecision.ProtectUnique, only.Count == 1 ? only[0].Detail is { } detail ? $"{only[0].Name}: {detail}" : $"{only[0].Name} exists only here." : $"{only.Count:N0} things exist only here, such as {only[0].Name}.") { Comparisons = comparisons, OnlyHere = only.Take(MostChecks).ToList() }
+            ? new WorkCoverage(folder, CoverageDecision.ProtectUnique, only.Count == 1 ? only[0].Detail is { } detail ? $"{only[0].Name}: {detail}" : $"{only[0].Name} exists only here." : $"{only.Count:N0} things exist only here, such as {only[0].Name}.") { Comparisons = comparisons, OnlyHere = only.Take(mostNamed).ToList() }
             : new WorkCoverage(folder, CoverageDecision.Unknown, comparisons.Count == 1 ? comparisons[0].Reason : "No single copy was shown to hold all of it.") { Comparisons = comparisons };
 
         static string Key(CoverageCheck check) => check.Kind + "|" + check.Name;

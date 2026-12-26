@@ -111,6 +111,10 @@ internal sealed partial class ModelShelf
         {
             risk.Add("it was imported into LM Studio by hand");
         }
+        else if (weights.Any(f => !f.Path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)))
+        {
+            risk.Add("LM Studio uses GGUF files here, so it may belong to another program"); // the user can have it share a folder with others
+        }
 
         if (_own.Contains(folder))
         {

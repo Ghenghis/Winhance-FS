@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.Infrastructure.Features.Agent.Storage;
@@ -57,6 +58,7 @@ public sealed class StoragePlanner(
         private static readonly Verdict OnlineOnly = new(StorageClass.Protected, "only in the cloud: it takes no room here, and deleting it here deletes it there") { OnlineOnly = true };
         private static readonly Verdict WindowsFile = new(StorageClass.System, "belongs to Windows") { Stays = true };
         private static readonly Verdict Running = new(StorageClass.Protected, "a download that may still be running");
+        private static readonly Verdict OwnCopy = new(StorageClass.Protected, "an unfinished copy of Winhance-FS; go on with it or undo it on the Repairs page");
         private static readonly Verdict ExactCopy = new(StorageClass.VerifiedElsewhere, "exact copies of files that are kept");
         private static readonly Verdict UnprovenWeights = new(StorageClass.Unknown, "AI model weights; nothing proves that they can be downloaded again");
         private static readonly string[] WindowsFiles = { "pagefile.sys", "swapfile.sys", "hiberfil.sys", "DumpStack.log.tmp" };
@@ -70,6 +72,7 @@ public sealed class StoragePlanner(
         private HashSet<StoredFileId>? _roots;
         private StorageTally _tally = null!;
         private IReadOnlyList<string> _running = Array.Empty<string>();
+        private IReadOnlyList<string> _lmFolders = Array.Empty<string>();
         private bool _compareCut;
         private long _downloadsNotListed;
         private long _nested;
@@ -80,6 +83,7 @@ public sealed class StoragePlanner(
         {
             _places = Places();
             _running = owner._programs.Running();
+            _lmFolders = owner._programs.LmStudioFolders();
             var id = StoragePlanStore.NewId();
             using var ledger = owner._store.StartLedger(id);
             _tally = new StorageTally(request.Goal, ledger.Write);
@@ -161,7 +165,7 @@ public sealed class StoragePlanner(
         private async Task WalkAsync(string root)
         {
             var pending = new Stack<(FolderFacts Above, string? Name)>();
-            pending.Push((FolderFacts.At(root), null));
+            pending.Push((FolderFacts.At(root, _lmFolders), null));
             while (pending.TryPop(out var next))
             {
                 stop.ThrowIfCancellationRequested();
@@ -331,6 +335,11 @@ public sealed class StoragePlanner(
 
         private Verdict Judge(FolderFacts at, Listed item, Compared file)
         {
+            if (CopyManifests.IsPart(item.Name))
+            {
+                return OwnCopy;
+            }
+
             if (StorageRules.IsPartial(item.Name) && (at.InDownloads || at.Ollama != null || at.LmModels != null) && owner._meter.IsBeingWritten(file.Path))
             {
                 return Running;

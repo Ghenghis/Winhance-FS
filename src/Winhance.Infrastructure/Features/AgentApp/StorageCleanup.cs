@@ -87,6 +87,12 @@ public sealed class StorageCleanup(IChangeProposalQueue queue, IDuplicateFinderS
         {
             receipt = receipt with { State = StorageReceiptState.NothingDone, RecycledBytes = 0, MeasuredBytes = null, MeasuredUtc = null };
         }
+        else if (plan.Places.Any(p => volumes.VolumeIdOf(p.Path) != p.VolumeId))
+        {
+            // With another drive at its letter, or none, neither its free space nor its Recycle Bin can be seen: what was
+            // measured before stays.
+            receipt = receipt with { State = receipt.State == StorageReceiptState.Gone ? receipt.State : StorageReceiptState.InRecycleBin, RecycledBytes = BytesOf(plan, done) };
+        }
         else
         {
             var bin = await forensics.ListRecycleBinAsync(cancellationToken).ConfigureAwait(false);

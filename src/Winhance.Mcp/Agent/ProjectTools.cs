@@ -21,8 +21,9 @@ public sealed class ProjectTools(IVolumeIdentityService volumes, IProjectInvento
                  "place, by kind (authoring, linked_worktree, validation_clone, clone, copy, player_build, bare_repository, submodule), " +
                  "with branch, commit, engine details and its local work. matchEvidence: what ties variants together and what was " +
                  "compared. unprotected: variants whose work was not proven to exist elsewhere; protect_unique means it is only there. " +
-                 "The same remote address is never proof. Nothing is run or changed. Starts a job and answers queued: read the result " +
-                 "with job_status, then further pages here with nextCursor.")]
+                 "The same remote address is never proof. projectId only groups variants here: the other tools take a variant's " +
+                 "pinnedProjectId, and one without it has to be pinned by the user first. Nothing is run or changed. Starts a job " +
+                 "and answers queued: read the result with job_status, then further pages here with nextCursor.")]
     public string Inventory(
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("Where to look: a rootRef of volume_list or project_brief (volumeId:folder/below), a short name (@games/below), or the projectId of a pinned project.")] string rootRef,

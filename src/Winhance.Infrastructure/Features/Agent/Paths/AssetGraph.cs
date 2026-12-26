@@ -311,15 +311,21 @@ internal sealed partial class AssetGraph
             if (path.Success)
             {
                 paired.Add(path.Value);
+                paired.Add(uid.Value);
                 if (!Exists(path.Value))
                 {
                     var use = Use(uid.Success ? Uses : LostPaths, uid.Success ? uid.Value : path.Value, name);
                     use.NamedPath = path.Value;
                 }
             }
-            else if (uid.Success)
+        }
+
+        // The main scene, autoloads, exported fields and preload("uid://...") name a file by its UID alone.
+        foreach (Match m in Uid().Matches(text))
+        {
+            if (!paired.Contains(m.Value))
             {
-                Use(Uses, uid.Value, name);
+                Use(Uses, m.Value, name);
             }
         }
 

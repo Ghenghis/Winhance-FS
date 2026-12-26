@@ -23,13 +23,16 @@ public static partial class ModelStores
     public static IReadOnlyList<string> KnownFolders()
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return Present(new[] { Environment.GetEnvironmentVariable("OLLAMA_MODELS"), Path.Combine(home, ".ollama", "models") }.Concat(LmStudioFolders(home)));
+    }
+
+    /// <summary>LM Studio's model folders, the one the user chose in it first.</summary>
+    /// <param name="home">The user's folder; null for this user's.</param>
+    public static IReadOnlyList<string> LmStudioFolders(string? home = null)
+    {
+        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var studio = new[] { Path.Combine(home, ".lmstudio"), Path.Combine(home, ".cache", "lm-studio") };
-        return new[] { Environment.GetEnvironmentVariable("OLLAMA_MODELS"), Path.Combine(home, ".ollama", "models") }
-            .Concat(studio.Select(DownloadsFolder)).Concat(studio.Select(s => Path.Combine(s, "models")))
-            .Where(f => !string.IsNullOrWhiteSpace(f) && Directory.Exists(f))
-            .Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f!)))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        return Present(studio.Select(DownloadsFolder).Concat(studio.Select(s => Path.Combine(s, "models"))));
     }
 
     public static ModelStore? Read(string folder)
@@ -196,6 +199,12 @@ public static partial class ModelStores
     }
 
     private static bool IsPartial(string name) => name.StartsWith("downloading_", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".part", StringComparison.OrdinalIgnoreCase);
+
+    private static List<string> Present(IEnumerable<string?> folders) => folders
+        .Where(f => !string.IsNullOrWhiteSpace(f) && Directory.Exists(f))
+        .Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f!)))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToList();
 
     /// <summary>The model folder the user chose in LM Studio.</summary>
     private static string? DownloadsFolder(string home)

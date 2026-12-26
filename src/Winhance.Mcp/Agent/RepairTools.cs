@@ -18,7 +18,7 @@ public sealed class RepairTools(IRepairQueue queue, IVolumeIdentityService volum
 
     [McpServerTool(Name = "propose_repair", Title = "Ask the user to review a plan", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Queues a plan for the user's review in the Winhance-FS app. The planId comes from an inspection (path_audit, " +
-                 "access_diagnose, storage_plan...) and names a fixed plan: nothing in it can be changed here. Nothing runs: the user " +
+                 "access_diagnose, the copy of storage_plan...) and names a fixed plan: nothing in it can be changed here. Nothing runs: the user " +
                  "sees every step, approves or rejects it in the app, and can undo it there. There is no tool that approves or runs a " +
                  "plan. Call again with the same requestId and arguments to learn what was decided (state).")]
     public string Propose(

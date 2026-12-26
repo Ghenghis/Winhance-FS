@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using Winhance.Core.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.Infrastructure.Features.Agent.Storage;
@@ -254,6 +255,8 @@ public sealed class WindowsStorageMeter : IStorageMeter
 /// <summary>Looks for the programs by the names of their processes.</summary>
 public sealed class ModelProgramProbe : IModelProgramProbe
 {
+    public IReadOnlyList<string> LmStudioFolders() => ModelStores.LmStudioFolders();
+
     private static readonly (string Process, string Program)[] Known =
     {
         ("ollama", "Ollama"),

@@ -71,6 +71,9 @@ internal sealed record FolderFacts(string Path)
     /// <summary>Gets LM Studio's models folder it is in.</summary>
     public string? LmModels { get; init; }
 
+    /// <summary>Gets the folders LM Studio was told to keep its models in, wherever they are.</summary>
+    public IReadOnlyList<string> LmFolders { get; init; } = Array.Empty<string>();
+
     /// <summary>Gets a value indicating whether it holds the program files that run models.</summary>
     public bool Runtime { get; init; }
 
@@ -80,10 +83,12 @@ internal sealed record FolderFacts(string Path)
     public bool IsDrive => System.IO.Path.GetDirectoryName(Path) == null;
 
     /// <summary>The facts of a folder anywhere: those of its drive, then of each folder on the way.</summary>
-    public static FolderFacts At(string folder)
+    /// <param name="lmFolders">See <see cref="LmFolders"/>.</param>
+    public static FolderFacts At(string folder, IReadOnlyList<string> lmFolders)
     {
         var root = System.IO.Path.GetPathRoot(folder)!;
-        return folder[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries).Aggregate(HasGit(root) ? new FolderFacts(root) { InProject = true, Checkout = root } : new FolderFacts(root), (at, name) => at.Enter(name));
+        var drive = new FolderFacts(root) { LmFolders = lmFolders };
+        return folder[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries).Aggregate(HasGit(root) ? drive with { InProject = true, Checkout = root } : drive, (at, name) => at.Enter(name));
     }
 
     public string Join(string name) => Path.EndsWith('\\') ? Path + name : Path + "\\" + name;
@@ -140,11 +145,12 @@ internal sealed record FolderFacts(string Path)
             return next with { Ollama = OllamaStore.Open(path) };
         }
 
-        var lmStudio = InLmStudio || Is(name, ".lmstudio") || (Is(name, "lm-studio") && Is(System.IO.Path.GetFileName(Path), ".cache"));
+        var chosen = LmFolders.Contains(path, StringComparer.OrdinalIgnoreCase);
+        var lmStudio = InLmStudio || chosen || Is(name, ".lmstudio") || (Is(name, "lm-studio") && Is(System.IO.Path.GetFileName(Path), ".cache"));
         return next with
         {
             InLmStudio = lmStudio,
-            LmModels = LmModels ?? (InLmStudio && Is(name, "models") ? path : null),
+            LmModels = LmModels ?? (chosen || (InLmStudio && Is(name, "models")) ? path : null),
             Runtime = Runtime || (InLmStudio && Is(name, "backends")) || (Is(name, "Ollama") && File.Exists(path + "\\ollama.exe")),
         };
     }
