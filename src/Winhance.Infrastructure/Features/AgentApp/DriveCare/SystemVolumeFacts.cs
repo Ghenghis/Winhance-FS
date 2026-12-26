@@ -109,14 +109,14 @@ public sealed class SystemVolumeFacts : IVolumeFacts
         return output.DistinctBy(u => (u.Kind, u.Name)).ToList();
     }
 
-    /// <summary>Programs that run from the drive or work in a folder on it.</summary>
+    /// <summary>Programs that run from the drive or work in a folder on it, Winhance too: a portable copy can be on it.</summary>
     private static IEnumerable<DriveUser> Programs(string root)
     {
         foreach (var process in Process.GetProcesses())
         {
             using (process)
             {
-                if (process.Id is 0 or 4 || process.Id == Environment.ProcessId)
+                if (process.Id is 0 or 4)
                 {
                     continue;
                 }

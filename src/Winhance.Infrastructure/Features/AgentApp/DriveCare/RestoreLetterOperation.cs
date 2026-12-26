@@ -11,7 +11,8 @@ namespace Winhance.Infrastructure.Features.AgentApp.DriveCare;
 
 /// <summary>
 /// Gives an enrolled drive its preferred letter back (agent contract WF-33): only a letter nothing has and Windows keeps
-/// for no other drive, only for a certain, healthy, idle data drive. Another drive is never moved to make room.
+/// for no other drive, only for a certain, healthy, idle data drive. Another drive is never moved to make room. Windows
+/// takes a letter away while files are open under it, so it is asked for open files right before.
 /// </summary>
 public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolumeObservationSource drives, IVolumeHealth health, IDriveUsers users, IVolumeFacts facts, IVolumeMounter mounter, DriveCareSettings settings, IRepairPlans plans) : IRepairOperation
 {
@@ -68,7 +69,7 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
             Notes = new[]
             {
                 $"{drive.Root} will no longer lead to this drive. Shortcuts and settings that name it have to be changed.",
-                "Checked again right before it runs. If the letter is taken by then, nothing is changed.",
+                "Checked again right before it runs. If the letter is taken by then, or a file on the drive is open, nothing is changed.",
                 $"Undo works while {drive.Root} is still free.",
             },
         }));
@@ -92,7 +93,7 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
         }
 
         var (code, reason) = Judge(drive, letter);
-        return code == "eligible_for_local_policy" ? mounter.Problem : reason;
+        return code == "eligible_for_local_policy" ? mounter.Problem ?? mounter.WhyOpen(drive.Root) : reason;
     }
 
     public Task<RepairStepResult> RunAsync(RepairPlan plan, RepairStep step, CancellationToken cancellationToken)
@@ -149,7 +150,7 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
             "refused" => $"Only a drive without any sign of trouble gets another letter. {state.Reason}",
             "block_occupied" => $"{taken}. No other drive is moved to make room.",
             "block_in_use" => busy!,
-            _ => $"{letter}: is free and nothing uses the drive.",
+            _ => $"{letter}: is free and nothing known uses the drive. Whether a file on it is open is asked right before the change.",
         });
     }
 
@@ -185,6 +186,11 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
         if (mounter.VolumeAt(from) != volumeName || mounter.VolumeAt(to) != null)
         {
             return RepairStepResult.Refused("The letters changed just now, so nothing was done.");
+        }
+
+        if (mounter.WhyOpen(from) is { } open)
+        {
+            return RepairStepResult.Refused($"{open} Nothing was changed.");
         }
 
         if (mounter.Unmount(from) is { } kept)

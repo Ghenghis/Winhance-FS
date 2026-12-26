@@ -10,7 +10,8 @@ namespace Winhance.Infrastructure.Features.Agent.DriveCare;
 /// <summary>
 /// Drive health from the System event log (see <see cref="IVolumeHealth"/>). An entry belongs to a drive when it names
 /// the disk as Windows calls it since it was connected, or its volume, and is not older than that connection; a reset
-/// belongs to a drive only when no other disk is on that controller port.
+/// belongs to a drive only when no other disk is on that controller port. What was logged against a drive stays with it
+/// when it is unplugged and comes back (health.json): a failing USB disk drops off by itself all the time.
 /// </summary>
 public sealed class VolumeHealthService : IVolumeHealth
 {
@@ -24,6 +25,10 @@ public sealed class VolumeHealthService : IVolumeHealth
     internal const int ManyErrors = 2;
     internal const int ManyRetries = 5;
 
+    /// <summary>At most this much is kept of one drive.</summary>
+    private const int MostSigns = 100;
+    private const int MostConnections = 20;
+
     private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5);
 
     private readonly IVolumeIdentityService _volumes;
@@ -35,6 +40,7 @@ public sealed class VolumeHealthService : IVolumeHealth
     private readonly object _gate = new();
     private readonly Dictionary<string, AttachedDisk> _last = new(StringComparer.Ordinal);
     private Look? _look;
+    private Dictionary<string, Kept>? _unsaved;
 
     public VolumeHealthService(IVolumeIdentityService volumes, IVolumeObservationSource drives, IStorageSignalSource signals, IDiskVerdict? verdict = null, string? folder = null, Func<DateTime>? clock = null)
     {
@@ -53,7 +59,7 @@ public sealed class VolumeHealthService : IVolumeHealth
         var volume = now.Volumes.FirstOrDefault(v => v.Id == volumeId);
         lock (_gate)
         {
-            var look = Refresh(now.Generation);
+            var look = Refresh(now);
             if (volume?.Root is not { } root)
             {
                 return Unknown(LeftWithoutEject(volumeId, look) is { } when
@@ -61,15 +67,19 @@ public sealed class VolumeHealthService : IVolumeHealth
                     : "It is not connected.");
             }
 
-            if (look.Mounts.FirstOrDefault(m => SameRoot(m.Root, root))?.DiskNumber is not { } number || look.Disks.FirstOrDefault(d => d.Number == number) is not { } disk)
+            if (DiskAt(look, root) is not { } disk)
             {
                 return Unknown("Windows does not say which disk this drive is on.");
             }
 
-            _last[volumeId] = disk;
-            return look.Events == null
-                ? Unknown("The System event log cannot be read.")
-                : Judge(volumeId, look.Events.Where(e => IsAbout(e, root, disk, look, now)).ToList(), _verdict?.Concern(number, disk.ArrivedUtc));
+            if (look.Events == null)
+            {
+                return Unknown("The System event log cannot be read.");
+            }
+
+            var kept = KeptOf(All(), volumeId);
+            var earlier = volume.Match == VolumeMatch.Unique ? kept.Connections.Where(c => !c.IsOf(disk)).SelectMany(c => c.Signs) : Array.Empty<StorageEvent>();
+            return Judge(look.Events.Where(e => IsAbout(e, root, disk, look, now)), earlier, kept.ClearedUtc, _verdict?.Concern(disk.Number, disk.ArrivedUtc));
         }
     }
 
@@ -90,14 +100,9 @@ public sealed class VolumeHealthService : IVolumeHealth
 
             lock (_gate)
             {
-                var cleared = Cleared();
-                foreach (var old in cleared.Where(c => _clock() - c.Value > Window).Select(c => c.Key).ToList())
-                {
-                    cleared.Remove(old);
-                }
-
-                cleared[volumeId] = _clock();
-                AgentFiles.Write(_file, cleared);
+                var all = All();
+                all[volumeId] = new Kept(_clock(), Array.Empty<Connection>());
+                Save(all);
                 _look = null;
             }
         }
@@ -105,17 +110,19 @@ public sealed class VolumeHealthService : IVolumeHealth
         return Of(volumeId);
     }
 
-    private VolumeHealth Judge(string volumeId, IReadOnlyList<StorageEvent> about, string? concern)
+    private VolumeHealth Judge(IEnumerable<StorageEvent> current, IEnumerable<StorageEvent> earlier, DateTime cleared, string? concern)
     {
         var now = _clock();
-        var from = Cleared().TryGetValue(volumeId, out var cleared) ? cleared : DateTime.MinValue;
-        about = about.Where(e => e.TimeUtc > from).ToList();
+        bool Counts(StorageEvent e) => e.TimeUtc > cleared && now - e.TimeUtc <= Window;
+        var before = earlier.Where(Counts).ToList();
+        var when = before.Count == 0 ? "since it was connected (last 24 hours)" : "in the last 24 hours, some of it before it was last plugged in";
+        var about = current.Where(Counts).Concat(before).OrderByDescending(e => e.TimeUtc).ToList();
         var errors = about.Count(e => e.Signal == StorageSignal.Error);
         var retries = about.Count(e => e.Signal is StorageSignal.Retry or StorageSignal.Reset);
         if (errors >= ManyErrors || retries >= ManyRetries)
         {
             return new VolumeHealth(VolumeIoState.Stop, retries, errors,
-                $"Windows logged {(errors == 0 ? string.Empty : Count(errors, "error"))}{(errors > 0 && retries > 0 ? " and " : string.Empty)}{(retries == 0 ? string.Empty : Count(retries, "retry", "retries"))} on this disk since it was connected (last 24 hours). Copy what matters to another drive, then try another cable or port and check it again.");
+                $"Windows logged {(errors == 0 ? string.Empty : Count(errors, "error"))}{(errors > 0 && retries > 0 ? " and " : string.Empty)}{(retries == 0 ? string.Empty : Count(retries, "retry", "retries"))} on this disk {when}. Copy what matters to another drive, then try another cable or port and check it again.");
         }
 
         var error = about.FirstOrDefault(e => e.Signal == StorageSignal.Error);
@@ -130,7 +137,7 @@ public sealed class VolumeHealthService : IVolumeHealth
 
         var sign = about.Any(e => e.Signal == StorageSignal.Predicted) ? "The disk told Windows that it expects to fail. Copy what matters to another drive."
             : error != null ? $"Windows logged one error on this disk {Ago(now - error.TimeUtc)}. That alone does not mean it is failing."
-            : retries > 0 ? $"Windows had to try again {Count(retries, "time")} on this disk since it was connected (last 24 hours). A loose cable or a busy hub does this too."
+            : retries > 0 ? $"Windows had to try again {Count(retries, "time")} on this disk {when}. A loose cable or a busy hub does this too."
             : concern;
         return sign == null
             ? new VolumeHealth(VolumeIoState.Healthy, 0, 0, "Windows logged nothing against this disk since it was connected (last 24 hours).")
@@ -177,9 +184,9 @@ public sealed class VolumeHealthService : IVolumeHealth
             : null;
 
     /// <summary>Reads the disks and the log again when a drive came or went, or a few seconds have passed.</summary>
-    private Look Refresh(int generation)
+    private Look Refresh(VolumeSnapshot now)
     {
-        if (_look is { } known && known.Generation == generation && _clock() - known.At < Fresh)
+        if (_look is { } known && known.Generation == now.Generation && _clock() - known.At < Fresh)
         {
             return known;
         }
@@ -187,10 +194,97 @@ public sealed class VolumeHealthService : IVolumeHealth
         var mounts = _drives.Observe();
         var devices = mounts.Select(m => (m.Root, Device: _signals.DeviceOf(m.Root))).Where(m => m.Device != null)
             .GroupBy(m => m.Root, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Device!, StringComparer.OrdinalIgnoreCase);
-        return _look = new Look(generation, _clock(), mounts, devices, _signals.Disks(), _signals.Events(_clock() - Window));
+        _look = new Look(now.Generation, _clock(), mounts, devices, _signals.Disks(), _signals.Events(_clock() - Window));
+        Remember(_look, now);
+        return _look;
     }
 
-    private Dictionary<string, DateTime> Cleared() => AgentFiles.Read<Dictionary<string, DateTime>>(_file) ?? new Dictionary<string, DateTime>(StringComparer.Ordinal);
+    /// <summary>Keeps what was logged against every connected drive, so that it still counts after the drive went and came back.</summary>
+    private void Remember(Look look, VolumeSnapshot now)
+    {
+        var all = All();
+        var changed = false;
+        foreach (var volume in now.Volumes)
+        {
+            if (volume.Root is not { } root || DiskAt(look, root) is not { } disk)
+            {
+                continue;
+            }
+
+            // Without a certain identity another drive could be the one that comes back.
+            if (look.Events != null && volume.Match == VolumeMatch.Unique)
+            {
+                if (_last.TryGetValue(volume.Id, out var before) && !IsSameConnection(before.Device, before.ArrivedUtc, disk))
+                {
+                    changed |= Keep(all, volume.Id, before, BeforeItLeft(look.Events, before, disk), orMore: true);
+                }
+
+                changed |= Keep(all, volume.Id, disk, look.Events.Where(e => IsAbout(e, root, disk, look, now)), orMore: false);
+            }
+
+            _last[volume.Id] = disk;
+        }
+
+        if (changed)
+        {
+            Save(all);
+        }
+    }
+
+    /// <summary>What was logged against a disk since anyone last looked, until it went. What Windows could not write any more
+    /// because it was pulled out comes after that, and is no sign of a failing disk.</summary>
+    private static IEnumerable<StorageEvent> BeforeItLeft(IReadOnlyList<StorageEvent> events, AttachedDisk disk, AttachedDisk next)
+    {
+        var own = events.Where(e => Same(e.Device, disk.Device) && e.TimeUtc >= disk.ArrivedUtc && e.TimeUtc < next.ArrivedUtc).ToList();
+        return own.Skip(own.FindIndex(e => e.Signal == StorageSignal.Removed) + 1); // newest first
+    }
+
+    /// <param name="orMore">Whether what is already kept of that connection stays when it is more.</param>
+    /// <returns>Whether anything changed.</returns>
+    private static bool Keep(Dictionary<string, Kept> all, string volumeId, AttachedDisk disk, IEnumerable<StorageEvent> logged, bool orMore)
+    {
+        var kept = KeptOf(all, volumeId);
+        var signs = logged.Where(e => e.Signal != StorageSignal.Removed && e.TimeUtc > kept.ClearedUtc).Take(MostSigns).Select(e => new StorageEvent(e.TimeUtc, e.Signal, null, null)).ToList();
+        var known = kept.Connections.FirstOrDefault(c => c.IsOf(disk))?.Signs ?? Array.Empty<StorageEvent>();
+        if (known.SequenceEqual(signs) || (orMore && known.Count >= signs.Count))
+        {
+            return false;
+        }
+
+        var others = kept.Connections.Where(c => !c.IsOf(disk));
+        all[volumeId] = kept with { Connections = (signs.Count == 0 ? others : others.Append(new Connection(disk.Device, disk.ArrivedUtc, signs))).TakeLast(MostConnections).ToList() };
+        return true;
+    }
+
+    /// <summary>Windows gives the names anew when it starts, so the time counts too. When it does not say when a disk came,
+    /// that time is worked out and differs a little each time.</summary>
+    private static bool IsSameConnection(string device, DateTime arrivedUtc, AttachedDisk disk) =>
+        Same(device, disk.Device) && (arrivedUtc - disk.ArrivedUtc).Duration() < TimeSpan.FromMinutes(1);
+
+    private static AttachedDisk? DiskAt(Look look, string root) =>
+        look.Mounts.FirstOrDefault(m => SameRoot(m.Root, root))?.DiskNumber is { } number ? look.Disks.FirstOrDefault(d => d.Number == number) : null;
+
+    private Dictionary<string, Kept> All() => _unsaved ?? AgentFiles.Read<Dictionary<string, Kept>>(_file) ?? new Dictionary<string, Kept>(StringComparer.Ordinal);
+
+    private static Kept KeptOf(Dictionary<string, Kept> all, string volumeId) => all.GetValueOrDefault(volumeId) ?? new Kept(DateTime.MinValue, Array.Empty<Connection>());
+
+    /// <summary>Saves what still counts. While the file cannot be written, it is kept in memory.</summary>
+    private void Save(Dictionary<string, Kept> all)
+    {
+        var from = _clock() - Window;
+        var counts = all.Select(k => (k.Key, Kept: k.Value with { Connections = k.Value.Connections.Where(c => c.Signs.Any(e => e.TimeUtc >= from)).ToList() }))
+            .Where(k => k.Kept.Connections.Count > 0 || k.Kept.ClearedUtc >= from)
+            .ToDictionary(k => k.Key, k => k.Kept, StringComparer.Ordinal);
+        try
+        {
+            AgentFiles.Write(_file, counts);
+            _unsaved = null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _unsaved = counts;
+        }
+    }
 
     private static VolumeHealth Unknown(string why) => new(VolumeIoState.Unknown, 0, 0, why);
 
@@ -202,6 +296,16 @@ public sealed class VolumeHealthService : IVolumeHealth
     private static bool Same(string? a, string? b) => a != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static bool SameRoot(string? a, string? b) => a != null && b != null && Same(a.TrimEnd('\\'), b.TrimEnd('\\'));
+
+    /// <summary>What is kept of a drive between its connections.</summary>
+    /// <param name="ClearedUtc">When the user last checked it again: what was logged until then is set aside.</param>
+    private sealed record Kept(DateTime ClearedUtc, IReadOnlyList<Connection> Connections);
+
+    /// <summary>One time a drive was connected and what was logged against it meanwhile.</summary>
+    private sealed record Connection(string Device, DateTime ArrivedUtc, IReadOnlyList<StorageEvent> Signs)
+    {
+        public bool IsOf(AttachedDisk disk) => IsSameConnection(Device, ArrivedUtc, disk);
+    }
 
     private sealed record Look(int Generation, DateTime At, IReadOnlyList<VolumeObservation> Mounts, IReadOnlyDictionary<string, string> Devices, IReadOnlyList<AttachedDisk> Disks, IReadOnlyList<StorageEvent>? Events);
 }

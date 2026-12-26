@@ -6,6 +6,8 @@ import os
 import subprocess
 
 TOOLS = []
+MAY_RUN = 42  # not 0: a server from before the option ends with 0, whatever the drives are
+MARK = 'Checks backup guards: --check-backup ends with 42 when the backup may run.'
 
 
 def write(file, value):
@@ -55,13 +57,16 @@ def run(c, env, check, folder):
 
     if here['match'] == 'unique' and mine.get('ioState') != 'stop' and os.path.splitdrive(folder)[0].upper() == system[:2].upper():
         code, said = guard('grd-right', here['volumeId'])
-        check('a backup whose drives are the right ones may run', code == 0, (code, said))
+        check('a backup whose drives are the right ones may run', code == MAY_RUN, (code, said))
+    with open(c.p.args[0], 'rb') as fh:
+        check('the server tells in its version information that it knows the check', MARK.encode('utf-16-le') in fh.read())
     code, said = guard('grd-swapped', 'vol-' + 'b' * 20)
     log = open(os.path.join(guards, 'guards.log'), encoding='utf-8').read()
     check('a backup is stopped when another drive has the letter', code == 1 and 'Backup disk' in said, (code, said))
     check('the reason is logged and nothing was written to the new drive', 'STOPPED Nightly' in log and 'Backup disk' in log and os.listdir(target) == [], log)
     p = subprocess.run([c.p.args[0], '--check-backup', 'grd-none'], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     check('an unknown backup guard never passes', p.returncode == 1, p.returncode)
-    check('the server leaves no ports, speeds or leases behind', sorted(os.listdir(os.path.join(data, 'drivecare'))) == ['aliases.json'] and not os.path.exists(os.path.join(data, 'leases')),
+    # health.json: only when Windows logged something against a drive of this PC in the last day.
+    check('the server leaves no ports, speeds or leases behind', set(os.listdir(os.path.join(data, 'drivecare'))) - {'health.json'} == {'aliases.json'} and not os.path.exists(os.path.join(data, 'leases')),
           os.listdir(data))
     os.remove(os.path.join(data, 'drivecare', 'aliases.json'))

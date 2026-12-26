@@ -39,7 +39,7 @@ internal sealed class FakePc : IVolumeObservationSource, IStorageSignalSource, I
         Eject = new EjectOperation(Volumes, this, Users, this, this, Plans);
         Letter = new RestoreLetterOperation(Volumes, this, Health, Users, this, this, Settings, Plans);
         Mount = new FolderMountOperation(Volumes, this, Health, this, this, Settings, Plans);
-        Guard = new GuardBackupOperation(Guards, Plans) { IsChecker = file => file.StartsWith(Root, StringComparison.Ordinal) && Path.GetFileName(file) == GuardBackupOperation.CheckerName };
+        Guard = new GuardBackupOperation(Guards, Plans) { WhyNotChecker = file => file.StartsWith(Root, StringComparison.Ordinal) && Path.GetFileName(file) == GuardBackupOperation.CheckerName ? null : "It is another program." };
     }
 
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "winhance-drivecare-" + Guid.NewGuid().ToString("N"));
@@ -98,6 +98,9 @@ internal sealed class FakePc : IVolumeObservationSource, IStorageSignalSource, I
     public string? Veto { get; set; }
 
     public string? MountFailure { get; set; }
+
+    /// <summary>What Windows says each time it is asked whether a file on the drive is open.</summary>
+    public Func<string?> OpenFile { get; set; } = () => null;
 
     public List<string> Changes { get; } = new();
 
@@ -183,6 +186,8 @@ internal sealed class FakePc : IVolumeObservationSource, IStorageSignalSource, I
     IReadOnlyList<DriveUser> IVolumeFacts.UsersOf(string root) => Programs.ToList();
 
     string? IVolumeMounter.Problem => null;
+
+    string? IVolumeMounter.WhyOpen(string root) => _drives.Any(d => d.Root == root) ? OpenFile() : "There is no such drive.";
 
     string? IVolumeMounter.VolumeAt(string mountPoint) =>
         _drives.FirstOrDefault(d => d.Root.Equals(mountPoint, StringComparison.OrdinalIgnoreCase))?.VolumeName ?? Folders.GetValueOrDefault(mountPoint);

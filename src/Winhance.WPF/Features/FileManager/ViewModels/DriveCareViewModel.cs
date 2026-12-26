@@ -360,7 +360,7 @@ public sealed partial class DriveCareViewModel : ObservableObject
         var users = await Task.Run(() => _users.Of(row.Volume.Id));
         var lines = users.Select(u => $"{(u.InUseNow ? DriveAtlasViewModel.T("FM_DriveCare_UsesNow", "In use now") : DriveAtlasViewModel.T("FM_DriveCare_KnowsIt", "Refers to it"))}: {u.Name} ({KindText(u.Kind)})").ToList();
         row.Users = lines.Count == 0
-            ? DriveAtlasViewModel.T("FM_DriveCare_NoUsers", "Nothing known uses it. A program may still have a file open; Windows checks that when you eject.")
+            ? DriveAtlasViewModel.T("FM_DriveCare_NoUsers", "Nothing known uses it. A program may still have a file open; Windows is asked about that before the drive is ejected or gets another letter.")
             : string.Join(Environment.NewLine, lines);
     }
 
@@ -527,7 +527,7 @@ public sealed partial class DriveCareViewModel : ObservableObject
             return;
         }
 
-        var verdict = await Task.Run(() => _guards.Check(row.Guard.Id));
+        var verdict = await Task.Run(() => _guard.Try(row.Guard.Id));
         row.Answer = verdict.Ok
             ? DriveAtlasViewModel.T("FM_DriveCare_GuardOk", "The backup may run: every drive is the right one.")
             : string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_DriveCare_GuardStopped", "The backup would be stopped. {0}"), string.Join(" ", verdict.Problems));

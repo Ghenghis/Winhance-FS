@@ -25,7 +25,6 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
     public const string CheckerName = "Winhance-FS-MCP.exe";
 
     private const string GuardKey = "guard";
-    private const string CheckerKey = "checker";
 
     public string Name => OperationName;
 
@@ -33,16 +32,25 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
 
     public bool OnByDefault => true;
 
-    /// <summary>Gets whether a program is the checker (replaced in tests).</summary>
-    internal Func<string, bool> IsChecker { get; init; } = file =>
-        string.Equals(Path.GetFileName(file), CheckerName, StringComparison.OrdinalIgnoreCase) && File.Exists(file)
-        && FileVersionInfo.GetVersionInfo(file).ProductName == "Winhance-FS MCP Server";
+    /// <summary>Gets why a program cannot be the checker; null when it can (replaced in tests). It is not started for this:
+    /// Winhance runs as administrator, and a plan file that names a program is not trusted.</summary>
+    internal Func<string, string?> WhyNotChecker { get; init; } = file =>
+    {
+        if (!string.Equals(Path.GetFileName(file), CheckerName, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)
+            || FileVersionInfo.GetVersionInfo(file) is not { ProductName: "Winhance-FS MCP Server" } version)
+        {
+            return $"{file} is not there, or it is another program.";
+        }
+
+        return version.Comments == BackupGuards.CheckerMark ? null
+            : $"{file} is of another version that does not know this check. Choose the {CheckerName} that came with this version of Winhance-FS.";
+    };
 
     /// <summary>The checker beside the app, where a portable copy or a full install has it; null when it is elsewhere.</summary>
     public string? FindChecker()
     {
         var app = AppContext.BaseDirectory;
-        return new[] { Path.Combine(app, CheckerName), Path.Combine(app, "mcp", CheckerName), Path.GetFullPath(Path.Combine(app, "..", "mcp", CheckerName)) }.FirstOrDefault(IsChecker);
+        return new[] { Path.Combine(app, CheckerName), Path.Combine(app, "mcp", CheckerName), Path.GetFullPath(Path.Combine(app, "..", "mcp", CheckerName)) }.FirstOrDefault(f => WhyNotChecker(f) == null);
     }
 
     /// <summary>The command file of a guard.</summary>
@@ -55,15 +63,18 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
             return new DriveProposal("incomplete", "Give the backup a name, at least one folder to read and one to write to.");
         }
 
-        if (checker == null || !IsChecker(checker))
+        if ((checker == null ? $"Choose where {CheckerName} is. It is the program that does the check." : WhyNotChecker(checker)) is { } unfit)
         {
-            return new DriveProposal("no_checker", $"Choose where {CheckerName} is. It is the program that does the check.");
+            return new DriveProposal("no_checker", unfit);
         }
 
         BackupGuard guard;
         try
         {
-            guard = new BackupGuard("grd-" + Guid.NewGuid().ToString("N"), name.Trim(), sources.Select(guards.Describe).ToList(), destinations.Select(guards.Describe).ToList(), DateTime.UtcNow);
+            guard = new BackupGuard("grd-" + Guid.NewGuid().ToString("N"), name.Trim(), sources.Select(guards.Describe).ToList(), destinations.Select(guards.Describe).ToList(), DateTime.UtcNow)
+            {
+                Checker = Path.GetFullPath(checker!),
+            };
         }
         catch (InvalidOperationException ex)
         {
@@ -77,7 +88,7 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
 
         var step = new RepairStep("make backup guard", guard.Name, null, CommandFile(guard.Id))
         {
-            Data = new Dictionary<string, string> { [GuardKey] = JsonSerializer.Serialize(guard, AgentFiles.Json), [CheckerKey] = Path.GetFullPath(checker) },
+            Data = new Dictionary<string, string> { [GuardKey] = JsonSerializer.Serialize(guard, AgentFiles.Json) },
         };
         return new DriveProposal("ready", "The guard is ready to approve.", plans.Save(Name, $"Guard the backup {guard.Name}", new[] { step }, p => p with
         {
@@ -93,14 +104,14 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
             return "This kind of change is turned off on this PC.";
         }
 
-        if (plan.Operation != Name || Read(step) is not { } guard || step.Data.GetValueOrDefault(CheckerKey) is not { } checker)
+        if (plan.Operation != Name || Read(step) is not { } guard)
         {
             return "The plan is not a backup guard.";
         }
 
-        if (!IsChecker(checker))
+        if (WhyNotChecker(guard.Checker!) is { } unfit)
         {
-            return $"{checker} is not there any more, or it is another program.";
+            return unfit;
         }
 
         try
@@ -115,6 +126,12 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
         }
     }
 
+    /// <summary>Checks a guard now as the backup would: the drives, and that the command file and its checker are still there.</summary>
+    public BackupVerdict Try(string guardId) => guards.Check(guardId, guards.Get(guardId) is not { } guard ? null
+        : !File.Exists(CommandFile(guardId)) ? $"{CommandFile(guardId)} is not there any more. Make the guard again."
+        : guard.Checker == null ? "It does not say which program does the check. Make the guard again."
+        : WhyNotChecker(guard.Checker));
+
     public Task<RepairStepResult> RunAsync(RepairPlan plan, RepairStep step, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -127,7 +144,7 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
         try
         {
             guards.Save(guard);
-            File.WriteAllText(CommandFile(guard.Id), Command(guard, step.Data[CheckerKey]), new UTF8Encoding(false));
+            File.WriteAllText(CommandFile(guard.Id), Command(guard), new UTF8Encoding(false));
             return Task.FromResult(RepairStepResult.Done);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -140,13 +157,13 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
     public Task<RepairStepResult> UndoAsync(RepairPlan plan, RepairStep step, RepairStepResult done, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (Read(step) is not { } guard || step.Data.GetValueOrDefault(CheckerKey) is not { } checker)
+        if (Read(step) is not { } guard)
         {
             return Task.FromResult(RepairStepResult.Refused("The plan is not a backup guard."));
         }
 
         var file = CommandFile(guard.Id);
-        if (File.Exists(file) && File.ReadAllText(file) != Command(guard, checker))
+        if (File.Exists(file) && File.ReadAllText(file) != Command(guard))
         {
             return Task.FromResult(RepairStepResult.Refused($"{file} was changed since, so it was left as it is."));
         }
@@ -162,17 +179,36 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
         File.Delete(CommandFile(id));
     }
 
-    /// <summary>The command file. It names the data folders itself, so that it also works in a task of another account.</summary>
-    private string Command(BackupGuard guard, string checker)
+    /// <summary>The command file. It names the data folders itself, so that it also works in a task of another account. Only
+    /// the checker's own "may run" lets the backup start; any other end, or no checker at all, stops it.</summary>
+    private string Command(BackupGuard guard)
     {
-        var text = new StringBuilder("@echo off\r\nsetlocal\r\nchcp 65001 >nul\r\n");
-        text.Append("rem Made by Winhance-FS. It stops when a drive of this backup is not the one it was set up for.\r\n");
-        text.Append("rem Put it before the backup command:  call \"").Append(Escape(CommandFile(guard.Id))).Append("\" && your backup command\r\n");
-        text.Append("set \"WINHANCE_FS_AGENT_DATA=").Append(Escape(Path.GetDirectoryName(guards.Folder)!)).Append("\"\r\n");
-        text.Append("set \"WINHANCE_FS_DRIVES=").Append(Escape(Path.GetFullPath(VolumeIdentityStore.DefaultFolder()))).Append("\"\r\n");
-        text.Append('"').Append(Escape(checker)).Append("\" --check-backup ").Append(guard.Id).Append("\r\n");
-        return text.Append("exit /b %errorlevel%\r\n").ToString();
+        const string Answer = "WINHANCE_FS_ANSWER", CodePage = "WINHANCE_FS_CODEPAGE";
+        var check = Lines(
+            "rem Made by Winhance-FS. It stops when a drive of this backup is not the one it was set up for.",
+            $"rem Put it before the backup command:  call \"{Escape(CommandFile(guard.Id))}\" && your backup command",
+            $"set \"WINHANCE_FS_AGENT_DATA={Escape(Path.GetDirectoryName(guards.Folder)!)}\"",
+            $"set \"WINHANCE_FS_DRIVES={Escape(Path.GetFullPath(VolumeIdentityStore.DefaultFolder()))}\"",
+            $"set \"{Answer}=none\"",
+            $"\"{Escape(guard.Checker!)}\" {BackupGuards.CheckOption} {guard.Id} <nul",
+            $"if errorlevel 1 if not errorlevel 2 set \"{Answer}=stop\"",
+            $"if errorlevel {BackupGuards.MayRun} if not errorlevel {BackupGuards.MayRun + 1} set \"{Answer}=run\"");
+        if (!Ascii.IsValid(check))
+        {
+            // Such names are only read right as UTF-8. The lines after the call are read in the code page there was before,
+            // so it is put back; its number is the last word chcp says, in any language.
+            check = Lines($"for /f \"delims=\" %%a in ('chcp') do for %%b in (%%a) do set \"{CodePage}=%%b\"", "chcp 65001 >nul")
+                + check + Lines($"chcp %{CodePage}:.=% >nul");
+        }
 
+        return Lines("@echo off", "setlocal EnableExtensions DisableDelayedExpansion") + check + Lines(
+            $"if %{Answer}%==run exit /b 0",
+            $"if %{Answer}%==stop exit /b 1",
+            $"echo Winhance-FS stopped this backup: {CheckerName} did not answer, so the drives were not checked. No files were written. 1>&2",
+            $">>\"%~dp0{BackupGuards.LogName}\" echo %date% %time% STOPPED {guard.Id}: {CheckerName} did not answer, so the drives were not checked. No files were written.",
+            "exit /b 1");
+
+        static string Lines(params string[] lines) => string.Concat(lines.Select(l => l + "\r\n"));
         static string Escape(string path) => path.Replace("%", "%%", StringComparison.Ordinal);
     }
 
@@ -187,7 +223,7 @@ public sealed class GuardBackupOperation(BackupGuards guards, IRepairPlans plans
     {
         try
         {
-            return step.Data.TryGetValue(GuardKey, out var text) && JsonSerializer.Deserialize<BackupGuard>(text, AgentFiles.Json) is { Sources.Count: > 0, Destinations.Count: > 0, Name.Length: > 0 } guard && AgentFiles.IsId(guard.Id, "grd-")
+            return step.Data.TryGetValue(GuardKey, out var text) && JsonSerializer.Deserialize<BackupGuard>(text, AgentFiles.Json) is { Sources.Count: > 0, Destinations.Count: > 0, Name.Length: > 0, Checker.Length: > 0 } guard && AgentFiles.IsId(guard.Id, "grd-")
                 ? guard
                 : null;
         }

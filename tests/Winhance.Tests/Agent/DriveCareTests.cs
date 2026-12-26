@@ -111,6 +111,70 @@ public sealed class DriveCareTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Drive_That_Kept_Having_Errors_Stays_Stopped_When_It_Drops_Off_And_Comes_Back()
+    {
+        var a = _pc.Connect(_pc.Home, "Media A", 1);
+        _pc.Now += TimeSpan.FromMinutes(1);
+        _pc.Say(StorageSignal.Error, 1, times: 6);
+        _pc.Health.Of(a).State.Should().Be(VolumeIoState.Stop);
+        _pc.Say(StorageSignal.Removed, 1);
+        _pc.Disconnect(_pc.Home);
+        _pc.Volumes.Current();
+        _pc.Now += TimeSpan.FromSeconds(6);
+        _pc.Connect(_pc.Home, "Media A", 1).Should().Be(a);
+
+        _pc.Health.Of(a).Should().Match<VolumeHealth>(h => h.State == VolumeIoState.Stop && h.ErrorEvents == 6 && h.PausedUntilUtc == null && h.Reason.Contains("before it was last plugged in"));
+        await _pc.Speeds.Invoking(s => s.MeasureAsync(a, SpeedTest.SmallestBudget, null, CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>();
+        _pc.Samples.Should().Be(0);
+        _pc.Invoking(p => p.Leases.Take(a, VolumeLeaseKind.Read, "scan")).Should().Throw<IOException>();
+        _pc.NewHealth().Of(a).State.Should().Be(VolumeIoState.Stop, "the check before a backup is another program");
+
+        // Another drive in the same place, then this one again.
+        var b = _pc.Connect(_pc.Home, "Media B", 1);
+        _pc.Health.Of(b).State.Should().Be(VolumeIoState.Healthy);
+        _pc.Now += TimeSpan.FromMinutes(1);
+        _pc.Connect(_pc.Home, "Media A", 1);
+        _pc.Health.Of(a).State.Should().Be(VolumeIoState.Stop);
+        _pc.Health.CheckAgain(a).State.Should().Be(VolumeIoState.Healthy, "a fresh check is what clears it");
+        _pc.NewHealth().Of(a).State.Should().Be(VolumeIoState.Healthy);
+    }
+
+    [Fact]
+    public void Errors_Nobody_Looked_At_Count_After_A_Reconnect_And_Being_Pulled_Out_Is_No_Error_Of_The_Disk()
+    {
+        // One error each time it is connected, seen by nobody before it drops off again.
+        var a = _pc.Connect(@"Q:\", "Media A", 1);
+        for (var n = 0; n < 2; n++)
+        {
+            _pc.Health.Of(a);
+            _pc.Now += TimeSpan.FromMinutes(20);
+            _pc.Say(StorageSignal.Error, 1);
+            _pc.Now += TimeSpan.FromSeconds(1);
+            _pc.Say(StorageSignal.Removed, 1);
+            _pc.Disconnect(@"Q:\");
+            _pc.Volumes.Current();
+            _pc.Now += TimeSpan.FromMinutes(20);
+            _pc.Connect(@"Q:\", "Media A", 1);
+            _pc.Health.Of(a).State.Should().Be(n == 0 ? VolumeIoState.Watch : VolumeIoState.Stop, "one error is not a failing disk, one each time is");
+        }
+
+        // A healthy drive pulled out while something was written: Windows logs what it could not write any more.
+        var b = _pc.Connect(@"R:\", "Media B", 2);
+        _pc.Health.Of(b);
+        _pc.Now += TimeSpan.FromMinutes(1);
+        _pc.Say(StorageSignal.Removed, 2);
+        _pc.Say(StorageSignal.Error, 2, times: 3);
+        _pc.Disconnect(@"R:\");
+        _pc.Volumes.Current();
+        _pc.Now += TimeSpan.FromMinutes(1);
+        _pc.Connect(@"R:\", "Media B", 2);
+        _pc.Health.Of(b).State.Should().Be(VolumeIoState.Healthy);
+
+        _pc.Now += VolumeHealthService.Window;
+        _pc.Health.Of(a).State.Should().Be(VolumeIoState.Healthy, "a day later it no longer counts");
+    }
+
+    [Fact]
     public void A_Reset_Counts_Only_For_A_Disk_That_Is_Alone_On_Its_Port()
     {
         var a = _pc.Connect(@"Q:\", "Media A", 1);
@@ -436,7 +500,19 @@ public sealed class DriveCareTests : IDisposable
         _pc.Eject.Plan(a).Reason.Should().Contain("would leave with it");
         var inside = _pc.Connect(@"T:\", "Inside", 5, external: false);
         _pc.Eject.Plan(inside).Code.Should().Be("refused");
-        SystemDeviceEjector.VetoText(5, "app.exe", 23).Should().Contain("app.exe");
+    }
+
+    [Fact]
+    public void A_Veto_Names_A_Program_Or_Service_But_Never_A_Device_With_Its_Serial_Number()
+    {
+        SystemDeviceEjector.VetoText(3, "app.exe", 23).Should().Contain("app.exe");
+        SystemDeviceEjector.VetoText(4, "Indexer", 23).Should().Contain("Indexer");
+        foreach (var veto in Enumerable.Range(0, 14).Except(new[] { 3, 4 }))
+        {
+            SystemDeviceEjector.VetoText(veto, @"USBSTOR\DISK&VEN_ACME&PROD_STICK&REV_1.00\0123456789AB&0", 23).Should().NotContain("USBSTOR").And.NotContain("0123456789AB");
+        }
+
+        SystemDeviceEjector.VetoText(5, @"USBSTOR\DISK&VEN_ACME\0123456789AB&0", 23).Should().Be("A program still has a file on it open.");
     }
 
     // ---- WF-33: preferred letter ----
@@ -513,6 +589,35 @@ public sealed class DriveCareTests : IDisposable
         _pc.Now += TimeSpan.FromMinutes(1);
         _pc.Letter.Plan(a).Should().Match<DriveProposal>(p => p.Code == "refused" && p.Reason.Contains("clone"));
         _pc.Changes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_Open_File_On_The_Drive_Keeps_Its_Letter()
+    {
+        var a = _pc.Connect(@"E:\", "Media A", 1);
+        _pc.Settings.Enrol(_pc.Volumes.Current().Volumes.Single(), 'M');
+        var proposal = _pc.Letter.Plan(a);
+        var plan = proposal.Plan!;
+        proposal.Reason.Should().Contain("nothing known uses").And.Contain("right before", "it does not claim more than was looked at");
+
+        // A program nobody knows of has a file open: only Windows can tell.
+        _pc.OpenFile = () => "A program still has a file open.";
+        _pc.Letter.Check(plan, plan.Steps[0]).Should().Contain("file open");
+        (await _pc.Letter.RunAsync(plan, plan.Steps[0], CancellationToken.None)).Problem.Should().Contain("file open");
+
+        // It is opened after the check and right before the letter goes.
+        var asked = 0;
+        _pc.OpenFile = () => ++asked == 1 ? null : "A program still has a file open.";
+        (await _pc.Letter.RunAsync(plan, plan.Steps[0], CancellationToken.None)).Problem.Should().Contain("file open").And.Contain("Nothing was changed");
+        asked.Should().Be(2);
+        _pc.Changes.Should().BeEmpty();
+
+        _pc.OpenFile = () => null;
+        var done = await _pc.Letter.RunAsync(plan, plan.Steps[0], CancellationToken.None);
+        done.Ok.Should().BeTrue(done.Problem);
+        _pc.OpenFile = () => "A program still has a file open.";
+        (await _pc.Letter.UndoAsync(plan, plan.Steps[0], done, CancellationToken.None)).Ok.Should().BeFalse("undo takes a letter away too");
+        _pc.Volumes.Current().Volumes.Single(v => v.Id == a).Root.Should().Be(@"M:\");
     }
 
     [Fact]
@@ -637,14 +742,10 @@ public sealed class DriveCareTests : IDisposable
         done.Ok.Should().BeTrue(done.Problem);
         var guard = _pc.Guards.All().Single();
         var command = File.ReadAllText(_pc.Guard.CommandFile(guard.Id));
-        command.Should().Contain($"--check-backup {guard.Id}").And.Contain("100%% tools").And.Contain("exit /b %errorlevel%").And.Contain("WINHANCE_FS_AGENT_DATA=" + _pc.Root);
+        command.Should().Contain($"--check-backup {guard.Id}").And.Contain("100%% tools").And.Contain("WINHANCE_FS_AGENT_DATA=" + _pc.Root);
         _pc.Guards.Check(guard.Id).Ok.Should().BeTrue();
-        using (var run = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c \"\"{_pc.Guard.CommandFile(guard.Id)}\" && echo BACKUP RAN\"") { CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!)
-        {
-            (await run.StandardOutput.ReadToEndAsync()).Should().NotContain("BACKUP RAN", "the checker is not there, and then no backup runs either");
-            await run.WaitForExitAsync();
-            run.ExitCode.Should().NotBe(0);
-        }
+        (await RunAfterGuardAsync(guard.Id)).Should().BeFalse("the checker is not there, and then no backup runs either");
+        _pc.Guards.Log(1).Single().Should().Contain("STOPPED " + guard.Id).And.Contain("did not answer");
 
         // Next evening another disk is at Q:, and the backup disk is at R:.
         _pc.Connect(@"Q:\", "New disk", 2);
@@ -659,6 +760,102 @@ public sealed class DriveCareTests : IDisposable
         File.Exists(_pc.Guard.CommandFile(guard.Id)).Should().BeFalse();
         _pc.Guards.Check(guard.Id).Ok.Should().BeFalse("an unknown guard never passes");
         _pc.Guards.Check(@"..\grd-x").Ok.Should().BeFalse();
+    }
+
+    /// <summary>Runs a guard's command file with something after it, as a scheduled backup does.</summary>
+    private async Task<bool> RunAfterGuardAsync(string guardId) =>
+        (await StartAsync("cmd.exe", $"/d /c \"\"{_pc.Guard.CommandFile(guardId)}\" && echo BACKUP RAN\"")).Said.Contains("BACKUP RAN", StringComparison.Ordinal);
+
+    private static async Task<(int ExitCode, string Said)> StartAsync(string program, string arguments)
+    {
+        using var run = Process.Start(new ProcessStartInfo(program, arguments) { CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
+        run.StandardInput.Close();
+        var errors = run.StandardError.ReadToEndAsync();
+        var said = await run.StandardOutput.ReadToEndAsync();
+        await errors;
+        await run.WaitForExitAsync();
+        return (run.ExitCode, said);
+    }
+
+    /// <summary>Makes a program with the server's name that ignores its arguments, as a server from before the option does,
+    /// and ends with the number in the file beside it. The compiler is the one every Windows has.</summary>
+    private async Task<string> MakeCheckerAsync(string folder, string mark)
+    {
+        var file = Path.Combine(_pc.Root, folder, GuardBackupOperation.CheckerName);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var source = Path.Combine(_pc.Root, "checker.cs");
+        await File.WriteAllTextAsync(source, $$"""
+            [assembly: System.Reflection.AssemblyProduct("Winhance-FS MCP Server")]
+            [assembly: System.Reflection.AssemblyDescription("{{mark}}")]
+            static class Checker
+            {
+                static int Main() { return int.Parse(System.IO.File.ReadAllText(System.Reflection.Assembly.GetExecutingAssembly().Location + ".answer")); }
+            }
+            """);
+        var compiler = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework\v4.0.30319\csc.exe");
+        (await StartAsync(compiler, $"/nologo /out:\"{file}\" \"{source}\"")).ExitCode.Should().Be(0);
+        await File.WriteAllTextAsync(file + ".answer", "0");
+        return file;
+    }
+
+    private string SourceWithAFile()
+    {
+        var source = Path.Combine(_pc.Root, "Projects");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Path.Combine(source, "a.txt"), "a");
+        return source;
+    }
+
+    [Fact]
+    public async Task A_Server_That_Does_Not_Know_The_Check_Is_Refused_And_Never_Lets_A_Backup_Run()
+    {
+        _pc.Connect(_pc.Home, "Work", 0, external: false);
+        _pc.Connect(@"Q:\", "Backup", 1);
+        var (sources, targets) = (new[] { SourceWithAFile() }, new[] { @"Q:\Nightly" });
+        var guards = new GuardBackupOperation(_pc.Guards, _pc.Plans); // looks at real programs
+
+        var old = guards.Plan("Nightly", sources, targets, await MakeCheckerAsync("old", string.Empty));
+        old.Code.Should().Be("no_checker");
+        old.Reason.Should().Contain("another version");
+
+        var checker = await MakeCheckerAsync("new", BackupGuards.CheckerMark);
+        var plan = guards.Plan("Nightly", sources, targets, checker).Plan!;
+        (await guards.RunAsync(plan, plan.Steps[0], CancellationToken.None)).Ok.Should().BeTrue();
+        var id = _pc.Guards.All().Single().Id;
+        guards.Try(id).Ok.Should().BeTrue();
+
+        // Only the checker's own answer lets it run. It ends with 0 now, as an older server put in its place would.
+        (await RunAfterGuardAsync(id)).Should().BeFalse();
+        _pc.Guards.Log(1).Single().Should().Contain("did not answer").And.Contain("No files were written");
+        foreach (var (answer, runs) in new[] { (BackupGuards.MayRun, true), (1, false), (BackupGuards.MayRun + 1, false), (-1073741819, false) })
+        {
+            await File.WriteAllTextAsync(checker + ".answer", answer.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            (await RunAfterGuardAsync(id)).Should().Be(runs, answer.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        File.Copy(Path.Combine(_pc.Root, "old", GuardBackupOperation.CheckerName), checker, overwrite: true);
+        guards.Check(plan, plan.Steps[0]).Should().Contain("another version");
+        guards.Try(id).Problems.Single().Should().Contain("another version", "\"Check now\" tells what the backup would meet");
+    }
+
+    [Fact]
+    public async Task A_Guard_Leaves_The_Code_Page_Of_The_Backups_Own_Batch_File_Alone()
+    {
+        _pc.Connect(_pc.Home, "Work", 0, external: false);
+        _pc.Connect(@"Q:\", "Backup", 1);
+        var checker = await MakeCheckerAsync("Prüfer 検査", BackupGuards.CheckerMark);
+        await File.WriteAllTextAsync(checker + ".answer", BackupGuards.MayRun.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var source = SourceWithAFile();
+        var plan = _pc.Guard.Plan("Nightly", new[] { source }, new[] { @"Q:\Nightly" }, checker).Plan!;
+        await _pc.Guard.RunAsync(plan, plan.Steps[0], CancellationToken.None);
+
+        // The user's batch file, written in the old DOS code page 437, where the letter ü is 0x81.
+        var backup = Path.Combine(_pc.Root, "backup.cmd");
+        Directory.CreateDirectory(Path.Combine(_pc.Root, "Bücher"));
+        await File.WriteAllTextAsync(backup, $"@echo off\r\nchcp 437 >nul\r\ncall \"%~dp0guards\\{_pc.Guards.All().Single().Id}.cmd\" || exit /b 7\r\ncopy \"%~dp0Projects\\a.txt\" \"%~dp0B\u0081cher\\copy.txt\" >nul\r\n", System.Text.Encoding.Latin1);
+        (await StartAsync("cmd.exe", $"/d /c \"\"{backup}\"\"")).ExitCode.Should().Be(0);
+
+        File.Exists(Path.Combine(_pc.Root, "Bücher", "copy.txt")).Should().BeTrue();
     }
 
     [Fact]
@@ -820,7 +1017,10 @@ public sealed class DriveCareTests : IDisposable
         facts.WhyProtected(home).Should().NotBeNull();
         facts.Letters().Should().Contain(l => l.Letter == home[0] && l.Kind == LetterUseKind.Drive);
         facts.UsersOf(home).Should().Contain(u => u.Kind == DriveUserKind.Service);
+        facts.UsersOf(Path.GetPathRoot(Environment.ProcessPath)!).Any(u => u.InUseNow && u.Name == Process.GetCurrentProcess().ProcessName).Should().BeTrue("a drive this program runs from is in use by it");
         new SystemVolumeMounter().VolumeAt(home).Should().StartWith(@"\\?\Volume{");
+        var free = Enumerable.Range('A', 26).Select(c => (char)c).Last(c => facts.Letters().All(l => l.Letter != c));
+        new SystemVolumeMounter().WhyOpen($@"{free}:\").Should().Contain("could not be asked", "what Windows cannot tell is never taken for not in use");
         SystemVolumeFacts.PartitionOf(new byte[] { 1, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0 }).Should().Be("mbr:00000001:100000");
         if (number is { } disk)
         {

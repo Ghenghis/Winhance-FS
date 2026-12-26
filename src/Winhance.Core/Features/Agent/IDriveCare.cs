@@ -23,7 +23,7 @@ public enum VolumeIoState
     Stop,
 }
 
-/// <summary>What Windows logged against a drive since it was connected.</summary>
+/// <summary>What Windows logged against a drive in the last 24 hours, also before it was unplugged and came back.</summary>
 /// <param name="RetryEvents">Retried reads and writes, paging errors and resets.</param>
 /// <param name="ErrorEvents">Reads and writes that failed.</param>
 /// <param name="Reason">One sentence for people. It never calls a disk failing because of one event.</param>
@@ -35,8 +35,9 @@ public sealed record VolumeHealth(VolumeIoState State, int RetryEvents, int Erro
 
 /// <summary>
 /// Whether a drive may be read and written now (agent contract WF-09). A sign counts only for the disk Windows logged it
-/// for, and only since that disk was last connected: an error of another disk, or of the disk that had this letter or
-/// number before, changes nothing. Ask before starting long work, and hold an <see cref="IVolumeLeases"/> lease during it.
+/// for while the drive was connected: an error of another disk, or of the disk that had this letter or number before,
+/// changes nothing. Coming back does not make a drive healthy: what was seen against it counts for 24 hours, or until the
+/// user checks it again. Ask before starting long work, and hold an <see cref="IVolumeLeases"/> lease during it.
 /// </summary>
 public interface IVolumeHealth
 {
@@ -192,7 +193,11 @@ public interface IPathAliases
 public sealed record GuardedPath(string Path, string VolumeId, string Drive);
 
 /// <summary>What a scheduled backup may read from and write to (agent contract WF-38).</summary>
-public sealed record BackupGuard(string Id, string Name, IReadOnlyList<GuardedPath> Sources, IReadOnlyList<GuardedPath> Destinations, DateTime CreatedUtc);
+public sealed record BackupGuard(string Id, string Name, IReadOnlyList<GuardedPath> Sources, IReadOnlyList<GuardedPath> Destinations, DateTime CreatedUtc)
+{
+    /// <summary>Gets the program its command file starts for the check.</summary>
+    public string? Checker { get; init; }
+}
 
 /// <param name="Problems">What is wrong, one sentence each; empty when the backup may run.</param>
 public sealed record BackupVerdict(bool Ok, IReadOnlyList<string> Problems);

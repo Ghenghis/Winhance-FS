@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using Microsoft.Win32.SafeHandles;
 using Winhance.Infrastructure.Features.Agent.DriveCare;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -22,6 +25,11 @@ public interface IVolumeMounter
 
     /// <returns>What Windows said against it; null when it is done.</returns>
     string? Unmount(string mountPoint);
+
+    /// <summary>Asks Windows for a drive alone for a moment, which it only gives while no program has a file or folder on it
+    /// open. The drive is given back at once.</summary>
+    /// <returns>What is in the way, or why it could not be asked; null when nothing on it is open.</returns>
+    string? WhyOpen(string root);
 }
 
 /// <param name="Name">The device that would be ejected, as Windows calls it.</param>
@@ -49,7 +57,37 @@ public sealed class SystemVolumeMounter : IVolumeMounter
 
     public string? Unmount(string mountPoint) => DeleteVolumeMountPoint(mountPoint) ? null : Said();
 
+    public string? WhyOpen(string root)
+    {
+        const uint Read = 0x80000000, LockVolume = 0x00090018, UnlockVolume = 0x0009001C;
+        using var volume = CreateFile($@"\\.\{root[0]}:", Read, FileShare.ReadWrite, IntPtr.Zero, FileMode.Open, 0, IntPtr.Zero);
+        if (volume.IsInvalid)
+        {
+            return $"Windows could not be asked whether a file on {root} is open: {Said()}";
+        }
+
+        // Explorer and others let go of a drive when they hear that someone wants it alone, so it is asked a few times.
+        for (var tries = 0; tries < 5; tries++)
+        {
+            if (tries > 0)
+            {
+                Thread.Sleep(200);
+            }
+
+            if (SystemVolumeObservationSource.Ask(volume, LockVolume, null, 0) != null)
+            {
+                SystemVolumeObservationSource.Ask(volume, UnlockVolume, null, 0); // closing it would do the same
+                return null;
+            }
+        }
+
+        return $"A program still has a file or folder on {root} open. Save your work and close it first.";
+    }
+
     private static string Said() => new Win32Exception(Marshal.GetLastWin32Error()).Message;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateFileW", SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(string name, uint access, FileShare share, IntPtr security, FileMode mode, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "SetVolumeMountPointW", SetLastError = true)]
     private static extern bool SetVolumeMountPoint(string mountPoint, string volumeName);
@@ -81,12 +119,13 @@ public sealed class SystemDeviceEjector : IDeviceEjector
         return answer == 0 && veto == 0 ? null : VetoText(veto, new string(name).TrimEnd('\0'), answer);
     }
 
-    /// <summary>Windows' reasons (PNP_VETO_TYPE) in words.</summary>
+    /// <summary>Windows' reasons (PNP_VETO_TYPE) in words. Only 3 and 4 come with the name of a program or service; the
+    /// others name a device, with its serial number, which tells nobody what to close.</summary>
     internal static string VetoText(int veto, string name, uint answer) => veto switch
     {
         1 or 11 => "An old driver does not allow it.",
         2 => "A program has not closed it yet.",
-        3 or 4 or 5 when name.Length > 0 => $"It is still in use by {name}.",
+        3 or 4 when name.Length > 0 => $"It is still in use by {name}.",
         3 or 4 or 5 => "A program still has a file on it open.",
         6 or 7 => "The device or its driver is busy.",
         12 => "Winhance has no right to eject it.",

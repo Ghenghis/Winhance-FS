@@ -15,6 +15,20 @@ namespace Winhance.Infrastructure.Features.Agent.DriveCare;
 /// </summary>
 public sealed class BackupGuards(IVolumeIdentityService volumes, IVolumeHealth? health = null, string? folder = null, Func<DateTime>? clock = null) : IBackupGuards
 {
+    /// <summary>The MCP server's option for the check before a backup.</summary>
+    public const string CheckOption = "--check-backup";
+
+    /// <summary>The server's exit code for "the backup may run". It is not 0: a server from before this option ignores it
+    /// and ends with 0, whatever the drives are.</summary>
+    public const int MayRun = 42;
+
+    /// <summary>What a server that can do the check says about itself in its version information (Comments), so that it can be
+    /// told from an older one without starting it.</summary>
+    public const string CheckerMark = "Checks backup guards: --check-backup ends with 42 when the backup may run.";
+
+    /// <summary>The log, beside the command files, which write to it too when there is no checker.</summary>
+    public const string LogName = "guards.log";
+
     private const int MostLogBytes = 256 * 1024;
 
     private readonly string _folder = folder ?? AgentFiles.Folder("guards");
@@ -23,7 +37,7 @@ public sealed class BackupGuards(IVolumeIdentityService volumes, IVolumeHealth? 
     /// <summary>Gets where the guards, their command files and the log are.</summary>
     public string Folder => _folder;
 
-    private string LogFile => Path.Combine(_folder, "guards.log");
+    private string LogFile => Path.Combine(_folder, LogName);
 
     /// <inheritdoc/>
     public IReadOnlyList<BackupGuard> All() => !Directory.Exists(_folder)
@@ -53,7 +67,10 @@ public sealed class BackupGuards(IVolumeIdentityService volumes, IVolumeHealth? 
     internal void Remove(string id) => File.Delete(FileOf(id));
 
     /// <inheritdoc/>
-    public BackupVerdict Check(string guardId)
+    public BackupVerdict Check(string guardId) => Check(guardId, null);
+
+    /// <param name="problem">Something else that would stop the backup.</param>
+    internal BackupVerdict Check(string guardId, string? problem)
     {
         var guard = Get(guardId);
         var problems = new List<string>();
@@ -66,7 +83,7 @@ public sealed class BackupGuards(IVolumeIdentityService volumes, IVolumeHealth? 
             var now = volumes.Current();
             problems.AddRange(guard.Sources.Select(p => Problem(now, p) ?? Empty(p)).OfType<string>());
             problems.AddRange(guard.Destinations.Select(p => Problem(now, p)).OfType<string>());
-            problems = problems.Distinct(StringComparer.Ordinal).ToList();
+            problems = problems.Append(problem).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         }
 
         Note(problems.Count == 0 ? $"OK {guard!.Name}" : $"STOPPED {guard?.Name ?? "unknown guard"}: {string.Join(" ", problems)} No files were written.");
