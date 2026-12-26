@@ -53,7 +53,8 @@ internal sealed class RepairAclOperation(IVolumeIdentityService volumes) : IRepa
     public Task<RepairStepResult> UndoAsync(RepairPlan plan, RepairStep step, RepairStepResult done, CancellationToken cancellationToken) => Task.Run(
         () =>
         {
-            if (!done.Undo.TryGetValue("before", out var before) || !done.Undo.TryGetValue("after", out var after))
+            // When Winhance ended in the middle, the plan still has them: they were compared right before the change.
+            if ((done.Undo.GetValueOrDefault("before") ?? step.Data.GetValueOrDefault("before")) is not { } before)
             {
                 return RepairStepResult.Refused("The permissions from before were not kept, so they cannot be put back.");
             }
@@ -67,12 +68,18 @@ internal sealed class RepairAclOperation(IVolumeIdentityService volumes) : IRepa
             // Only this operation's own change is taken back, whatever the journal says.
             var folder = Directory.Exists(path);
             if (!Enum.TryParse<AccessOperation>(step.Data.GetValueOrDefault("operation"), ignoreCase: true, out var operation)
-                || AclPlanner.Change(new RawSecurityDescriptor(before), AclPlanner.User, AccessRights.Grant(operation), folder).After?.GetSddlForm(AclPlanner.Parts) != after)
+                || AclPlanner.Change(new RawSecurityDescriptor(before), AclPlanner.User, AccessRights.Grant(operation), folder).After is not { } after
+                || (done.Undo.TryGetValue("after", out var made) && after.GetSddlForm(AclPlanner.Parts) != made))
             {
                 return RepairStepResult.Refused("The kept permissions do not belong to this change. Nothing was changed.");
             }
 
-            var (_, failure) = AclTree.Replace(path, folder, new RawSecurityDescriptor(after), new RawSecurityDescriptor(before), cancellationToken, folderLast: true);
+            if (AccessRights.Read(path, folder).GetSecurityDescriptorSddlForm(AclPlanner.Parts) == before)
+            {
+                return RepairStepResult.Done; // never changed, or put back already: the item itself is the first to change and the last to go back
+            }
+
+            var (_, failure) = AclTree.Replace(path, folder, after, new RawSecurityDescriptor(before), cancellationToken, folderLast: true);
             return failure == null ? RepairStepResult.Done : RepairStepResult.Refused(failure);
         },
         cancellationToken);

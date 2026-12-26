@@ -1,10 +1,11 @@
 """Talks to Winhance-FS-MCP.exe over stdio exactly like an MCP client and checks every tool.
 
 usage: python mcp_smoke.py [path-to-Winhance-FS-MCP.exe]
-Works only in C:/Temp/fmtest/mcp, a temporary index file (WINHANCE_FS_INDEX), a temporary drive catalog folder
+Works only in C:/Temp/fmtest/mcp-<process id> (runs do not disturb each other), a temporary index file (WINHANCE_FS_INDEX), a temporary drive catalog folder
 (WINHANCE_FS_CATALOGS) and a temporary proposal queue (WINHANCE_FS_PROPOSALS); the user's real index, catalogs and
 proposals are untouched.
 """
+import atexit
 import ctypes
 import hashlib
 import importlib.util
@@ -21,7 +22,8 @@ import uuid
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'src', 'Winhance.Mcp', 'bin', 'Debug', 'net9.0-windows', 'Winhance-FS-MCP.exe')
-SB = r'C:\Temp\fmtest\mcp'
+SB = rf'C:\Temp\fmtest\mcp-{os.getpid()}'
+atexit.register(shutil.rmtree, SB, ignore_errors=True)
 PHOTO_2019 = time.mktime((2019, 7, 1, 12, 0, 0, 0, 0, -1))
 PHOTO_2021 = time.mktime((2021, 5, 2, 12, 0, 0, 0, 0, -1))
 results = []

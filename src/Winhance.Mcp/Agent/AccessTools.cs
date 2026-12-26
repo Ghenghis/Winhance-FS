@@ -19,9 +19,11 @@ public sealed class AccessTools(IAccessDiagnosis access, IVolumeIdentityService 
                  "locked, the path or a link is broken, a program has the file open (and which one), the permissions, antivirus or a " +
                  "policy, encryption, no space, a file that is only in the cloud, or too long a path. cause names it, nextStep is the " +
                  "least disruptive thing to do. sharing_violation is about a program, not about permissions: wait or have it closed, " +
-                 "never change rights for it. Nothing is changed. When Winhance-FS could help, planId names a saved plan the user can " +
-                 "approve in the app: it asks a program to close all its windows (never forced) or gives the user's own account one right.")]
+                 "never change rights for it. Nothing is changed. When Winhance-FS could help, planId names a saved plan: it asks a " +
+                 "program to close all its windows (never forced) or gives the user's own account one right. The user sees it only once " +
+                 "you give it to propose_repair with planOperation; servicePlanId is one more request_close plan, for a service.")]
     public string Diagnose(
+        McpServer server,
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("volumeId:relative/path with a volumeId from volume_list (forward slashes, no letter), a short name of its pathAliases (@games/Harbor), or a projectId for the project's own folder.")] string targetRef,
         [Description("read, write, rename or move: what failed.")] string operation,
@@ -45,7 +47,7 @@ public sealed class AccessTools(IAccessDiagnosis access, IVolumeIdentityService 
             return Reply.Fail(requestId, volumes.Current(), "invalid_operation", "operation is read, write, rename or move.");
         }
 
-        var report = access.Diagnose(targetRef, asked.Value, cancellationToken);
+        var report = access.Diagnose(targetRef, asked.Value, Caller.NameOf(server), cancellationToken);
         var now = volumes.Current();
         if (report.Refusal != null)
         {

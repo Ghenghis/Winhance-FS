@@ -29,7 +29,8 @@ public sealed record ProjectBrief(
     public IReadOnlyList<EvidenceReceipt> Checks { get; private init; } = Array.Empty<EvidenceReceipt>();
 
     /// <summary>Reads the brief: the drive list, what is recorded about the project and a few small files of it. No folder is walked.</summary>
-    public static ProjectBrief? Read(IVolumeIdentityService volumes, string projectId, string? since = null, IVolumeHealth? health = null, IEvidenceStore? evidence = null)
+    /// <param name="locked">The drives BitLocker holds locked now; only asked when the project's drive is not here.</param>
+    public static ProjectBrief? Read(IVolumeIdentityService volumes, string projectId, string? since = null, IVolumeHealth? health = null, IEvidenceStore? evidence = null, Func<IReadOnlyList<string>>? locked = null)
     {
         if (volumes.Locate(projectId) is not { } at)
         {
@@ -57,6 +58,7 @@ public sealed record ProjectBrief(
                 "Work in the path given here. Its drive had another letter before: path_audit finds what still names the old one, such as a backup.",
             ProjectState.Ready when failed != null => $"Work in the path given here. {(failed.Length > 60 ? failed[..60] : failed)} failed last: ask evidence_lookup before you run it again.",
             ProjectState.Ready => "Work in the path given here.",
+            ProjectState.Offline when locked?.Invoke() is { Count: > 0 } roots => $"The drive at {string.Join(" and ", roots)} is locked by BitLocker. If that is {at.Volume?.DisplayName ?? "its drive"}, ask the user to unlock it in Windows (Control Panel > BitLocker Drive Encryption), else to connect it. Do not use the old path, and never ask for the password or key.",
             ProjectState.Offline => $"Ask the user to connect {at.Volume?.DisplayName ?? "its drive"}. Do not use the old path.",
             ProjectState.Ambiguous => "Ask the user to disconnect the copy and then forget the drive that is away in Winhance-FS > Projects > Drive library.",
             ProjectState.Missing => "Ask the user where the project went, and to pin it again.",

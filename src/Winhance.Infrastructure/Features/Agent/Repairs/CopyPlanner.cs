@@ -124,6 +124,8 @@ public sealed class CopyPlanner(IVolumeIdentityService volumes, IRepairPlans pla
         notes.Insert(2, store.Kind == ModelStores.Ollama
             ? $"Ollama looks for models where OLLAMA_MODELS says. Set it to {to} before you remove the originals; this plan does not change it."
             : $"LM Studio looks for models in the folder chosen in its settings. Choose {to} there before you remove the originals; this plan does not change it.");
+        var others = store.Models.Except(chosen).Select(m => m.Problem == null ? m.Name : $"{m.Name} ({m.Problem})").ToList();
+        notes.Insert(3, $"Only the models above are copied. Anything else in {from} stays there{(others.Count == 0 ? string.Empty : $", also the models {string.Join(", ", others.Take(10))}{(others.Count > 10 ? $" and {others.Count - 10} more" : string.Empty)}")}.");
         return Save($"Copy {CopyManifests.Count(steps.Count, "model")} to {end.Volume.DisplayName}", steps, now, manifests, origin.Volume, end.Volume, notes, principal, null, to);
 
         static CopyFile File(string root, string relative)
@@ -148,7 +150,7 @@ public sealed class CopyPlanner(IVolumeIdentityService volumes, IRepairPlans pla
     {
         var named = steps.Zip(manifests, (step, manifest) =>
         {
-            var (id, digest) = CopyManifests.Save(_folder, manifest);
+            var (id, digest) = CopyManifests.Save(_folder, manifest with { Target = step.Data[CopyManifests.Target] });
             return step with { Data = new Dictionary<string, string>(step.Data) { [CopyManifests.Manifest] = id, [CopyManifests.ManifestDigest] = digest } };
         }).ToList();
         var ids = manifests.SelectMany(m => m.Route).Select(l => l.At[..l.At.IndexOf(':')]).Append(from.Id).Append(to.Id).Distinct(StringComparer.Ordinal);
@@ -213,6 +215,15 @@ public sealed class CopyPlanner(IVolumeIdentityService volumes, IRepairPlans pla
     internal static long RoomFor(IEnumerable<CopyFile> files) => files.Sum(f => f.Size + 4096) + (4 << 20);
 
     private static CopyFile Describe(FileInfo file, string relative) => new(relative, file.Length, file.LastWriteTimeUtc.Ticks);
+
+    /// <summary>Whether a folder still holds exactly what a list says: the same files with the same sizes and times, the same
+    /// folders and links. Nothing is opened.</summary>
+    internal static bool IsAsListed(VolumeSnapshot now, string folder, CopyManifest manifest)
+    {
+        var here = List(now, folder, Place(now, folder).Relative.Length == 0, new List<CopyLink>(), CancellationToken.None);
+        return here.Files.ToHashSet().SetEquals(manifest.Files) && here.Folders.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(manifest.Folders)
+            && here.Links.ToHashSet().SetEquals(manifest.Links) && here.LeftOut.ToHashSet().SetEquals(manifest.LeftOut);
+    }
 
     private static CopyManifest List(VolumeSnapshot now, string from, bool wholeDrive, List<CopyLink> route, CancellationToken cancellationToken)
     {

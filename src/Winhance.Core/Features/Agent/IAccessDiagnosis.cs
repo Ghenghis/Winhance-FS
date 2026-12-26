@@ -169,8 +169,12 @@ public sealed record AccessReport(AccessCause Cause, string Summary, string Next
 public interface IAccessDiagnosis
 {
     /// <summary>Looks at <c>volumeId:relative/path</c>, <c>@name/path</c> (<see cref="IPathAliases"/>) or a pinned project's id. The volume is found by its identity, whatever its letter.</summary>
-    AccessReport Diagnose(string targetRef, AccessOperation operation, CancellationToken cancellationToken = default);
+    /// <param name="principal">The assistant that asks: a plan made for it is its own to propose. Null for the user in the app.</param>
+    AccessReport Diagnose(string targetRef, AccessOperation operation, string? principal = null, CancellationToken cancellationToken = default);
 
     /// <summary>Looks at a path the user gave. Also takes what <see cref="Diagnose"/> takes.</summary>
     AccessReport DiagnosePath(string path, AccessOperation operation, CancellationToken cancellationToken = default);
+
+    /// <summary>The drives BitLocker holds locked now, by their letters. What they are cannot be told until they are unlocked in Windows.</summary>
+    IReadOnlyList<string> LockedDrives();
 }

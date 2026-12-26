@@ -449,7 +449,7 @@ public sealed partial class ToolchainPageModel : ObservableObject
         }
 
         var gates = summary.Gates.Select(g => g with { Review = GateChecks.Review(g.Id, g.Evidence, items) }).ToList();
-        _summary = summary with { Gates = gates, Feedback = items, Decision = GateChecks.Decide(gates, GateChecks.Review(GateChecks.Polish, string.Empty, items)) };
+        _summary = summary with { Gates = gates, Feedback = items, Decision = GateChecks.Decide(gates, items) };
         Decide();
     }
 

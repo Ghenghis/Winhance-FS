@@ -3314,6 +3314,7 @@
   "FM_Library_Blocked": "Not available",
   "FM_Library_ConnectedAt": "Connected at {0}",
   "FM_Library_LastSeen": "Not connected. Last seen {0} at {1}",
+  "FM_Library_Locked": "The drive at {0} is locked by BitLocker. It shows here once you unlock it in Windows (Control Panel > BitLocker Drive Encryption). Winhance never asks for its password or key.",
   "FM_Library_LinkUnknown": "Windows does not say how this drive is connected.",
   "FM_Library_Link": "Runs at {0}; the enclosure can do {1}. {2}",
   "FM_Library_UnknownSpeed": "an unknown speed",

@@ -187,7 +187,10 @@ def run(c, env, check, folder):
         stuck = server(WINHANCE_FS_AGENT_DATA=blocked)
         for tool, args in (('evidence_lookup', {'checkId': 'files'}), ('agent_handoff', {})):
             r = stuck.tool(tool, requestId='b-15', projectId='prj-Harbor', **args)
-            check(f'{tool}: a drive that cannot be read now is a typed answer', r.get('schemaVersion') == 1 and r.get('reasonCode') and r.get('status') not in ('ok', None), r)
+            # A handoff still says what is known; it only may not call anything proven.
+            fits = r.get('reasonCode') and r.get('status') not in ('ok', None) if tool == 'evidence_lookup' else \
+                'reuse' not in [e.get('decision') for e in r['data']['manifest']['evidence']] and r['data']['release']['ready'] is False
+            check(f'{tool}: a drive that cannot be read now is a typed answer', r.get('schemaVersion') == 1 and fits, r)
     finally:
         for s in open_servers:
             s.p.kill()

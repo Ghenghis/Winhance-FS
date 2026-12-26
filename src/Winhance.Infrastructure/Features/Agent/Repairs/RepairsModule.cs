@@ -13,5 +13,6 @@ public sealed class RepairsModule : IAgentModule
     {
         services.TryAddSingleton<IRepairQueue>(sp => new RepairQueue(sp.GetRequiredService<IRepairPlans>(), sp.GetRequiredService<IVolumeIdentityService>()));
         services.TryAddSingleton<ICopyPlanner>(sp => new CopyPlanner(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IRepairPlans>()));
+        services.AddSingleton<IEvidenceInputSource>(sp => new CopyInputs(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IEvidenceStore>()));
     }
 }

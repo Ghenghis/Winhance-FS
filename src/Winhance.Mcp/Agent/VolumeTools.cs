@@ -22,7 +22,8 @@ public sealed class VolumeTools(
     IVolumeHealth? health = null,
     IPortGuide? ports = null,
     ISpeedTest? speeds = null,
-    IPathAliases? names = null) : IAgentTools
+    IPathAliases? names = null,
+    IAccessDiagnosis? access = null) : IAgentTools
 {
     /// <summary>The most a project brief takes, whatever its names are (agent contract WF-04).</summary>
     private const int MaxBriefBytes = 2048;
@@ -56,7 +57,7 @@ public sealed class VolumeTools(
         }
 
         var now = volumes.Current();
-        var warnings = new List<string>();
+        var warnings = (access?.LockedDrives() ?? Array.Empty<string>()).Select(r => $"The drive at {r} is locked by BitLocker, so which one it is cannot be told. The user unlocks it in Windows; never ask for its password or key.").ToList();
         IReadOnlyList<DriveCatalog> known = Array.Empty<DriveCatalog>();
         if (catalogs.IsAvailable)
         {
@@ -194,7 +195,7 @@ public sealed class VolumeTools(
         }
 
         var now = volumes.Current();
-        if (ProjectBrief.Read(volumes, projectId, since, health, evidence) is not { } brief)
+        if (ProjectBrief.Read(volumes, projectId, since, health, evidence, access == null ? null : access.LockedDrives) is not { } brief)
         {
             return Reply.Fail(requestId, volumes.Current(), "unknown_project", "No pinned project has that id. volume_list shows them; the user pins projects in Winhance-FS > Drive library.");
         }

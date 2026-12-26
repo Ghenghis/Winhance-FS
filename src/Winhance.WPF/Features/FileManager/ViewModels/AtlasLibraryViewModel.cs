@@ -132,6 +132,9 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
     /// <summary>Opens a folder (set by the File Manager).</summary>
     public Action<string>? OpenFolder { get; set; }
 
+    /// <summary>Says which drives BitLocker holds locked, by their letters (set by the page). What they are shows only once they are unlocked.</summary>
+    public Func<IReadOnlyList<string>>? LockedDrives { get; init; }
+
     /// <summary>Asks for a folder (replaced in tests); null when none was chosen.</summary>
     internal Func<string?> PickFolder { get; set; } = () =>
     {
@@ -151,13 +154,13 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var rows = await Task.Run(() =>
+            var (rows, locked) = await Task.Run(() =>
             {
                 var now = _volumes.Current();
                 var briefs = now.Projects.Select(p => ProjectBrief.Read(_volumes, p.Id, health: _health)).OfType<ProjectBrief>().ToList();
-                return now.Volumes
+                return (now.Volumes
                     .Select(v => new LibraryDriveRow(v, briefs.Where(b => b.Location.Project.VolumeId == v.Id).Select(b => new LibraryProjectRow(b)).ToList()))
-                    .ToList();
+                    .ToList(), LockedDrives?.Invoke() ?? Array.Empty<string>());
             });
             Drives.Clear();
             foreach (var row in rows)
@@ -166,6 +169,10 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
             }
 
             Loaded = true;
+            if (locked.Count > 0)
+            {
+                Status = string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_Library_Locked", "The drive at {0} is locked by BitLocker. It shows here once you unlock it in Windows (Control Panel > BitLocker Drive Encryption). Winhance never asks for its password or key."), string.Join(", ", locked));
+            }
         }
         finally
         {

@@ -43,10 +43,12 @@ public static partial class GateChecks
     };
 
     /// <summary>What the gates and the review allow. A failed or missing gate holds the art whatever was said about it,
-    /// and saying nothing never counts as yes.</summary>
-    /// <param name="polish">What the user last said about how it looks.</param>
-    public static GateDecision Decide(IReadOnlyList<GateResult> gates, FeedbackState polish)
+    /// and saying nothing never counts as yes: also not to a question about how it looks that still waits.</summary>
+    /// <param name="feedback">The user's feedback on the project.</param>
+    public static GateDecision Decide(IReadOnlyList<GateResult> gates, IReadOnlyList<FeedbackItem> feedback)
     {
+        var polish = Review(Polish, string.Empty, feedback);
+        var asked = feedback.Any(i => i.State == FeedbackState.Pending && i.Affects.Contains(Polish));
         var reopened = gates.Where(g => g.Review == FeedbackState.Changes).Select(g => g.Id)
             .Concat(polish == FeedbackState.Changes ? new[] { Polish } : Array.Empty<string>()).ToList();
         var passed = gates.All(g => g.State == GateState.Passed);
@@ -54,7 +56,7 @@ public static partial class GateChecks
         return new GateDecision(
             reopened.Count > 0 ? "reopen_affected"
             : !passed ? "hold_art"
-            : gates.All(g => g.Review == FeedbackState.Accepted) ? "continue"
+            : gates.All(g => g.Review == FeedbackState.Accepted) && !asked ? "continue"
             : "provisional_continue",
             blocked,
             reopened);

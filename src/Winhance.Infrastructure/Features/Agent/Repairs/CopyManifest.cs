@@ -29,6 +29,9 @@ public sealed record CopyLeftOut(string Path, string Why);
 /// <param name="Links">Links inside the source: never followed or copied, but they must stay as they are too.</param>
 public sealed record CopyManifest(IReadOnlyList<CopyFile> Files, IReadOnlyList<string> Folders, IReadOnlyList<CopyLink> Route, IReadOnlyList<CopyLink> Links, IReadOnlyList<CopyLeftOut> LeftOut)
 {
+    /// <summary>Gets where the copy goes (see <see cref="VolumeRef"/>).</summary>
+    public string? Target { get; init; }
+
     /// <summary>Gets the bytes of all files.</summary>
     public long Bytes => Files.Sum(f => f.Size);
 }
@@ -39,17 +42,21 @@ public static class CopyManifests
     /// <summary>The keys of a copy_verified step (<c>RepairStep.Data</c>).</summary>
     public const string Source = "source", Target = "target", Manifest = "manifest", ManifestDigest = "manifestDigest", Store = "store", Model = "model";
 
-    private const string PartStart = ".wfs-", PartEnd = ".part";
+    /// <summary>The check whose receipt says that a project was copied and came back from the copy.</summary>
+    public const string RestoreCheck = "restore-check";
+
+    /// <summary>How the files of a copy that is not finished begin. They are kept: the copy goes on from them.</summary>
+    public const string Unfinished = ".wfs-";
 
     public static string DefaultFolder() => AgentFiles.Folder("copies");
 
     /// <summary>The name of an unfinished copy: beside the file it becomes, and no other program's.</summary>
     /// <param name="id">The manifest's id.</param>
     /// <param name="index">The file's place in the manifest.</param>
-    public static string PartName(string id, int index) => $"{PartStart}{id[4..12]}-{index}{PartEnd}";
+    public static string PartName(string id, int index) => $"{Unfinished}{id[4..12]}-{index}.part";
 
-    /// <summary>Whether a file is an unfinished copy, which goes on from there when the user says so.</summary>
-    public static bool IsPart(string name) => name.StartsWith(PartStart, StringComparison.OrdinalIgnoreCase) && name.EndsWith(PartEnd, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether a file belongs to an unfinished copy, which goes on from there when the user says so.</summary>
+    public static bool IsPart(string name) => name.StartsWith(Unfinished, StringComparison.OrdinalIgnoreCase);
 
     public static (string Id, string Digest) Save(string folder, CopyManifest manifest)
     {

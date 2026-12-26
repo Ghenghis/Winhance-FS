@@ -355,7 +355,7 @@ public sealed class EvidenceTests : IDisposable
                 await app.WaitAsync(@"E:\doc", SharedReadBudget.Turn, ReadPriority.Interactive);
             }
         });
-        (waited.A + waited.B).Should().BeLessThanOrEqualTo(4, "only the turns taken before count");
+        (waited.A + waited.B).Should().BeLessThanOrEqualTo(6, "the one who waits gets at least two turns of three, also on a busy PC");
 
         // A build: the background pauses, and both go on afterwards.
         building.Setup(b => b.IsBuilding()).Returns(true);

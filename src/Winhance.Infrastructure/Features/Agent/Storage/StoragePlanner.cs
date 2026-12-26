@@ -58,7 +58,7 @@ public sealed class StoragePlanner(
         private static readonly Verdict OnlineOnly = new(StorageClass.Protected, "only in the cloud: it takes no room here, and deleting it here deletes it there") { OnlineOnly = true };
         private static readonly Verdict WindowsFile = new(StorageClass.System, "belongs to Windows") { Stays = true };
         private static readonly Verdict Running = new(StorageClass.Protected, "a download that may still be running");
-        private static readonly Verdict OwnCopy = new(StorageClass.Protected, "an unfinished copy of Winhance-FS; go on with it or undo it on the Repairs page");
+        private static readonly Verdict Unfinished = new(StorageClass.Protected, "a copy of Winhance-FS that is not finished; go on with it or take it back under Repairs");
         private static readonly Verdict ExactCopy = new(StorageClass.VerifiedElsewhere, "exact copies of files that are kept");
         private static readonly Verdict UnprovenWeights = new(StorageClass.Unknown, "AI model weights; nothing proves that they can be downloaded again");
         private static readonly string[] WindowsFiles = { "pagefile.sys", "swapfile.sys", "hiberfil.sys", "DumpStack.log.tmp" };
@@ -73,6 +73,7 @@ public sealed class StoragePlanner(
         private StorageTally _tally = null!;
         private IReadOnlyList<string> _running = Array.Empty<string>();
         private IReadOnlyList<string> _lmFolders = Array.Empty<string>();
+        private IReadOnlyList<string> _pinned = Array.Empty<string>();
         private bool _compareCut;
         private long _downloadsNotListed;
         private long _nested;
@@ -84,6 +85,7 @@ public sealed class StoragePlanner(
             _places = Places();
             _running = owner._programs.Running();
             _lmFolders = owner._programs.LmStudioFolders();
+            _pinned = Pinned();
             var id = StoragePlanStore.NewId();
             using var ledger = owner._store.StartLedger(id);
             _tally = new StorageTally(request.Goal, ledger.Write);
@@ -109,6 +111,14 @@ public sealed class StoragePlanner(
             ledger.Finish();
             owner._store.Save(plan);
             return plan;
+        }
+
+        /// <summary>The folders the user pinned as projects. One without an engine or a repository shows in no other way that its
+        /// files are used where they are.</summary>
+        private List<string> Pinned()
+        {
+            var now = owner._volumes.Current();
+            return now.Projects.Select(p => now.Volumes.FirstOrDefault(v => v.Id == p.VolumeId)?.Root is { } root ? Path.Combine(root, p.RelativePath) : null).OfType<string>().ToList();
         }
 
         /// <summary>The folders to look at: real ones, each once, none inside another.</summary>
@@ -180,6 +190,11 @@ public sealed class StoragePlanner(
                 {
                     _nested++; // another root, looked at on its own
                     continue;
+                }
+
+                if (at is { InProject: false, Whole: null } && _pinned.Any(p => ChangeProposalRules.IsSameOrInside(at.Path, p)))
+                {
+                    at = at with { InProject = true };
                 }
 
                 if (at.Ollama is { } ollama)
@@ -303,7 +318,7 @@ public sealed class StoragePlanner(
                 return;
             }
 
-            var covered = online ? OnlineOnly : windows ? WindowsFile : at.Checkout is { } checkout ? _checkouts.GetValueOrDefault(checkout)?.Of(path, stored) : null;
+            var covered = online ? OnlineOnly : windows ? WindowsFile : CopyManifests.IsPart(item.Name) ? Unfinished : at.Checkout is { } checkout ? _checkouts.GetValueOrDefault(checkout)?.Of(path, stored) : null;
             if (at.Rebuilt is { } rebuilt)
             {
                 var kept = covered is { Class: not StorageClass.VerifiedElsewhere } ? covered
@@ -337,7 +352,7 @@ public sealed class StoragePlanner(
         {
             if (CopyManifests.IsPart(item.Name))
             {
-                return OwnCopy;
+                return Unfinished;
             }
 
             if (StorageRules.IsPartial(item.Name) && (at.InDownloads || at.Ollama != null || at.LmModels != null) && owner._meter.IsBeingWritten(file.Path))
