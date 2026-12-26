@@ -22,6 +22,8 @@ namespace Winhance.Infrastructure.Features.Agent.Toolchain;
 public sealed class ToolInputs(IProjectSetups setups, IVolumeIdentityService volumes, Func<ToolMachine>? pc = null, IAppRunSource? runs = null) : IEvidenceInputSource
 {
     private readonly Func<ToolMachine> _pc = pc ?? ToolMachine.ThisPc;
+
+    // Never held while something is read: a check in the background can wait there for a build to end.
     private readonly object _gate = new();
 
     // A check names many tools; they are looked for once each time its inputs are asked for.
@@ -89,13 +91,19 @@ public sealed class ToolInputs(IProjectSetups setups, IVolumeIdentityService vol
     {
         lock (_gate)
         {
-            if (kept is not { } seen || !ReferenceEquals(seen.For, all))
+            if (kept is { } seen && ReferenceEquals(seen.For, all))
             {
-                kept = seen = (all, look().DistinctBy(i => i.Name).ToDictionary(i => i.Name, i => i.Fingerprint, StringComparer.Ordinal));
+                return seen.Inputs;
             }
-
-            return seen.Inputs;
         }
+
+        var inputs = look().DistinctBy(i => i.Name).ToDictionary(i => i.Name, i => i.Fingerprint, StringComparer.Ordinal);
+        lock (_gate)
+        {
+            kept = (all, inputs);
+        }
+
+        return inputs;
     }
 
     private IEnumerable<EvidenceInput> Tools(string root)
@@ -115,18 +123,28 @@ public sealed class ToolInputs(IProjectSetups setups, IVolumeIdentityService vol
     /// <summary>The files are listed each time; what uses what is only read again when one of them changed.</summary>
     private string Files(string root, string name, IReadOnlyList<EvidenceInput> all)
     {
+        var listing = ProjectFiles.List(root, generated: false, CancellationToken.None);
+        var seen = AgentFiles.Hash(root + string.Concat(listing.Files.Select(f => $"|{f.Relative}|{f.Size}|{f.ModifiedUtc.Ticks}")));
+        ProjectGraph? graph = null;
+        IReadOnlyList<string> results = Array.Empty<string>();
         lock (_gate)
         {
-            var listing = ProjectFiles.List(root, generated: false, CancellationToken.None);
-            var seen = AgentFiles.Hash(root + string.Concat(listing.Files.Select(f => $"|{f.Relative}|{f.Size}|{f.ModifiedUtc.Ticks}")));
-            if (_graph is not { } kept || kept.Seen != seen || !kept.Graph.TryGetTarget(out var graph))
+            if (_graph is { } kept && kept.Seen == seen && kept.Graph.TryGetTarget(out graph))
             {
-                graph = ProjectGraph.Read(listing, code: true, CancellationToken.None);
-                _graph = kept = (seen, new WeakReference<ProjectGraph>(graph), EngineTestResults.Read(listing).Files);
+                results = kept.Results;
             }
-
-            return graph.Names(name == "graph:all" ? null : all.Where(i => i.Name.StartsWith("file:", StringComparison.Ordinal)).Select(i => i.Name[5..]).ToList(), kept.Results);
         }
+
+        if (graph == null)
+        {
+            (graph, results) = (ProjectGraph.Read(listing, code: true, CancellationToken.None), EngineTestResults.Read(listing).Files);
+            lock (_gate)
+            {
+                _graph = (seen, new WeakReference<ProjectGraph>(graph), results);
+            }
+        }
+
+        return graph.Names(name == "graph:all" ? null : all.Where(i => i.Name.StartsWith("file:", StringComparison.Ordinal)).Select(i => i.Name[5..]).ToList(), results);
     }
 
     private string? App(string projectId, string file)

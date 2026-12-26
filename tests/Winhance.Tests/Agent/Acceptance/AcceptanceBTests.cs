@@ -196,7 +196,7 @@ public sealed class AcceptanceBTests : IDisposable
         var tickets = clients.Select((program, i) =>
         {
             var game = _pc.Folder("Game" + i);
-            File.WriteAllBytes(Path.Combine(game, "world.bin"), new byte[15 << 20]);
+            File.WriteAllBytes(Path.Combine(game, "world.bin"), new byte[20 << 20]);
             var id = Pin(game);
             var at = DateTime.UtcNow;
             Of<IEvidenceStore>(_app).Record(new EvidenceReceipt("rcp-world" + i, id, "world", EvidenceOutcome.Passed, new[] { new EvidenceInput("file:world.bin", new string('a', 64)) }, at, at));
@@ -218,6 +218,8 @@ public sealed class AcceptanceBTests : IDisposable
         Of<IReadBudget>(_assistant).BackgroundPause.Should().Be("build");
 
         _pc.Building = false;
+        await Task.Delay(600); // each looks for the end of the build every half second
+        held = Read();
         clock.Restart();
         await Task.Delay(1000);
         var two = Read().Zip(held, (now, before) => now - before).ToArray();
