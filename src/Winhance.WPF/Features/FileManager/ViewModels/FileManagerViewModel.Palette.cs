@@ -43,6 +43,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             Tab("Batch Rename", BatchRenameViewModel, "rename many files pattern");
             Tab("Smart Organizer", OrganizerViewModel, "organize sort tidy downloads");
             Tab("Space Recovery", SpaceRecoveryViewModel, "disk space free cleanup big large space map");
+            Tab("Projects", AgentHubViewModel, "projects drives library pinned usb assistant access repair evidence");
             Tab("Environment", EnvironmentDoctorViewModel, "doctor path variables dev tools");
             Tab("Duplicates", DuplicateFinderViewModel, "duplicate same identical copies");
             Tab("Forensics", ForensicsViewModel, "streams hidden inspect");

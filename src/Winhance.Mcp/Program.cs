@@ -5,8 +5,10 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.AdvancedTools.Interfaces;
+using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
+using Winhance.Infrastructure.Features.Agent;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.Mcp;
 
@@ -39,7 +41,8 @@ if (args.Any(a => a is "--help" or "-h" or "/?" or "--config") || !Console.IsInp
                file_kinds, largest_of_kind, photos_by_year,
                search_index_status, build_search_index, find_duplicates, hidden_streams, check_file_contents,
                previous_versions, recycle_bin, deleted_files, memory_status,
-               propose_moves, propose_renames, propose_recycle, proposal_status
+               propose_moves, propose_renames, propose_recycle, proposal_status,
+               {string.Join(", ", AgentToolCatalog.On.Select(t => t.Split('@')[0]))}
 
         Add it to your client's MCP configuration (for Claude Desktop: Settings > Developer > Edit Config):
 
@@ -69,7 +72,9 @@ builder.Services.AddSingleton<SearchIndexHolder>();
 builder.Services.AddSingleton<IDriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), new SystemRemovableVolumeSource(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>()));
 builder.Services.AddSingleton<IMemoryCleanerService, MemoryCleanerService>();
 // Plan D8: the proposal queue (WINHANCE_FS_PROPOSALS, else %LOCALAPPDATA%\Winhance\proposals). Only proposals are written.
-builder.Services.AddSingleton<IChangeProposalQueue>(_ => new ChangeProposalQueue());
+// The agent contract (drives by identity, projects, evidence...): WINHANCE_FS_AGENT_OFF turns tools off by name, or all.
+builder.Services.AddAgentContract(inApp: false);
+builder.Services.AddSingleton<IChangeProposalQueue>(sp => new ChangeProposalQueue(guard: AgentSwitch.IsOff("drive_guard") ? null : sp.GetRequiredService<IVolumeIdentityService>()));
 
 builder.Services
     .AddMcpServer(o =>
@@ -96,6 +101,9 @@ builder.Services
             "To move, rename or delete files to the Recycle Bin, use propose_moves, propose_renames or propose_recycle: they " +
             "change nothing, they write a proposal the user approves or rejects in the Winhance-FS app (only the items the user " +
             "ticks run, with undo); proposal_status reports the outcome. Proposals expire after 24 hours. " +
+            "volume_list names every drive by identity, connected or not, and the projects the user pinned on them; a drive letter " +
+            "can be another drive after a swap, so call project_brief for a pinned project before working in its folder and use " +
+            "only the path it returns. usb_diagnose explains why an external drive is slow. " +
             "Paths are Windows paths such as C:\\Users\\Name\\Documents.";
     })
     .WithStdioServerTransport()
@@ -104,7 +112,8 @@ builder.Services
     .WithTools<InspectionTools>()
     .WithTools<ContentTools>()
     .WithTools<SystemTools>()
-    .WithTools<ProposalTools>();
+    .WithTools<ProposalTools>()
+    .WithAgentTools();
 
 await builder.Build().RunAsync();
 return 0;

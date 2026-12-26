@@ -1,0 +1,22 @@
+using System.Threading.Tasks;
+using System.Windows;
+using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.WPF.Features.Common.Utilities;
+using Winhance.WPF.Features.FileManager.ViewModels;
+using Winhance.WPF.Features.FileManager.Views;
+
+namespace Winhance.WPF.Features.FileManager.Agent;
+
+/// <summary>The drive library and pinned projects (WF-01 to WF-04, WF-08).</summary>
+public sealed class DriveLibraryPage(IVolumeIdentityService volumes, IUsbLinkService usb) : IAgentPage
+{
+    private readonly AtlasLibraryViewModel _model = new(volumes, usb) { OpenFolder = path => Explorer.OpenFolder(path) };
+
+    public string TitleKey => "FM_AtlasPage_Library";
+
+    public int Order => 10;
+
+    public FrameworkElement CreateView() => new AtlasLibraryView { DataContext = _model };
+
+    public Task ShownAsync() => _model.RefreshCommand.ExecuteAsync(null);
+}

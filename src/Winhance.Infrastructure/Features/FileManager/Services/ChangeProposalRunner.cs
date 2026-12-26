@@ -26,11 +26,13 @@ public sealed class ChangeProposalRunner : IChangeProposalRunner
     private readonly IFileUndoService _undo;
     private readonly ILogService? _log;
     private readonly Func<DateTime> _utcNow;
+    private readonly IVolumeGuard? _guard;
     private readonly SemaphoreSlim _running = new(1, 1);
     private readonly ConcurrentDictionary<string, UndoEntry> _ran = new(StringComparer.Ordinal);
 
-    public ChangeProposalRunner(IChangeProposalQueue queue, IFileTransferService transfers, IFileUndoService undo, ILogService? log = null, Func<DateTime>? utcNow = null)
+    public ChangeProposalRunner(IChangeProposalQueue queue, IFileTransferService transfers, IFileUndoService undo, ILogService? log = null, Func<DateTime>? utcNow = null, IVolumeGuard? guard = null)
     {
+        _guard = guard;
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _transfers = transfers ?? throw new ArgumentNullException(nameof(transfers));
         _undo = undo ?? throw new ArgumentNullException(nameof(undo));
@@ -91,7 +93,7 @@ public sealed class ChangeProposalRunner : IChangeProposalRunner
                     continue;
                 }
 
-                results.Add(await RunOneAsync(change, steps, cancellationToken).ConfigureAwait(false));
+                results.Add(await RunOneAsync(change, proposal.Volumes, steps, cancellationToken).ConfigureAwait(false));
             }
 
             var done = results.Count(r => r.Outcome == ProposedChangeOutcome.Done);
@@ -198,8 +200,14 @@ public sealed class ChangeProposalRunner : IChangeProposalRunner
         return string.Join("; ", parts) + ".";
     }
 
-    private async Task<ProposedChange> RunOneAsync(ProposedChange change, List<UndoStep> steps, CancellationToken cancellationToken)
+    private async Task<ProposedChange> RunOneAsync(ProposedChange change, IReadOnlyDictionary<string, string>? volumes, List<UndoStep> steps, CancellationToken cancellationToken)
     {
+        // Asked for every item, not once: a drive can be swapped while a long proposal runs.
+        if (_guard != null && ProposalVolumes.Swapped(_guard, change, volumes) is { } swapped)
+        {
+            return change with { Outcome = ProposedChangeOutcome.Skipped, Error = swapped };
+        }
+
         // Checked again: the item may be gone, protected now, or its new name taken since it was proposed.
         var check = ChangeProposalRules.CheckItem(change.Kind, change.Path, change.To, _queue.Folder);
         if (check.Problem != null)

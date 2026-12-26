@@ -36,13 +36,16 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
     };
 
     private readonly Func<DateTime> _utcNow;
+    private readonly IVolumeGuard? _guard;
     private readonly object _gate = new();
 
     /// <param name="folder">The queue folder; <see cref="DefaultFolder"/> when null.</param>
     /// <param name="utcNow">The time now (tests).</param>
     /// <param name="lifetime">How long a proposal can be approved; 24 hours when null.</param>
-    public ChangeProposalQueue(string? folder = null, Func<DateTime>? utcNow = null, TimeSpan? lifetime = null)
+    /// <param name="guard">Refuses items on a drive that is not the one they are meant for; no such check when null.</param>
+    public ChangeProposalQueue(string? folder = null, Func<DateTime>? utcNow = null, TimeSpan? lifetime = null, IVolumeGuard? guard = null)
     {
+        _guard = guard;
         Folder = Path.GetFullPath(folder ?? DefaultFolder());
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         Lifetime = lifetime ?? DefaultLifetime;
@@ -71,6 +74,13 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
     {
         ArgumentNullException.ThrowIfNull(items);
         var (accepted, refused) = ChangeProposalRules.CheckRequest(kind, items, Folder);
+        if (_guard != null)
+        {
+            var checkedItems = accepted.Select(c => (Item: c, Problem: ProposalVolumes.Problem(_guard, c.Path, c.Target))).ToList();
+            accepted = checkedItems.Where(c => c.Problem == null).Select(c => c.Item).ToList();
+            refused = refused.Concat(checkedItems.Where(c => c.Problem != null).Select(c => new RefusedChange(c.Item.Path, c.Item.To, c.Problem!))).ToList();
+        }
+
         var changes = accepted
             .Select((c, i) => new ProposedChange(i + 1, kind, c.Path, c.To, c.Target, c.IsFolder))
             .ToList();
@@ -89,7 +99,10 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
             now,
             now + Lifetime,
             changes,
-            refused);
+            refused)
+        {
+            Volumes = _guard == null ? null : ProposalVolumes.Of(_guard, changes),
+        };
         Save(proposal);
         return new ProposalSubmitResult(proposal, changes, refused);
     }
