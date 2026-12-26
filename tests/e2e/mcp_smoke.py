@@ -7,6 +7,7 @@ proposals are untouched.
 """
 import ctypes
 import hashlib
+import importlib.util
 import json
 import os
 import random
@@ -126,6 +127,20 @@ class Client:
             return json.loads(text)
         except json.JSONDecodeError:
             return {'text': text, 'isError': r['result'].get('isError')}
+
+
+def agent_areas():
+    """The areas of the agent contract: every tests/e2e/mcp_agent/*.py, with TOOLS (its tool names) and
+    run(client, env, check, folder) (its checks; folder is a temporary one of its own, not created yet)."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mcp_agent')
+    areas = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if name.endswith('.py'):
+            spec = importlib.util.spec_from_file_location('mcp_agent_' + name[:-3], os.path.join(folder, name))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            areas.append(module)
+    return areas
 
 
 def drive_checks(c, env):
@@ -310,14 +325,19 @@ def main():
                 'file_kinds', 'largest_of_kind', 'photos_by_year',
                 'propose_moves', 'propose_renames', 'propose_recycle', 'proposal_status',
                 'volume_list', 'project_brief', 'usb_diagnose'}
+    areas = agent_areas()
+    for area in areas:
+        expected |= set(area.TOOLS)
     check(f'tools/list has all {len(expected)} tools', set(tools) == expected, sorted(tools))
-    writers = {'build_search_index', 'propose_moves', 'propose_renames', 'propose_recycle'}
+    writers = {'build_search_index', 'propose_moves', 'propose_renames', 'propose_recycle', 'propose_repair', 'job_unsubscribe'}
     ro = [n for n, t in tools.items() if n not in writers and not t.get('annotations', {}).get('readOnlyHint')]
     check('every tool except build_search_index and the propose_ tools is marked read-only', not ro, ro)
     check('no tool is marked destructive', not any(t.get('annotations', {}).get('destructiveHint') for t in tools.values()))
     check('search_files documents the query rules', 'ext:pdf' in tools['search_files']['description'])
 
     drive_checks(c, env)
+    for area in areas:
+        area.run(c, env, check, os.path.join(tmp, area.__name__))
 
     r = c.tool('search_files', query='beach')
     check('search before any index explains how to build one', 'No search index' in r.get('error', '') and 'Build Index' in r.get('hint', ''), r)
