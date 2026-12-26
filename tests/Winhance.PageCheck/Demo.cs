@@ -22,6 +22,7 @@ internal static class Demo
         services.AddSingleton<IVolumeObservationSource>(new Drives(busy));
         services.AddSingleton<IUsbLinkSource, SlowLink>();
         services.AddSingleton<IPathSources>(new Apps(Path.Combine(folder, "home")));
+        services.AddSingleton<IServerProgram>(new Servers(busy));
     }
 
     /// <summary>Two projects, one of them a small game with results, replays, measurements, a coordinator and rubbish, and
@@ -44,6 +45,8 @@ internal static class Demo
         volumes.Pin(Path.Combine(projects, Long));
         var old = "W:" + game[2..].Replace("\\", "\\\\");
         Write(Path.Combine(folder, "home", "Roaming", "Code", "User", "settings.json"), $"{{\"terminal.integrated.cwd\":\"{old}\",\"files.dialog.defaultPath\":\"{old}\\\\Assets\"}}");
+
+        Assistants(Path.Combine(folder, "home"));
 
         services.GetRequiredService<IPathAliases>().Set("harbor", game);
         var setups = services.GetRequiredService<IProjectSetups>();
@@ -79,6 +82,14 @@ internal static class Demo
         var hand = new Hand(paper);
         switch (page)
         {
+            case "Assistants":
+                await hand.PressAsync("AssistantsLook");
+                if (!services.GetRequiredService<IAssistantConnections>().Look().Assistants.Single(a => a.Id == "codex").IsWaiting)
+                {
+                    await hand.PressAsync("Connect Codex");
+                }
+
+                break;
             case "Projects":
                 await hand.ChooseAsync("PinnedProjects", "Harbor");
                 await hand.PressAsync("LookAtPinned");
@@ -120,6 +131,19 @@ internal static class Demo
         }
 
         await hand.OpenAllAsync();
+    }
+
+    /// <summary>Six assistants, each with something else to say about its connection.</summary>
+    private static void Assistants(string home)
+    {
+        static string Json(string servers) => "{\n  \"mcpServers\": {\n    " + servers + "\n  }\n}\n";
+        static string Ours(string program) => $"\"winhance-fs\": {{ \"command\": \"{program.Replace("\\", "\\\\")}\", \"args\": [] }}";
+        Write(Path.Combine(home, ".claude.json"), Json(Ours(Servers.Current)));
+        Write(Path.Combine(home, "Roaming", "Claude", "claude_desktop_config.json"), Json(Ours(Servers.Current) + ","));
+        Write(Path.Combine(home, ".cursor", "mcp.json"), Json("\"hermes3d-locks\": { \"command\": \"cmd\" }, \"hp-mha-serena\": { \"command\": \"cmd\", \"args\": [\"C:\\\\gone\\\\server.mjs\"] }, \"docs\": { \"url\": \"https://example.com/mcp\" }, " + Ours(Servers.Older)));
+        Write(Path.Combine(home, ".codeium", "windsurf", "mcp_config.json"), Json(Ours("W" + Servers.Current[1..])));
+        Write(Path.Combine(home, ".codex", "config.toml"), "model = \"best\"\n");
+        Write(Path.Combine(home, ".config", "kilo", "kilo.jsonc"), "{ }\n");
     }
 
     private static void Game(string game)
@@ -256,7 +280,27 @@ internal static class Demo
 
         public IReadOnlyList<UnityHistoryValue> UnityHistory() => [];
 
-        public bool IsRunning(string program) => false;
+        public bool IsRunning(string program) => program is "claude" or "Cursor";
+    }
+
+    /// <summary>Two copies of the MCP server, one from an earlier version.</summary>
+    private sealed class Servers(bool busy) : IServerProgram
+    {
+        public const string Current = @"C:\Tools for assistants\Winhance-FS-MCP\Winhance-FS-MCP.exe";
+        public const string Older = @"C:\Tools for assistants\Winhance-FS-MCP 2.2\Winhance-FS-MCP.exe";
+
+        public string AppVersion => "2.4.0";
+
+        public bool IsPackaged => false;
+
+        public string? BesideApp() => busy ? Current : null;
+
+        public string? VersionOf(string file) => file switch
+        {
+            Current => "2.4.0",
+            Older => "2.2.0",
+            _ => null,
+        };
     }
 }
 

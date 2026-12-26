@@ -10,10 +10,16 @@ public static class RepairOperations
 {
     public const string CopyVerified = "copy_verified";
 
-    public static readonly IReadOnlyList<string> Names = new[]
+    /// <summary>Connects an assistant to the MCP server. Only a page of the app makes it.</summary>
+    public const string ConnectClient = "connect_client";
+
+    /// <summary>What an assistant may propose.</summary>
+    public static readonly IReadOnlyList<string> ForAssistants = new[]
     {
         "patch_refs", CopyVerified, "request_close", "repair_acl", "restore_letter", "folder_mount", "eject", "guard_backup",
     };
+
+    public static readonly IReadOnlyList<string> Names = new List<string>(ForAssistants) { ConnectClient };
 }
 
 /// <summary>Where a proposed plan stands.</summary>

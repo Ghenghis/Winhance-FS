@@ -200,7 +200,8 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
         return (null, text, next);
     }
 
-    private static string? Try(Func<string?> work)
+    /// <summary>What went wrong with a file, in words for the user; null when nothing did.</summary>
+    internal static string? Try(Func<string?> work)
     {
         const int sharingViolation = unchecked((int)0x80070020);
         const int lockViolation = unchecked((int)0x80070021);
