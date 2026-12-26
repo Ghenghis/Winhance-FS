@@ -40,7 +40,7 @@ public class HelpGuideTests
 
         FileManagerViewModel.TabGuide.Select(t => t.Term).Should().BeEquivalentTo(tabs);
         FileManagerViewModel.TabGuide.Select(t => t.Term).Should().Equal(
-            "File Browser", "Search", "Activity", "Batch Rename", "Smart Organizer", "Space Recovery", "Environment",
+            "File Browser", "Search", "Activity", "Batch Rename", "Smart Organizer", "Space Recovery", "Projects", "Environment",
             "Duplicates", "Forensics");
         FileManagerViewModel.TabGuide.Should().OnlyContain(t => t.Meaning.Length > 30);
     }

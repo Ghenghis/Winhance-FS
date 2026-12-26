@@ -127,7 +127,7 @@ public sealed class SemanticSearchTests : IDisposable
         try
         {
             SemanticSearchService.DefaultModelsFolder().Should().Be(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Winhance", "models"));
+                Winhance.Core.Features.Common.Helpers.AppDataPaths.LocalBase, "Winhance", "models"));
         }
         finally
         {

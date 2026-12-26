@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using System.Xml.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Winhance.Core.Features.Common.Helpers;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.WPF.Features.Common.Extensions.DI;
 using Winhance.WPF.Features.Common.Resources.Theme;
@@ -167,12 +168,7 @@ internal static class Program
 
     private static IHost Build(string folder, bool busy)
     {
-        foreach (var name in new[] { "DRIVES", "AGENT_DATA", "PROPOSALS", "CATALOGS" })
-        {
-            Environment.SetEnvironmentVariable("WINHANCE_FS_" + name, Path.Combine(folder, name));
-        }
-
-        Environment.SetEnvironmentVariable("WINHANCE_FS_INDEX", Path.Combine(folder, "index.bin"));
+        Environment.SetEnvironmentVariable(AppDataPaths.DataRootVariable, folder);
         return CompositionRoot.CreateWinhanceHost()
             .ConfigureServices(services =>
             {

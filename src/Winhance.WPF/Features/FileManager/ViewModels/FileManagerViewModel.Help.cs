@@ -52,6 +52,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
             new HelpTerm("Batch Rename", "Rename many files at once with a live preview of the new names; undo puts the old names back."),
             new HelpTerm("Smart Organizer", "Sort a folder's files into subfolders by kind (pictures, documents, music...), with a preview first."),
             new HelpTerm("Space Recovery", "What fills your drives: largest folders and files, a space map, temp files, caches and model folders you can clear."),
+            new HelpTerm("Projects", "Your drives told apart by what they are, not by their letter, and the projects on them. What assistants may do there, what they ask for, and what they proved."),
             new HelpTerm("Environment", "Check and repair environment variables and PATH: missing folders, duplicates, entries too long."),
             new HelpTerm("Duplicates", "Files with exactly the same content, compared byte for byte, and the space removing the extra copies gives back."),
             new HelpTerm("Forensics", "Deleted files that can still be recovered, the Recycle Bin, previous versions, hidden streams, and files whose content does not match their name."),
