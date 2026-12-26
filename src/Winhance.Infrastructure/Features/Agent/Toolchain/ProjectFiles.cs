@@ -32,6 +32,9 @@ internal static class ProjectFiles
     private const int MaxText = 16 * 1024 * 1024;
     private const long MaxHashed = 256L * 1024 * 1024;
 
+    /// <summary>What the fingerprint of a very large file begins with: only its size, start and end are in it.</summary>
+    public const string OfEnds = "ends-";
+
     /// <summary>Folders an engine or tool fills by itself, at the top of a project.</summary>
     private static readonly HashSet<string> Generated = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -45,6 +48,9 @@ internal static class ProjectFiles
     {
         ".git", ".hg", ".svn", "node_modules", ".venv", "venv", "__pycache__", ".vs", ".idea", ".gradle", "$RECYCLE.BIN", "System Volume Information",
     };
+
+    /// <summary>Whether a file, relative to the project, is in a folder the engine fills by itself.</summary>
+    public static bool IsGenerated(string relative) => relative.IndexOf('/') is > 0 and var end && Generated.Contains(relative[..end]);
 
     /// <summary>The project's files.</summary>
     /// <param name="generated">Whether to look in the folders an engine fills by itself too.</param>
@@ -193,7 +199,7 @@ internal static class ProjectFiles
             hash.AppendData(part, 0, stream.ReadAtLeast(part, part.Length, throwOnEndOfStream: false));
             stream.Seek(-part.Length, SeekOrigin.End);
             hash.AppendData(part, 0, stream.ReadAtLeast(part, part.Length, throwOnEndOfStream: false));
-            return "ends-" + Convert.ToHexString(hash.GetHashAndReset())[..20].ToLowerInvariant();
+            return OfEnds + Convert.ToHexString(hash.GetHashAndReset())[..20].ToLowerInvariant();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -244,6 +250,6 @@ internal static class ProjectFiles
         var info = new FileInfo(file);
         return !info.Exists || ExactPath.IsOnlineOnly(info.Attributes) || ExactPath.IsLink(info)
             ? null
-            : new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            : ReadPace.Open(file, FileShare.ReadWrite | FileShare.Delete);
     }
 }

@@ -106,6 +106,13 @@ internal sealed partial class ProjectGraph
         return found;
     }
 
+    /// <summary>One name for the files a result depends on. It changes when a file joins them, though none of them changed.</summary>
+    /// <param name="files">The files it was made from; null when it may depend on any.</param>
+    /// <param name="results">The files the test runs wrote themselves.</param>
+    public string Names(IReadOnlyCollection<string>? files, IEnumerable<string> results) => AgentFiles.Hash(string.Join('\n',
+        (files == null ? Behaviour.Select(f => f.Relative).Except(results, StringComparer.OrdinalIgnoreCase) : files.Union(DependsOn(files), StringComparer.OrdinalIgnoreCase).Where(f => !ProjectFiles.IsGenerated(f)))
+        .Select(f => f.ToLowerInvariant()).Order(StringComparer.Ordinal)));
+
     private static bool Behaves(string file)
     {
         var extension = Path.GetExtension(file).ToLowerInvariant();
@@ -345,7 +352,7 @@ internal sealed partial class ProjectGraph
         // An Unreal package names what it uses near its start, as plain text between binary data.
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ReadPace.Open(path, FileShare.ReadWrite | FileShare.Delete);
             var bytes = new byte[Math.Min(stream.Length, 2 * 1024 * 1024)];
             return Encoding.Latin1.GetString(bytes, 0, stream.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false));
         }

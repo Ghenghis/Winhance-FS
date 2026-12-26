@@ -77,9 +77,7 @@ public sealed class EvidenceTools(
         }
         catch (IOException ex)
         {
-            return ex is DirectoryNotFoundException or DriveNotFoundException
-                ? Reply.Fail(requestId, volumes.Current(), "source_removed", ex.Message, "offline")
-                : Reply.Fail(requestId, volumes.Current(), "io_error", ex.Message, "blocked"); // its drive is left alone
+            return NotRead(requestId, ex);
         }
     }
 
@@ -118,7 +116,7 @@ public sealed class EvidenceTools(
         }
 
         var running = job.Status.EndedUtc == null;
-        var pause = running ? budget.BackgroundPause : null;
+        var pause = running && job.Status.Kind is not ("toolchain_check" or "gate_summary" or "agent_handoff") ? budget.BackgroundPause : null; // those read as for someone who waits
         var data = new
         {
             state = Reply.Snake(job.Status.State),
@@ -164,7 +162,7 @@ public sealed class EvidenceTools(
     [Description("A preview of a pinned project's handoff, without paths of this PC, names or secrets: the project and commit, open " +
                  "HermesProof tasks, which checks passed and whether they still hold, what is unresolved, and what still blocks a " +
                  "release. Nothing is sent: the user reviews and exports it in Winhance-FS > Projects > Evidence and jobs. " +
-                 "coordination says who may edit files directly; Winhance gives no locks or approvals.")]
+                 "coordination says who may edit files directly and names HermesProof's newest evidence by id and hash; Winhance gives no locks or approvals.")]
     public async Task<string> Handoff(
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("The projectId from volume_list.")] string projectId,
@@ -197,7 +195,14 @@ public sealed class EvidenceTools(
             return Reply.Queued(requestId, now, ticket, at.Project.VolumeId);
         }
 
-        return Page(requestId, now, pager.First(scope, await PacketAsync(projectId, withRelease, cancellationToken), limit, since), at.Project.VolumeId, at.State == ProjectState.Ready ? "ok" : State(at.State));
+        try
+        {
+            return Page(requestId, now, pager.First(scope, await PacketAsync(projectId, withRelease, cancellationToken), limit, since), at.Project.VolumeId, at.State == ProjectState.Ready ? "ok" : State(at.State));
+        }
+        catch (IOException ex)
+        {
+            return NotRead(requestId, ex);
+        }
     }
 
     private async Task<object> PacketAsync(string projectId, bool withRelease, CancellationToken cancellationToken)
@@ -230,6 +235,7 @@ public sealed class EvidenceTools(
                     ? "No locks can be confirmed, so no file may be edited directly: propose changes and the user decides in Winhance-FS."
                     : "Only the owner of a HermesProof lock may edit that file. Claim it there; Winhance does not give locks.",
                 locks = state.Locks.Select(l => new { file = Redactor.Text(l.File, found), owner = Redactor.Text(l.Owner, found), taskId = Redactor.Text(l.TaskId, found), expiresAt = l.ExpiresUtc }),
+                evidence = state.Evidence.Select(e => new { id = Redactor.Text(e.Id, found), kind = Redactor.Text(e.Kind, found), taskId = Redactor.Text(e.TaskId, found), at = e.Utc, entryHash = e.EntryHash }),
             },
             release = release == null ? null : new { version = release.Version, ready = release.Ready, blockers = release.Blockers },
         };
@@ -259,6 +265,11 @@ public sealed class EvidenceTools(
         !Reply.IsId(requestId) || requestId.Length > 96 ? Reply.Fail(requestId, now, "invalid_request_id", Reply.RequestIdHelp)
         : ids.Any(i => !Reply.IsId(i)) ? Reply.Fail(requestId, now, "invalid_id", "Ids have letters, digits, '.', '_' and '-' only, up to 128.")
         : null;
+
+    /// <summary>The project went away while it was read, or its drive is to be left alone now.</summary>
+    private string NotRead(string requestId, IOException ex) => ex is DirectoryNotFoundException or DriveNotFoundException
+        ? Reply.Fail(requestId, volumes.Current(), "source_removed", ex.Message, "offline")
+        : Reply.Fail(requestId, volumes.Current(), "io_error", ex.Message, "blocked");
 
     private static string UnknownProject(string requestId, VolumeSnapshot now) =>
         Reply.Fail(requestId, now, "unknown_project", "No pinned project has that id. volume_list shows them; the user pins projects in Winhance-FS > Drive library.");

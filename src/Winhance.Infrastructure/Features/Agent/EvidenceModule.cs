@@ -22,6 +22,7 @@ public sealed class EvidenceModule : IAgentModule
 
         services.AddSingleton<IBuildActivity>(_ => new BuildActivity());
         services.AddSingleton<IReadBudget>(sp => new SharedReadBudget(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IUsbLinkService>(), sp.GetRequiredService<IBuildActivity>()));
+        services.AddSingleton(sp => new ReadPace(sp.GetRequiredService<IReadBudget>(), inApp ? ReadPriority.Interactive : ReadPriority.Background)); // in the app the user waits
         services.AddSingleton(_ => new ResultPager());
 
         services.AddSingleton<IHermesBridge>(sp => new HermesBridge(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetRequiredService<IEvidenceStore>()));

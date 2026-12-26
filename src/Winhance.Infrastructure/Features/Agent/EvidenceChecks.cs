@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Toolchain;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.Infrastructure.Features.Agent;
@@ -23,6 +24,7 @@ namespace Winhance.Infrastructure.Features.Agent;
 /// <item><c>commit</c>, <c>project</c>: the commit checked out, and what the project is recognised by;</item>
 /// <item><c>volume</c>: the drive and how often it was attached, for measurements that a reconnection makes worthless;</item>
 /// <item><c>windows</c>: the version of Windows;</item>
+/// <item><c>policy</c>: the rules this version of Winhance judges results by;</item>
 /// <item><c>result</c>: names the outcome itself, so it is always what it was.</item>
 /// </list>
 /// Nothing of the project is run, and links out of it are not followed.
@@ -31,6 +33,10 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
 {
     /// <summary>The fingerprint of a file or folder that is not there.</summary>
     public const string Missing = "gone";
+
+    /// <summary>Goes up when the rules change by which a result is called passed, so that what was judged by the old ones is
+    /// looked at again.</summary>
+    public const string Policy = "1";
 
     private const int Chunk = 1024 * 1024;
 
@@ -58,7 +64,7 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
         ArgumentNullException.ThrowIfNull(at);
         ArgumentNullException.ThrowIfNull(like);
         var readsFiles = like.Any(i => i.Name.StartsWith("file:", StringComparison.Ordinal) || i.Name.StartsWith("folder:", StringComparison.Ordinal));
-        return DriveWork.ReadAsync(leases, new[] { readsFiles ? at.Volume?.Id : null }, "Evidence check", token => ReadNowAsync(at, like, priority, progress, token), cancellationToken);
+        return DriveWork.ReadAsync(leases, new[] { readsFiles ? at.Volume?.Id : null }, "Evidence check", token => ReadNowAsync(at, like, priority, progress, token), cancellationToken, new ReadPace(budget, priority));
     }
 
     private async Task<IReadOnlyList<EvidenceInput>> ReadNowAsync(ProjectLocation at, IReadOnlyList<EvidenceInput> like, ReadPriority priority, IAgentJobProgress? progress, CancellationToken cancellationToken)
@@ -66,7 +72,8 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
         var root = at.Path ?? throw new DirectoryNotFoundException(at.Problem ?? "The project is not there now.");
         var read = new List<EvidenceInput>();
         var (bytes, total) = (0L, progress == null ? 0 : Measure(root, like, stopWhenLarge: false, cancellationToken).Bytes);
-        foreach (var input in like.DistinctBy(i => i.Name))
+        var all = like.DistinctBy(i => i.Name).ToList(); // a new list for each reading: a source looks things up once for it
+        foreach (var input in all)
         {
             cancellationToken.ThrowIfCancellationRequested();
             string? now;
@@ -76,14 +83,18 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
             }
             else if (input.Name.StartsWith("file:", StringComparison.Ordinal) || input.Name.StartsWith("folder:", StringComparison.Ordinal))
             {
-                if (input.Fingerprint.Length > 0 && input.Fingerprint != Missing && !input.Fingerprint.All(char.IsAsciiHexDigit))
+                var ends = input.Fingerprint.StartsWith(ProjectFiles.OfEnds, StringComparison.Ordinal) && input.Name.StartsWith("file:", StringComparison.Ordinal);
+                if (!ends && input.Fingerprint.Length > 0 && input.Fingerprint != Missing && !input.Fingerprint.All(char.IsAsciiHexDigit))
                 {
                     continue; // hashed in another way: it cannot be told whether it is the same
                 }
 
                 try
                 {
-                    now = await ContentAsync(root, input.Name).ConfigureAwait(false);
+                    now = !ends ? await ContentAsync(root, input.Name).ConfigureAwait(false)
+                        : Inside(root, input.Name) is not { } large ? null
+                        : !File.Exists(large) ? Missing
+                        : ProjectFiles.Fingerprint(large) is { } hash && hash.StartsWith(ProjectFiles.OfEnds, StringComparison.Ordinal) ? hash : null;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -97,7 +108,7 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
             }
             else
             {
-                now = Known(at, input.Name) ?? _sources.FirstOrDefault(s => s.Reads(input.Name))?.Read(at, input.Name);
+                now = Known(at, input.Name) ?? _sources.FirstOrDefault(s => s.Reads(input.Name))?.Read(at, input.Name, all);
             }
 
             if (now != null)
@@ -299,6 +310,7 @@ public sealed class EvidenceChecks(EvidenceStore store, IVolumeIdentityService v
         "project" => at.Project.Marker,
         "volume" => at.Volume == null ? null : $"{at.Volume.Id}:{at.Volume.Generation.ToString(CultureInfo.InvariantCulture)}",
         "windows" => Environment.OSVersion.Version.ToString(),
+        "policy" => Policy,
         _ => null,
     };
 

@@ -216,8 +216,14 @@ public sealed class HermesBridge(IVolumeIdentityService volumes, IEvidenceStore 
         var at = Path.Combine(folder, name);
         try
         {
-            if (!Directory.Exists(at) || IsLink(at))
+            if (!Directory.Exists(at))
             {
+                return Array.Empty<string>();
+            }
+
+            if (IsLink(at))
+            {
+                problems.Add($"Its {name} are behind a link to another place, so they are not read.");
                 return Array.Empty<string>();
             }
 

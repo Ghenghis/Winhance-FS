@@ -34,6 +34,9 @@ internal sealed record CheckStanding(IReadOnlyList<string> Changed, string? Rece
 /// </summary>
 internal sealed class ReceiptBook(IEvidenceStore store, string projectId, string root, bool remember)
 {
+    /// <summary>The rules results are judged by, an input of every receipt of this book.</summary>
+    public static readonly EvidenceInput Policy = new("policy", EvidenceChecks.Policy);
+
     /// <summary>File systems and tools round times differently.</summary>
     private static readonly TimeSpan Slack = TimeSpan.FromSeconds(2);
 
@@ -43,15 +46,19 @@ internal sealed class ReceiptBook(IEvidenceStore store, string projectId, string
 
     public EvidenceReceipt? Last(string checkId) => _receipts.FirstOrDefault(r => r.CheckId == checkId);
 
+    /// <summary>The checks of a kind whose last result is a failure.</summary>
+    public IEnumerable<string> Failed(string kind) =>
+        _receipts.DistinctBy(r => r.CheckId).Where(r => r.Outcome == EvidenceOutcome.Failed && r.CheckId.StartsWith(kind, StringComparison.Ordinal)).Select(r => r.CheckId);
+
     public CheckStanding Stand(CheckRun run)
     {
         var result = new EvidenceInput("result", run.Result);
         if (_receipts.FirstOrDefault(r => r.CheckId == run.CheckId && r.Inputs.Contains(result)) is { } known)
         {
-            var others = run.Others.ToDictionary(i => i.Name, i => i.Fingerprint, StringComparer.Ordinal);
+            var others = run.Others.Append(Policy).ToDictionary(i => i.Name, i => i.Fingerprint, StringComparer.Ordinal);
             var changed = known.Inputs.Where(i => i.Name.StartsWith("file:", StringComparison.Ordinal)
                     ? Hash(i.Name[5..]) != i.Fingerprint
-                    : i.Name != "result" && others.GetValueOrDefault(i.Name) != i.Fingerprint)
+                    : i.Name is not ("result" or "graph" or "graph:all") && others.GetValueOrDefault(i.Name) != i.Fingerprint) // files that joined are named below
                 .Select(i => i.Name)
                 .Concat(run.Files.Select(f => "file:" + f).Except(known.Inputs.Select(i => i.Name), StringComparer.OrdinalIgnoreCase)).ToList();
             return new CheckStanding(changed, known.Id, known.Inputs);
@@ -63,7 +70,7 @@ internal sealed class ReceiptBook(IEvidenceStore store, string projectId, string
             return new CheckStanding(later, null, Array.Empty<EvidenceInput>());
         }
 
-        var inputs = run.Files.Select(f => new EvidenceInput("file:" + f, Hash(f))).Concat(run.Others).Prepend(result).ToList();
+        var inputs = run.Files.Select(f => new EvidenceInput("file:" + f, Hash(f))).Concat(run.Others).Append(Policy).Prepend(result).ToList();
         var receipt = new EvidenceReceipt(
             "rcp-" + AgentFiles.Hash(string.Join('|', projectId, run.CheckId, run.Result, run.EndedUtc.Ticks, string.Join(',', inputs.Select(i => i.Name + "=" + i.Fingerprint)))),
             projectId, run.CheckId, run.Outcome, inputs, run.StartedUtc, run.EndedUtc)

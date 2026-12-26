@@ -21,9 +21,10 @@ public sealed class ProjectChecks : IProjectChecks
     private readonly Func<string, long?> _freeSpace;
     private readonly bool _remember;
     private readonly IVolumeLeases? _leases;
+    private readonly ReadPace? _pace;
 
     /// <param name="remember">Whether results are written down as receipts (the app); the MCP server only reads them.</param>
-    public ProjectChecks(IVolumeIdentityService volumes, IEvidenceStore evidence, IFeedbackInbox feedback, IProjectSetups setups, IAppRunSource runs, bool remember, Func<ToolMachine>? pc = null, Func<string, long?>? freeSpace = null, IVolumeLeases? leases = null)
+    public ProjectChecks(IVolumeIdentityService volumes, IEvidenceStore evidence, IFeedbackInbox feedback, IProjectSetups setups, IAppRunSource runs, bool remember, Func<ToolMachine>? pc = null, Func<string, long?>? freeSpace = null, IVolumeLeases? leases = null, ReadPace? pace = null)
     {
         _volumes = volumes;
         _evidence = evidence;
@@ -32,6 +33,7 @@ public sealed class ProjectChecks : IProjectChecks
         _runs = runs;
         _remember = remember;
         _leases = leases;
+        _pace = pace;
         _pc = pc ?? ToolMachine.ThisPc;
         _freeSpace = freeSpace ?? ExportChecks.FreeSpace;
     }
@@ -47,15 +49,16 @@ public sealed class ProjectChecks : IProjectChecks
         var now = ToolInputs.Of(tools, editors);
         var drift = Drift(book.Last("toolchain"), now);
         var bad = tools.Count(t => t.State is ToolState.Conflict or ToolState.Missing);
-        Note(book, "toolchain", bad > 0 ? EvidenceOutcome.Failed : tools.Any(t => t.State == ToolState.Unknown) ? EvidenceOutcome.Partial : EvidenceOutcome.Passed, now,
+        Note(book, "toolchain", bad > 0 ? EvidenceOutcome.Failed : tools.Any(t => t.State == ToolState.Unknown) ? EvidenceOutcome.Partial : EvidenceOutcome.Passed, now.Append(ToolInputs.Fits(tools)).ToList(),
             bad > 0 ? $"{bad} of {tools.Count} tools are not what the project asks for." : $"{tools.Count} tools looked at.");
         foreach (var export in exports.Where(e => e.Target.Length > 0))
         {
             Note(book, ExportId(export.Engine, export.Target), export.State switch { PreflightState.Ok => EvidenceOutcome.Passed, PreflightState.Stop => EvidenceOutcome.Failed, _ => EvidenceOutcome.Partial },
-                export.Checks.Select(c => new EvidenceInput("export:" + c.Id, c.State.ToString())).Concat(export.VolumeId == null ? Array.Empty<EvidenceInput>() : new[] { new EvidenceInput("volume", export.VolumeId) }).ToList(),
+                ToolInputs.Of(export),
                 $"Export of {export.Engine} for {export.Target}: {export.State switch { PreflightState.Ok => "ready", PreflightState.Stop => "would fail", _ => "not certain" }}.");
         }
 
+        Close(book, "export:", exports.Select(e => ExportId(e.Engine, e.Target)), "The project does not set this export up any more.");
         return new ToolchainReport(tools, editors, exports, drift) { Notes = notes };
     });
 
@@ -71,6 +74,11 @@ public sealed class ProjectChecks : IProjectChecks
         var gates = isGame ? GateChecks.Read(runs, graph, book, ToolInputs.Engine(pin), feedback) : Array.Empty<GateResult>();
         token.ThrowIfCancellationRequested();
         var replays = ReplayLibrary.Read(graph, book, pin);
+        if (listing.Problem == null)
+        {
+            Close(book, "replay:", ReplayLibrary.Checks(listing), "The recording is not in the project any more.");
+        }
+
         var captures = PerformanceLibrary.Read(listing);
         var (before, after) = PerformanceLibrary.Pair(captures, setup.PerformanceBaseline);
         var notes = runs.Problems.Concat(new[] { graph.Problem, listing.Links }.OfType<string>().Select(p => $"{p} A change there may not be noticed.")).ToList();
@@ -134,10 +142,20 @@ public sealed class ProjectChecks : IProjectChecks
     private static void Note(ReceiptBook book, string check, EvidenceOutcome outcome, IReadOnlyList<EvidenceInput> inputs, string summary)
     {
         var last = book.Last(check);
-        if (last?.Outcome != outcome || !last.Inputs.Where(i => i.Name != "result").SequenceEqual(inputs))
+        if (last?.Outcome != outcome || !last.Inputs.Where(i => i.Name != "result").SequenceEqual(inputs.Append(ReceiptBook.Policy)))
         {
             var now = DateTime.UtcNow;
             book.Stand(new CheckRun(check, outcome, AgentFiles.Hash(now.Ticks + check), now, now, Array.Empty<string>(), inputs, summary));
+        }
+    }
+
+    /// <summary>Ends the failures of what the project no longer has: nothing could clear them, and a release would wait for
+    /// them for ever.</summary>
+    private static void Close(ReceiptBook book, string kind, IEnumerable<string> there, string why)
+    {
+        foreach (var check in book.Failed(kind).Except(there).ToList())
+        {
+            Note(book, check, EvidenceOutcome.Partial, Array.Empty<EvidenceInput>(), why);
         }
     }
 
@@ -152,7 +170,7 @@ public sealed class ProjectChecks : IProjectChecks
         }
 
         var book = new ReceiptBook(_evidence, projectId, root, _remember);
-        var result = DriveWork.ReadAsync(_leases, new[] { before.Volume?.Id }, "Project checks", token => Task.FromResult(check(root, book, token)), cancellationToken).GetAwaiter().GetResult(); // nothing in it waits
+        var result = DriveWork.ReadAsync(_leases, new[] { before.Volume?.Id }, "Project checks", token => Task.FromResult(check(root, book, token)), cancellationToken, _pace).GetAwaiter().GetResult(); // it runs on this thread
         var after = _volumes.Locate(projectId);
         if (after?.State != ProjectState.Ready || after.Path != root || after.Volume?.Generation != before.Volume?.Generation)
         {

@@ -148,7 +148,17 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
 
     /// <summary>The first few inputs, for a sentence.</summary>
     internal static string Names(IReadOnlyList<string> names) =>
-        string.Join(", ", names.Take(3).Select(n => n.StartsWith("file:", StringComparison.Ordinal) || n.StartsWith("folder:", StringComparison.Ordinal) ? n[(n.IndexOf(':', StringComparison.Ordinal) + 1)..] : n)) + (names.Count > 3 ? $" and {names.Count - 3} more" : string.Empty);
+        string.Join(", ", names.Take(3).Select(Plain)) + (names.Count > 3 ? $" and {names.Count - 3} more" : string.Empty);
+
+    private static string Plain(string name) => name switch
+    {
+        "graph" or "graph:all" => "which files it uses",
+        "crashes" => "the app's crash records",
+        "tools" => "which tools the project asks for",
+        "policy" => "the rules Winhance judges by",
+        _ when name.StartsWith("file:", StringComparison.Ordinal) || name.StartsWith("folder:", StringComparison.Ordinal) => name[(name.IndexOf(':', StringComparison.Ordinal) + 1)..],
+        _ => name,
+    };
 
     private static (List<string> Changed, List<string> Missing) Compare(IReadOnlyList<EvidenceInput> then, Dictionary<string, string> now) =>
         (then.Where(i => now.TryGetValue(i.Name, out var f) && f != i.Fingerprint).Select(i => i.Name).ToList(),

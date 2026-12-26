@@ -63,6 +63,10 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         _timer = new Timer(_ => Tick());
     }
 
+    /// <summary>Gets the version of this program. After an update an old server may still run: its work is not joined, since
+    /// it may read or answer differently.</summary>
+    internal string Version { get; init; } = Handoffs.MadeBy;
+
     /// <summary>Whoever was not seen for this long is not counted any more.</summary>
     private TimeSpan SubscriberLife => _lease * 3;
 
@@ -77,7 +81,7 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         ArgumentNullException.ThrowIfNull(work);
         ObjectDisposedException.ThrowIf(_disposed, this);
         var subscription = "sub-" + Guid.NewGuid().ToString("N");
-        var hash = AgentFiles.Hash(kind + "\n" + key);
+        var hash = AgentFiles.Hash(Version + "\n" + kind + "\n" + key);
         Worker? worker = null;
         AgentJobTicket ticket;
         using (_files.Enter())

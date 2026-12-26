@@ -238,6 +238,6 @@ public interface IProjectInventory
     /// <exception cref="System.IO.DirectoryNotFoundException">The drive was removed or replaced while it was read.</exception>
     Task<ProjectInventoryResult> ScanAsync(InventoryRoot root, IAgentJobProgress? progress = null, CancellationToken cancellationToken = default);
 
-    /// <summary>A result of this session; null when it is no longer kept.</summary>
+    /// <summary>One of the last results, whichever program made it; null when it is no longer kept.</summary>
     ProjectInventoryResult? Recent(string id);
 }
