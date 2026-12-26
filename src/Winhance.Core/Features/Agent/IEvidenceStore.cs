@@ -39,7 +39,14 @@ public sealed record EvidenceReceipt(
 }
 
 /// <param name="Decision">"reuse", "rerun_affected", "join" or "invalidate" (kit scenarios CASE-10 to CASE-14).</param>
-public sealed record EvidenceDecision(string Decision, EvidenceReceipt? Receipt, IReadOnlyList<string> InvalidatedBy, IReadOnlyList<string> InputsMissing);
+public sealed record EvidenceDecision(string Decision, EvidenceReceipt? Receipt, IReadOnlyList<string> InvalidatedBy, IReadOnlyList<string> InputsMissing)
+{
+    /// <summary>Gets why, in sentences.</summary>
+    public IReadOnlyList<string> Reasons { get; init; } = Array.Empty<string>();
+
+    /// <summary>Gets the job to wait for when the decision is "join".</summary>
+    public string? JobId { get; init; }
+}
 
 /// <summary>Remembers which checks passed on what, so that only what changed is checked again.</summary>
 public interface IEvidenceStore
