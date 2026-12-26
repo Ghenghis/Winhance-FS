@@ -20,6 +20,7 @@ internal sealed class HermesLedger
     internal const long MaxLedger = 32L * 1024 * 1024;
 
     private const int MaxCheckpoint = 256 * 1024;
+    private const int MaxLine = 4 * 1024 * 1024;
 
     private readonly IReadOnlyList<Dictionary<string, object?>> _accepted;
     private readonly Dictionary<string, DateTime> _seen = new(StringComparer.Ordinal);
@@ -28,6 +29,7 @@ internal sealed class HermesLedger
     private int _breaks;
     private int _allowed;
     private int _line;
+    private bool _isTooLong;
 
     private HermesLedger(IReadOnlyList<Dictionary<string, object?>> accepted) => _accepted = accepted;
 
@@ -68,6 +70,7 @@ internal sealed class HermesLedger
 
     private BoardLedger Ruling(bool isWhole) =>
         _problem != null ? new BoardLedger(LedgerState.Broken, _breaks == 1 ? _problem : $"{_problem} Breaks in all: {_breaks}.")
+        : _isTooLong ? new BoardLedger(LedgerState.Unchecked, "The evidence ledger has an entry that is too large to check.")
         : !isWhole ? new BoardLedger(LedgerState.Unchecked, "The evidence ledger is too large to check at once. Its newest part fits together.")
         : new BoardLedger(LedgerState.Whole, _allowed == 0 ? null : $"Old breaks the project documented itself: {_allowed}.");
 
@@ -88,18 +91,29 @@ internal sealed class HermesLedger
             var rest = part.AsSpan(0, read);
             for (int end; (end = rest.IndexOf((byte)'\n')) >= 0; rest = rest[(end + 1)..])
             {
-                line.Write(rest[..end]);
-                if (!skip && line.Length > 0)
+                Add(rest[..end]);
+                if (skip)
+                {
+                    skip = false; // the first line of a part is not whole
+                }
+                else if (line.Length > MaxLine)
+                {
+                    (_isTooLong, _before) = (true, null); // whether the next one follows it cannot be told
+                    _line++;
+                }
+                else if (line.Length > 0)
                 {
                     Look(line.GetBuffer().AsSpan(0, (int)line.Length));
                 }
 
-                skip = false; // the first line of a part is not whole
                 line.SetLength(0);
             }
 
-            line.Write(rest);
+            Add(rest);
         }
+
+        // Of a line that is too long no more is kept than shows that it is.
+        void Add(ReadOnlySpan<byte> bytes) => line.Write(line.Length > MaxLine ? default : bytes);
     }
 
     private void Look(ReadOnlySpan<byte> line)

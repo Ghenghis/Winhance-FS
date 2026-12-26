@@ -73,8 +73,9 @@ public sealed class AgentWatchService(IAgentBoard board, INoticeService? notices
                 {
                     Look(stoppingToken);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    // Whatever another program's files hold, it must not end the app's other background work.
                     log?.Log(LogLevel.Warning, $"Agent watch: the board could not be read: {ex.Message}");
                 }
             }

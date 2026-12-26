@@ -21,21 +21,26 @@ public static class BoardRules
     /// <summary>What an agent says it waits for, and its call for help, count this long; after that nobody waits any more.</summary>
     private static readonly TimeSpan StillWaits = TimeSpan.FromDays(1);
 
+    /// <summary>What an agent that completed its work says of itself.</summary>
+    private const string Finished = "done";
+
     /// <summary>Every finding, the most severe first.</summary>
-    public static IReadOnlyList<BoardFinding> Find(IReadOnlyList<BoardProject> projects, DateTime nowUtc)
+    /// <param name="hasJustWoken">The PC slept until a moment ago. Nobody could give a sign of life, renew a lock or answer
+    /// meanwhile, so that is not held against an agent yet.</param>
+    public static IReadOnlyList<BoardFinding> Find(IReadOnlyList<BoardProject> projects, DateTime nowUtc, bool hasJustWoken = false)
     {
         ArgumentNullException.ThrowIfNull(projects);
-        return projects.SelectMany(p => SilentAgents(p, nowUtc).Concat(RanOut(p, nowUtc)).Concat(StuckTasks(p, nowUtc)).Concat(NoAnswer(p, nowUtc)).Concat(BrokenLedger(p)))
+        return projects.SelectMany(p => (hasJustWoken ? Array.Empty<BoardFinding>() : SilentAgents(p, nowUtc).Concat(RanOut(p, nowUtc)).Concat(NoAnswer(p, nowUtc))).Concat(StuckTasks(p, nowUtc)).Concat(BrokenLedger(p)))
             .Concat(SeparateFolders(projects, nowUtc))
             .OrderByDescending(f => f.Severity).ThenBy(f => f.ProjectName, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Kind, StringComparer.Ordinal).ThenBy(f => f.What, StringComparer.Ordinal)
             .ToList();
     }
 
-    /// <summary>An agent that has not been heard of for a while, although it did not say it would be quiet, and still holds
-    /// locks or a claimed task.</summary>
+    /// <summary>An agent that still holds locks or a claimed task and has not been heard of for a while, although it did not
+    /// say it would be quiet; or that said a while ago that it is done.</summary>
     public static IEnumerable<BoardFinding> SilentAgents(BoardProject project, DateTime nowUtc)
     {
-        foreach (var agent in project.Agents.Where(a => IsSilent(a, nowUtc)))
+        foreach (var agent in project.Agents.Where(a => IsSilent(a, nowUtc) || (a.Status == Finished && nowUtc - a.SeenUtc > SilentAfter)))
         {
             var locks = project.Locks.Where(l => l.Owner == agent.Name && !l.HasRunOut(nowUtc)).ToList();
             var tasks = ClaimsOf(project, agent.Name).Where(t => !(t.ExpiresUtc < nowUtc)).Select(t => t.Task.Id).ToList();
@@ -44,11 +49,15 @@ public static class BoardRules
                 continue; // it holds nothing, or only what has run out, which is told by itself
             }
 
+            // Named by everything it has, so that it stays the same finding while one after the other runs out.
+            var all = project.Locks.Where(l => l.Owner == agent.Name).Select(l => l.TaskId).Concat(ClaimsOf(project, agent.Name).Select(t => t.Task.Id)).Distinct().Order(StringComparer.Ordinal);
             var holds = string.Join(", and ", new[] { locks.Count > 0 ? (locks.Count == 1 ? "a lock on " : "locks on ") + HermesBridge.Few(locks.Select(l => l.File).ToList()) : null, tasks.Count > 0 ? (tasks.Count == 1 ? "the task " : "the tasks ") + HermesBridge.Few(tasks) : null }.OfType<string>());
-            yield return Finding(project, "silent_agent", Level(project, agent.Name, tasks), string.Join('|', tasks.Concat(locks.Select(l => l.TaskId)).Distinct().Order(StringComparer.Ordinal).Prepend(agent.Name)),
-                $"{agent.Name} gives no sign of life and still holds {holds}.",
-                "Ask it whether it still works on this. If it has ended, another agent can take the work over in HermesProof.",
-                $"HermesProof: you still hold {holds}, but gave no sign of life since {Utc(agent.SeenUtc!.Value)}. If you still work on it, call hermes_heartbeat. If not, call hermes_complete_work, or hermes_release_files and hermes_release_task, so that others can go on.") with
+            var isDone = agent.Status == Finished;
+            yield return Finding(project, "silent_agent", Level(project, agent.Name, tasks), string.Join('|', all.Prepend(agent.Name)),
+                isDone ? $"{agent.Name} said that it is done, but still holds {holds}." : $"{agent.Name} gives no sign of life and still holds {holds}.",
+                isDone ? "Ask it to give back what it does not need any more." : "Ask it whether it still works on this. If it has ended, another agent can take the work over in HermesProof.",
+                isDone ? $"HermesProof: you said that you are done, but still hold {holds}. Give the files back with hermes_release_files. If the task is finished, call hermes_release_task; if it is not, tell me what is left."
+                : $"HermesProof: you still hold {holds}, but gave no sign of life since {Utc(agent.SeenUtc!.Value)}. If you still work on it, call hermes_heartbeat. If it is finished, call hermes_complete_work. If you stopped before that, do not complete or release the task: that would count it as done. Give the files back with hermes_release_files and tell me how far it is.") with
             {
                 Agent = agent.Name,
                 SinceUtc = agent.SeenUtc,
@@ -56,11 +65,11 @@ public static class BoardRules
         }
     }
 
-    /// <summary>Whether an agent was heard of before, but not for a while, and did not say that it would be quiet.</summary>
+    /// <summary>Whether an agent was heard of before, but not for a while, and did not say that it would be quiet or is done.</summary>
     public static bool IsSilent(BoardAgent agent, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(agent);
-        return nowUtc - agent.SeenUtc > SilentAfter && !(agent.QuietUntilUtc > nowUtc);
+        return agent.Status != Finished && nowUtc - agent.SeenUtc > SilentAfter && !(agent.QuietUntilUtc > nowUtc);
     }
 
     /// <summary>Locks and claims whose time is over. HermesProof still refuses the files to others until somebody recovers them.</summary>
@@ -102,33 +111,33 @@ public static class BoardRules
             var names = HermesBridge.Few(circle, 6);
             yield return Finding(project, "waits_in_circle", BoardSeverity.High, string.Join('|', circle),
                 circle.Count == 1 ? $"The task {names} waits for itself, so it can never start." : $"These tasks wait for each other, so none of them can be finished: {names}.",
-                "Let an agent take one of these dependencies out.",
-                $"HermesProof: {(circle.Count == 1 ? $"the task {names} waits for itself" : $"these tasks wait for each other: {names}")}. Take the dependency out that is not needed, and say which one it was.");
+                circle.Count == 1 ? "Decide whether it can start as it is, and tell its agent." : "Decide which of them can start without the other, and tell its agent.",
+                $"HermesProof: {(circle.Count == 1 ? $"the task {names} waits for itself" : $"these tasks wait for each other: {names}")}. Tell me what could start without the rest, and wait for my answer. Do not edit HermesProof's files.");
         }
 
         foreach (var task in open.Values)
         {
-            if (project.KnowsAllTasks && task.Task.DependsOn.Where(d => !open.ContainsKey(d) && !project.Done.Contains(d)).ToList() is { Count: > 0 } unknown)
+            if (project.KnowsAllTasks && task.Task.DependsOn.Where(d => !open.ContainsKey(d) && !project.Done.ContainsKey(d)).ToList() is { Count: > 0 } unknown)
             {
                 var names = HermesBridge.Few(unknown);
                 yield return Finding(project, "waits_for_unknown", BoardSeverity.Medium, $"{task.Task.Id}|{string.Join('|', unknown.Order(StringComparer.Ordinal))}",
                     $"The task {task.Task.Id} waits for {names}, which is no task of this project.",
-                    "Let its agent correct the name, or add the missing task.",
-                    $"HermesProof: the task {task.Task.Id} waits for {names}, which is no task of this project. Correct the dependency, or add the task with hermes_enqueue_task.") with
+                    "Tell its agent which task is meant, or let it add the missing one.",
+                    $"HermesProof: the task {task.Task.Id} waits for {names}, which is no task of this project. Add it with hermes_enqueue_task if it is missing, or tell me which task is meant. Do not edit HermesProof's files.") with
                 {
                     Agent = task.Task.Owner,
                 };
             }
 
             // A task that is blocked for a reason of its own stays blocked, whatever its dependencies do.
-            if (task.Task is { State: "blocked", DependsOn: { Count: > 0 } needs } && needs.All(project.Done.Contains)
+            if (task.Task is { State: "blocked", DependsOn: { Count: > 0 } needs } && needs.All(d => IsLongDone(project, d, nowUtc))
                 && (task.BlockedReason is "" or "blocked" || needs.Any(d => Names(task.BlockedReason, d))))
             {
                 yield return IsDone(project, $"The task {task.Task.Id}", task.Task.Id, task.Task.Owner, HermesBridge.Few(needs));
             }
         }
 
-        foreach (var agent in project.Agents.Where(a => a.Status != "done" && nowUtc - a.SeenUtc < StillWaits && project.Done.Contains(a.WaitsFor)))
+        foreach (var agent in project.Agents.Where(a => a.Status != Finished && nowUtc - a.SeenUtc < StillWaits && IsLongDone(project, a.WaitsFor, nowUtc)))
         {
             yield return IsDone(project, agent.Name, agent.Name, agent.Name, agent.WaitsFor);
         }
@@ -208,6 +217,9 @@ public static class BoardRules
         || project.Agents.Any(a => a.Name != agent && (a.WaitsFor == agent || tasks.Contains(a.WaitsFor)))
             ? BoardSeverity.High
             : BoardSeverity.Medium;
+
+    /// <summary>Whether a task was over for so long that whoever waits for it should have noticed: an agent only looks now and then.</summary>
+    private static bool IsLongDone(BoardProject project, string task, DateTime nowUtc) => project.Done.TryGetValue(task, out var over) && nowUtc - over > SilentAfter;
 
     private static BoardFinding IsDone(BoardProject project, string who, string key, string agent, string needs) =>
         Finding(project, "waits_for_done", BoardSeverity.Medium, $"{key}|{needs}",

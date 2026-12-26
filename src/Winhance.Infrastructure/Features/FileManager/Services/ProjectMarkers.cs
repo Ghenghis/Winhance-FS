@@ -92,7 +92,7 @@ internal static class ProjectMarkers
     {
         try
         {
-            return Text(Path.Combine(git, "commondir"))?.Trim() is { Length: > 0 } common ? Path.GetFullPath(common, git) : git;
+            return Text(Path.Combine(git, "commondir"))?.Trim() is { Length: > 0 } common && Path.GetFullPath(common, git) is var at && !at.StartsWith(@"\\", StringComparison.Ordinal) ? at : git;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {

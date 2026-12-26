@@ -107,8 +107,10 @@ public sealed partial class HermesBridge
         var locks = Locks(files);
         var tasks = Tasks(files, HermesFiles.Queue);
         var over = files.Read(HermesFiles.Done, DoneShown).Select(t => Task(files, t, HermesFiles.Done)).OfType<BoardTask>();
-        var done = files.Of(HermesFiles.Done).Select(f => Path.GetFileNameWithoutExtension(f.Name)).Concat(tasks.Where(t => !t.Task.IsOpen).Select(t => t.Task.Id)).ToHashSet(StringComparer.Ordinal);
-        done.ExceptWith(tasks.Where(t => t.Task.IsOpen).Select(t => t.Task.Id));
+        var open = tasks.Where(t => t.Task.IsOpen).Select(t => t.Task.Id).ToHashSet(StringComparer.Ordinal);
+        var done = files.Of(HermesFiles.Done).Select(f => (Id: Path.GetFileNameWithoutExtension(f.Name), Utc: f.LastWriteTimeUtc))
+            .Concat(tasks.Where(t => !t.Task.IsOpen).Select(t => (t.Task.Id, Utc: t.SeenUtc ?? DateTime.MinValue)))
+            .Where(t => !open.Contains(t.Id)).DistinctBy(t => t.Id).ToDictionary(t => t.Id, t => t.Utc, StringComparer.Ordinal);
         var agents = Agents(files, locks, tasks, ledger.Seen);
         var tickets = OpenTickets(files);
         var requests = Requests(files, locks.Select(l => l.Lock).ToList()); // last: the letters are the most to read
@@ -117,7 +119,7 @@ public sealed partial class HermesBridge
             HasCoordinator = true,
             Agents = agents,
             Tasks = tasks.Where(t => t.Task.IsOpen)
-                .Concat(tasks.Where(t => !t.Task.IsOpen).Concat(over).DistinctBy(t => t.Task.Id).Where(t => done.Contains(t.Task.Id)).OrderByDescending(t => t.SeenUtc).Take(DoneShown)).ToList(),
+                .Concat(tasks.Where(t => !t.Task.IsOpen).Concat(over).DistinctBy(t => t.Task.Id).Where(t => done.ContainsKey(t.Task.Id)).OrderByDescending(t => t.SeenUtc).Take(DoneShown)).ToList(),
             Done = done,
             KnowsAllTasks = HermesFiles.Queue.Append(HermesFiles.Tasks).Append(HermesFiles.Done).All(p => files.ProblemOf(p) == null),
             Locks = locks.Select(l => l.Lock).ToList(),

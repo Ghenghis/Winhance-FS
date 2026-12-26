@@ -13,6 +13,7 @@ using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent;
 using Winhance.Infrastructure.Features.Agent.Board;
 using Winhance.Infrastructure.Features.AgentApp.Board;
+using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.Tests.Agent.Evidence;
 using Winhance.WPF.Features.FileManager.Agent;
 using Xunit;
@@ -38,10 +39,11 @@ public sealed class BoardTests : IDisposable
 
     private readonly EvidencePc _pc = new();
     private DateTime _now = new(2026, 12, 26, 12, 0, 0, DateTimeKind.Utc);
+    private TimeSpan? _awakeFor;
 
     public void Dispose() => _pc.Dispose();
 
-    private AgentBoard Board() => new(_pc.Volumes, new HermesBridge(_pc.Volumes, _pc.Store, () => _now), null, () => _now);
+    private AgentBoard Board() => new(_pc.Volumes, new HermesBridge(_pc.Volumes, _pc.Store, () => _now), null, () => _now, () => _awakeFor);
 
     private string At(double minutesAgo) => _now.AddMinutes(-minutesAgo).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -185,6 +187,13 @@ public sealed class BoardTests : IDisposable
         HermesLedger.Check(file, _pc.Root, most).Ledger.Should().Match<BoardLedger>(l => l.State == LedgerState.Unchecked && l.Detail!.Contains("too large"));
         Ledger(Entries[0], Entries[1], Entries[2].Replace("three", "four"));
         HermesLedger.Check(file, _pc.Root, most).Ledger.State.Should().Be(LedgerState.Broken);
+
+        // One endless entry is not read into memory; the ones around it still are.
+        var endless = "{\"id\":\"ev_x\",\"data\":[" + new string('0', 5 << 20) + "]}";
+        Ledger(Entries[0], endless, Entries[1], Entries[2]);
+        HermesLedger.Check(file, _pc.Root).Ledger.Should().Match<BoardLedger>(l => l.State == LedgerState.Unchecked && l.Detail!.Contains("too large to check"));
+        Ledger(Entries[0], endless, Entries[1].Replace("gate", "note"));
+        HermesLedger.Check(file, _pc.Root).Ledger.State.Should().Be(LedgerState.Broken);
     }
 
     /// <summary>Numbers as Node writes them; every one is also what Node reads back.</summary>
@@ -219,6 +228,44 @@ public sealed class BoardTests : IDisposable
         project.Tickets.Should().BeEmpty();
         project.Agents.Should().ContainSingle();
         project.Notes.Should().HaveCount(3).And.Contain(n => n.Contains("T-77")).And.Contain(n => n.Contains("half.json")).And.Contain(n => n.Contains("b9"));
+    }
+
+    /// <summary>Each of these once stopped the board of every project, and with it the app's background work.</summary>
+    [Theory]
+    [InlineData(@"tasks\claimed\T-1.json", """{"task_schema_version":1,"task_id":"T-1","claimed_by":"codex","heartbeat_utc":"9999-12-31T23:59:59Z","ttl_minutes":120}""")]
+    [InlineData(@"inbox\codex\m.json", """{"id":"m","type":"handoff","sender":"a","recipient":"codex","subject":"s","requires_ack":true,"metadata":{"deadline_minutes":60},"created_utc":"9999-12-31T23:59:59Z"}""")]
+    [InlineData(@"inbox\codex\m.json", """{"id":"m","type":"handoff","sender":"a","recipient":"codex","subject":"s","requires_ack":true,"metadata":{},"created_utc":"9999-12-31T23:59:59Z"}""")]
+    public void A_Time_No_Agent_Can_Have_Written_Is_No_Time(string file, string text)
+    {
+        _pc.Game();
+        Put(file, text);
+        var state = Board().Read();
+        state.Projects.Single().Should().Match<BoardProject>(p => p.HasCoordinator && p.Tasks.Count + p.Requests.Count == 1 && p.SeenUtc == null);
+        state.Findings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task After_Sleep_An_Agent_Gets_Its_Time_Before_It_Is_Called_Silent()
+    {
+        _pc.Game();
+        Presence("codex", "working", 600);
+        Lock("1a", "Assets/Art", "codex", 600, 50);
+        Lock("2b", "README.md", "codex", 600, -500);
+        var page = new BoardViewModel(Board(), _pc.Volumes);
+
+        _awakeFor = TimeSpan.FromMinutes(2);
+        await page.RefreshAsync();
+        page.Findings.Should().BeEmpty();
+        page.Projects.Single().Agents.Single().State.Should().Be("Working");
+
+        _awakeFor = TimeSpan.FromMinutes(20);
+        await page.RefreshAsync();
+        page.Findings.Should().HaveCount(2);
+        page.Projects.Single().Agents.Single().State.Should().Be("Silent");
+        if (WindowsSleep.AwakeFor() is { } real)
+        {
+            real.Should().BePositive().And.BeLessThanOrEqualTo(TimeSpan.FromMilliseconds(Environment.TickCount64), "that is how long Windows has run");
+        }
     }
 
     [Fact]
@@ -285,6 +332,8 @@ public sealed class BoardTests : IDisposable
         _pc.Write("Harbor Game", @".git\worktrees\physics\commondir", "../..\n");
         _pc.Write("Harbor Game", @".git\worktrees\away\gitdir", @"\\other-pc\share\tree\.git");
         _pc.Write("physics-tree", ".git", "gitdir: " + Path.Combine(_pc.Root, "Harbor Game", ".git", "worktrees", "physics"));
+        _pc.Write("Shared", @".git\commondir", @"\\?\C:\other-pc");
+        ProjectMarkers.Repository(Path.Combine(_pc.Root, "Shared")).Folder.Should().Be(Path.Combine(_pc.Root, "Shared", ".git"), "a place on the network is never asked");
         var board = Board();
         board.Read().Findings.Should().BeEmpty("the worktree has no folder of its own yet");
 
