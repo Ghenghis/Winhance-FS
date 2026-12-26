@@ -59,12 +59,12 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
 
     public ObservableCollection<BoardRow> Tickets { get; } = new();
 
-    public void Show(BoardProject project, DateTime now)
+    public void Show(BoardProject project, DateTime now, bool hasJustWoken)
     {
         var holders = project.Locks.Select(l => l.Owner).Concat(project.Tasks.Where(t => t.Task.IsOpen).Select(t => t.Task.Owner)).ToHashSet(StringComparer.Ordinal);
         var here = project.Agents.Where(a => holders.Contains(a.Name) || now - a.SeenUtc < Recently).ToList();
         var open = project.Tasks.Where(t => t.Task.IsOpen).ToList();
-        BoardViewModel.Sync(Agents, Some(here, a => Agent(a, now), project.Agents.Count - here.Count > 0 ? F("FM_Board_OtherAgents", "Agents not seen for a day: {0}", project.Agents.Count - here.Count) : null));
+        BoardViewModel.Sync(Agents, Some(here, a => Agent(a, !hasJustWoken && BoardRules.IsSilent(a, now)), project.Agents.Count - here.Count > 0 ? F("FM_Board_OtherAgents", "Agents not seen for a day: {0}", project.Agents.Count - here.Count) : null));
         BoardViewModel.Sync(Tasks, Some(open, t => Task(t, project)));
         BoardViewModel.Sync(Locks, Some(project.Locks, l => Lock(l, now)));
         BoardViewModel.Sync(Requests, Some(project.Requests, Request));
@@ -100,7 +100,7 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
         return rows;
     }
 
-    private static BoardRow Agent(BoardAgent agent, DateTime now) => new(agent.Name, BoardRules.IsSilent(agent, now) ? T("FM_Board_Silent", "Silent") : agent.Status switch
+    private static BoardRow Agent(BoardAgent agent, bool isSilent) => new(agent.Name, isSilent ? T("FM_Board_Silent", "Silent") : agent.Status switch
     {
         "working" => T("FM_Board_Working", "Working"),
         "idle" => T("FM_Board_Idle", "Has nothing to do"),
@@ -119,7 +119,7 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
 
     private static BoardRow Task(BoardTask task, BoardProject project)
     {
-        var waits = task.Task.DependsOn.Where(d => !project.Done.Contains(d)).ToList();
+        var waits = task.Task.DependsOn.Where(d => !project.Done.ContainsKey(d)).ToList();
         return new BoardRow(
             task.Task.Title.Length > 0 ? $"{task.Task.Id}: {task.Task.Title}" : task.Task.Id,
             task.Task.State switch
@@ -260,7 +260,7 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
                 Projects.Move(Projects.IndexOf(row), i);
             }
 
-            row.Show(coordinated[i], state.ReadUtc);
+            row.Show(coordinated[i], state.ReadUtc, state.HasJustWoken);
         }
 
         Sync(Unread, state.Projects.Where(p => p.Problem != null).Select(p => $"{p.Name}: {p.Problem}").ToList());

@@ -30,12 +30,15 @@ public sealed class BoardRulesTests
         var found = BoardRules.SilentAgents(project, Now).Should().ContainSingle().Subject;
         found.Should().Match<BoardFinding>(f => f.Kind == "silent_agent" && f.Severity == BoardSeverity.Medium && f.Agent == "codex" && f.SinceUtc == Ago(20));
         found.What.Should().Contain("codex").And.Contain("Assets/Art").And.NotContain("README.md");
-        found.Message.Should().StartWith("HermesProof: ").And.Contain("Assets/Art").And.Contain("2026-12-26 11:40 UTC").And.Contain("hermes_heartbeat");
+        found.Message.Should().StartWith("HermesProof: ").And.Contain("Assets/Art").And.Contain("2026-12-26 11:40 UTC").And.Contain("hermes_heartbeat")
+            .And.Contain("do not complete or release the task", "HermesProof counts a released task of its queue as done").And.NotContain("hermes_release_task");
 
         BoardRules.SilentAgents(project with { Agents = new[] { Agent("codex", 14) } }, Now).Should().BeEmpty("a build may take that long");
         BoardRules.SilentAgents(project with { Agents = new[] { Agent("codex", 20) with { QuietUntilUtc = Now.AddHours(1) } } }, Now).Should().BeEmpty("it said how long it would be quiet");
         BoardRules.SilentAgents(project with { Agents = new[] { Agent("codex", 0) with { SeenUtc = null } } }, Now).Should().BeEmpty("nobody knows when it was last there");
         BoardRules.SilentAgents(project with { Locks = Array.Empty<HermesLock>() }, Now).Should().BeEmpty("it holds nothing up");
+        BoardRules.IsSilent(Agent("codex", 600, "done"), Now).Should().BeFalse("it said good-bye");
+        BoardRules.SilentAgents(project with { Agents = new[] { Agent("codex", 20, "done") } }, Now).Single().What.Should().Be("codex said that it is done, but still holds a lock on Assets/Art.");
         BoardRules.SilentAgents(project with { Locks = new[] { Lock("Assets/Art", "codex", -1) } }, Now).Should().BeEmpty("what ran out is told as that");
         BoardRules.SilentAgents(project with { Locks = Array.Empty<HermesLock>(), Tasks = new[] { Open("T-1", "claimed", "codex") } }, Now).Single().What.Should().Contain("the task T-1");
 
@@ -73,14 +76,14 @@ public sealed class BoardRulesTests
 
         var found = BoardRules.StuckTasks(project, Now).ToList();
 
-        found.Should().HaveCount(2).And.OnlyContain(f => f.Kind == "waits_in_circle" && f.Severity == BoardSeverity.High);
+        found.Should().HaveCount(2).And.OnlyContain(f => f.Kind == "waits_in_circle" && f.Severity == BoardSeverity.High && f.Message.Contains("Do not edit HermesProof's files"), "it has no tool that changes a dependency");
         found.Select(f => f.What).Should().Contain(w => w.Contains("A, B, C")).And.Contain(w => w.Contains("Self waits for itself")).And.NotContain(w => w.Contains("Behind"));
     }
 
     [Fact]
     public void Waiting_For_Something_Done_Or_Unknown_Is_Told_Only_When_It_Is_Certain()
     {
-        var done = new HashSet<string> { "T-1", "T-9" };
+        var done = new Dictionary<string, DateTime> { ["T-1"] = Ago(40), ["T-9"] = Ago(20), ["T-now"] = Ago(3) };
         var project = Project() with { Done = done, Tasks = new[] { Open("T-2", "pending", "", "T-404"), Open("T-3", "pending", "", "T-1") } };
         BoardRules.StuckTasks(project, Now).Should().ContainSingle("a task that can start is no finding").Which.Should().Match<BoardFinding>(f => f.Kind == "waits_for_unknown" && f.What.Contains("T-404"));
         BoardRules.StuckTasks(project with { KnowsAllTasks = false }, Now).Should().BeEmpty("it may be in a file that was not read");
@@ -90,9 +93,11 @@ public sealed class BoardRulesTests
         Blocked("waiting for T-1", "T-1").Should().NotBeNull();
         Blocked("no licence for the crane model", "T-1").Should().BeNull("it is blocked for another reason");
         Blocked("see T-10", "T-1").Should().BeNull("that is another task");
+        Blocked(string.Empty, "T-1", "T-now").Should().BeNull("its agent has not looked yet");
 
         BoardFinding? Waits(string what, double minutesAgo) => BoardRules.StuckTasks(project with { Tasks = Array.Empty<BoardTask>(), Agents = new[] { Agent("claude", minutesAgo, "waiting") with { WaitsFor = what } } }, Now).SingleOrDefault();
         Waits("T-1", 5).Should().Match<BoardFinding>(f => f.Kind == "waits_for_done" && f.Agent == "claude");
+        Waits("T-now", 5).Should().BeNull("an agent that waits looks again every few minutes");
         Waits("the user", 5).Should().BeNull("its own words are not guessed at");
         Waits("T-1", 60 * 48).Should().BeNull("it ended long ago");
     }
@@ -152,6 +157,12 @@ public sealed class BoardRulesTests
         var found = BoardRules.Find(new[] { project }, Now);
         found.Select(f => f.Kind).Should().Equal("ledger_broken", "silent_agent", "no_answer");
         BoardRules.Find(new[] { project }, Now.AddMinutes(40)).Select(f => f.Id).Should().Equal(found.Select(f => f.Id), "time alone makes no new finding");
+        BoardRules.Find(new[] { project }, Now, hasJustWoken: true).Select(f => f.Kind).Should().Equal(new[] { "ledger_broken" }, "while the PC slept nobody could give a sign of life or answer");
+
+        // One after the other runs out: that is told by itself, and the silence is not told again.
+        var holds = project with { Locks = new[] { Lock("Assets/Art", "codex", 300), Lock("README.md", "codex", 5, "T-2") }, Tasks = new[] { Open("T-1", "claimed", "codex"), Open("T-3", "claimed", "codex") with { ExpiresUtc = Now.AddMinutes(9) } } };
+        string Silence(double minutes) => BoardRules.SilentAgents(holds, Now.AddMinutes(minutes)).Single().Id;
+        new[] { Silence(6), Silence(10) }.Should().Equal(Silence(0), Silence(0));
         found.Select(f => f.Id).Should().OnlyHaveUniqueItems();
         BoardRules.BrokenLedger(project with { Ledger = new BoardLedger(LedgerState.Unchecked, "It is too large.") }).Should().BeEmpty("not checked is not broken");
         BoardRules.Find(new[] { new BoardProject("prj-away", "Away") { Problem = "The drive is not connected." } }, Now).Should().BeEmpty();

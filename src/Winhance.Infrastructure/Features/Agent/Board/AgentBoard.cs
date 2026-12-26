@@ -10,8 +10,10 @@ namespace Winhance.Infrastructure.Features.Agent.Board;
 
 /// <summary>The board over all pinned projects (see <see cref="IAgentBoard"/>). It keeps what it read last, so another look
 /// costs little more than the lists of the folders.</summary>
-public sealed class AgentBoard(IVolumeIdentityService volumes, IHermesBridge hermes, IVolumeHealth? health = null, Func<DateTime>? clock = null) : IAgentBoard
+/// <param name="awakeFor">How long the PC has been awake since it last slept (tests).</param>
+public sealed class AgentBoard(IVolumeIdentityService volumes, IHermesBridge hermes, IVolumeHealth? health = null, Func<DateTime>? clock = null, Func<TimeSpan?>? awakeFor = null) : IAgentBoard
 {
+    private readonly Func<TimeSpan?> _awakeFor = awakeFor ?? WindowsSleep.AwakeFor;
     private readonly Func<DateTime> _clock = clock ?? (() => DateTime.UtcNow);
     private readonly object _gate = new();
     private Dictionary<string, BoardProject> _last = new(StringComparer.Ordinal);
@@ -32,7 +34,8 @@ public sealed class AgentBoard(IVolumeIdentityService volumes, IHermesBridge her
 
             _last = projects.ToDictionary(p => p.ProjectId, StringComparer.Ordinal);
             var now = _clock();
-            return new BoardState(now, projects, BoardRules.Find(projects, now));
+            var hasJustWoken = _awakeFor() < BoardRules.SilentAfter;
+            return new BoardState(now, projects, BoardRules.Find(projects, now, hasJustWoken)) { HasJustWoken = hasJustWoken };
         }
     }
 }

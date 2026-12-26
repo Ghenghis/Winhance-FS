@@ -180,7 +180,7 @@ public sealed class BoardTools(IVolumeIdentityService volumes, IAgentBoard board
 
     /// <summary>What an open task still waits for: its unfinished dependencies, and the reason its agent gave.</summary>
     private static List<string> BlockedBy(BoardProject project, BoardTask task) =>
-        task.Task.IsOpen ? task.Task.DependsOn.Where(d => !project.Done.Contains(d)).Concat(task.BlockedReason.Length > 0 ? new[] { task.BlockedReason } : Array.Empty<string>()).ToList() : new List<string>();
+        task.Task.IsOpen ? task.Task.DependsOn.Where(d => !project.Done.ContainsKey(d)).Concat(task.BlockedReason.Length > 0 ? new[] { task.BlockedReason } : Array.Empty<string>()).ToList() : new List<string>();
 
     private static string? Text(string text) => text.Length > 0 ? text : null;
 

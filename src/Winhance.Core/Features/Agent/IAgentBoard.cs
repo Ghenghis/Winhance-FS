@@ -30,7 +30,7 @@ public sealed record BoardTask(HermesTask Task)
     /// <summary>Gets why its agent called it blocked; empty when it did not.</summary>
     public string BlockedReason { get; init; } = string.Empty;
 
-    /// <summary>Gets the last heartbeat of its claim.</summary>
+    /// <summary>Gets the last heartbeat of its claim, or when it was over.</summary>
     public DateTime? SeenUtc { get; init; }
 
     /// <summary>Gets when the claim runs out without a new heartbeat; null when nobody has it or its kind never does.</summary>
@@ -105,8 +105,8 @@ public sealed record BoardProject(string ProjectId, string Name)
     /// <summary>Gets the open tasks, and the newest of those that are done.</summary>
     public IReadOnlyList<BoardTask> Tasks { get; init; } = Array.Empty<BoardTask>();
 
-    /// <summary>Gets the ids of all tasks that are over, also those not listed.</summary>
-    public IReadOnlySet<string> Done { get; init; } = new HashSet<string>();
+    /// <summary>Gets the ids of all tasks that are over, also those not listed, and since when.</summary>
+    public IReadOnlyDictionary<string, DateTime> Done { get; init; } = new Dictionary<string, DateTime>();
 
     public IReadOnlyList<HermesLock> Locks { get; init; } = Array.Empty<HermesLock>();
 
@@ -165,7 +165,11 @@ public sealed record BoardFinding(string Id, string Kind, BoardSeverity Severity
 
 /// <summary>The board at one moment.</summary>
 /// <param name="Findings">The most severe first.</param>
-public sealed record BoardState(DateTime ReadUtc, IReadOnlyList<BoardProject> Projects, IReadOnlyList<BoardFinding> Findings);
+public sealed record BoardState(DateTime ReadUtc, IReadOnlyList<BoardProject> Projects, IReadOnlyList<BoardFinding> Findings)
+{
+    /// <summary>Gets a value indicating whether the PC slept until a moment ago, so that no agent could give a sign of life.</summary>
+    public bool HasJustWoken { get; init; }
+}
 
 /// <summary>
 /// What the coding agents of all pinned projects are doing, read from the HermesProof folder of each. HermesProof stays the

@@ -199,7 +199,7 @@ public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEviden
         var data = t.GetValueOrDefault("data") as Dictionary<string, object?>;
         var needs = t.GetValueOrDefault("depends_on") ?? t.GetValueOrDefault("dependencies") ?? data?.GetValueOrDefault("depends_on") ?? data?.GetValueOrDefault("dependencies");
         var task = new HermesTask(id, Word(t, "title") ?? string.Empty, Word(t, "owner") ?? Word(t, "claimed_by") ?? string.Empty, state, Words(needs));
-        var seen = Time(t, "heartbeat_utc") ?? Time(t, "claimed_utc");
+        var seen = Time(t, "released_utc") ?? Time(t, "done_utc") ?? Time(t, "heartbeat_utc") ?? Time(t, "claimed_utc");
         var minutes = t.GetValueOrDefault("ttl_minutes") is double ttl and >= 1 and <= 10080 ? ttl : 120;
         return new BoardTask(task)
         {
@@ -255,8 +255,9 @@ public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEviden
 
     internal static string? Word(IReadOnlyDictionary<string, object?> o, string name) => o.GetValueOrDefault(name) is string { Length: > 0 } s ? Clean(s) : null;
 
+    /// <summary>A time; null when there is none, or one that no agent can have written (counting on from year 9999 fails).</summary>
     internal static DateTime? Time(IReadOnlyDictionary<string, object?> o, string name) =>
-        DateTimeOffset.TryParse(Word(o, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at.UtcDateTime : null;
+        DateTimeOffset.TryParse(Word(o, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) && at.Year is >= 2000 and < 3000 ? at.UtcDateTime : null;
 
     private static List<string> Words(object? list) => (list as List<object?>)?.OfType<string>().Where(s => s.Length > 0).Take(50).Select(Clean).ToList() ?? new List<string>();
 
