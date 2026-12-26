@@ -13,7 +13,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services;
 /// </summary>
 public sealed class SystemUsbLinkSource : IUsbLinkSource
 {
-    private static readonly Guid DiskInterface = new("53f56307-b6bf-11d0-94f2-00a0c91efb8b");
+    internal static readonly Guid DiskInterface = new("53f56307-b6bf-11d0-94f2-00a0c91efb8b");
     private static readonly Guid HubInterface = new("f18a0e88-c30c-11d0-8815-00a0c906bed8");
     private static readonly DevPropKey InstanceId = new(new Guid("78c34fc8-104a-4aca-9ea4-524d52996e57"), 256);
 
@@ -76,13 +76,13 @@ public sealed class SystemUsbLinkSource : IUsbLinkSource
         return (info is { Length: >= 24 } ? info[23] : null, more is { Length: >= 16 } ? BitConverter.ToInt32(more, 12) : null);
     }
 
-    private static int? DiskNumber(string path)
+    internal static int? DiskNumber(string path)
     {
         using var handle = SystemVolumeObservationSource.Open(path);
         return !handle.IsInvalid && SystemVolumeObservationSource.Ask(handle, 0x002D1080, null, 12) is { Length: >= 12 } n ? BitConverter.ToInt32(n, 4) : null;
     }
 
-    private static IReadOnlyList<string> Interfaces(Guid kind)
+    internal static IReadOnlyList<string> Interfaces(Guid kind)
     {
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -102,7 +102,7 @@ public sealed class SystemUsbLinkSource : IUsbLinkSource
     }
 
     /// <summary>The device behind an interface path.</summary>
-    private static uint? Node(string path)
+    internal static uint? Node(string path)
     {
         var buffer = new byte[1024];
         var size = (uint)buffer.Length;
@@ -122,7 +122,7 @@ public sealed class SystemUsbLinkSource : IUsbLinkSource
         return CM_Get_Device_ID(node, text, text.Length, 0) == 0 ? new string(text).TrimEnd('\0') : string.Empty;
     }
 
-    private static string Text(uint node, uint property)
+    internal static string Text(uint node, uint property)
     {
         var buffer = new byte[512];
         var size = (uint)buffer.Length;
@@ -131,7 +131,7 @@ public sealed class SystemUsbLinkSource : IUsbLinkSource
             : string.Empty;
     }
 
-    private static int Number(uint node, uint property)
+    internal static int Number(uint node, uint property)
     {
         var buffer = new byte[4];
         var size = 4u;
@@ -158,7 +158,7 @@ public sealed class SystemUsbLinkSource : IUsbLinkSource
     private static extern uint CM_Locate_DevNode(out uint node, string id, uint flags);
 
     [DllImport("cfgmgr32.dll")]
-    private static extern uint CM_Get_Parent(out uint parent, uint node, uint flags);
+    internal static extern uint CM_Get_Parent(out uint parent, uint node, uint flags);
 
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, EntryPoint = "CM_Get_Device_IDW")]
     private static extern uint CM_Get_Device_ID(uint node, [Out] char[] buffer, int length, uint flags);
