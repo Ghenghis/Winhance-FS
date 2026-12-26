@@ -60,6 +60,8 @@ Restart the assistant after editing its configuration.
 
 ## Tools
 
+Every argument of every tool: [MCP_TOOLS.md](MCP_TOOLS.md), generated from the program.
+
 | Tool | What it does | Try asking |
 |------|--------------|------------|
 | `search_files` | Finds files and folders by name on every indexed drive in milliseconds. Words must all appear; `"quoted text"`, `*.iso` / `IMG_????.jpg` wildcards, path terms with `\`, `!exclude` / `NOT exclude`, `a OR b`, `ext:pdf;docx`, `file:` / `folder:`, `folder:C:\Projects`, `size:>1gb`, `dm:7d` / `dm:2024-03`, `regex:`, `kind:pictures` (or `video`, `music`, `documents`, `archives`, `code`, `apps`, `disk-images`, `data`, `fonts`, `system`, `other`; also `photos`, `movies`). Sort by relevance, size or date. With `catalogFile`, searches an exported catalog file instead (read-only; see below). | "Find my 2024 tax return PDF" |
@@ -79,11 +81,13 @@ Restart the assistant after editing its configuration.
 | `previous_versions` | Earlier copies of a file or folder in Windows snapshots (System Restore, backups). | "Are there older versions of report.docx?" |
 | `recycle_bin` | Deleted items on every drive with original location, date and size. | "What did I delete yesterday?" |
 | `deleted_files` | Files deleted for good (Shift+Delete, emptied bin) still in an NTFS drive's file table, with their old path and whether they can be recovered (`recoverable`, `partial`, `erased` by an SSD, `overwritten`, `unsupported`). Needs Administrator rights. | "Can I still get back the report I Shift+Deleted from E: this morning?" |
-
 | `propose_moves` | Proposes moving files or folders into a folder. **Changes nothing**: writes a proposal you approve or reject in the app. | "Put these 2019 photos into D:\Photos\2019" |
 | `propose_renames` | Proposes new names (same folder). **Changes nothing** until you approve. | "Rename the scans to 'Invoice <date>.pdf'" |
 | `propose_recycle` | Proposes sending files or folders to the Recycle Bin (never a permanent delete). **Changes nothing** until you approve. | "Delete the installers I already installed" |
 | `proposal_status` | What happened to a proposal: `pending`, `done` (with each item's outcome: `done`, `skipped`, `failed`, `notTicked`), `rejected`, `expired` or `undone`. Without an id, the latest proposals. | "Did I approve the clean-up?" |
+| `volume_list` | The drives this PC knows, by identity (partition ID and file-system serial, not letter or label): connected or not, current letter, projects on it, and any two that could be mistaken for each other. Serials show their last four digits only. | "Is my games SSD plugged in, and which letter does it have?" |
+| `project_brief` | The projects pinned to a drive in the app (Projects tab): where each one is now, or which drive to plug in. | "Where is my Atlas project?" |
+| `usb_diagnose` | How a USB drive is connected: the speed it runs at, what it and the port could do, the hubs between, and what to try. Never resets or ejects anything. | "Why is my external SSD so slow?" |
 
 To delete duplicates, remove hidden streams, restore or recover files, use the Winhance-FS app (Duplicates and
 Forensics tabs). It previews, asks first and uses the Recycle Bin.

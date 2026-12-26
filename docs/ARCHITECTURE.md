@@ -123,7 +123,8 @@ to stderr only. Started by hand (no redirected input), it prints how to connect 
 
 - It registers the same services as the app: `NexusIndexerService`, `ContentSearchService`,
   `DeletedFileService`, `ForensicsService`, `DuplicateFinderService`, `MemoryCleanerService`.
-- It has 14 tools. They are listed in [MCP.md](MCP.md).
+- Its tools are described in [MCP.md](MCP.md). [MCP_TOOLS.md](MCP_TOOLS.md) is the full reference, generated from
+  the program itself; the build fails when the documentation and the program disagree.
 - No tool changes, moves or deletes the user's files. `build_search_index` writes the search index file. Every
   other tool only reads.
 - It shares the app's index files (next section). It reads the content index and the activity log. It never

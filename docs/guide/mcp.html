@@ -20,14 +20,14 @@
   <p class="eyebrow">Reference</p>
   <h1><span class="grad-text">MCP server</span> for AI assistants</h1>
   <p class="lede">One small program, <code>Winhance-FS-MCP.exe</code>, gives Claude Desktop, Claude Code, VS Code, Windsurf, Cursor and other assistants the same search and inspection tools as the app. It is read-only and stays on your PC.</p>
-  <div class="meta"><span class="badge ok">Available in 2.0</span><span class="badge info">14 tools</span><span class="badge info">Read-only</span><span class="badge info">No network</span></div>
+  <div class="meta"><span class="badge ok">Available in 2.0</span><span class="badge info">24 tools</span><span class="badge info">Read-only</span><span class="badge info">No network</span></div>
 </header>
 
 <ul class="toc">
   <li><a href="#what">What it is</a></li>
   <li><a href="#download">Download</a></li>
   <li><a href="#connect">Connect your assistant</a></li>
-  <li><a href="#tools">The 14 tools</a></li>
+  <li><a href="#tools">The 24 tools</a></li>
   <li><a href="#index">The search index</a></li>
   <li><a href="#privacy">What the assistant sees</a></li>
   <li><a href="#trouble">Troubleshooting</a></li>
@@ -40,14 +40,14 @@
 <figure class="diagram reveal">
 <svg viewBox="0 0 860 250" role="img" aria-labelledby="mcp-d-t mcp-d-d">
   <title id="mcp-d-t">How the MCP server fits in</title>
-  <desc id="mcp-d-d">The AI assistant talks to Winhance-FS-MCP.exe over standard input and output on the same PC. The server reads the search index and the content index that the Winhance-FS app builds, and uses the same engine. It writes nothing except the search index when asked to build it.</desc>
+  <desc id="mcp-d-d">The AI assistant talks to Winhance-FS-MCP.exe over standard input and output on the same PC. The server reads the search index and the content index that the Winhance-FS app builds, and uses the same engine. It writes only its own records: the search index when asked to build it, and proposals you approve or reject in the app.</desc>
   <rect class="box" x="14" y="70" width="210" height="104" rx="14"/>
   <text class="title" x="119" y="112" text-anchor="middle">AI assistant</text>
   <text class="small" x="119" y="136" text-anchor="middle">Claude, VS Code, Windsurf,</text>
   <text class="small" x="119" y="154" text-anchor="middle">Cursor and others</text>
   <rect class="box hl" x="322" y="70" width="230" height="104" rx="14"/>
   <text class="title" x="437" y="112" text-anchor="middle">Winhance-FS-MCP.exe</text>
-  <text class="small" x="437" y="136" text-anchor="middle">14 read-only tools</text>
+  <text class="small" x="437" y="136" text-anchor="middle">24 read-only tools</text>
   <text class="small" x="437" y="154" text-anchor="middle">engine built in</text>
   <rect class="box" x="650" y="20" width="196" height="88" rx="14"/>
   <text class="title" x="748" y="56" text-anchor="middle">search-index.bin</text>
@@ -104,8 +104,8 @@
 <h3>Windsurf and Cursor</h3>
 <p>Windsurf (<code>%USERPROFILE%\.codeium\windsurf\mcp_config.json</code>) and Cursor (<code>%USERPROFILE%\.cursor\mcp.json</code>) use the same <code>mcpServers</code> block as Claude Desktop.</p>
 
-<h2 id="tools">The 14 tools</h2>
-<p>Every tool only reads. To delete duplicates, remove hidden streams, restore or recover files, use the app (Duplicates and Forensics tabs): it previews, asks first and uses the Recycle Bin.</p>
+<h2 id="tools">The 24 tools</h2>
+<p>No tool changes, moves or deletes your files. To delete duplicates, remove hidden streams, restore or recover files, use the app (Duplicates and Forensics tabs): it previews, asks first and uses the Recycle Bin.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Tool</th><th>What it does</th><th>Try asking</th></tr></thead>
 <tbody>
@@ -115,6 +115,9 @@
 <tr><td><code>recent_changes</code></td><td>Files created, changed, renamed, moved or deleted recently on drives the app keeps live, newest first, with Windows and program churn hidden.</td><td>"Where did the PDF I just downloaded go?"</td></tr>
 <tr><td><code>folder_sizes</code></td><td>What takes the space in a folder or drive, largest first, or the largest folders anywhere below it. From the index, no disk scan.</td><td>"What is using the space on C:?"</td></tr>
 <tr><td><code>largest_files</code></td><td>The largest files on all indexed drives or under one folder, optionally of one type.</td><td>"What are the 20 biggest videos in my Downloads?"</td></tr>
+<tr><td><code>file_kinds</code></td><td>What kinds of file take the space on each indexed drive or in one folder (documents, pictures, video, music, archives, code, apps and more), with size, count, share and the file types that take the most. From the index, no disk scan.</td><td>"What kinds of file use my D: drive?"</td></tr>
+<tr><td><code>largest_of_kind</code></td><td>The largest files of one kind on all indexed drives or under one folder, largest first.</td><td>"What are my largest videos?"</td></tr>
+<tr><td><code>photos_by_year</code></td><td>Pictures (or another kind) per year, newest first; with a year, that year's pictures and the folders that hold most of them. The year is the file's modified time, not the photo's EXIF date.</td><td>"Where are my photos from 2019?"</td></tr>
 <tr><td><code>search_index_status</code></td><td>Which drives and folders are indexed, how many items, and when.</td><td>"Is my D: drive in the search index?"</td></tr>
 <tr><td><code>build_search_index</code></td><td>Builds or rebuilds the index for drives (<code>C:\</code>) or folders. Refuses to drop drives or folders the current index covers unless told <code>replace=true</code>.</td><td>"Index C: and D:\Projects"</td></tr>
 <tr><td><code>find_duplicates</code></td><td>Files with identical content (SHA-256) in one or more folders, with the space they waste.</td><td>"Find duplicate photos in Pictures and D:\Backup"</td></tr>
@@ -123,6 +126,13 @@
 <tr><td><code>previous_versions</code></td><td>Earlier copies of a file or folder in Windows snapshots (System Restore, backups).</td><td>"Are there older versions of report.docx?"</td></tr>
 <tr><td><code>recycle_bin</code></td><td>Deleted items on every drive with their original location, date and size.</td><td>"What did I delete yesterday?"</td></tr>
 <tr><td><code>deleted_files</code></td><td>Files deleted for good that are still in an NTFS drive's file table, with their old path and whether they can come back (<code>recoverable</code>, <code>partial</code>, <code>erased</code>, <code>overwritten</code>, <code>unsupported</code>). Needs Administrator rights.</td><td>"Can I still get back the report I Shift+Deleted from E: this morning?"</td></tr>
+<tr><td><code>propose_moves</code></td><td>Proposes moving files or folders into a folder. Changes nothing: you approve or reject the proposal in the app, and can undo it.</td><td>"Put these 2019 photos into D:\Photos\2019"</td></tr>
+<tr><td><code>propose_renames</code></td><td>Proposes new names in the same folder. Changes nothing until you approve.</td><td>"Rename the scans to 'Invoice &lt;date&gt;.pdf'"</td></tr>
+<tr><td><code>propose_recycle</code></td><td>Proposes sending files or folders to the Recycle Bin, never a permanent delete. Changes nothing until you approve.</td><td>"Delete the installers I already installed"</td></tr>
+<tr><td><code>proposal_status</code></td><td>What happened to a proposal: <code>pending</code>, <code>done</code> with each item's outcome, <code>rejected</code>, <code>expired</code> or <code>undone</code>.</td><td>"Did I approve the clean-up?"</td></tr>
+<tr><td><code>volume_list</code></td><td>The drives this PC knows, by identity and not by letter: which one is connected, where, and whether two of them could be mistaken for each other. Serials are shown by their last four digits.</td><td>"Is my games SSD plugged in, and which letter does it have?"</td></tr>
+<tr><td><code>project_brief</code></td><td>The projects pinned to a drive: where each one is now, or which drive to plug in.</td><td>"Where is my Atlas project?"</td></tr>
+<tr><td><code>usb_diagnose</code></td><td>How a USB drive is connected: the speed it runs at, what it could do, the port and hub, and what to try. Reads only; it never resets a device.</td><td>"Why is my external SSD so slow?"</td></tr>
 </tbody></table></div>
 
 <h2 id="index">The search index</h2>

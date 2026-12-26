@@ -76,6 +76,10 @@ jobs:
       - name: Run C# tests
         run: dotnet test tests/Winhance.Tests --configuration Release --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
 
+      # The MCP tool reference, the guide and --help must name the tools the program really has.
+      - name: Check the MCP documentation against the server
+        run: python scripts/mcp_reference.py --check src/Winhance.Mcp/bin/Release/net9.0-windows/Winhance-FS-MCP.exe
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4

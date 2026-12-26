@@ -350,6 +350,10 @@ jobs:
           WINHANCE_NEXUS_CORE_DLL: ${{ github.workspace }}\src\target\x86_64-pc-windows-msvc\release\nexus_core.dll
         run: python tests/e2e/mcp_smoke.py "${{ github.workspace }}\publish\mcp\Winhance-FS-MCP.exe"
 
+      - name: Check the MCP documentation against the published server (x64)
+        if: matrix.arch == 'x64'
+        run: python scripts/mcp_reference.py --check "${{ github.workspace }}\publish\mcp\Winhance-FS-MCP.exe"
+
       - name: Download third-party notices
         uses: actions/download-artifact@v4
         with:
