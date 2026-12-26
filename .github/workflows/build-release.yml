@@ -1676,3 +1676,38 @@ jobs:
 
           Write-Host ""
           Write-Host "✅ All verifications passed!" -ForegroundColor Green
+
+  # The release-candidate checks on the draft's own files, on clean Windows machines: every download against its checksum,
+  # the winget manifest, install, repair, uninstall, upgrades from 1.9, 2.0 and the last release, the portable copies, the
+  # MCP server (s6), and a missing engine, damaged settings, clock change, sleep and a full disk (s4).
+  candidate:
+    name: Release candidate (${{ matrix.step }})
+    needs: release
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.draft && needs.release.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        step: [s6, s4]
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      WINHANCE_RC_DIR: C:\rc
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download the draft and compare every file with its checksum
+        run: python tests/e2e/release_gate.py download ${{ inputs.version }}
+
+      - name: Check the candidate
+        run: python tests/e2e/release_gate.py ${{ matrix.step }} ${{ inputs.version }}
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-${{ matrix.step }}
+          path: C:\rc\gate-*.txt
+          if-no-files-found: ignore
+          retention-days: 30
