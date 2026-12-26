@@ -135,6 +135,11 @@ public sealed class StorageCleanup(IChangeProposalQueue queue, IDuplicateFinderS
             {
                 return "it changed or went away since the plan was made";
             }
+
+            if (candidate.Kind == StorageCandidateKind.PartialDownload && meter.IsBeingWritten(item.Path))
+            {
+                return "the download may be running again";
+            }
         }
 
         if (!candidate.IsVerified)

@@ -490,6 +490,10 @@ public sealed class StorageTests : IDisposable
         inspect.Reasons.Should().Contain(r => r.Text == "a download that may still be running" && r.Files == 2);
         _box.ShouldAddUp(inspect);
         _box.ShouldAddUp(backup);
+
+        using var again = new FileStream(_box.At("Downloads/given up.mkv.crdownload"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        var cleanup = new StorageCleanup(new ChangeProposalQueue(Path.Combine(_box.Root, "queue")), _box.Duplicates, Mock.Of<IForensicsService>(), _box.Volumes, _box.Meter, _box.Store);
+        (await cleanup.ProposeAsync(inspect, new[] { 1 })).Refused.Should().ContainSingle().Which.Reason.Should().Be("the download may be running again");
     }
 
     /// <summary>WF-24: from a tick to the proposal queue, the Recycle Bin and the free space that really changed.</summary>
