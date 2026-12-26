@@ -79,6 +79,9 @@ public sealed record PathAuditReport(
 
     /// <summary>Gets what could not be looked at, so that an empty list is not taken for "all is well".</summary>
     public IReadOnlyList<string> NotChecked { get; init; } = Array.Empty<string>();
+
+    /// <summary>Gets a value indicating whether everything was looked at and nothing names an old folder.</summary>
+    public bool IsAllClear => Broken.Count == 0 && NotChecked.Count == 0;
 }
 
 /// <summary>
@@ -114,7 +117,11 @@ public interface IPathSources
     /// <summary>Gets the folders shortcuts are looked for in: desktop, Start menu and taskbar.</summary>
     IReadOnlyList<string> ShortcutFolders { get; }
 
-    /// <summary>The user's scheduled tasks. Throws <see cref="InvalidOperationException"/> when Windows does not tell.</summary>
+    /// <summary>Gets a value indicating whether Windows lists every scheduled task. Without administrator rights it leaves
+    /// out the ones this user may not read (a backup that runs as SYSTEM, for example) and does not say so.</summary>
+    bool SeesAllTasks { get; }
+
+    /// <summary>The scheduled tasks Windows lists. Throws <see cref="InvalidOperationException"/> when it does not list any.</summary>
     IReadOnlyList<ScheduledTaskText> Tasks();
 
     IReadOnlyList<UnityHistoryValue> UnityHistory();

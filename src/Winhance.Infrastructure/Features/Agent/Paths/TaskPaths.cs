@@ -23,8 +23,7 @@ internal static partial class TaskPaths
 
     public static IReadOnlyList<BrokenPath> Read(IEnumerable<ScheduledTaskText> tasks, KnownVolume home, VolumeSnapshot now)
     {
-        var letters = home.PastRoots.Split(';', StringSplitOptions.RemoveEmptyEntries).Append(home.LastRoot).Select(PathMoves.Trim)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+        var letters = PathMoves.Roots(home)
             .Where(r => home.Root == null || !PathMoves.Same(r, home.Root))
             .Select(r => (Root: r, Holder: now.Volumes.FirstOrDefault(v => v.Id != home.Id && v.Root != null && PathMoves.Same(v.Root, r))))
             .Where(l => l.Holder != null || home.Root != null || !PathMoves.Same(l.Root, home.LastRoot))
@@ -33,13 +32,16 @@ internal static partial class TaskPaths
             ? Array.Empty<BrokenPath>()
             : tasks.SelectMany(t => Used(t).Select(u => (Task: t, u.Path, u.Script)))
                 .DistinctBy(u => (u.Task.Name, u.Path.ToUpperInvariant()))
-                .SelectMany(u => letters.Where(l => u.Path.StartsWith(l.Root, StringComparison.OrdinalIgnoreCase)).Select(l => Tell(u.Task, u.Path, u.Script, home, l.Root, l.Holder)))
+                .SelectMany(u => letters.Where(l => u.Path.StartsWith(l.Root, StringComparison.OrdinalIgnoreCase)).Select(l => Tell(u.Task, u.Path, u.Script, home, l.Root, l.Holder, now)))
                 .ToList();
     }
 
-    private static BrokenPath Tell(ScheduledTaskText task, string path, string? script, KnownVolume home, string root, KnownVolume? holder)
+    private static BrokenPath Tell(ScheduledTaskText task, string path, string? script, KnownVolume home, string root, KnownVolume? holder, VolumeSnapshot now)
     {
         var there = holder != null && (Directory.Exists(path) || File.Exists(path));
+
+        // Drives take turns at a letter: the task can be for another one that is unplugged now.
+        var last = holder != null ? null : now.Volumes.Where(v => v.Id != home.Id && PathMoves.Same(v.LastRoot, root)).MaxBy(v => v.LastSeenUtc);
         var when = task.NextRun is { } next ? $"runs next on {next.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} and" : "is on and";
         var used = script == null ? $"uses {path}" : $"runs {Path.GetFileName(script)}, which uses {path}";
         var letter = holder != null ? $"{root} is {holder.DisplayName} now, not {home.DisplayName}" : $"{home.DisplayName} is not at {root} any more";
@@ -48,12 +50,14 @@ internal static partial class TaskPaths
             "scheduled_task",
             task.Name,
             script == null ? "action" : script,
-            there ? "uncertain" : holder != null ? "held_by_other_drive" : home.Root != null ? "moved" : "offline",
+            there || last != null ? "uncertain" : holder != null ? "held_by_other_drive" : home.Root != null ? "moved" : "offline",
             path,
             null,
             $"This task {when} {used}. {letter}.")
         {
-            WhyNoFix = (there ? $"{holder!.DisplayName} has that path too, so the task may be right. " : string.Empty)
+            WhyNoFix = (there ? $"{holder!.DisplayName} has that path too, so the task may be right. "
+                    : last != null ? $"{last.DisplayName} was at {root} when it was last connected, so the task may be meant for that one. "
+                    : string.Empty)
                 + (home.Root is { } at
                     ? $"Winhance only reads tasks. On {home.DisplayName} it is {PathMoves.Trim(at)}{path[root.Length..]} now; change it in Task Scheduler."
                     : $"Winhance only reads tasks. Connect {home.DisplayName} before it runs, or turn the task off."),

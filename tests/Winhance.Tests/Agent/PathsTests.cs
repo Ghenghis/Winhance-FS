@@ -136,6 +136,26 @@ public sealed class PathsTests : IDisposable
     }
 
     [Fact]
+    public async Task Tasks_Windows_Keeps_From_A_Normal_User_Are_Never_An_All_Clear()
+    {
+        var project = _volumes.Pin(_game);
+        (await Audit(project)).IsAllClear.Should().BeTrue();
+
+        // Without administrator rights Windows leaves out a nightly backup that runs as SYSTEM, and gives no error.
+        _sources.SeesAllTasks = false;
+        var report = await Audit(project);
+
+        report.Broken.Should().BeEmpty();
+        report.NotChecked.Should().ContainSingle(n => n.Contains("administrator"));
+        report.IsAllClear.Should().BeFalse();
+        var page = new PathsViewModel(_volumes, _audit);
+        await page.LoadCommand.ExecuteAsync(null);
+        await page.CheckCommand.ExecuteAsync(null);
+        page.Status.Should().Contain("not everything");
+        page.Groups.Should().ContainSingle(g => g.Rows.Single().Title == report.NotChecked[0]);
+    }
+
+    [Fact]
     public async Task Old_Folders_Are_Found_In_Every_Place_That_Is_Looked_At_And_Nowhere_Else()
     {
         var old = Old(_game);
@@ -192,7 +212,23 @@ public sealed class PathsTests : IDisposable
         var report = await Audit(project);
         report.Broken.Should().ContainSingle(b => b.State == "uncertain" && b.After == null && b.WhyNoFix!.Contains("Other game"));
         report.Steps.Should().BeEmpty();
+
+        // The two drives take turns in one enclosure. Media B is unplugged now, but it had the letter last.
+        _drives.Set(A(Home));
+        _sources.AllTasks.Add(Task("Nightly backup", "robocopy.exe", @"C:\Data Q:\Backups", null));
+        report = await Audit(project);
+        report.Broken.Should().HaveCount(2).And.OnlyContain(b => b.State == "uncertain" && b.After == null);
+        report.Broken.Single(b => b.Source == "vscode").WhyNoFix.Should().Contain("Other game").And.Contain("Media B");
+        report.Broken.Single(b => b.Source == "scheduled_task").WhyNoFix.Should().Contain("Media B was at Q: when it was last connected");
+        report.Steps.Should().BeEmpty();
+        _sources.AllTasks.Clear();
         _volumes.Unpin(other.Id);
+
+        // A drive Winhance does not know (a network drive) has the letter, and that folder too.
+        PathMoves.Of(_volumes.Locate(project.Id)!, Array.Empty<ProjectLocation>(), _volumes.Current(), _ => true)
+            .Should().ContainSingle(m => m.Old == old && m.New == null && m.State == "uncertain" && m.WhyNoFix!.Contains("not certain"));
+        PathMoves.Of(_volumes.Locate(project.Id)!, Array.Empty<ProjectLocation>(), _volumes.Current(), _ => false)
+            .Should().ContainSingle(m => m.Old == old && m.New == _game && m.State == "moved");
 
         // Its drive is just unplugged: its last letter is right again when it comes back, an older one is not.
         _drives.Set();
@@ -286,6 +322,88 @@ public sealed class PathsTests : IDisposable
         (await Operation().UndoAsync(plan, step, done, default)).Problem.Should().BeNull();
         File.ReadAllBytes(file).Should().Equal(before);
         Directory.GetFiles(Path.GetDirectoryName(file)!).Should().ContainSingle("nothing is left beside it");
+    }
+
+    [Fact]
+    public async Task A_Name_That_Goes_On_With_A_Mark_Is_Another_Folder()
+    {
+        _volumes.Pin(_game);
+        Directory.CreateDirectory(Path.Combine(_root, "Projects"));
+        var moved = Path.Combine(_root, "Projects", "Harbor");
+        Directory.Move(_game, moved);
+        var others = new[]
+        {
+            _game + @"'s assets\rock.png", _game + @", old copy\rock.png", _game + @";2\rock.png", _game + "#2", _game + ") b", _game + "] b", _game + "`b",
+            $"--art={_game}, old copy", $"\"{_game}'s assets\"", $"'{_game}'s assets'", $"({_game}; old copy)", Address(_game) + "'s%20assets/rock.png",
+        };
+        var own = new Func<string, string>[]
+        {
+            f => f, f => f + @"\rock.png", f => "--art=" + f, f => $"'{f}'", f => $"open({f})", f => $"[{f}]", f => $"\"{f}\", x", f => $"{f};C:\\Tools", f => $"C:\\Tools;{f};D:\\x",
+            f => Address(f) + "#L1", f => $"'{Address(f)}'",
+        };
+        string Text(string folder) => JsonSerializer.Serialize(others.Concat(own.Select(o => o(folder))));
+        var file = Put(InAppData("Cursor", "User", "settings.json"), Text(_game));
+
+        var report = await Audit(_volumes.Pin(moved));
+        report.Broken.Where(b => b.After == null).Select(b => b.Field).Should().Equal(others.Select((_, i) => "/" + i));
+        report.Broken.Where(b => b.After == null).Should().OnlyContain(b => b.WhyNoFix!.Contains("longer text"));
+        await Run(_audit.Propose(report)!);
+
+        JsonSerializer.Deserialize<string[]>(File.ReadAllText(file)).Should().Equal(JsonSerializer.Deserialize<string[]>(Text(moved)));
+    }
+
+    [Fact]
+    public async Task A_Settings_Folder_That_Is_A_Link_To_Another_Place_Is_Told_And_Never_Written()
+    {
+        var project = _volumes.Pin(_game);
+        var settings = Path.Combine(_game, ".vscode");
+        Put(Path.Combine(settings, "settings.json"), $$$"""{"cwd":"{{{Json(Old(_game))}}}"}""");
+        var plan = _audit.Propose(await Audit(project))!;
+
+        // The same settings, but now shared with others through a junction.
+        var shared = Path.Combine(Folder("Elsewhere"), "shared settings");
+        Directory.Move(settings, shared);
+        Junction(settings, shared);
+        Operation().Check(plan, plan.Steps[0]).Should().Contain("link").And.Contain("shared settings");
+        (await Operation().RunAsync(plan, plan.Steps[0], default)).Ok.Should().BeFalse();
+        (await Operation().UndoAsync(plan, plan.Steps[0], RepairStepResult.Done, default)).Ok.Should().BeFalse();
+
+        var report = await Audit(project);
+        report.Broken.Should().ContainSingle(b => b.Source == "project_file" && b.After == null && b.WhyNoFix!.Contains("shared settings"));
+        report.Steps.Should().BeEmpty();
+        File.ReadAllText(Path.Combine(shared, "settings.json")).Should().Contain("Q:");
+        Directory.Delete(settings); // the link only; left behind, it would trip the clean-up
+    }
+
+    [Theory]
+    [InlineData("settings.json", false)]
+    [InlineData("settings.json", true)]
+    [InlineData("Game.code-workspace", false)] // found by its ending
+    [InlineData("Game.code-workspace", true)]
+    [InlineData("project.godot", false)] // what the project is recognised by
+    [InlineData("project.godot", true)]
+    public async Task A_Write_That_Was_Cut_Short_Can_Be_Continued_And_Undone(string name, bool undo)
+    {
+        var folder = name == "settings.json" ? InAppData("Cursor", "User") : _game;
+        var file = Put(Path.Combine(folder, name), name == "project.godot"
+            ? $"config/name=\"Harbor\"\nart=\"{Slashes(Old(_game))}/art\"\n"
+            : $$$"""{"folders":[{"path":"{{{Json(Old(_game))}}}"}]}""");
+        var before = File.ReadAllText(file);
+        var project = _volumes.Pin(_game);
+        var plan = _audit.Propose(await Audit(project))!;
+
+        // The power went while Windows swapped the two files: the settings are only there under another name.
+        File.Move(file, file + ".winhance-old");
+        File.WriteAllText(file + ".winhance-new", "{\"fol");
+
+        Operation().Check(plan, plan.Steps[0]).Should().BeNull("only then does the Repairs page offer to go on");
+        Directory.GetFiles(folder, name + "*").Should().HaveCount(2, "a check changes nothing");
+        (await Audit(project)).IsAllClear.Should().BeFalse("the file is not overlooked");
+        await Run(plan, undo);
+
+        File.ReadAllText(file).Should().Be(undo ? before : before.Replace("Q:", Home[..2]));
+        Directory.GetFiles(folder, "*.winhance-*").Should().BeEmpty();
+        _volumes.Locate(project.Id)!.State.Should().Be(ProjectState.Ready);
     }
 
     [Fact]
@@ -625,6 +743,8 @@ public sealed class PathsTests : IDisposable
         public string UserProfile => home;
 
         public IReadOnlyList<string> ShortcutFolders => new[] { Path.Combine(home, "Desktop") };
+
+        public bool SeesAllTasks { get; set; } = true;
 
         public IReadOnlyList<ScheduledTaskText> Tasks()
         {

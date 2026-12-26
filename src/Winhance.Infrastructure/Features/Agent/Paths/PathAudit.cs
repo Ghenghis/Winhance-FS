@@ -70,13 +70,17 @@ public sealed class PathAudit(IVolumeIdentityService volumes, IPathSources sourc
         var own = moves.Where(m => m.Move.Project.Id == projectId).ToList();
         var ready = now.Projects.Select(p => volumes.Locate(p.Id)).OfType<ProjectLocation>().Where(p => p.State == ProjectState.Ready).ToList();
         var (broken, steps, gaps, hubVersions) = (new List<BrokenPath>(), new List<RepairStep>(), new List<string>(), new HashSet<string>(StringComparer.Ordinal));
+        if (!sources.SeesAllTasks)
+        {
+            gaps.Add("Scheduled tasks that only administrators may read, such as a backup that runs as SYSTEM. The Path fixes page shows them when Winhance-FS runs as administrator.");
+        }
 
         // 1. Files whose fields can be changed: the apps' lists, and the settings of every pinned project. A project's own
         //    files may name any moved project; other places are only searched for this one.
         var places = PathPlaces.OfApps(sources).Select(p => (Place: p, Moves: own))
             .Concat(ready.SelectMany(r => PathPlaces.OfProject(r.Project.Id, r.Path!).Select(p => (Place: p, Moves: r.Project.Id == projectId ? moves : own))))
             .DistinctBy(p => p.Place.File, StringComparer.OrdinalIgnoreCase)
-            .Where(p => (p.Moves.Count > 0 || p.Place.Source == "unity_hub") && File.Exists(p.Place.File)).ToList();
+            .Where(p => (p.Moves.Count > 0 || p.Place.Source == "unity_hub") && (File.Exists(p.Place.File) || PathText.IsCutShort(p.Place))).ToList();
         for (var i = 0; i < places.Count; i++)
         {
             cancel.ThrowIfCancellationRequested();
@@ -90,6 +94,10 @@ public sealed class PathAudit(IVolumeIdentityService volumes, IPathSources sourc
                 gaps.Add($"{places[i].Place.File}: {ex.Message}");
             }
         }
+
+        // A write that was cut short can have taken away the file its project is recognised by, so it is not among these.
+        gaps.AddRange(PathPlaces.OfProjects(now).Where(p => ready.All(r => r.Project.Id != p.ProjectId) && PathText.IsCutShort(p))
+            .Select(p => $"{p.File}: a path fix was interrupted here. Go on with it or undo it on the Repairs page; both put the file back."));
 
         // 2. Places that are only told about.
         if (own.Count > 0)
@@ -147,6 +155,11 @@ public sealed class PathAudit(IVolumeIdentityService volumes, IPathSources sourc
             try
             {
                 findings = moves.Count == 0 ? Array.Empty<PathFinding>() : PathEditor.Find(place, text, moves, texts.Where(t => t != text && t.Row != null).Select(t => t.Row!).ToList());
+                if (findings.Any(f => f.Edit != null) && place.WhyLinked() is { } linked)
+                {
+                    findings = findings.Select(f => f.Edit == null ? f : f with { Edit = null, WhyNoFix = linked }).ToList();
+                }
+
                 if (place.Source == "unity_hub")
                 {
                     hubVersions.UnionWith(HubVersions(place.Format, text.Text, at, moves));

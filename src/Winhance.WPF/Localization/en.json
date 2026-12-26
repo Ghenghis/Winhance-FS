@@ -2491,6 +2491,7 @@
   "FM_Paths_FoundAt": "It is at {0}",
   "FM_Paths_GroupSkipped": "Not checked",
   "FM_Paths_Clean": "Nothing names an old folder of {0}.",
+  "FM_Paths_CleanPartly": "What was looked at does not name an old folder of {0}, but not everything could be: see Not checked.",
   "FM_Paths_Found": "Places that name an old folder of {1}: {0}. Can be fixed: {2}.",
   "FM_Paths_UnityAuthoring": "A project with scenes to work on",
   "FM_Paths_UnityScripts": "Only scripts: it has no scene with content",

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Winhance.Core.Features.Agent;
+using Winhance.Core.Features.FileManager.Interfaces;
 
 namespace Winhance.Infrastructure.Features.Agent.Paths;
 
@@ -58,13 +59,20 @@ internal static class PathPlaces
         yield return new PathPlace("tool_settings", Path.Combine(home, ".codex", "config.toml"), PathFormat.Text);
     }
 
+    /// <summary>The folders of the pinned projects whose drive is here. Whether one is still that project is not asked: a
+    /// write that was cut short can have taken away the very file it is recognised by.</summary>
+    public static IEnumerable<PathPlace> OfProjects(VolumeSnapshot now) => now.Projects
+        .Select(p => (p.Id, p.RelativePath, now.Volumes.FirstOrDefault(v => v.Id == p.VolumeId && v.Match == VolumeMatch.Unique)?.Root))
+        .Where(p => p.Root != null)
+        .SelectMany(p => OfProject(p.Id, Path.Combine(p.Root!, p.RelativePath)));
+
     /// <summary>A project's own settings that can hold full paths.</summary>
     public static IEnumerable<PathPlace> OfProject(string projectId, string folder)
     {
         PathPlace In(PathFormat format, params string[] parts) => new("project_file", Path.Combine(parts.Prepend(folder).ToArray()), format)
         {
             ProjectId = projectId,
-            LockFile = Path.Combine(folder, "Temp", "UnityLockfile"),
+            Folder = folder,
         };
 
         foreach (var file in Files(folder, "*.code-workspace").Concat(Files(folder, "*.uproject")))
@@ -94,7 +102,10 @@ internal static class PathPlaces
         }
     }
 
-    private static IReadOnlyList<string> Files(string folder, string pattern) => List(folder, () => Directory.GetFiles(folder, pattern, OneFolder));
+    /// <summary>The files of a name pattern, also those a write that was cut short left under another name.</summary>
+    private static IReadOnlyList<string> Files(string folder, string pattern) => List(folder, () => Directory.GetFiles(folder, pattern, OneFolder)
+        .Concat(Directory.GetFiles(folder, pattern + PathText.OldEnding, OneFolder).Select(f => f[..^PathText.OldEnding.Length]))
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
 
     private static IReadOnlyList<string> Folders(string folder, string pattern) => List(folder, () => Directory.GetDirectories(folder, pattern, OneFolder));
 

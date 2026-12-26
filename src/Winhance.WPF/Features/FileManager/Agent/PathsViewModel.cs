@@ -215,8 +215,8 @@ public sealed partial class PathsViewModel(IVolumeIdentityService volumes, IPath
         Report = report;
         var fixes = report.Broken.Count(b => b.After != null);
         Status = (report.Problem == null ? string.Empty : report.Problem + " ")
-            + (report.Broken.Count == 0
-                ? Format("FM_Paths_Clean", "Nothing names an old folder of {0}.", report.Project.Name)
+            + (report.IsAllClear ? Format("FM_Paths_Clean", "Nothing names an old folder of {0}.", report.Project.Name)
+                : report.Broken.Count == 0 ? Format("FM_Paths_CleanPartly", "What was looked at does not name an old folder of {0}, but not everything could be: see Not checked.", report.Project.Name)
                 : Format("FM_Paths_Found", "Places that name an old folder of {1}: {0}. Can be fixed: {2}.", report.Broken.Count, report.Project.Name, fixes));
     }
 

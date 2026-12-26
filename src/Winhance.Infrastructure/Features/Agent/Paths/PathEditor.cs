@@ -51,7 +51,7 @@ internal static class PathEditor
                 }
 
                 var why = move.WhyNoFix
-                    ?? (exact.Count == 0 ? "It is part of a longer text. Change it yourself."
+                    ?? (exact.Count == 0 ? "It is part of a longer text or of another folder's name. Look at it and change it yourself."
                         : twice.Contains(fields[i].Address) ? "The file has this setting twice."
                         : place.Format == PathFormat.Text && exact.Count > 1 ? $"It is there {exact.Count} times. Change it yourself."
                         : null);

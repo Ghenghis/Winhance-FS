@@ -14,8 +14,8 @@ public sealed class PathsTools(IVolumeIdentityService volumes, IPathAudit audit,
                  "Unity, Godot, Unreal, VS Code and Rider lists, MCP client and project settings, shortcuts, links, and scheduled tasks " +
                  "such as a backup that would write to another drive. Also lists assets a Unity or Godot project uses and no longer has. " +
                  "Runs as a job: poll job_status with the jobId; data.result has broken, affected, proposedTargets (field by field, before " +
-                 "and after), unsupported (with the reason) and, when something can be fixed, a planId for propose_repair with operation " +
-                 "patch_refs. Changes nothing itself.")]
+                 "and after), unsupported (with the reason), notChecked (what could not be looked at) and, when something can be fixed, a " +
+                 "planId for propose_repair with operation patch_refs. Changes nothing itself.")]
     public string PathAudit(
         [Description(Reply.RequestIdHelp)] string requestId,
         [Description("The projectId from volume_list.")] string projectId,
@@ -74,7 +74,8 @@ public sealed class PathsTools(IVolumeIdentityService volumes, IPathAudit audit,
             planExpires = plan == null ? null : Reply.Iso(plan.ExpiresUtc),
             nextAction = plan != null ? "Show the user proposedTargets, then call propose_repair with this planId and operation patch_refs. The user approves it in Winhance-FS."
                 : report.Broken.Count > 0 ? "Nothing here can be changed for the user. Tell them what unsupported says."
-                : "Nothing names an old folder of this project.",
+                : report.IsAllClear ? "Nothing names an old folder of this project."
+                : "What was looked at does not name an old folder, but not everything was. Tell the user what notChecked says; it is not an all-clear.",
         };
     }
 }

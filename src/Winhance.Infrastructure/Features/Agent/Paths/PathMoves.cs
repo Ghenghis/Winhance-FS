@@ -27,6 +27,7 @@ internal static class PathMoves
         var now = volumes.Current();
         var places = now.Projects.Select(p => volumes.Locate(p.Id)).OfType<ProjectLocation>().ToList();
         return places.SelectMany(p => Of(p, places, now, Directory.Exists))
+            .OrderBy(m => m.New != null) // a doubt about a folder counts for every pin of the project
             .DistinctBy(m => (m.Project.Id, m.Old.ToUpperInvariant()))
             .OrderByDescending(m => m.Old.Length) // the most exact folder decides
             .ToList();
@@ -48,8 +49,7 @@ internal static class PathMoves
         }
 
         var current = target.State == ProjectState.Ready ? Trim(target.Path!) : null;
-        var roots = home.PastRoots.Split(';', StringSplitOptions.RemoveEmptyEntries).Append(home.LastRoot).Select(Trim).Distinct(StringComparer.OrdinalIgnoreCase);
-        foreach (var root in roots)
+        foreach (var root in Roots(home))
         {
             var old = Trim(Path.Combine(root + "\\", at.Project.RelativePath));
             if (string.Equals(old, current, StringComparison.OrdinalIgnoreCase) || (ReferenceEquals(target, at) && home.Root != null && Same(root, home.Root)))
@@ -63,17 +63,19 @@ internal static class PathMoves
                 continue; // its drive is unplugged; the path is right again when it comes back
             }
 
-            // Another drive has the letter. When it has that folder too, nobody can tell which one is meant.
-            var other = holder == null ? null : all.FirstOrDefault(o => o.Project.VolumeId == holder.Id && string.Equals(o.Project.RelativePath, at.Project.RelativePath, StringComparison.OrdinalIgnoreCase));
+            // Drives take turns at a letter. When another one that has or had it holds that folder too, nobody can tell
+            // which one is meant, also while that drive is unplugged.
+            var other = all.FirstOrDefault(o => o.Volume is { } drive && drive.Id != home.Id && o.Project.Id != target.Project.Id
+                && string.Equals(o.Project.RelativePath, at.Project.RelativePath, StringComparison.OrdinalIgnoreCase) && Roots(drive).Contains(root, StringComparer.OrdinalIgnoreCase));
             var where = current == null ? $"{at.Project.Name} was there" : $"{at.Project.Name} is at {current} now";
             var letter = holder == null ? string.Empty : $"; {root} is {holder.DisplayName} now, another drive";
-            if (holder != null && (other != null || at.Project.RelativePath.Length == 0 || exists(old)))
+            if (other != null || (holder != null && at.Project.RelativePath.Length == 0) || exists(old))
             {
                 yield return new PathMove(target.Project, old, null, "uncertain", $"{where}{letter}.")
                 {
                     WhyNoFix = other != null
-                        ? $"It may be meant for the pinned project {other.Project.Name} on {holder.DisplayName}."
-                        : $"{holder.DisplayName} has that folder too, so it is not certain which one is meant.",
+                        ? $"It may be meant for the pinned project {other.Project.Name} on {other.Volume!.DisplayName}, which {(other.Volume.Id == holder?.Id ? "has" : "also had")} that letter."
+                        : $"{holder?.DisplayName ?? "Another drive"} has that folder too, so it is not certain which one is meant.",
                 };
                 continue;
             }
@@ -84,6 +86,10 @@ internal static class PathMoves
             };
         }
     }
+
+    /// <summary>Every letter a drive had, e.g. <c>D:</c>.</summary>
+    internal static IEnumerable<string> Roots(KnownVolume volume) =>
+        volume.PastRoots.Split(';', StringSplitOptions.RemoveEmptyEntries).Append(volume.LastRoot).Select(Trim).Distinct(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether the project's mark names it (a repository, a product id), and not just its kind.</summary>
     private static bool IsTelling(KnownProject project) =>

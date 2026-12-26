@@ -16,8 +16,39 @@ internal sealed record PathPlace(string Source, string File, PathFormat Format)
     /// <summary>Gets the pinned project whose folder it is in; null for an app's own file.</summary>
     public string? ProjectId { get; init; }
 
+    /// <summary>Gets the folder of that project.</summary>
+    public string? Folder { get; init; }
+
     /// <summary>Gets the file a Unity editor holds open while it has the project open.</summary>
-    public string? LockFile { get; init; }
+    public string? LockFile => Folder == null ? null : Path.Combine(Folder, "Temp", "UnityLockfile");
+
+    /// <summary>
+    /// Why the file may not be written because of a link; null when there is none. A project's settings may be shared
+    /// through one, even with a project on another drive. An app's folder is the app's own affair.
+    /// </summary>
+    public string? WhyLinked()
+    {
+        if (new FileInfo(File).LinkTarget != null)
+        {
+            return "It is a link to another file. Change it there yourself.";
+        }
+
+        if (Folder == null)
+        {
+            return null;
+        }
+
+        var inside = Path.GetDirectoryName(File)!;
+        if (RealPath.Of(Folder, byVolume: true) is not { } folder || RealPath.Of(inside, byVolume: true) is not { } real)
+        {
+            return "Windows does not tell where it really is. Change it yourself.";
+        }
+
+        var expected = PathMoves.Same(inside, Folder) ? folder : folder + "\\" + Path.GetRelativePath(Folder, inside);
+        return string.Equals(real, expected, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : $"A link on the way leads to {RealPath.Of(inside) ?? "another place"}, which others may use too. Change it there yourself.";
+    }
 }
 
 /// <summary>
@@ -25,6 +56,10 @@ internal sealed record PathPlace(string Source, string File, PathFormat Format)
 /// </summary>
 internal sealed class PathText
 {
+    /// <summary>What the file is called while the new one takes its place.</summary>
+    public const string OldEnding = ".winhance-old";
+
+    private const string NewEnding = ".winhance-new";
     private const int MaxFile = 16 * 1024 * 1024;
 
     private static readonly SqliteTable Hub = new("projects", "path", "data");
@@ -54,9 +89,14 @@ internal sealed class PathText
     /// <summary>Gets the key of the row; null for a file.</summary>
     public string? Row { get; }
 
+    /// <summary>Whether a crash or power cut came in the middle of <see cref="Save"/>, so that the file is only there under
+    /// another name until <see cref="Recover"/> puts it back.</summary>
+    public static bool IsCutShort(PathPlace place) => TableOf(place) == null && !File.Exists(place.File) && File.Exists(place.File + OldEnding);
+
     /// <summary>
-    /// Reads a place: one text for a file, one for each row of a database. Throws <see cref="IOException"/>,
-    /// <see cref="UnauthorizedAccessException"/> or <see cref="FormatException"/> when it cannot be read.
+    /// Reads a place: one text for a file (also one that is cut short), one for each row of a database. Throws
+    /// <see cref="IOException"/>, <see cref="UnauthorizedAccessException"/> or <see cref="FormatException"/> when it
+    /// cannot be read.
     /// </summary>
     public static IReadOnlyList<PathText> Open(PathPlace place)
     {
@@ -65,7 +105,7 @@ internal sealed class PathText
             return SqliteRows.Read(place.File, table).Select(r => new PathText(place, r.Key, r.Value)).ToList();
         }
 
-        using var stream = new FileStream(place.File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = new FileStream(IsCutShort(place) ? place.File + OldEnding : place.File, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         if (stream.Length > MaxFile)
         {
             throw new FormatException("It is too large to be checked.");
@@ -92,13 +132,7 @@ internal sealed class PathText
             return "The new folder has letters this file's encoding cannot hold.";
         }
 
-        var file = new FileInfo(_place.File);
-        if (file.LinkTarget != null)
-        {
-            return "It is a link to another file.";
-        }
-
-        if (file.IsReadOnly)
+        if (new FileInfo(_place.File).IsReadOnly)
         {
             return "It is read-only.";
         }
@@ -112,7 +146,7 @@ internal sealed class PathText
             }
         }
 
-        var (fresh, old) = Beside(_place.File);
+        var fresh = _place.File + NewEnding;
         File.Delete(fresh);
         using (var stream = new FileStream(fresh, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
@@ -123,32 +157,34 @@ internal sealed class PathText
         // Keeps the file's permissions and streams. The old file waits under another name until the new one is in place.
         try
         {
-            File.Replace(fresh, _place.File, old);
+            File.Replace(fresh, _place.File, _place.File + OldEnding);
         }
         finally
         {
-            Recover(_place.File);
+            Recover(_place);
         }
 
         return null;
     }
 
     /// <summary>Finishes what a crash or power cut left in the middle of <see cref="Save"/>: the file is whole again, old or new.</summary>
-    public static void Recover(string file)
+    public static void Recover(PathPlace place)
     {
-        var (fresh, old) = Beside(file);
-        if (!File.Exists(file) && File.Exists(old))
+        if (TableOf(place) != null)
         {
-            File.Move(old, file);
+            return; // SQLite does that itself
         }
 
-        File.Delete(fresh);
-        File.Delete(old);
+        if (IsCutShort(place))
+        {
+            File.Move(place.File + OldEnding, place.File);
+        }
+
+        File.Delete(place.File + NewEnding);
+        File.Delete(place.File + OldEnding);
     }
 
     private static bool NotPlain(char c) => c > 127;
-
-    private static (string Fresh, string Old) Beside(string file) => (file + ".winhance-new", file + ".winhance-old");
 
     private static SqliteTable? TableOf(PathPlace place) => place.Format switch
     {

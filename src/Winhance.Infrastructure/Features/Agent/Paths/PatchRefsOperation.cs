@@ -26,6 +26,7 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
     private const string TextBefore = "before";
     private const string TextAfter = "after";
     private const string Changed = "It is not as it was when it was checked. Check the paths again.";
+    private const string NotHere = "Its project or drive is not here now.";
 
     public string Name => OperationName;
 
@@ -106,6 +107,7 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
     /// the file was written).</summary>
     private (string? Problem, PathText? Text, string? Next) Prepare(RepairPlan plan, RepairStep step, bool back, bool writing)
     {
+        const string notThere = "It is not one of the files Winhance fixes paths in, or its project is not here.";
         if (plan.Operation != OperationName || !step.Data.TryGetValue(FileKey, out var file) || !step.Data.TryGetValue(EditsKey, out var json)
             || JsonSerializer.Deserialize<List<PathEdit>>(json, AgentFiles.Json) is not { Count: > 0 } edits || edits.Any(e => e?.Spans == null || e.At == null))
         {
@@ -113,12 +115,19 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
         }
 
         var now = volumes.Current();
-        var ready = now.Projects.Select(p => volumes.Locate(p.Id)).OfType<ProjectLocation>().Where(p => p.State == ProjectState.Ready).ToList();
-        var place = PathPlaces.OfApps(sources).Concat(ready.SelectMany(r => PathPlaces.OfProject(r.Project.Id, r.Path!)))
-            .FirstOrDefault(p => string.Equals(p.File, file, StringComparison.OrdinalIgnoreCase));
+        bool IsReady(string? projectId) => projectId != null && volumes.Locate(projectId) is { State: ProjectState.Ready };
+        var place = PathPlaces.OfApps(sources).Concat(PathPlaces.OfProjects(now)).FirstOrDefault(p => string.Equals(p.File, file, StringComparison.OrdinalIgnoreCase));
         if (place == null)
         {
-            return ("It is not one of the files Winhance fixes paths in, or its project is not here.", null, null);
+            return (notThere, null, null);
+        }
+
+        // A write that was cut short can have taken away the file its project is recognised by. Then the edits must fit
+        // what is left of it, and the project is only asked for once the file is back.
+        var cutShort = PathText.IsCutShort(place);
+        if (!cutShort && place.ProjectId != null && !IsReady(place.ProjectId))
+        {
+            return (notThere, null, null);
         }
 
         if (volumes.VolumeIdOf(place.File) != step.Data.GetValueOrDefault(VolumeKey))
@@ -126,16 +135,16 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
             return ("Another drive is there now.", null, null);
         }
 
-        if (volumes.WhyNotWritable(place.File) is { } guarded)
+        if ((volumes.WhyNotWritable(place.File) ?? place.WhyLinked()) is { } guarded)
         {
             return (guarded, null, null);
         }
 
         // Attachment numbers are not compared: the app and the MCP server count their own. A drive that came back under
         // another letter is caught below, since the audit would no longer make these edits.
-        if (!back && (ready.All(r => r.Project.Id != plan.ProjectId) || plan.Volumes.Keys.Any(id => !now.Volumes.Any(v => v.Id == id && v.IsOnline && v.Match == VolumeMatch.Unique))))
+        if (!back && ((!cutShort && !IsReady(plan.ProjectId)) || plan.Volumes.Keys.Any(id => !now.Volumes.Any(v => v.Id == id && v.IsOnline && v.Match == VolumeMatch.Unique))))
         {
-            return ("Its project or drive is not here now.", null, null);
+            return (NotHere, null, null);
         }
 
         if (place.Program is { } program && sources.IsRunning(program))
@@ -148,26 +157,37 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
             using var probe = new FileStream(held, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         }
 
-        if (writing && place.Format is not (PathFormat.HubDatabase or PathFormat.CodeDatabase))
-        {
-            PathText.Recover(place.File);
-        }
-
         var texts = PathText.Open(place);
         var row = step.Data.GetValueOrDefault(RowKey);
         var movedRow = row != null && edits.FirstOrDefault(e => e.At == e.AtAfter && e.At == "row") is { } name ? PathMatcher.Replace(row, name.Spans) : row;
         var (from, to) = back ? (movedRow, row) : (row, movedRow);
-        if (texts.FirstOrDefault(t => t.Row == to) is { } there && PathEditor.IsDone(place.Format, there.Text, edits, back))
-        {
-            return (null, there, null);
-        }
-
-        if (texts.FirstOrDefault(t => t.Row == from) is not { } text)
+        var there = texts.FirstOrDefault(t => t.Row == to) is { } done && PathEditor.IsDone(place.Format, done.Text, edits, back) ? done : null;
+        var text = there ?? texts.FirstOrDefault(t => t.Row == from);
+        var next = text == null || there != null ? null : PathEditor.Apply(place.Format, text.Text, edits, back);
+        if (text == null || (there == null && next == null))
         {
             return (Changed, null, null);
         }
 
-        if (!back)
+        if (writing)
+        {
+            PathText.Recover(place);
+        }
+
+        if (cutShort)
+        {
+            if (!writing)
+            {
+                return (null, text, next);
+            }
+
+            if ((place.ProjectId != null && !IsReady(place.ProjectId)) || (!back && !IsReady(plan.ProjectId)))
+            {
+                return (NotHere, null, null);
+            }
+        }
+
+        if (!back && there == null)
         {
             var moves = PathMoves.Of(volumes).Where(m => place.ProjectId == plan.ProjectId || m.Project.Id == plan.ProjectId).Select(m => (m, new PathMatcher(m))).ToList();
             var wanted = PathEditor.Find(place, text, moves, texts.Where(t => t != text && t.Row != null).Select(t => t.Row!).ToList()).Select(f => f.Edit).ToHashSet();
@@ -177,7 +197,7 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
             }
         }
 
-        return PathEditor.Apply(place.Format, text.Text, edits, back) is { } next ? (null, text, next) : (Changed, null, null);
+        return (null, text, next);
     }
 
     private static string? Try(Func<string?> work)

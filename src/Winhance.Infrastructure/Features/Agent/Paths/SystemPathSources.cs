@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.CSharp.RuntimeBinder;
 using Microsoft.Win32;
@@ -30,6 +31,17 @@ public sealed class SystemPathSources : IPathSources
         Path.Combine(AppData, "Microsoft", "Windows", "Start Menu"),
         Path.Combine(AppData, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"),
     }.Where(f => f.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Gets a value indicating whether the administrators' rights are really in use: a program with limited rights
+    /// can still be marked as elevated (Environment.IsPrivilegedProcess).</summary>
+    public bool SeesAllTasks
+    {
+        get
+        {
+            using var user = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+    }
 
     public IReadOnlyList<ScheduledTaskText> Tasks()
     {

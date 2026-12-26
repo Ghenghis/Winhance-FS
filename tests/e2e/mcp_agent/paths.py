@@ -3,6 +3,7 @@
 The server is started a second time with APPDATA, LOCALAPPDATA and USERPROFILE in the area's own temporary folder, so the
 user's own app lists are not even read. The project's drive was at Q: before; Q: does not exist on a test PC.
 """
+import ctypes
 import hashlib
 import json
 import os
@@ -79,6 +80,25 @@ def run(c, env, check, folder):
             check('the finished job has the contract\'s fields and the planId',
                   all(k in result for k in ('broken', 'affected', 'proposedTargets', 'unsupported')) and result.get('planId') == plan.get('id')
                   and result.get('proposedTotal') == 3 and result['proposedTargets'][0].get('after'), state)
+
+            # With nothing left to fix, a normal user's server still does not know every scheduled task.
+            with open(hub, 'wb') as fh:
+                fh.write(b'{"data":{}}')
+            jid = server.tool('path_audit', requestId='paths-5', projectId='prj-paths', limit=7)['data']['jobId']
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                state = server.tool('job_status', requestId='paths-6', jobId=jid).get('data', {})
+                if state.get('state') not in ('queued', 'running'):
+                    break
+                time.sleep(0.1)
+            result = state.get('result') or {}
+            admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+            untold = any('administrator' in n for n in result.get('notChecked', []))
+            clear = result.get('nextAction', '').startswith('Nothing names')
+            check('path_audit gives no all-clear while Windows keeps tasks from it',
+                  result.get('brokenTotal') == 0 and untold == (not admin) and clear == (not result.get('notChecked')), state)
+            with open(hub, 'wb') as fh:
+                fh.write(before)
         with open(hub, 'rb') as fh:
             check('the server changed nothing', fh.read() == before)
     finally:
