@@ -261,7 +261,7 @@ internal sealed class StorageTally(StorageGoal goal, Action<StorageOmission> led
             {
                 Offer(new StorageCandidate(0, StorageCandidateKind.Rebuildable, Path.GetFileName(folder) + " in " + Path.GetFileName(Path.GetDirectoryName(folder)), new[] { new StorageCandidateItem(folder, true, sum.Files, sum.Length, null, default) }, sum.Frees, "Only if you can build it again: " + sum.Verdict.Reason + ".")
                 {
-                    Blocked = sum.Kept > 0 ? $"{sum.Kept} {(sum.Kept == 1 ? "file" : "files")} inside may be your own work. Move them out first."
+                    Blocked = sum.Kept > 0 ? $"{sum.Kept} {(sum.Kept == 1 ? "file" : "files")} inside may be your own work. Move {(sum.Kept == 1 ? "it" : "them")} out first."
                         : sum.Unread > 0 ? "Part of it could not be read, so it may hold more than what a tool made." : null,
                 });
             }

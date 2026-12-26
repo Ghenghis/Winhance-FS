@@ -59,7 +59,7 @@ public sealed class StoragePageTests : IDisposable
         string Value(string title) => _page.Numbers.Single(n => n.Title == title).Value;
         var size = FileItemViewModel.FormatBytes(3 << 20);
         _page.Numbers.Select(n => n.Title).Should().Equal("Verified", "Likely", "Selected", "Measured");
-        (Value("Verified"), Value("Likely"), Value("Selected"), Value("Measured")).Should().Be((size, FileItemViewModel.FormatBytes(2 << 20), FileItemViewModel.FormatBytes(0), "nothing yet"));
+        (Value("Verified"), Value("Likely"), Value("Selected"), Value("Measured")).Should().Be((size, FileItemViewModel.FormatBytes(2 << 20), FileItemViewModel.FormatBytes(0), "Nothing yet"));
         _page.ProtectedReasons.Should().Contain(r => r.Class == "Protected" && r.Reason == "a database" && r.Examples.EndsWith("notes.db"));
         _page.OtherReasons.Should().HaveCount(2);
         _page.ProposeCommand.CanExecute(null).Should().BeFalse("nothing is ticked");

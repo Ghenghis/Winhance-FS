@@ -45,7 +45,7 @@
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition MinWidth="90" MaxWidth="340" />
                     </Grid.ColumnDefinitions>
-                    <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Height="28" VerticalContentAlignment="Center" FontWeight="SemiBold" MaxLength="60" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Library_NameTip}" AutomationProperties.Name="{loc:Localize FM_Library_NameTip}" />
+                    <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="28" VerticalContentAlignment="Center" FontWeight="SemiBold" MaxLength="60" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Library_NameTip}" AutomationProperties.Name="{loc:Localize FM_Library_NameTip}" />
                   </Grid>
                 </DockPanel>
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Where}" />

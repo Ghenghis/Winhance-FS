@@ -121,7 +121,7 @@
     <!-- Modern Settings Item Template (Card-style layout) -->
     <!-- Plan C14: the input of a setting row, one template per kind, so a row builds only its own. -->
     <DataTemplate x:Key="SettingInputCombo">
-        <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+        <ComboBox Style="{StaticResource SettingComboBoxStyle}"
                       
                       ItemsSource="{Binding ComboBoxOptions}"
                       SelectedValue="{Binding SelectedValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -159,14 +159,14 @@
                     </Style>
                 </ComboBox.ItemContainerStyle>
                 <ComboBox.Style>
-                    <Style TargetType="ComboBox" BasedOn="{StaticResource ModernComboBoxStyle}">
+                    <Style TargetType="ComboBox" BasedOn="{StaticResource SettingComboBoxStyle}">
                     </Style>
                 </ComboBox.Style>
             </ComboBox>
     </DataTemplate>
 
     <DataTemplate x:Key="SettingInputComboPowerAC">
-        <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+        <ComboBox Style="{StaticResource SettingComboBoxStyle}"
                       
                       ItemsSource="{Binding ComboBoxOptions}"
                       SelectedValue="{Binding ACValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
@@ -194,7 +194,8 @@
                                Foreground="{DynamicResource SecondaryTextColor}"
                                HorizontalAlignment="Center"
                                Margin="0,0,0,2"/>
-                    <ComboBox ItemsSource="{Binding ComboBoxOptions}"
+                    <ComboBox Style="{StaticResource SettingComboBoxStyle}"
+                              ItemsSource="{Binding ComboBoxOptions}"
                               SelectedValue="{Binding ACValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"
@@ -211,7 +212,8 @@
                                Foreground="{DynamicResource SecondaryTextColor}"
                                HorizontalAlignment="Center"
                                Margin="0,0,0,2"/>
-                    <ComboBox ItemsSource="{Binding ComboBoxOptions}"
+                    <ComboBox Style="{StaticResource SettingComboBoxStyle}"
+                              ItemsSource="{Binding ComboBoxOptions}"
                               SelectedValue="{Binding DCValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"

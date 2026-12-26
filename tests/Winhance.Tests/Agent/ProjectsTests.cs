@@ -668,7 +668,7 @@ public sealed class ProjectsTests : ProjectFixture
         second.Protection.Should().Contain("only here");
         second.More.Should().Contain("idea.txt");
         second.ToString().Should().Contain(second.Folder).And.Contain(second.Protection);
-        page.Status.Should().Contain("1 projects in 2 places; 1 places");
+        page.Status.Should().Contain("Projects: 1. Folders with them: 2. Folders with work that is only there: 1.");
         page.IsBusy.Should().BeFalse();
 
         await page.PinCommand.ExecuteAsync(family.Checkouts.Single(c => c.Folder == ours));

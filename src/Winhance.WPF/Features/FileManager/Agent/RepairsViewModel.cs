@@ -68,7 +68,7 @@ public abstract partial class RepairCard : ObservableObject
 
     public string MoreText => string.Format(CultureInfo.CurrentCulture, RepairsViewModel.T("FM_Repairs_ShowAll", "Show all {0} steps"), _all.Count);
 
-    public string StepsText => _all.Count == 1 ? RepairsViewModel.T("FM_Repairs_OneStep", "What will happen: 1 step") : string.Format(CultureInfo.CurrentCulture, RepairsViewModel.T("FM_Repairs_Steps", "What will happen: {0} steps"), _all.Count);
+    public string StepsText => _all.Count == 1 ? RepairsViewModel.T("FM_Repairs_OneStep", "What will happen: 1 step") : string.Format(CultureInfo.CurrentCulture, RepairsViewModel.T("FM_Repairs_Steps", "What will happen (steps: {0})"), _all.Count);
 
     public bool HasFiles => _readFiles != null;
 
@@ -504,7 +504,7 @@ public sealed partial class RepairsViewModel : ObservableObject
             ModelRows.Add(new RepairModelRow(model));
         }
 
-        Status = ModelRows.Count > 0 ? string.Format(CultureInfo.CurrentCulture, T("FM_Repairs_ModelsFound", "{0} models are in {1}. Choose which to copy."), ModelRows.Count, folder)
+        Status = ModelRows.Count > 0 ? string.Format(CultureInfo.CurrentCulture, T("FM_Repairs_ModelsFound", "Models in {1}: {0}. Choose which to copy."), ModelRows.Count, folder)
             : folder.Length == 0 ? T("FM_Repairs_NoModelFolder", "No model folder of Ollama or LM Studio was found. Choose the folder yourself.")
             : string.Format(CultureInfo.CurrentCulture, T("FM_Repairs_NoModels", "No models of Ollama or LM Studio are in {0}."), folder);
     }
@@ -600,13 +600,13 @@ public sealed partial class RepairsViewModel : ObservableObject
         var drives = plan == null ? string.Empty : string.Join(", ", _volumes.Current().Volumes.Where(v => plan.Volumes.ContainsKey(v.Id)).Select(v => v.Root == null ? v.DisplayName : $"{v.DisplayName} ({v.Root.TrimEnd('\\')})"));
         var needs = string.Format(CultureInfo.CurrentCulture, T("FM_Repairs_NeedsRights", "It runs inside Winhance, with the administrator rights Winhance has already, because files and settings of other programs can be out of reach without them. It does only the steps above.")
                                   + (drives.Length == 0 ? string.Empty : " " + T("FM_Repairs_NeedsDrives", "It holds only for these drives as they are attached now: {0}.")), drives);
-        var steps = plan?.Steps.Select((s, i) => new RepairStepRow(i + 1, s.Verb, s.Target, s.Before ?? string.Empty, s.After ?? string.Empty, string.Empty, review.StepProblems[i] ?? string.Empty)).ToList() ?? new List<RepairStepRow>();
+        var steps = plan?.Steps.Select((s, i) => new RepairStepRow(i + 1, char.ToUpper(s.Verb[0], CultureInfo.CurrentCulture) + s.Verb[1..], s.Target, s.Before ?? string.Empty, s.After ?? string.Empty, string.Empty, review.StepProblems[i] ?? string.Empty)).ToList() ?? new List<RepairStepRow>();
         return new RepairPlanCard(review, kind, needs, steps, FilesOf(plan));
     }
 
     private RepairRunCard Card(RepairRun run)
     {
-        var steps = run.Plan?.Steps.Select((s, i) => new RepairStepRow(i + 1, s.Verb, s.Target, s.Before ?? string.Empty, s.After ?? string.Empty, NameOf(run.Steps[i].State), run.Steps[i].Problem ?? string.Empty)).ToList() ?? new List<RepairStepRow>();
+        var steps = run.Plan?.Steps.Select((s, i) => new RepairStepRow(i + 1, char.ToUpper(s.Verb[0], CultureInfo.CurrentCulture) + s.Verb[1..], s.Target, s.Before ?? string.Empty, s.After ?? string.Empty, NameOf(run.Steps[i].State), run.Steps[i].Problem ?? string.Empty)).ToList() ?? new List<RepairStepRow>();
         var summary = run.Plan == null ? string.Empty : string.Join(" ", run.Plan.Steps.Select((_, i) => _broker.Details(run.Plan, i)?.Summary).Where(t => t != null).Take(5));
         return new RepairRunCard(run, steps, summary, _models.Of(run), FilesOf(run.Plan));
     }

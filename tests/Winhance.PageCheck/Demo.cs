@@ -1,42 +1,190 @@
 using System.IO;
+using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
+using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.Common.Models;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Paths;
+using Winhance.WPF.Features.Common.Services;
 
 namespace Winhance.PageCheck;
 
-/// <summary>The made-up PC the pages are shown on: its drives, and what a busy week leaves in the library.</summary>
+/// <summary>The made-up PC the pages are shown on: its drives and apps, and what a busy week leaves in the library.</summary>
 internal static class Demo
 {
-    public static void Register(IServiceCollection services, bool busy)
+    private const string Long = "A project with a really long folder name that nobody would type twice";
+
+    public static void Register(IServiceCollection services, bool busy, string folder)
     {
         services.AddSingleton<IVolumeObservationSource>(new Drives(busy));
         services.AddSingleton<IUsbLinkSource, SlowLink>();
+        services.AddSingleton<IPathSources>(new Apps(Path.Combine(folder, "home")));
     }
 
+    /// <summary>Two projects, one of them a small game with results, replays, measurements, a coordinator and rubbish, and
+    /// what other programs and assistants left for the user to decide.</summary>
     public static async Task FillAsync(IServiceProvider services, string folder)
     {
         var volumes = services.GetRequiredService<IVolumeIdentityService>();
-        foreach (var project in new[] { "Harbor Game", "A project with a really long folder name that nobody would type twice" })
+        var drives = (Drives)services.GetRequiredService<IVolumeObservationSource>();
+        var projects = Path.Combine(folder, "projects");
+        var game = Path.Combine(projects, "Harbor Game");
+        Game(game);
+        Write(Path.Combine(projects, Long, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Long\"\n");
+
+        // The drive was at W: before, and an editor still names the folder there.
+        drives.Home = "W:\\";
+        _ = volumes.Current();
+        drives.Home = "C:\\";
+        var harbor = volumes.Pin(game);
+        volumes.Pin(Path.Combine(projects, Long));
+        var old = "W:" + game[2..].Replace("\\", "\\\\");
+        Write(Path.Combine(folder, "home", "Roaming", "Code", "User", "settings.json"), $"{{\"terminal.integrated.cwd\":\"{old}\",\"files.dialog.defaultPath\":\"{old}\\\\Assets\"}}");
+
+        services.GetRequiredService<IPathAliases>().Set("harbor", game);
+        var setups = services.GetRequiredService<IProjectSetups>();
+        setups.Save(setups.Of(harbor.Id) with { AppExe = Path.Combine(game, "build", "Harbor.exe") });
+        var checks = services.GetRequiredService<IProjectChecks>();
+        await Task.Run(() => (checks.Tools(harbor.Id), checks.Gates(harbor.Id)));
+        var feedback = services.GetRequiredService<IFeedbackInbox>();
+        feedback.Add(harbor.Id, "The boat turns too slowly at the quay, and the camera cuts through the crane when it follows.", ["controls", "camera"], []);
+
+        // One copy is done and can be undone, one waits; an assistant asks for the third.
+        var copies = services.GetRequiredService<ICopyPlanner>();
+        var queue = services.GetRequiredService<IRepairQueue>();
+        var broker = services.GetRequiredService<IRepairBroker>();
+        broker.Allow(RepairOperations.CopyVerified, true);
+        var first = copies.PlanCopy(Path.Combine(game, "Assets"), Path.Combine(folder, "backup"));
+        queue.ProposeFromApp(first.Id, first.Operation);
+        var waiting = broker.Waiting().Single();
+        if (broker.Approve(waiting.Proposal.Id, waiting.Proposal.PlanDigest) is not { Approval: { } approval })
         {
-            var at = Path.Combine(folder, "projects", project);
-            Directory.CreateDirectory(at);
-            await File.WriteAllTextAsync(Path.Combine(at, "project.godot"), "config_version=5\n");
-            volumes.Pin(at);
+            throw new InvalidOperationException("The demo copy was not approved: " + waiting.Ruling.Reason);
+        }
+
+        await broker.RunAsync(approval);
+        var second = copies.PlanCopy(game, Path.Combine(folder, "second backup"));
+        queue.ProposeFromApp(second.Id, second.Operation);
+        var asked = copies.PlanCopy(Path.Combine(game, "Replays"), Path.Combine(folder, "backup"), "Claude Code");
+        queue.Propose("demo-1", asked.Id, asked.Operation, "Claude Code");
+    }
+
+    /// <summary>What a person would do on a page.</summary>
+    public static async Task UseAsync(string page, FrameworkElement paper, string folder, IServiceProvider services)
+    {
+        var hand = new Hand(paper);
+        switch (page)
+        {
+            case "Projects":
+                await hand.ChooseAsync("PinnedProjects", "Harbor");
+                await hand.PressAsync("LookAtPinned");
+                break;
+            case "Paths":
+                await hand.ChooseAsync("PathsProject", "Harbor");
+                await hand.PressAsync("PathsCheck");
+                break;
+            case "Access":
+                var held = Path.Combine(folder, "open in another program.txt");
+                await File.WriteAllTextAsync(held, "held");
+                using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    await hand.TypeAsync("AccessTarget", held);
+                    await hand.PressAsync("AccessCheck");
+                }
+
+                break;
+            case "Storage":
+                await hand.ChooseAsync("StoragePlace", "Harbor");
+                await hand.PressAsync("MakeStoragePlan");
+                break;
+            case "Toolchain":
+                await hand.ChooseAsync("ToolchainProject", "Harbor");
+                await hand.PressAsync("ToolchainCheck");
+                break;
+            case "Evidence":
+                var project = services.GetRequiredService<IVolumeIdentityService>().Current().Projects.Single(p => p.Name.StartsWith("Harbor", StringComparison.Ordinal)).Id;
+                var exchange = services.GetRequiredService<IHandoffExchange>();
+                exchange.Import(Path.GetDirectoryName(await exchange.ExportAsync(project, Directory.CreateDirectory(Path.Combine(folder, "share")).FullName))!);
+                await hand.ChooseAsync("EvidenceProject", "Harbor");
+                await hand.PressAsync(LocalizationManager.Instance["FM_Evidence_Refresh"]);
+                await hand.PressAsync(LocalizationManager.Instance["FM_Evidence_Preview"]);
+                break;
+        }
+
+        await hand.OpenAllAsync();
+    }
+
+    private static void Game(string game)
+    {
+        var tested = DateTime.UtcNow.AddHours(-3);
+        void File(string name, string text, int hoursAgo = 5) => Write(Path.Combine(game, name), text, DateTime.UtcNow.AddHours(-hoursAgo));
+        File(@".git\config", "[remote \"origin\"]\n\turl = https://example.com/harbor.git\n");
+        File(@".git\HEAD", "ref: refs/heads/main\n");
+        File(@".git\refs\heads\main", "0123456789abcdef0123456789abcdef01234567\n");
+        File(@"ProjectSettings\ProjectVersion.txt", "m_EditorVersion: 2022.3.10f1\nm_EditorVersionWithRevision: 2022.3.10f1 (ff3792e53c62)\n");
+        File(@"ProjectSettings\ProjectSettings.asset", "PlayerSettings:\n  productName: Harbor\n  productGUID: 0123456789abcdef0123456789abcdef\n");
+        File(".nvmrc", "20.11.0\n");
+        File("package.json", "{ \"name\": \"harbor\" }");
+        foreach (var part in new[] { "Controls", "Camera", "Input", "Geometry", "Collision", "Physics", "GameLoop" })
+        {
+            File($@"Assets\Scripts\{part}Rig.cs", $"public class {part}Rig {{ }}", part == "Camera" ? 1 : 5);
+            File($@"Assets\Tests\{part}Tests.cs", $"public class {part}Tests {{ {part}Rig r; }}");
+        }
+
+        File(
+            @"TestResults\results.xml",
+            $"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<test-run id=\"2\" end-time=\"{tested:yyyy-MM-dd HH:mm:ss}Z\"><test-suite type=\"Assembly\" name=\"Game.Tests\">"
+            + string.Concat(new[] { "Controls", "Camera", "Input", "Geometry", "!Collision", "Physics" }.Select(g => $"<test-case fullname=\"{g.TrimStart('!')}Tests.Works\" classname=\"{g.TrimStart('!')}Tests\" methodname=\"Works\" result=\"{(g[0] == '!' ? "Failed" : "Passed")}\" />"))
+            + "</test-suite></test-run>",
+            3);
+        foreach (var (name, end) in new[] { ("harbor-lap", "end-1"), ("quay-turn", "end-2") })
+        {
+            File($@"Replays\{name}.replay.json", $"{{ \"name\": \"{name}\", \"engine\": \"Unity 2022.3.10f1\", \"build\": \"b12\", \"seed\": 42, \"stepMs\": 16.6, \"controllers\": [\"ControlsRig\"], \"gates\": [\"controls\"], \"endState\": \"end-1\", \"samples\": [\"{name}.png\"], \"inputs\": [ {{ \"t\": 0, \"a\": \"move\", \"v\": 1 }}, {{ \"t\": 480, \"a\": \"jump\" }} ], \"played\": {{ \"endState\": \"{end}\", \"atUtc\": \"{tested:yyyy-MM-ddTHH:mm:ssZ}\" }} }}", 3);
+        }
+
+        foreach (var (name, frame, hours) in new[] { ("before", 8, 4), ("after", 11, 3) })
+        {
+            File($@"perf\{name}.perf.json", $"{{ \"capturedUtc\": \"{DateTime.UtcNow.AddHours(-hours):yyyy-MM-ddTHH:mm:ssZ}\", \"machine\": {{ \"gpu\": \"RTX 3090 Ti\" }}, \"route\": \"harbor\", \"peakMemoryMb\": {frame * 100}, \"stallsMs\": [5], \"frameTimesMs\": [{string.Join(',', Enumerable.Repeat(frame, 300))}] }}", hours);
+        }
+
+        File(@"build\Harbor.exe", "not a real program", 4);
+        File(@"obj\cache.bin", "built");
+        var picture = new byte[3_000_000];
+        new Random(7).NextBytes(picture);
+        foreach (var name in new[] { @"Assets\Art\quay.png", @"Assets\Art\quay copy.png", @"Library\Artifacts\hull.png" })
+        {
+            File(name, string.Empty);
+            System.IO.File.WriteAllBytes(Path.Combine(game, name), picture);
+            File(name + ".meta", "fileFormatVersion: 2\nguid: " + Guid.NewGuid().ToString("N") + "\n");
+        }
+
+        File(@".hermes3d_orchestrator\tasks\WF-ART.json", "{\"id\":\"WF-ART\",\"owner\":\"codex\",\"title\":\"Paint the quay\",\"status\":\"claimed\",\"depends_on\":[\"WF-PHYS\"]}");
+        File(@".hermes3d_orchestrator\tasks\pending\WF-PHYS.json", "{\"task_id\":\"WF-PHYS\",\"title\":\"Collision at the crane\"}");
+        File(@".hermes3d_orchestrator\locks\0a.json", "{\"lock_id\":\"0a\",\"file\":\"Assets/Art\",\"owner\":\"codex\",\"task_id\":\"WF-ART\",\"expires_utc\":\"2100-01-01T00:00:00Z\"}");
+    }
+
+    private static void Write(string path, string text, DateTime? changedUtc = null)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        if (changedUtc is { } at)
+        {
+            File.SetLastWriteTimeUtc(path, at);
         }
     }
 
     private sealed class Drives(bool busy) : IVolumeObservationSource
     {
-        private readonly IReadOnlyList<VolumeObservation> _drives = busy
-            ? [Drive("C:\\", "ab12", "Work SSD", false), Drive("Q:\\", "ef56", "Archive", true), Drive("R:\\", "ef56", "Archive", true) with { VolumeName = "copy" }, Drive("S:\\", "77aa", string.Empty, true)]
-            : [Drive("C:\\", "ab12", "Windows", false)];
+        /// <summary>Gets or sets where the drive the temporary folder is on seems to be.</summary>
+        public string Home { get; set; } = "C:\\";
 
-        public string Fingerprint() => "demo";
+        public string Fingerprint() => Home;
 
-        public IReadOnlyList<VolumeObservation> Observe() => _drives;
+        public IReadOnlyList<VolumeObservation> Observe() => busy
+            ? [Drive(Home, "ab12", "Work SSD", false), Drive("Q:\\", "ef56", "Archive", true), Drive("R:\\", "ef56", "Archive", true) with { VolumeName = "copy" }, Drive("S:\\", "77aa", string.Empty, true)]
+            : [Drive(Home, "ab12", "Windows", false)];
 
         private static VolumeObservation Drive(string at, string id, string label, bool external) => new(at)
         {
@@ -57,6 +205,26 @@ internal static class Demo
     private sealed class SlowLink : IUsbLinkSource
     {
         public UsbLinkReading Read(int diskNumber) => new(true) { Speed = 2, Flags = 10, Hubs = [new UsbHubStep("a", "Root hub", 1, true), new UsbHubStep("b", "Desk hub", 2, false)] };
+    }
+
+    /// <summary>The apps' settings and tasks of the made-up PC: a nightly backup still goes to W:.</summary>
+    private sealed class Apps(string home) : IPathSources
+    {
+        public string AppData => Path.Combine(home, "Roaming");
+
+        public string LocalAppData => Path.Combine(home, "Local");
+
+        public string UserProfile => home;
+
+        public IReadOnlyList<string> ShortcutFolders => [];
+
+        public bool SeesAllTasks => false;
+
+        public IReadOnlyList<ScheduledTaskText> Tasks() => [];
+
+        public IReadOnlyList<UnityHistoryValue> UnityHistory() => [];
+
+        public bool IsRunning(string program) => false;
     }
 }
 

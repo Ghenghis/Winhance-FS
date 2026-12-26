@@ -243,6 +243,18 @@ public sealed partial class EvidenceViewModel : ObservableObject
         }
     });
 
+    /// <summary>What a handoff never holds, in words.</summary>
+    private static string LeftOut(string kind) => kind switch
+    {
+        "absolutePaths" => T("FM_Evidence_LeftOutPaths", "folders of this PC"),
+        "localFileReferences" => T("FM_Evidence_LeftOutFiles", "links to files on this PC"),
+        "secrets" => T("FM_Evidence_LeftOutSecrets", "passwords and keys"),
+        "emailAddresses" => T("FM_Evidence_LeftOutMail", "e-mail addresses"),
+        "userName" => T("FM_Evidence_LeftOutUser", "your user name"),
+        "computerName" => T("FM_Evidence_LeftOutPc", "the name of this PC"),
+        _ => kind,
+    };
+
     [RelayCommand]
     private Task PreviewHandoffAsync() => WithProject(async project =>
     {
@@ -254,10 +266,10 @@ public sealed partial class EvidenceViewModel : ObservableObject
 
         var lines = new List<string>
         {
-            F("FM_Evidence_PreviewHead", "{0}, commit {1}, {2} results", manifest.Project.Name, manifest.Project.Commit ?? T("FM_Evidence_Unknown", "unknown"), manifest.Evidence.Count),
-            F("FM_Evidence_PreviewLeftOut", "Left out: {0}", string.Join(", ", manifest.Redactions)),
+            F("FM_Evidence_PreviewHead", "{0}, commit {1}, results: {2}", manifest.Project.Name, manifest.Project.Commit ?? T("FM_Evidence_Unknown", "unknown"), manifest.Evidence.Count),
+            F("FM_Evidence_PreviewLeftOut", "Left out: {0}", string.Join(", ", manifest.Redactions.Select(LeftOut))),
         };
-        lines.AddRange(manifest.Work.Select(w => $"{w.Id}: {w.Title} ({w.State}, {w.Owner})"));
+        lines.AddRange(manifest.Work.Select(w => $"{w.Id}: {w.Title} ({string.Join(", ", new[] { w.State, w.Owner }.Where(p => p.Length > 0))})"));
         lines.AddRange(manifest.Unresolved.Select(u => $"{u.What}: {u.Why}"));
         Preview = string.Join(Environment.NewLine, lines);
         Status = T("FM_Evidence_PreviewShown", "This is what the handoff says. Nothing was written.");
@@ -434,7 +446,7 @@ public sealed partial class EvidenceViewModel : ObservableObject
         var (receipts, hermes) = await Task.Run(() => (_services.Evidence.Of(project.Id).DistinctBy(r => r.CheckId).ToList(), _services.Hermes.Read(project.Id)), token);
         token.ThrowIfCancellationRequested();
         Coordination = !hermes.Present ? hermes.Problem ?? T("FM_Evidence_NoHermes", "This project has no HermesProof folder. Everything can be read; files are only changed through proposals you approve.")
-            : hermes.Problem ?? F("FM_Evidence_Coordinated", "HermesProof looks after this project: {0} open tasks, {1} locks. It gives the locks and approvals, not Winhance.", hermes.Tasks.Count(t => t.IsOpen), hermes.Locks.Count);
+            : hermes.Problem ?? F("FM_Evidence_Coordinated", "HermesProof looks after this project (open tasks: {0}, locks: {1}). It gives the locks and approvals, not Winhance.", hermes.Tasks.Count(t => t.IsOpen), hermes.Locks.Count);
         foreach (var receipt in receipts)
         {
             Receipts.Add(new EvidenceReceiptRow(receipt));

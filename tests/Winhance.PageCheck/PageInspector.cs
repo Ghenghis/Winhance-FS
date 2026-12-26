@@ -23,7 +23,7 @@ internal static class PageInspector
         {
             if (element is TextBlock { Text.Length: > 0 } text)
             {
-                texts.Add((text, BoundsIn(root, text)));
+                texts.Add((text, SeenIn(root, text)));
                 foreach (var problem in InspectText(text, windowBackground))
                 {
                     yield return problem;
@@ -68,7 +68,7 @@ internal static class PageInspector
             yield return $"text missing from en.json, or not filled in: {Short(text.Text)}";
         }
 
-        if (text.Text.StartsWith("Winhance.", StringComparison.Ordinal) || text.Text.StartsWith("System.", StringComparison.Ordinal))
+        if (new[] { "Winhance.WPF.", "Winhance.Core.", "Winhance.Infrastructure.", "System." }.Any(n => text.Text.StartsWith(n, StringComparison.Ordinal)))
         {
             yield return $"a type name instead of a text: {Short(text.Text)}";
         }
@@ -77,7 +77,7 @@ internal static class PageInspector
         {
             yield return $"cut off: '{Short(text.Text)}'";
         }
-        else if (text.TextTrimming != TextTrimming.None && text.TextWrapping == TextWrapping.NoWrap && WidthOf(text) > text.ActualWidth + 1 && !HasToolTip(text))
+        else if (text.TextTrimming != TextTrimming.None && text.TextWrapping == TextWrapping.NoWrap && WidthOf(text) > text.ActualWidth + 1 && !HasToolTip(text) && !IsInDropDown(text))
         {
             yield return $"shortened with no way to read the rest: '{Short(text.Text)}'";
         }
@@ -145,6 +145,37 @@ internal static class PageInspector
 
     private static Rect BoundsIn(Visual root, FrameworkElement element) =>
         element.TransformToAncestor(root).TransformBounds(new Rect(element.RenderSize));
+
+    /// <summary>The part of a text that is painted: what holds it may cut it.</summary>
+    private static Rect SeenIn(Visual root, TextBlock text)
+    {
+        var seen = BoundsIn(root, text);
+        for (DependencyObject? at = text; at is FrameworkElement element; at = VisualTreeHelper.GetParent(at))
+        {
+            if (LayoutInformation.GetLayoutClip(element) is { } clip)
+            {
+                seen.Intersect(element.TransformToAncestor(root).TransformBounds(clip.Bounds));
+            }
+
+            if (ReferenceEquals(at, root))
+            {
+                break;
+            }
+        }
+
+        return seen;
+    }
+
+    /// <summary>A drop-down shows a long choice whole in its list.</summary>
+    private static bool IsInDropDown(DependencyObject? element)
+    {
+        while (element is not (null or ComboBox))
+        {
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return element != null;
+    }
 
     private static double WidthOf(TextBlock text)
     {

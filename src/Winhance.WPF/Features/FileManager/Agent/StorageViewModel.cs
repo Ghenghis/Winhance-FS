@@ -344,7 +344,7 @@ public sealed partial class StorageViewModel : ObservableObject, IAgentJobProgre
     private StorageNumberRow Measured()
     {
         var title = T("FM_Storage_Measured", "Measured");
-        var none = T("FM_Storage_MeasuredNone", "nothing yet");
+        var none = T("FM_Storage_MeasuredNone", "Nothing yet");
         return Receipt switch
         {
             null => new StorageNumberRow(title, none, T("FM_Storage_MeasuredNoneText", "What the drive's free space really did, once something was removed.")),

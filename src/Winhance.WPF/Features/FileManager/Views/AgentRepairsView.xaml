@@ -162,12 +162,12 @@
               <DockPanel Margin="0,6,0,0">
                 <TextBlock DockPanel.Dock="Left" Width="92" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Repairs_CopyFrom}" />
                 <Button DockPanel.Dock="Right" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Repairs_Browse}" Command="{Binding PickCopySourceCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Repairs_PickSource}" AutomationProperties.Name="{loc:Localize FM_Repairs_PickSource}" />
-                <TextBox x:Name="RepairsCopyFrom" Style="{DynamicResource RoundedTextBoxStyle}" Height="28" VerticalContentAlignment="Center" Text="{Binding CopySource, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_Repairs_CopyFrom}" />
+                <TextBox x:Name="RepairsCopyFrom" Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="28" VerticalContentAlignment="Center" Text="{Binding CopySource, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_Repairs_CopyFrom}" />
               </DockPanel>
               <DockPanel Margin="0,6,0,0">
                 <TextBlock DockPanel.Dock="Left" Width="92" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Repairs_CopyInto}" />
                 <Button DockPanel.Dock="Right" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Repairs_Browse}" Command="{Binding PickCopyTargetCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Repairs_PickTarget}" AutomationProperties.Name="{loc:Localize FM_Repairs_PickTarget}" />
-                <TextBox x:Name="RepairsCopyInto" Style="{DynamicResource RoundedTextBoxStyle}" Height="28" VerticalContentAlignment="Center" Text="{Binding CopyTarget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_Repairs_CopyInto}" />
+                <TextBox x:Name="RepairsCopyInto" Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="28" VerticalContentAlignment="Center" Text="{Binding CopyTarget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_Repairs_CopyInto}" />
               </DockPanel>
             <WrapPanel Margin="0,8,0,0">
               <Button Width="Auto" MinWidth="110" FontSize="13" Height="30" Padding="12,0" Margin="0,0,8,6" Content="{loc:Localize FM_Repairs_PlanCopy}" Command="{Binding PlanCopyCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_Repairs_PlanCopyTip}" AutomationProperties.Name="{loc:Localize FM_Repairs_PlanCopy}" />
@@ -177,7 +177,7 @@
               <DockPanel Margin="0,6,0,0">
                 <TextBlock DockPanel.Dock="Left" Width="92" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Repairs_ModelsIn}" />
                 <Button DockPanel.Dock="Right" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Repairs_Browse}" Command="{Binding PickModelFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Repairs_PickModels}" AutomationProperties.Name="{loc:Localize FM_Repairs_PickModels}" />
-                <TextBox x:Name="RepairsModelsIn" Style="{DynamicResource RoundedTextBoxStyle}" Height="28" VerticalContentAlignment="Center" Text="{Binding ModelFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_Repairs_ModelsIn}" />
+                <TextBox x:Name="RepairsModelsIn" Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="28" VerticalContentAlignment="Center" Text="{Binding ModelFolder, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_Repairs_ModelsIn}" />
               </DockPanel>
             <WrapPanel Margin="0,8,0,0">
               <Button Height="30" Padding="12,0" Margin="0,0,8,6" Content="{loc:Localize FM_Repairs_FindModels}" Command="{Binding FindModelsCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Repairs_FindModelsTip}" AutomationProperties.Name="{loc:Localize FM_Repairs_FindModels}" />
@@ -203,7 +203,7 @@
               <DockPanel Margin="0,6,0,0">
                 <TextBlock DockPanel.Dock="Left" Width="92" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Repairs_ModelsTo}" />
                 <Button DockPanel.Dock="Right" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Repairs_Browse}" Command="{Binding PickModelTargetCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Repairs_PickModelTarget}" AutomationProperties.Name="{loc:Localize FM_Repairs_PickModelTarget}" />
-                <TextBox x:Name="RepairsModelsTo" Style="{DynamicResource RoundedTextBoxStyle}" Height="28" VerticalContentAlignment="Center" Text="{Binding ModelTarget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_Repairs_ModelsTo}" />
+                <TextBox x:Name="RepairsModelsTo" Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="28" VerticalContentAlignment="Center" Text="{Binding ModelTarget, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_Repairs_ModelsTo}" />
               </DockPanel>
             <WrapPanel Margin="0,8,0,0">
               <Button Width="Auto" MinWidth="110" FontSize="13" Height="30" Padding="12,0" Margin="0,0,8,6" Content="{loc:Localize FM_Repairs_PlanModels}" Command="{Binding PlanModelsCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_Repairs_PlanModelsTip}" AutomationProperties.Name="{loc:Localize FM_Repairs_PlanModels}" />

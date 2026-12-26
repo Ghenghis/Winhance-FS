@@ -254,7 +254,7 @@ public sealed partial class ProjectsViewModel(IVolumeIdentityService volumes, IP
             }
 
             var copies = result.Projects.SelectMany(p => p.Checkouts).ToList();
-            var said = string.Format(CultureInfo.CurrentCulture, T("FM_Projects_Found", "{0} projects in {1} places; {2} places have work that is only there."),
+            var said = string.Format(CultureInfo.CurrentCulture, T("FM_Projects_Found", "Projects: {0}. Folders with them: {1}. Folders with work that is only there: {2}."),
                 result.Projects.Count, copies.Count, copies.Count(c => c.Coverage.Decision == CoverageDecision.ProtectUnique));
             var cut = result.Projects.Count > MostShown ? new[] { string.Format(CultureInfo.CurrentCulture, T("FM_Projects_Cut", "The first {0} are shown."), MostShown) } : Array.Empty<string>();
             Status = string.Join(" ", new[] { said }.Concat(cut).Concat(result.LeftOut));

@@ -37,7 +37,7 @@ public sealed class RepairsPageTests : IDisposable
         var card = page.Waiting.Single();
         card.Title.Should().Be("Give you access to 1 folder");
         card.From.Should().Contain("Claude");
-        card.Steps.Single().Should().BeEquivalentTo(new { Number = 1, What = "set word", Target = "colour", Before = "red", After = "blue" });
+        card.Steps.Single().Should().BeEquivalentTo(new { Number = 1, What = "Set word", Target = "colour", Before = "red", After = "blue" });
         card.Notes.Should().Equal("Two folders are left out.");
         card.Needs.Should().Contain("Media A").And.Contain("administrator");
         card.CanApprove.Should().BeFalse();

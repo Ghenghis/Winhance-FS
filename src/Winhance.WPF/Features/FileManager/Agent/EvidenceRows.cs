@@ -194,7 +194,7 @@ public sealed partial class EvidenceHandoffRow : ObservableObject
         EvidenceText.F("FM_Evidence_HandoffMade", "made {0}", Received.Manifest.CreatedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)),
         Clip(Received.Manifest.Project.Branch ?? string.Empty),
         Received.Manifest.Project.Commit is { Length: > 0 } commit ? commit[..Math.Min(12, commit.Length)] : null,
-        EvidenceText.F("FM_Evidence_HandoffCounts", "{0} results, {1} open points", Received.Manifest.Evidence.Count, Received.Manifest.Unresolved.Count),
+        EvidenceText.F("FM_Evidence_HandoffCounts", "results: {0}, open points: {1}", Received.Manifest.Evidence.Count, Received.Manifest.Unresolved.Count),
     }.Where(t => !string.IsNullOrEmpty(t)));
 
     public string Binding => Received.BoundProjectId != null

@@ -172,7 +172,7 @@ public sealed class EvidencePageTests : IDisposable
         await page.RefreshCommand.ExecuteAsync(null);
 
         await page.PreviewHandoffCommand.ExecuteAsync(null);
-        page.Preview.Should().Contain("Harbor Game").And.Contain("absolutePaths");
+        page.Preview.Should().Contain("Harbor Game").And.Contain("folders of this PC");
         Directory.GetFiles(share).Should().BeEmpty("a preview writes nothing");
         await page.ExportHandoffCommand.ExecuteAsync(null);
         await page.ImportHandoffsCommand.ExecuteAsync(null);

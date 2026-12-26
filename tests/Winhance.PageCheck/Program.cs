@@ -131,9 +131,25 @@ internal static class Program
                 // A window that is a child of the message-only window is never on a screen, but its content is live.
                 using var window = new HwndSource(new HwndSourceParameters("Winhance page check", 1050, 760) { ParentWindow = new IntPtr(-3), WindowStyle = 0 }) { RootVisual = paper };
                 await page.ShownAsync();
+                bool? used = null;
                 foreach (var look in Looks)
                 {
                     strings.Longer = look.Longer;
+                    if (busy && used != look.Longer)
+                    {
+                        // What a page says about its results it says in the language of that moment.
+                        used = look.Longer;
+                        await LayOutAsync(paper, 1050, 760);
+                        try
+                        {
+                            await Demo.UseAsync(name, paper, folder, host.Services);
+                        }
+                        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+                        {
+                            found.Add($"{name}: could not be used: {ex.Message}");
+                        }
+                    }
+
                     theme.IsDarkTheme = look.Dark;
                     theme.ApplyTheme();
 
@@ -174,7 +190,7 @@ internal static class Program
             {
                 services.AddSingleton<ILocalizationService, LongerStrings>();
                 services.AddSingleton<ILogService, NoLog>();
-                Demo.Register(services, busy);
+                Demo.Register(services, busy, folder);
             })
             .Build();
     }

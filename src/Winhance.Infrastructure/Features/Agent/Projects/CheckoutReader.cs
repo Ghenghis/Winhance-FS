@@ -662,12 +662,12 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
         }
     }
 
-    /// <summary>What a checkout holds, in a few words: "3 changed, 1 untracked, 2 commits not pushed".</summary>
+    /// <summary>What a checkout holds, in a few words: "3 changed, 1 untracked file, 2 commits not pushed".</summary>
     internal static string Sentence(LocalWork work)
     {
         var parts = new[]
         {
-            (work.Changed, "changed"), (work.Deleted, "deleted"), (work.Staged, "staged"), (work.Conflicts, "in conflict"), (work.Untracked, "untracked"),
+            (work.Changed, "changed"), (work.Deleted, "deleted"), (work.Staged, "staged"), (work.Conflicts, "in conflict"), (work.Untracked, work.Untracked == 1 ? "untracked file" : "untracked files"),
             (work.Ignored, "ignored by Git"), (work.Stashes, work.Stashes == 1 ? "stash" : "stashes"), (work.NotPushed, work.NotPushed == 1 ? "commit not pushed" : "commits not pushed"),
         }.Where(p => p.Item1 > 0).Select(p => $"{p.Item1:N0} {p.Item2}").ToList();
         parts.AddRange(work.Attached.Where(a => a.State == "has_work").Select(a => $"work in the {(a.Relation == "nested" ? "repository" : a.Relation)} {a.Name}"));

@@ -26,7 +26,7 @@
     <DockPanel Grid.Row="0" Margin="0,0,0,6">
       <Button DockPanel.Dock="Right" x:Name="AccessFolder" Height="30" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Access_PickFolder}" Command="{Binding ChooseFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_PickFolderTip}" AutomationProperties.Name="{loc:Localize FM_Access_PickFolderTip}" />
       <Button DockPanel.Dock="Right" x:Name="AccessFile" Height="30" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Access_PickFile}" Command="{Binding ChooseFileCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_PickFileTip}" AutomationProperties.Name="{loc:Localize FM_Access_PickFileTip}" />
-      <TextBox x:Name="AccessTarget" Style="{DynamicResource RoundedTextBoxStyle}" Height="30" MinWidth="120" VerticalContentAlignment="Center" Text="{Binding Target, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Access_TargetTip}" AutomationProperties.Name="{loc:Localize FM_Access_Target}">
+      <TextBox x:Name="AccessTarget" Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="30" MinWidth="120" VerticalContentAlignment="Center" Text="{Binding Target, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Access_TargetTip}" AutomationProperties.Name="{loc:Localize FM_Access_Target}">
         <TextBox.InputBindings>
           <KeyBinding Key="Enter" Command="{Binding CheckCommand}" />
         </TextBox.InputBindings>
@@ -45,7 +45,7 @@
             <TextBlock x:Name="AccessSummary" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Summary}" AutomationProperties.LiveSetting="Polite" />
             <TextBlock Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Access_Next}" />
             <TextBlock x:Name="AccessNextStep" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding NextStep}" />
-            <TextBlock x:Name="AccessNotes" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Notes}" />
+            <TextBlock x:Name="AccessNotes" Visibility="{Binding Notes, Converter={StaticResource StringToVisibilityConverter}}" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Notes}" />
             <WrapPanel Margin="0,8,0,0">
               <Button x:Name="AccessUnlock" Visibility="{Binding CanUnlock, Converter={StaticResource BooleanToVisibilityConverter}}" Height="30" Padding="12,0" Margin="0,0,6,4" Content="{loc:Localize FM_Access_Unlock}" Command="{Binding UnlockCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_UnlockTip}" AutomationProperties.Name="{loc:Localize FM_Access_Unlock}" />
               <StackPanel Visibility="{Binding CanWait, Converter={StaticResource BooleanToVisibilityConverter}}">

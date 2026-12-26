@@ -25,7 +25,7 @@ public sealed class EvidencePage(
 
     public string TitleKey => "FM_Agent_Evidence_Title";
 
-    public int Order => 80;
+    public int Order => 90;
 
     public FrameworkElement CreateView()
     {

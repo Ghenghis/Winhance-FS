@@ -274,7 +274,7 @@ public sealed partial class ToolchainPageModel : ObservableObject
                 ToolState.Missing => T("FM_Toolchain_ToolMissing", "Missing"),
                 _ => T("FM_Toolchain_Unknown", "Not certain"),
             },
-            string.Join(" ", new[] { string.Join(" · ", new[] { t.Version, t.Path, t.Pin == null ? null : T("FM_Toolchain_Pin", "{0} asks for {1}", t.Pin.File, t.Pin.Wants) }.Where(p => !string.IsNullOrEmpty(p))), t.State == ToolState.Conflict ? string.Empty : t.Reason }.Where(p => !string.IsNullOrEmpty(p))),
+            string.Join(" · ", new[] { string.Join(" · ", new[] { t.Version, t.Path, t.Pin == null ? null : T("FM_Toolchain_Pin", "{0} asks for {1}", t.Pin.File, t.Pin.Wants) }.Where(p => !string.IsNullOrEmpty(p))), t.State == ToolState.Conflict ? string.Empty : t.Reason }.Where(p => !string.IsNullOrEmpty(p))),
             t.Suggestion ?? string.Empty))
             .Concat(report.Drift.Select(d => new ToolchainRow(d.Tool, T("FM_Toolchain_Drift", "Changed"), T("FM_Toolchain_DriftDetail", "It was {0} at the last check and is {1} now.", d.Was, d.Now)))));
         Editors = report.Editors.Count == 0
@@ -610,7 +610,7 @@ public sealed partial class ToolchainPageModel : ObservableObject
         var assets = report.Assets;
         AssetsText = assets.Count == 0
             ? T("FM_Toolchain_NoAssets", "No models, textures, sounds or animations were found.")
-            : T("FM_Toolchain_AssetsText", "{0} assets. {1} without a source, {2} without a licence, {3} in cache folders that must be kept. {4}", assets.Count, assets.Count(a => a.Source == null), assets.Count(a => a.Licence == null), assets.Count(a => a.InCache && a.Protected), report.Problem).TrimEnd();
+            : T("FM_Toolchain_AssetsText", "Assets: {0}. Without a source: {1}. Without a licence: {2}. In cache folders and must be kept: {3}. {4}", assets.Count, assets.Count(a => a.Source == null), assets.Count(a => a.Licence == null), assets.Count(a => a.InCache && a.Protected), report.Problem).TrimEnd();
         Replace(Assets, assets.OrderByDescending(a => a.InCache && a.UsedBy.Count > 0).ThenBy(a => a.InCache).ThenByDescending(a => a.Source == null || a.Licence == null).ThenBy(a => a.File, StringComparer.OrdinalIgnoreCase).Take(MostAssets).Select(a => new ToolchainAssetRow(
             a,
             string.Join(" ", new[]
