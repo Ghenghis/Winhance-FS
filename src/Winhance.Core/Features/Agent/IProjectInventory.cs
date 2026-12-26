@@ -69,6 +69,13 @@ public sealed record LocalWork
     /// <summary>Gets a value indicating whether the files were looked at; without that, their counts mean nothing.</summary>
     public bool FilesRead { get; init; } = true;
 
+    /// <summary>Gets a value indicating whether what is staged could be told; without that, its count means nothing.</summary>
+    public bool StagedRead { get; init; } = true;
+
+    /// <summary>Gets a value indicating whether there is a history whose branches could be read; without that, the counts
+    /// of commits and stashes mean nothing.</summary>
+    public bool CommitsRead { get; init; } = true;
+
     public int Changed { get; init; }
 
     public int Deleted { get; init; }

@@ -202,6 +202,33 @@ public sealed class ProjectsTests : ProjectFixture
     }
 
     [GitFact]
+    public async Task A_Stash_And_An_Unfinished_Merge_Are_Work_Of_Their_Own()
+    {
+        var folder = Repository("Game");
+        Git(Root, "clone", "-q", "--no-hardlinks", folder, In("Backup"));
+        (await Service.CheckAsync(folder, new[] { In("Backup") })).Decision.Should().Be(CoverageDecision.VerifiedCopy);
+
+        File.WriteAllText(Path.Combine(folder, "readme.txt"), "put aside\n");
+        Git(folder, "stash", "push", "-q");
+        var stashed = await Service.CheckAsync(folder, new[] { In("Backup") });
+        stashed.Decision.Should().Be(CoverageDecision.ProtectUnique);
+        stashed.OnlyHere.Should().ContainSingle(o => o.Kind == "stash");
+        Git(folder, "stash", "drop", "-q");
+
+        Git(folder, "checkout", "-q", "-b", "other");
+        File.WriteAllText(Path.Combine(folder, "readme.txt"), "theirs\n");
+        Commit(folder, "theirs");
+        Git(folder, "checkout", "-q", "main");
+        File.WriteAllText(Path.Combine(folder, "readme.txt"), "ours\n");
+        Commit(folder, "ours");
+        this.Invoking(_ => Git(folder, "merge", "-q", "other")).Should().Throw<InvalidOperationException>("both changed the same line");
+
+        var work = At(await ScanAsync(), folder).Work;
+        (work.Conflicts, work.InProgress, work.NotPushed).Should().Be((1, "merge", 2));
+        (await Service.CheckAsync(folder, new[] { In("Backup") })).OnlyHere.Select(o => o.Name).Should().Contain(new[] { "main", "other", "the unfinished merge", "readme.txt" });
+    }
+
+    [GitFact]
     public async Task What_Cannot_Be_Read_Is_Unknown_And_Never_Clean()
     {
         var folder = Repository("Game");
@@ -246,7 +273,15 @@ public sealed class ProjectsTests : ProjectFixture
         var file = Path.Combine(folder, ".git", "objects", commit[..2], commit[2..]);
         File.SetAttributes(file, FileAttributes.Normal);
         File.Delete(file);
-        (await Now()).Unknown.Should().NotBeEmpty();
+        work = await Now();
+        work.StagedRead.Should().BeFalse();
+        work.Unknown.Should().ContainMatch("*commit it is on is not here*");
+
+        // Branches in a form that is not read.
+        File.AppendAllText(Path.Combine(folder, ".git", "config"), "[extensions]\n\trefStorage = reftable\n");
+        work = await Now();
+        work.CommitsRead.Should().BeFalse();
+        work.Unknown.Should().ContainMatch("*reftable*");
     }
 
     [Fact]

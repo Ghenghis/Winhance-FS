@@ -2491,6 +2491,7 @@
   "FM_Projects_OnlyHere": "Has work that is only here",
   "FM_Projects_Verified": "All of it is in another copy too",
   "FM_Projects_NotProven": "Not proven to exist elsewhere",
+  "FM_Projects_NotCompared": "Not compared",
   "FM_Projects_Pin": "Pin",
   "FM_Projects_PinTip": "Remember this copy as the one to work in; nothing on the drive changes",
   "FM_Projects_PinName": "Pin {0}",

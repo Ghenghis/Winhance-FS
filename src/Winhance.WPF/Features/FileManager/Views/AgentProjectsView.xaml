@@ -12,7 +12,6 @@
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
-        <ResourceDictionary Source="/Features/Common/Resources/Styles/ComboBoxStyles.xaml"/>
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </UserControl.Resources>
@@ -25,7 +24,7 @@
       <RowDefinition Height="*" />
     </Grid.RowDefinitions>
     <WrapPanel Grid.Row="0" Margin="0,0,0,6">
-      <Button x:Name="ChooseProjects" Content="{loc:Localize FM_Projects_Choose}" Height="30" Padding="12,0" Margin="0,0,12,4" IsEnabled="{Binding IsIdle}" Command="{Binding ChooseCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_ChooseTip}" AutomationProperties.Name="{loc:Localize FM_Projects_Choose}" />
+      <Button x:Name="ChooseProjects" Content="{loc:Localize FM_Projects_Choose}" Width="Auto" Height="30" Padding="12,0" Margin="0,0,12,4" IsEnabled="{Binding IsIdle}" Command="{Binding ChooseCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_ChooseTip}" AutomationProperties.Name="{loc:Localize FM_Projects_Choose}" />
       <ComboBox x:Name="PinnedProjects" ItemsSource="{Binding PinnedProjects}" SelectedItem="{Binding Pinned, Mode=TwoWay}" IsEnabled="{Binding IsIdle}" MinWidth="150" MaxWidth="260" Height="30" Padding="8,0,26,0" Margin="0,0,6,4" ToolTip="{loc:Localize FM_Projects_PinnedTip}" AutomationProperties.Name="{loc:Localize FM_Projects_PinnedTip}" />
       <Button x:Name="LookAtPinned" Content="{loc:Localize FM_Projects_Look}" Height="30" Padding="10,0" Margin="0,0,12,4" IsEnabled="{Binding IsIdle}" Command="{Binding LookAtPinnedCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_LookTip}" AutomationProperties.Name="{loc:Localize FM_Projects_LookTip}" />
       <Button x:Name="StopProjects" Content="{loc:Localize FM_Projects_Stop}" Height="30" Padding="10,0" Margin="0,0,0,4" Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}" Command="{Binding StopCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_StopTip}" AutomationProperties.Name="{loc:Localize FM_Projects_StopTip}" />
@@ -54,7 +53,7 @@
                               <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Folder}" />
                             </StackPanel>
                           </DockPanel>
-                          <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
+                          <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
                           <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Protection}" />
                           <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Reason}" />
                           <Expander Margin="0,4,0,0" IsExpanded="False" Header="{loc:Localize FM_Projects_More}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:LocFormat FM_Projects_MoreName, Path=Folder}">

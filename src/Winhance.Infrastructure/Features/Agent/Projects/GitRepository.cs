@@ -20,7 +20,7 @@ internal sealed record GitWorktree(string Name, string? Folder, string? Branch, 
 /// What a repository keeps once for all its worktrees: configuration, branches, commits and objects. Problems say what
 /// could not be told; nothing is guessed. For one thread.
 /// </summary>
-internal sealed class GitStore : IDisposable
+internal sealed class GitStore
 {
     private readonly Dictionary<GitId, GitCommit?> _commits = new();
     private readonly HashSet<GitId> _shallow;
@@ -43,6 +43,7 @@ internal sealed class GitStore : IDisposable
 
         if (Config.Get("extensions", "refstorage") is { } storage && storage != "files")
         {
+            RefsRead = false;
             Problems.Add($"Its branches are stored in a form Winhance does not read ({storage}).");
         }
 
@@ -58,6 +59,9 @@ internal sealed class GitStore : IDisposable
     public int IdSize { get; }
 
     public GitObjects Objects { get; }
+
+    /// <summary>Gets a value indicating whether branches and stashes are stored in a form that is read here.</summary>
+    public bool RefsRead { get; } = true;
 
     /// <summary>Gets every branch, tag and remote branch by its full name.</summary>
     public Dictionary<string, GitId> Refs { get; } = new(StringComparer.Ordinal);
@@ -208,7 +212,13 @@ internal sealed class GitStore : IDisposable
         return (null, head);
     }
 
-    public void Dispose() => Objects.Dispose();
+    /// <summary>Lets go of files and memory; what is needed again is read again.</summary>
+    public void Close()
+    {
+        Objects.Close();
+        _commits.Clear();
+        _pushed = null;
+    }
 
     private GitCommit? Parse(GitId id)
     {

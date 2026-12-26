@@ -231,7 +231,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
     private ProjectFamily Describe(List<Place> group, CheckoutReader reader, Action alive, CancellationToken cancellationToken)
     {
         var volumes = _volumes.Current().Volumes;
-        var rows = group.Select(place =>
+        var rows = group.OrderBy(p => p.Found.Folder, StringComparer.OrdinalIgnoreCase).Select(place =>
         {
             alive();
             var volumeId = _volumes.VolumeIdOf(place.Found.Folder);
@@ -239,7 +239,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
             var relative = volume == null ? place.Found.Folder : Relative(volume, place.Found.Folder);
             var repository = place.Found.IsRepository ? reader.Repository(place.Found.Folder, out _) : null;
             var work = place.Found.Build != null && repository == null
-                ? new LocalWork { FilesRead = false, Unknown = new[] { "It is an exported game; its files were not compared." } }
+                ? new LocalWork { FilesRead = false, StagedRead = false, CommitsRead = false, Unknown = new[] { "It is an exported game; its files were not compared." } }
                 : reader.Read(place.Found.Folder).Work;
             return new Row(place, "chk-" + AgentFiles.Hash(volumeId + "|" + relative.ToUpperInvariant()), volume, relative, repository, work);
         }).ToList();
@@ -279,7 +279,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
         return new ProjectFamily("grp-" + AgentFiles.Hash(key ?? rows[0].Id), name.Length > 0 ? name : first.Folder,
             engine?.Engine ?? build?.Engine ?? (first.Kind == CheckoutKind.Copy ? "Folder" : "Git"), order.WorkIn, order.Choice, order.Reason, checkouts)
         {
-            Matches = Matches(ranked.Select(r => r.Row).ToList(), checkouts, cancellationToken),
+            Matches = Matches(ranked.Select(r => r.Row).ToList(), checkouts),
         };
     }
 
@@ -310,7 +310,7 @@ public sealed class ProjectInventoryService : IProjectInventory, IWorkCoverage
     }
 
     /// <summary>Why the places are one project: each one against the first, and what the comparisons showed.</summary>
-    private static List<ProjectMatch> Matches(IReadOnlyList<Row> rows, IReadOnlyList<ProjectCheckout> checkouts, CancellationToken cancellationToken)
+    private static List<ProjectMatch> Matches(IReadOnlyList<Row> rows, IReadOnlyList<ProjectCheckout> checkouts)
     {
         var matches = new List<ProjectMatch>();
         var ids = checkouts.ToDictionary(c => c.Folder, c => c.Id, StringComparer.OrdinalIgnoreCase);

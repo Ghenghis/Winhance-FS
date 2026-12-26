@@ -73,16 +73,17 @@ internal enum GitBytes
 /// Reads a repository's objects: loose ones and packs (index version 2). Packs are opened so that Git can still replace
 /// them. Objects borrowed from another repository (alternates) are not looked up. For one thread.
 /// </summary>
-internal sealed class GitObjects : IDisposable
+internal sealed class GitObjects
 {
     private const int MostObjectBytes = 256 << 20;
     private const long MostIndexBytes = 1L << 30;
     private const long MostKeptBytes = 64 << 20;
 
     private readonly string _folder;
-    private readonly List<Pack> _packs = new();
     private readonly Dictionary<(Pack Pack, long Offset), (GitKind Kind, byte[] Data)> _kept = new();
     private readonly Dictionary<GitId, GitBytes> _checked = new();
+    private readonly Dictionary<string, GitBytes> _checkedPacks = new(StringComparer.OrdinalIgnoreCase);
+    private List<Pack>? _packs;
     private HashSet<GitId>? _loose;
     private long _keptBytes;
 
@@ -91,23 +92,6 @@ internal sealed class GitObjects : IDisposable
         _folder = folder;
         IdSize = idSize;
         Borrows = File.Exists(Path.Combine(folder, "info", "alternates"));
-        var packs = Path.Combine(folder, "pack");
-        if (!Directory.Exists(packs))
-        {
-            return;
-        }
-
-        foreach (var index in Directory.EnumerateFiles(packs, "*.idx").Order(StringComparer.OrdinalIgnoreCase))
-        {
-            if (Pack.Open(index, idSize) is { } pack)
-            {
-                _packs.Add(pack);
-            }
-            else
-            {
-                IsDamaged = true;
-            }
-        }
     }
 
     public int IdSize { get; }
@@ -115,10 +99,10 @@ internal sealed class GitObjects : IDisposable
     /// <summary>Gets a value indicating whether some objects may be kept in another folder.</summary>
     public bool Borrows { get; }
 
-    /// <summary>Gets a value indicating whether something here could not be read.</summary>
-    public bool IsDamaged { get; private set; }
-
     private HashSet<GitId> Loose => _loose ??= ListLoose();
+
+    /// <summary>Gets the packs that can be read; what is only in others is missing.</summary>
+    private List<Pack> Packs => _packs ??= OpenPacks();
 
     public bool Has(GitId id) => PackOf(id) != null || Loose.Contains(id);
 
@@ -132,7 +116,12 @@ internal sealed class GitObjects : IDisposable
     {
         if (PackOf(id) is { } at)
         {
-            return at.Pack.Check(budget, cancellationToken);
+            if (!_checkedPacks.TryGetValue(at.Pack.File, out var pack) && (pack = at.Pack.Check(budget, cancellationToken)) != GitBytes.NotRead)
+            {
+                _checkedPacks[at.Pack.File] = pack; // another comparison may have more left to read
+            }
+
+            return pack;
         }
 
         if (!Loose.Contains(id))
@@ -151,12 +140,14 @@ internal sealed class GitObjects : IDisposable
     /// <summary>The file an object is stored in, to tell two stores that share it (hard links) from two copies.</summary>
     public string? FileOf(GitId id) => PackOf(id) is { } at ? at.Pack.File : Loose.Contains(id) ? LooseFile(id) : null;
 
-    public void Dispose()
+    /// <summary>Closes the packs and lets go of the memory. They are opened again when they are needed.</summary>
+    public void Close()
     {
-        foreach (var pack in _packs)
-        {
-            pack.Dispose();
-        }
+        _packs?.ForEach(p => p.Dispose());
+        _packs = null;
+        _loose = null;
+        _kept.Clear();
+        _keptBytes = 0;
     }
 
     /// <summary>Hashes the way Git names objects: kind, length, zero byte, content.</summary>
@@ -169,7 +160,7 @@ internal sealed class GitObjects : IDisposable
 
     private (Pack Pack, long Offset)? PackOf(GitId id)
     {
-        foreach (var pack in _packs)
+        foreach (var pack in Packs)
         {
             if (pack.Find(id) is { } offset)
             {
@@ -190,8 +181,21 @@ internal sealed class GitObjects : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OverflowException)
         {
-            IsDamaged = true;
             return null;
+        }
+    }
+
+    private List<Pack> OpenPacks()
+    {
+        try
+        {
+            var packs = Path.Combine(_folder, "pack");
+            return !Directory.Exists(packs) ? new List<Pack>()
+                : Directory.EnumerateFiles(packs, "*.idx").Order(StringComparer.OrdinalIgnoreCase).Select(i => Pack.Open(i, IdSize)).OfType<Pack>().ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new List<Pack>();
         }
     }
 
@@ -380,7 +384,7 @@ internal sealed class GitObjects : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            IsDamaged = true;
+            // Those not listed count as missing.
         }
 
         return found;
@@ -455,7 +459,7 @@ internal sealed class GitObjects : IDisposable
             : throw new InvalidDataException("Not an object.");
     }
 
-    /// <summary>One pack and its index, read into memory when first needed.</summary>
+    /// <summary>One pack, with its index in memory.</summary>
     private sealed class Pack : IDisposable
     {
         private const int Names = 8 + (256 * 4);
@@ -465,7 +469,6 @@ internal sealed class GitObjects : IDisposable
         private readonly int _count;
         private readonly int _idSize;
         private readonly long _length;
-        private GitBytes? _bytes;
 
         private Pack(string file, SafeFileHandle pack, byte[] index, int count, int idSize)
         {
@@ -608,14 +611,9 @@ internal sealed class GitObjects : IDisposable
         /// <summary>Hashes the pack and its index against the sums at their ends, and that they belong together.</summary>
         public GitBytes Check(ReadBudget budget, CancellationToken cancellationToken)
         {
-            if (_bytes is { } known)
-            {
-                return known;
-            }
-
             if (!budget.Take(_length))
             {
-                return GitBytes.NotRead; // another comparison may have more left
+                return GitBytes.NotRead;
             }
 
             var name = _idSize == 32 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA1;
@@ -640,8 +638,7 @@ internal sealed class GitObjects : IDisposable
             var ofIndex = _index.AsSpan(_index.Length - (2 * _idSize), _idSize);
             var intact = end.SequenceEqual(hash.GetHashAndReset()) && end.SequenceEqual(ofIndex)
                 && CryptographicOperations.HashData(name, _index.AsSpan(0, _index.Length - _idSize)).AsSpan().SequenceEqual(_index.AsSpan(_index.Length - _idSize));
-            _bytes = intact ? GitBytes.Intact : GitBytes.Damaged;
-            return _bytes.Value;
+            return intact ? GitBytes.Intact : GitBytes.Damaged;
         }
 
         public void Dispose() => _pack.Dispose();

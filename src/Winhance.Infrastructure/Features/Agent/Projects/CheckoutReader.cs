@@ -32,10 +32,14 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
     private const int MostShown = 200;
     private const int MostDepth = 6;
 
+    /// <summary>How many repositories stay open at once: the indexes of large ones take much memory.</summary>
+    private const int MostOpen = 8;
+
     private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false, ReturnSpecialDirectories = false };
 
     private readonly Dictionary<string, (GitRepository? Repository, string? Problem)> _repositories = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, GitStore> _stores = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<GitStore> _open = new();
     private readonly Dictionary<string, CheckoutState> _states = new(StringComparer.OrdinalIgnoreCase);
 
     public ReadBudget Budget => budget;
@@ -49,6 +53,17 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
             _repositories[folder] = opened;
         }
 
+        if (opened.Repository is { Store: var store } && (_open.Count == 0 || _open[0] != store))
+        {
+            _open.Remove(store);
+            _open.Insert(0, store);
+            if (_open.Count > MostOpen)
+            {
+                _open[^1].Close();
+                _open.RemoveAt(_open.Count - 1);
+            }
+        }
+
         problem = opened.Problem;
         return opened.Repository;
     }
@@ -60,7 +75,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
     {
         foreach (var store in _stores.Values)
         {
-            store.Dispose();
+            store.Close();
         }
     }
 
@@ -83,6 +98,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
 
         if (repository == null)
         {
+            tally.CommitsRead = false;
             Walk(tally, null, null, depth);
         }
         else
@@ -93,6 +109,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
                 tally.Unknown.Add(repository.Problem);
             }
 
+            tally.CommitsRead = repository.Store.RefsRead;
             tally.InProgress = InProgress(repository.GitFolder);
             if (!repository.IsBare)
             {
@@ -147,6 +164,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
         {
             if (repository.Store.Commit(head) is not { } commit)
             {
+                tally.StagedRead = false;
                 tally.Unknown.Add("The commit it is on is not here, so what is staged cannot be told.");
                 return;
             }
@@ -164,6 +182,7 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
                 cancellationToken.ThrowIfCancellationRequested();
                 if (repository.Store.Tree(folder.Id) is not { } entries)
                 {
+                    tally.StagedRead = false;
                     tally.Unknown.Add("Part of the commit it is on is not here, so what is staged cannot be told.");
                     return;
                 }
@@ -573,6 +592,10 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
 
         public bool FilesRead { get; set; } = true;
 
+        public bool StagedRead { get; set; } = true;
+
+        public bool CommitsRead { get; set; } = true;
+
         public int ToolFiles { get; set; }
 
         public long ToolBytes { get; set; }
@@ -619,6 +642,8 @@ internal sealed class CheckoutReader(ReadLimits limits, ReadBudget budget, Func<
                 new LocalWork
                 {
                     FilesRead = FilesRead,
+                    StagedRead = FilesRead && StagedRead,
+                    CommitsRead = CommitsRead,
                     Changed = _counts[(int)LocalFileKind.Changed],
                     Deleted = _counts[(int)LocalFileKind.Deleted],
                     Staged = _counts[(int)LocalFileKind.Staged],

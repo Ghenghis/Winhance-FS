@@ -49,9 +49,12 @@ public sealed record CheckoutRow(ProjectCheckout Checkout, bool IsWorkIn)
         Checkout.PinnedId == null ? null : T("FM_Projects_IsPinned", "pinned"),
     }.Where(t => !string.IsNullOrEmpty(t)));
 
+    public bool HasDetail => Detail.Length > 0;
+
     /// <summary>Gets whether its work exists elsewhere, in words.</summary>
     public string Protection => Checkout.Coverage.Decision switch
     {
+        _ when Checkout.Kind == CheckoutKind.PlayerBuild => T("FM_Projects_NotCompared", "Not compared"),
         CoverageDecision.ProtectUnique => T("FM_Projects_OnlyHere", "Has work that is only here"),
         CoverageDecision.VerifiedCopy => T("FM_Projects_Verified", "All of it is in another copy too"),
         _ => T("FM_Projects_NotProven", "Not proven to exist elsewhere"),

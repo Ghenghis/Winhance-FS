@@ -48,9 +48,10 @@ internal sealed record CheckoutOrder(IReadOnlyList<(string Id, CheckoutKind Kind
 /// </summary>
 internal static class CheckoutRanking
 {
+    /// <summary>Puts the places in order; those of equal weight stay in the order given.</summary>
     public static CheckoutOrder Rank(IReadOnlyList<CheckoutFacts> places)
     {
-        var weighed = places.Select(p => (Place: p, Weight: Weigh(p, out var because), Because: because)).OrderByDescending(p => p.Weight).ThenBy(p => p.Place.Id, StringComparer.Ordinal).ToList();
+        var weighed = places.Select(p => (Place: p, Weight: Weigh(p, out var because), Because: because)).OrderByDescending(p => p.Weight).ToList();
         var able = weighed.Where(p => p.Weight >= 0).ToList();
         var (workIn, choice, reason) = Choose(able, places);
         var ranked = weighed.OrderByDescending(p => p.Place.Id == workIn).Select(p => (p.Place.Id, KindOf(p.Place, workIn), p.Because)).ToList();
