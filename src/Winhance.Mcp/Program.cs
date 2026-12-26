@@ -22,6 +22,11 @@ if (args.Any(a => a is "--version" or "-v"))
     return 0;
 }
 
+if (BackupGuardCommand.Run(args) is { } answer)
+{
+    return answer; // Agent contract WF-38: the preflight a user put before a backup command.
+}
+
 if (args.Any(a => a is "--help" or "-h" or "/?" or "--config") || !Console.IsInputRedirected)
 {
     // Started by hand (double-click or a terminal): explain how to connect instead of waiting on stdin.
