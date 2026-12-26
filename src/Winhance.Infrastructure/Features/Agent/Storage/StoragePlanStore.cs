@@ -44,8 +44,21 @@ public sealed class StoragePlanStore(string? folder = null)
     {
         var file = AgentFiles.IsId(planId, Prefix) ? FileOf(planId, ".omissions.jsonl") : null;
         return file != null && File.Exists(file)
-            ? File.ReadLines(file).Select(l => JsonSerializer.Deserialize<StorageOmission>(l, AgentFiles.Json)!)
+            ? File.ReadLines(file).Select(Line).OfType<StorageOmission>()
             : Enumerable.Empty<StorageOmission>();
+    }
+
+    /// <summary>One line; null when it is damaged. The plan itself says how many there are.</summary>
+    private static StorageOmission? Line(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<StorageOmission>(text, AgentFiles.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static string Digest(StoragePlan plan) => AgentFiles.Hash(JsonSerializer.Serialize(plan, AgentFiles.Json));

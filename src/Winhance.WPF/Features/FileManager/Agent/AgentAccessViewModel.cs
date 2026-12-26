@@ -170,7 +170,7 @@ public sealed partial class AgentAccessViewModel : ObservableObject
     private bool HasTarget => !string.IsNullOrWhiteSpace(Target);
 
     [RelayCommand(CanExecute = nameof(HasTarget))]
-    private async Task CheckAsync()
+    private Task CheckAsync() => PageWork.TryAsync(async () =>
     {
         StopWaiting();
         IsBusy = true;
@@ -183,7 +183,7 @@ public sealed partial class AgentAccessViewModel : ObservableObject
         {
             IsBusy = false;
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand]
     private Task ChooseFileAsync() => ChooseAsync(PickFile());
@@ -204,7 +204,7 @@ public sealed partial class AgentAccessViewModel : ObservableObject
 
     /// <summary>Looks again now and then until no program holds the file any more.</summary>
     [RelayCommand]
-    private async Task WaitAsync()
+    private Task WaitAsync() => PageWork.TryAsync(async () =>
     {
         StopWaiting();
         using var waiting = new CancellationTokenSource();
@@ -235,7 +235,7 @@ public sealed partial class AgentAccessViewModel : ObservableObject
                 IsWaiting = false;
             }
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand]
     private void StopWaiting()

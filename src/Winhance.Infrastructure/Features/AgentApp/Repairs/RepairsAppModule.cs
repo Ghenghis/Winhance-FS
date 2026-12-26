@@ -23,7 +23,8 @@ public sealed class RepairsAppModule : IAgentModule
         services.AddSingleton<IRepairOperation>(sp => sp.GetRequiredService<CopyVerifiedOperation>());
         services.AddSingleton(sp => new ModelRelocation(sp.GetRequiredService<CopyVerifiedOperation>(), sp.GetRequiredService<IModelRuntimes>(), sp.GetRequiredService<IChangeProposalQueue>()));
         services.TryAddSingleton<IRepairBroker>(sp => new RepairBroker(sp.GetRequiredService<IRepairQueue>(), sp.GetRequiredService<IRepairPlans>(), sp.GetRequiredService<IVolumeIdentityService>(), sp.GetServices<IRepairOperation>(), new RepairSeal(), sp.GetService<ILogService>(), leases: sp.GetService<IVolumeLeases>(), coordinator: sp.GetService<IHermesBridge>()));
-        services.AddSingleton(sp => new RepairWatchService(sp.GetRequiredService<IRepairQueue>(), sp.GetService<INoticeService>(), sp.GetService<IAutomaticFeatures>(), sp.GetService<ILogService>()));
+        services.AddSingleton(sp => new RepairWatchService(sp.GetRequiredService<IRepairQueue>(), sp.GetService<INoticeService>(), sp.GetService<IAutomaticFeatures>(), sp.GetService<ILogService>(),
+            atStart: () => (sp.GetRequiredService<IRepairBroker>() as RepairBroker)?.Settle()));
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<RepairWatchService>());
     }
 }

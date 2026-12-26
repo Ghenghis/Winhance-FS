@@ -81,35 +81,26 @@ internal sealed class AgentJobFiles(string folder)
             return ended;
         }
 
-        var file = FileOf(id);
-        for (var i = 0; ; i++)
+        // A record without its parts is damaged. Every program looks at all jobs, so one such file must not stop them.
+        if (AgentFiles.Read<JobRecord>(FileOf(id)) is not { Kind: not null, Key: not null, Unit: not null, Subscribers: not null, Samples: not null } job || job.Id != id)
         {
-            if (AgentFiles.Read<JobRecord>(file) is { } job)
-            {
-                if (!job.Active())
-                {
-                    _ended[id] = job;
-                }
-
-                return job;
-            }
-
-            // A virus scanner may hold a file for a moment; a job must not look gone because of that.
-            if (i == 5 || !File.Exists(file))
-            {
-                return null;
-            }
-
-            Thread.Sleep(20);
+            return null;
         }
+
+        if (!job.Active())
+        {
+            _ended[id] = job;
+        }
+
+        return job;
     }
 
-    public void Write(JobRecord job) => ExclusiveFile.Retry(() => AgentFiles.Write(FileOf(job.Id), job));
+    public void Write(JobRecord job) => AgentFiles.Write(FileOf(job.Id), job);
 
     /// <summary>The job last started for a key; null when there is none.</summary>
     public JobRecord? Last(string key) => AgentFiles.Read<Pointer>(PointerOf(key))?.JobId is { } id ? Read(id) : null;
 
-    public void Point(string key, string id) => ExclusiveFile.Retry(() => AgentFiles.Write(PointerOf(key), new Pointer(id)));
+    public void Point(string key, string id) => AgentFiles.Write(PointerOf(key), new Pointer(id));
 
     public string? Result(string id)
     {
@@ -143,11 +134,11 @@ internal sealed class AgentJobFiles(string folder)
     {
         foreach (var old in All().Where(j => !j.Active()).OrderByDescending(j => j.EndedUtc).Where((j, i) => i >= KeepEnded || now - j.EndedUtc > KeepFor).ToList())
         {
-            Delete(FileOf(old.Id));
-            Delete(ResultOf(old.Id));
+            AgentFiles.Clear(FileOf(old.Id));
+            AgentFiles.Clear(ResultOf(old.Id));
             if (AgentFiles.Read<Pointer>(PointerOf(old.Key))?.JobId == old.Id)
             {
-                Delete(PointerOf(old.Key));
+                AgentFiles.Clear(PointerOf(old.Key));
             }
 
             _ended.TryRemove(old.Id, out _);
@@ -155,19 +146,7 @@ internal sealed class AgentJobFiles(string folder)
 
         foreach (var left in Directory.EnumerateFiles(Folder, "*.tmp").Where(f => now - File.GetLastWriteTimeUtc(f) > TimeSpan.FromDays(1)).ToList())
         {
-            Delete(left);
-        }
-    }
-
-    private static void Delete(string file)
-    {
-        try
-        {
-            File.Delete(file);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Someone reads it now; the next time clears it.
+            AgentFiles.Clear(left);
         }
     }
 

@@ -73,8 +73,9 @@ public sealed class AgentWatchService(IAgentBoard board, INoticeService? notices
                 {
                     Look(stoppingToken);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    // Whatever it was: the next look may go well, and without this one there would be none until the next start.
                     log?.Log(LogLevel.Warning, $"Agent watch: the board could not be read: {ex.Message}");
                 }
             }

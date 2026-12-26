@@ -196,7 +196,7 @@ public sealed partial class ToolchainPageModel : ObservableObject
 
     /// <summary>Lists the pinned projects. None is read before the user asks.</summary>
     [RelayCommand]
-    private async Task LoadAsync()
+    private Task LoadAsync() => PageWork.TryAsync(async () =>
     {
         var projects = await Task.Run(() => _volumes.Current().Projects.Select(p => new ToolchainProject(p.Id, p.Name)).ToList());
         if (!projects.SequenceEqual(Projects))
@@ -211,7 +211,7 @@ public sealed partial class ToolchainPageModel : ObservableObject
         {
             Status = T("FM_Toolchain_NoProjects", "No project is pinned yet. Pin one on the Drive library page.");
         }
-    }
+    }, text => Status = text);
 
     partial void OnProjectChanged(ToolchainProject? value)
     {
@@ -460,8 +460,10 @@ public sealed partial class ToolchainPageModel : ObservableObject
     {
         if (Pick(T("FM_Toolchain_PickApp", "Choose the app to look at after a try"), T("FM_Toolchain_Programs", "Programs") + "|*.exe") is { } exe)
         {
-            Save(s => s with { AppExe = exe, AppVolumeId = _volumes.VolumeIdOf(exe), AppLog = null });
-            Status = T("FM_Toolchain_AppChosen", "{0} is looked at from the next check on. Winhance does not start it: open it yourself, then press Check.", Path.GetFileName(exe));
+            if (Save(s => s with { AppExe = exe, AppVolumeId = _volumes.VolumeIdOf(exe), AppLog = null }))
+            {
+                Status = T("FM_Toolchain_AppChosen", "{0} is looked at from the next check on. Winhance does not start it: open it yourself, then press Check.", Path.GetFileName(exe));
+            }
         }
     }
 
@@ -484,7 +486,7 @@ public sealed partial class ToolchainPageModel : ObservableObject
     }
 
     [RelayCommand]
-    private void ChooseExportFolder()
+    private void ChooseExportFolder() => PageWork.Try(() =>
     {
         if (Pick(T("FM_Toolchain_PickExport", "Choose the folder the export goes to"), string.Empty) is not { } folder)
         {
@@ -499,7 +501,7 @@ public sealed partial class ToolchainPageModel : ObservableObject
         }
 
         Save(s => s with { ExportVolumeId = volume.Id, ExportFolder = Path.GetRelativePath(root, folder) });
-    }
+    }, text => Status = text);
 
     partial void OnExportTargetChanged(string? value)
     {
@@ -509,24 +511,25 @@ public sealed partial class ToolchainPageModel : ObservableObject
         }
     }
 
-    private void Save(Func<ProjectSetup, ProjectSetup> change)
+    private bool Save(Func<ProjectSetup, ProjectSetup> change)
     {
         if (Project is not { } project)
         {
-            return;
+            return false;
         }
 
         try
         {
             _setups.Save(change(_setups.Of(project.Id)));
+            FillChoices();
             Status = T("FM_Toolchain_Saved", "Saved. Press Check to use it.");
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Status = ex.Message;
+            return false;
         }
-
-        FillChoices();
     }
 
     private void FillChoices()
@@ -589,13 +592,18 @@ public sealed partial class ToolchainPageModel : ObservableObject
     [RelayCommand]
     private async Task SaveAssetAsync(ToolchainAssetRow? row)
     {
-        if (row == null || Project is not { } project || await Task.Run(() => _volumes.Locate(project.Id)) is not { Path: { } root })
+        if (row == null || Project is not { } project)
         {
             return;
         }
 
         try
         {
+            if (await Task.Run(() => _volumes.Locate(project.Id)) is not { Path: { } root })
+            {
+                return;
+            }
+
             await Task.Run(() => _setups.Record(project.Id, root, new AssetNote(row.File, row.Source.Trim(), row.Licence.Trim(), row.Changes.Trim(), null)));
             Status = T("FM_Toolchain_AssetSaved", "Recorded for {0}.", row.File);
         }

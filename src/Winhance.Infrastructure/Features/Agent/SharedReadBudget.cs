@@ -62,7 +62,7 @@ public sealed class SharedReadBudget : IReadBudget
         {
             lock (_limitsLock)
             {
-                if (_clock() - _limits.ReadUtc > TimeSpan.FromSeconds(2) || _limits.Value == null)
+                if ((_clock() - _limits.ReadUtc).Duration() > TimeSpan.FromSeconds(2) || _limits.Value == null) // also when the clock was set back
                 {
                     _limits = (_clock(), AgentFiles.Read<ReadingLimits>(LimitsFile) ?? new ReadingLimits());
                 }

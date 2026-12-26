@@ -257,7 +257,7 @@ public sealed class RepairBroker : IRepairBroker
                 try
                 {
                     var result = await Try(() => operation.UndoAsync(plan, plan.Steps[i], step.Result ?? RepairStepResult.Done, cancellationToken)).ConfigureAwait(false);
-                    var unsure = step is { State: RepairStepState.Prepared, Result: null } ? "Winhance ended while this step was made, so it is not known what it changed. " : string.Empty;
+                    var unsure = IsUnsure(step) ? "Winhance ended while this step was made, so it is not known what it changed. " : string.Empty;
                     journal.Add(result.Ok ? At(JournalKind.Compensated, i) : At(JournalKind.Kept, i, unsure + result.Problem));
                 }
                 catch (OperationCanceledException)
@@ -307,6 +307,23 @@ public sealed class RepairBroker : IRepairBroker
 
         return Allowed(operation)
                ?? (approval == null ? new RepairRuling(RepairDecision.PendingUser, "It waits for your approval.") : RepairRuling.Eligible);
+    }
+
+    /// <summary>Repairs that are called running and do not run any more (Winhance ended, or their record could not be written):
+    /// the assistant that asked is told how far they came.</summary>
+    internal void Settle()
+    {
+        foreach (var proposal in _queue.List().Where(p => p.State == RepairProposalState.Running && !LineLog.IsHeld(FileOf(p.PlanId))))
+        {
+            if (Find(RunId(proposal.PlanId)) is { Plan: { } plan })
+            {
+                Finished(plan);
+            }
+            else
+            {
+                _queue.Record(proposal.Id, RepairProposalState.Partial, "It was stopped, and there is no record of how far it came.");
+            }
+        }
     }
 
     private static string CurrentUser()
@@ -563,8 +580,11 @@ public sealed class RepairBroker : IRepairBroker
         return moved == null ? null : $"{moved.DisplayName} had the letter {run.Roots[moved.Id]} then. Give it that letter to undo this.";
     }
 
+    /// <summary>Whether Winhance ended while the step was made, so that nobody noted what it did.</summary>
+    internal static bool IsUnsure(RepairStepRecord step) => step is { State: RepairStepState.Prepared or RepairStepState.Failed, Result: null };
+
     private static bool IsUndoable(IRepairOperation operation, RepairStepRecord step) =>
-        step.State is RepairStepState.Applied or RepairStepState.Verified or RepairStepState.Kept or RepairStepState.Prepared
+        step.State is RepairStepState.Applied or RepairStepState.Verified or RepairStepState.Kept or RepairStepState.Prepared || IsUnsure(step)
         || (step.State == RepairStepState.Failed && (operation is ILongRepairOperation || step.Result is { Undo.Count: > 0 }));
 
     /// <summary>The attachments a run may go on with: for a copy the ones now, since it finds its files on the drive itself.</summary>
@@ -618,6 +638,15 @@ public sealed class RepairBroker : IRepairBroker
         {
             // The journal could not be written: nothing goes on without it.
             _log?.Log(LogLevel.Error, $"Repairs: the journal could not be written: {ex.Message}");
+            try
+            {
+                Settle();
+            }
+            catch (Exception also) when (also is IOException or UnauthorizedAccessException)
+            {
+                // The same disk; the next start says it.
+            }
+
             return Nothing(RepairDecision.NoChange, "The record of this repair could not be written, so it was stopped: " + ex.Message);
         }
         finally
@@ -635,7 +664,7 @@ public sealed class RepairBroker : IRepairBroker
         {
             RepairRunState.Done => (RepairProposalState.Done, $"Done and checked: {made} of {run.Steps.Count} steps."),
             RepairRunState.Undone => (RepairProposalState.Undone, "Done, then undone by the user."),
-            RepairRunState.PartlyUndone => (RepairProposalState.Partial, $"Undone in part: {run.Steps.Count(s => s.State == RepairStepState.Kept)} steps could not be taken back."),
+            RepairRunState.PartlyUndone => (RepairProposalState.Partial, $"Undone in part: {run.Steps.Count(s => s.State == RepairStepState.Kept || IsUnsure(s))} steps could not be taken back."),
             _ => (RepairProposalState.Partial, $"Not finished: {made} of {run.Steps.Count} steps are done and checked."),
         };
         Tell(plan, state, summary);

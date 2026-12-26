@@ -158,7 +158,14 @@ public sealed class PortGuide : IPortGuide
 
         if (changed)
         {
-            Save(ports);
+            try
+            {
+                Save(ports);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // What is seen now is shown all the same; the next look saves it.
+            }
         }
 
         return ports;

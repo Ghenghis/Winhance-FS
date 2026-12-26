@@ -70,7 +70,7 @@ public sealed partial class PathsViewModel(IVolumeIdentityService volumes, IPath
     public Action<string>? ShowFile { get; set; }
 
     [RelayCommand]
-    private async Task LoadAsync()
+    private Task LoadAsync() => PageWork.TryAsync(async () =>
     {
         var projects = (await Task.Run(volumes.Current)).Projects;
         if (!projects.SequenceEqual(Projects))
@@ -89,7 +89,7 @@ public sealed partial class PathsViewModel(IVolumeIdentityService volumes, IPath
         {
             Status = T("FM_Paths_NoProjects", "No project is pinned yet. Pin one on the Drive library page; then its old folders are known.");
         }
-    }
+    }, text => Status = text);
 
     partial void OnProjectChanged(KnownProject? value)
     {

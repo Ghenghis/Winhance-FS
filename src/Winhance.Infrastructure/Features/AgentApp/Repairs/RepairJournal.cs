@@ -67,8 +67,18 @@ internal sealed class RepairJournal : IDisposable
     public static RepairJournal Create(string file, RepairSeal seal, JournalEntry begin)
     {
         var journal = new RepairJournal(new LineLog(file, mustBeNew: true), seal, string.Empty);
-        journal.Add(begin);
-        return journal;
+        try
+        {
+            journal.Add(begin);
+            return journal;
+        }
+        catch
+        {
+            // The disk is full or away. Nothing was done yet, and without its first line the file would say that something was.
+            journal.Dispose();
+            File.Delete(file);
+            throw;
+        }
     }
 
     /// <summary>Opens a journal to add to it; null when a line of it does not have its seal.</summary>
@@ -100,24 +110,27 @@ internal sealed class RepairJournal : IDisposable
     {
         var id = Path.GetFileNameWithoutExtension(file);
         var held = LineLog.IsHeld(file);
-        if (LineLog.Read(file) is not { } lines || Parse(lines, seal) is not { } entries)
+        var lines = LineLog.Read(file);
+        if (lines == null || Parse(lines, seal) is not { } entries)
         {
             return new RepairRun(id, RepairRunState.Unverified, null, Array.Empty<RepairStepRecord>(), File.GetCreationTimeUtc(file))
             {
-                Problem = "The record of this repair is damaged or was not written by Winhance on this PC. Nothing is continued or undone from it.",
+                Problem = lines is { Count: 0 }
+                    ? "Its record is empty: Winhance ended before the first step, or another program emptied the file. Look at it yourself and make a new plan."
+                    : "The record of this repair is damaged, or it was not written by this version of Winhance on this PC. Nothing is continued or undone from it.",
             };
         }
 
         return Fold(id, entries, held);
     }
 
-    /// <summary>The entries; null when there is none or one does not have its seal.</summary>
+    /// <summary>The entries; null when there is none, or one does not have its seal or is not understood (another version).</summary>
     private static List<JournalEntry>? Parse(IReadOnlyList<string> lines, RepairSeal seal)
     {
         var (entries, last) = (new List<JournalEntry>(), string.Empty);
         foreach (var line in lines)
         {
-            if (line.Length < 66 || !seal.Fits(last + line[65..], line[..64]) || JsonSerializer.Deserialize<JournalEntry>(line[65..], AgentFiles.Json) is not { } entry)
+            if (line.Length < 66 || !seal.Fits(last + line[65..], line[..64]) || Entry(line[65..]) is not { } entry)
             {
                 return null;
             }
@@ -126,7 +139,19 @@ internal sealed class RepairJournal : IDisposable
             last = line[..64];
         }
 
-        return entries is [{ Kind: JournalKind.Begin, Plan: not null }, ..] ? entries : null;
+        return entries is [{ Kind: JournalKind.Begin, Plan: { Operation: not null, Title: not null, Steps: not null, Volumes: not null, Notes: not null } plan }, ..] && plan.Steps.All(s => s is { Verb: not null, Target: not null, Data: not null }) ? entries : null;
+    }
+
+    private static JournalEntry? Entry(string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<JournalEntry>(text, AgentFiles.Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static RepairRun Fold(string id, List<JournalEntry> entries, bool held)
@@ -154,7 +179,7 @@ internal sealed class RepairJournal : IDisposable
 
         var ended = entries[^1].Kind == JournalKind.End;
         var state = held ? RepairRunState.Running
-            : undoing ? ended && steps.All(s => s.State is RepairStepState.Compensated or RepairStepState.Waiting or RepairStepState.Skipped or RepairStepState.Failed) ? RepairRunState.Undone : RepairRunState.PartlyUndone
+            : undoing ? ended && steps.All(s => s.State is RepairStepState.Compensated or RepairStepState.Waiting or RepairStepState.Skipped or RepairStepState.Failed && !RepairBroker.IsUnsure(s)) ? RepairRunState.Undone : RepairRunState.PartlyUndone
             : !ended ? RepairRunState.Interrupted
             : steps.All(s => s.State == RepairStepState.Verified) ? RepairRunState.Done
             : RepairRunState.Stopped;

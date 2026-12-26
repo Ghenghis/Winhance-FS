@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using Winhance.Core.Features.Common.Helpers;
 
 namespace Winhance.Infrastructure.Features.Agent;
@@ -38,12 +39,42 @@ public static class AgentFiles
     {
         try
         {
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return JsonSerializer.Deserialize<T>(stream, Json);
+            return Open(file, s => JsonSerializer.Deserialize<T>(s, Json));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             return null;
+        }
+    }
+
+    /// <summary>The text of a file, or null when it is missing or cannot be read.</summary>
+    public static string? ReadText(string file) => Open(file, s =>
+    {
+        using var reader = new StreamReader(s);
+        return reader.ReadToEnd();
+    });
+
+    /// <summary>Reads a file. While another program puts a new one in its place, or a virus scanner looks at it, it cannot be
+    /// opened for a moment: what is there must not look gone because of that.</summary>
+    private static T? Open<T>(string file, Func<Stream, T?> read)
+        where T : class
+    {
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return read(stream);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (i == 5 || !File.Exists(file))
+                {
+                    return null;
+                }
+
+                Thread.Sleep(20);
+            }
         }
     }
 
@@ -54,11 +85,42 @@ public static class AgentFiles
         try
         {
             File.WriteAllText(tmp, JsonSerializer.Serialize(value, Json));
-            File.Move(tmp, file, overwrite: true);
+            Replace(tmp, file);
         }
         finally
         {
             File.Delete(tmp);
+        }
+    }
+
+    /// <summary>Puts a finished file in the place of another. Windows refuses that while any program has the old one open, if
+    /// only to read it, so it is tried again for up to half a second.</summary>
+    public static void Replace(string finished, string file)
+    {
+        for (var i = 0; ; i++)
+        {
+            try
+            {
+                File.Move(finished, file, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && i < 50)
+            {
+                Thread.Sleep(10);
+            }
+        }
+    }
+
+    /// <summary>Clears a file that is not needed any more. One that somebody reads now is left for the next time.</summary>
+    public static void Clear(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next time clears it.
         }
     }
 

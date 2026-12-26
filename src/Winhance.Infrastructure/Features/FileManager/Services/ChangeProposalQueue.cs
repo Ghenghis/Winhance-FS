@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -146,7 +147,7 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
             var file = FileOf(proposal.Id);
             var tmp = file + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(proposal, Json));
-            File.Move(tmp, file, overwrite: true);
+            AgentFiles.Replace(tmp, file);
         }
     }
 
@@ -225,13 +226,13 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
     {
         try
         {
-            var proposal = JsonSerializer.Deserialize<ChangeProposal>(File.ReadAllText(file), Json);
+            var proposal = AgentFiles.ReadText(file) is { } text ? JsonSerializer.Deserialize<ChangeProposal>(text, Json) : null;
             return proposal is { Changes: not null } && IsId(proposal.Id)
                 && string.Equals(proposal.Id, Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase)
                 ? proposal with { Refused = proposal.Refused ?? Array.Empty<RefusedChange>() }
                 : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
         {
             return null;
         }

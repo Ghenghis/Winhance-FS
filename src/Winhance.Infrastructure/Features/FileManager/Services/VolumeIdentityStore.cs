@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Winhance.Core.Features.Common.Helpers;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -55,15 +57,20 @@ public sealed class VolumeIdentityStore
     {
         try
         {
-            if (!File.Exists(file) || JsonSerializer.Deserialize<SavedVolumes>(File.ReadAllText(file), Json) is not { Volumes: not null, Projects: not null } saved)
+            if (AgentFiles.ReadText(file) is not { } text)
             {
                 return null;
             }
 
-            _newer |= saved.Version > Version; // a later Winhance-FS wrote it: read what is known, never write over it
-            return saved;
+            // Asked by itself: what a later Winhance-FS wrote is never written over, also when not all of it is known here.
+            _newer |= JsonSerializer.Deserialize<SavedVersion>(text, Json)?.Version > Version;
+            return JsonSerializer.Deserialize<SavedVolumes>(text, Json) is { Volumes: not null, Projects: not null } saved
+                && saved.Volumes.All(v => v is { Id: not null, LastRoot: not null, PastRoots: not null, Nickname: not null })
+                && saved.Projects.All(p => p is { Id: not null, VolumeId: not null, RelativePath: not null })
+                    ? saved
+                    : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             return null;
         }
@@ -86,11 +93,13 @@ public sealed class VolumeIdentityStore
                 File.Copy(FilePath, BackupPath, overwrite: true); // only a readable file becomes the good copy
             }
 
-            File.Move(tmp, FilePath, overwrite: true);
+            AgentFiles.Replace(tmp, FilePath);
         }
         finally
         {
             File.Delete(tmp);
         }
     }
+
+    private sealed record SavedVersion(int Version);
 }

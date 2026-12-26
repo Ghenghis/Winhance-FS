@@ -157,7 +157,7 @@ public sealed partial class ProjectsViewModel(IVolumeIdentityService volumes, IP
     };
 
     /// <summary>The page was opened: lists the pinned projects. Nothing is looked through yet.</summary>
-    public async Task ShowAsync()
+    public Task ShowAsync() => PageWork.TryAsync(async () =>
     {
         var pinned = await Task.Run(() => volumes.Current().Projects.Select(p => new PinnedChoice(p.Id, p.Name)).ToList());
         if (!pinned.SequenceEqual(PinnedProjects))
@@ -167,25 +167,25 @@ public sealed partial class ProjectsViewModel(IVolumeIdentityService volumes, IP
             pinned.ForEach(PinnedProjects.Add);
             Pinned = PinnedProjects.FirstOrDefault(p => p.Id == chosen) ?? PinnedProjects.FirstOrDefault();
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand]
-    private async Task ChooseAsync()
+    private Task ChooseAsync() => PageWork.TryAsync(async () =>
     {
         if (!IsBusy && PickFolder() is { } folder)
         {
             await LookAsync(await Task.Run(() => inventory.FindFolder(folder)));
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand(CanExecute = nameof(HasPinned))]
-    private async Task LookAtPinnedAsync()
+    private Task LookAtPinnedAsync() => PageWork.TryAsync(async () =>
     {
         if (!IsBusy && Pinned is { } pinned)
         {
             await LookAsync(await Task.Run(() => inventory.Find(pinned.Id)));
         }
-    }
+    }, text => Status = text);
 
     private bool HasPinned() => Pinned != null;
 
