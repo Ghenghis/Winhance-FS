@@ -44,6 +44,9 @@ namespace Winhance.WPF.Features.Common.ViewModels
         [ObservableProperty]
         private ColorCodingOption? _selectedColorCoding;
 
+        /// <summary>Gets size, boldness and font of all text (2.5).</summary>
+        public TextLookViewModel TextLook { get; } = new();
+
         /// <summary>Gets one switch per kind of notice (plan C12).</summary>
         public System.Collections.Generic.IReadOnlyList<NoticeSettingRow> NoticeSettings { get; }
 

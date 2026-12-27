@@ -104,6 +104,35 @@
                 </Grid>
             </Border>
 
+            <!-- 2.5: size, boldness and font of all text, always in proportion. Every change shows at once. -->
+            <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,10" Padding="15,10">
+                <StackPanel DataContext="{Binding TextLook}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="{loc:Localize Settings_Text_Reset}" Command="{Binding ResetCommand}" Style="{DynamicResource SecondaryButtonStyle}" MinHeight="30" Padding="14,4" VerticalAlignment="Center"/>
+                        <iconPacks:PackIconMaterial Kind="FormatSize" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource LoadGpuBrush}" Margin="0,0,15,0"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{loc:Localize Settings_Text_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_Text_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <WrapPanel Margin="35,12,0,0">
+                        <StackPanel Margin="0,0,20,6">
+                            <TextBlock Text="{loc:Localize Settings_Text_Size}" FontSize="12" Margin="0,0,0,4" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <ComboBox Style="{StaticResource ModernComboBoxStyle}" Width="170" ItemsSource="{Binding Sizes}" SelectedValue="{Binding Size}" SelectedValuePath="Value" DisplayMemberPath="Text" AutomationProperties.Name="{loc:Localize Settings_Text_Size}"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,20,6">
+                            <TextBlock Text="{loc:Localize Settings_Text_Boldness}" FontSize="12" Margin="0,0,0,4" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <ComboBox Style="{StaticResource ModernComboBoxStyle}" Width="150" ItemsSource="{Binding Weights}" SelectedValue="{Binding Boldness}" SelectedValuePath="Value" DisplayMemberPath="Text" AutomationProperties.Name="{loc:Localize Settings_Text_Boldness}"/>
+                        </StackPanel>
+                        <StackPanel Margin="0,0,20,6">
+                            <TextBlock Text="{loc:Localize Settings_Text_Font}" FontSize="12" Margin="0,0,0,4" Foreground="{DynamicResource SecondaryTextColor}"/>
+                            <ComboBox Style="{StaticResource ModernComboBoxStyle}" Width="200" ItemsSource="{Binding Fonts}" SelectedValue="{Binding Font}" SelectedValuePath="Value" DisplayMemberPath="Text" AutomationProperties.Name="{loc:Localize Settings_Text_Font}"/>
+                        </StackPanel>
+                    </WrapPanel>
+                    <TextBlock Margin="35,10,0,0" Text="{Binding Note}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}" Visibility="{Binding HasNote, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </StackPanel>
+            </Border>
+
             <!-- 2.1: colour scheme, on top of the light or dark base. Picking a swatch recolours the app at once. -->
             <Border Background="{DynamicResource SettingsItemBackground}" CornerRadius="4" Margin="0,0,0,20" Padding="15,10">
                 <Border.Effect>
