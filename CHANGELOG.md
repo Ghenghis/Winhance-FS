@@ -14,7 +14,8 @@ drive and not to a letter, and nothing is changed before you have seen every ste
 
 ### Added: the Projects tab (File Manager)
 - **Assistants:** which AI assistants on this PC are connected to Winhance-FS (Claude Desktop, Claude Code, Codex, Cursor, Windsurf,
-  VS Code, Kilo Code, LM Studio) and what is wrong; connect, repair or disconnect one with undo. Only its own entry changes.
+  VS Code, LM Studio, Kilo Code) and what is wrong; connect, repair or disconnect one with undo (Kilo Code: text to paste). Only its own entry
+  changes.
 - **Drive library:** every drive this PC has seen, by what it is; clones and swapped letters are recognised, never guessed. Projects
   are pinned to their drive.
 - **Projects:** all copies of a project (Git, Unity, Godot, Unreal), which one to work in, and work that exists only once: changes,

@@ -177,8 +177,9 @@ The framework-dependent zip needs the [.NET 9 Desktop Runtime](https://dotnet.mi
 
 ## Connect your AI assistant
 
-**In the app:** File Manager → **Projects** → **Assistants** → **Connect**. It works for Claude Desktop, Claude Code, Codex, Cursor, Windsurf, VS Code,
-Kilo Code and LM Studio, and repairs a connection that broke.
+**In the app:** download `Winhance-FS-MCP-x64-vX.Y.Z.zip` too and unzip it anywhere. Then File Manager → **Projects** → **Assistants** → **Connect**. It
+works for Claude Desktop, Claude Code, Codex, Cursor, Windsurf, VS Code and LM Studio, and repairs a connection that broke. For Kilo Code it gives you the
+text to paste.
 
 **By hand:** `Winhance-FS-MCP.exe` is one file, a [Model Context Protocol](https://modelcontextprotocol.io) server with 36 tools:
 
