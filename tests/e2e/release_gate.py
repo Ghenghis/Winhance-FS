@@ -1153,29 +1153,22 @@ def s8(version, hours):
         return save(version, 's8')
     samples_path = os.path.join(d, 'soak-samples.csv')
     log_before = {f: os.path.getsize(f) for f in glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log'))}
-    close_all()
-    # Its own index file, so the user's index is never touched.
-    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(d, 'soak-index.bin'))
-    subprocess.Popen([exe], cwd=os.path.dirname(exe), env=env)
-    wait(lambda: 'Winhance' in ps('(Get-Process Winhance -ErrorAction SilentlyContinue).ProcessName'), 120, 2)
-    time.sleep(40)
-    # A live index of the system drive (the app's own index file; built from the NTFS table in about a minute).
-    uia = os.path.join(HERE, 'uia.ps1')
-    uia2 = os.path.join(HERE, 'uia2.ps1')
-    ps(f"& '{uia}' -Action click -Name 'File Manager'")
-    time.sleep(4)
-    ps(f"& '{uia2}' -Action tab -Value 'Search'")
-    time.sleep(3)
-    checks = ps(f"& '{uia2}' -Action checks")
+    # Its own index file, so the user's index is never touched. Opened and indexed the way the other trials do it: with fixed
+    # pauses instead, a slow first start once left the drive without an index, and three hours were spent on an idle app.
+    os.makedirs(SANDBOX, exist_ok=True)
+    started = launch(exe, {'WINHANCE_FS_INDEX': os.path.join(d, 'soak-index.bin')})
     drive = os.environ.get('SystemDrive', 'C:')
-    for line in checks.splitlines():
-        if line.startswith('Index drive ') and drive in line and line.endswith('= Off'):
-            ps(f"& '{uia2}' -Action check -Name '{line.split(' = ')[0]}' -Value on")
-    ps(f"& '{uia2}' -Action btnname -Value 'Build Index'")
-    built = wait(lambda: bool(ps(f"& '{uia2}' -Action texts -Value '^Indexed '")), 1800, 10)
-    check(f'soak: the {drive} drive is indexed and kept live', built)
+    msg = index_system_drive() if started else 'the app did not start'
+    live = msg.startswith('Indexed') and in_names(touch(SANDBOX, 's8-first'))
+    check(f'soak: the {drive} drive is indexed and kept live (a file made just now is found)', live,
+          (msg[:300], ui('checks')[:300], live_text()[:300]))
+    if not live:  # Hours of an app without an index would say nothing.
+        close_all()
+        return save(version, 's8')
+    print(f'      {msg[:200]}', flush=True)
     with open(samples_path, 'w', encoding='utf-8') as fh:
         fh.write('minute,private_mb,working_mb,handles,threads,gdi,user,cpu_s\n')
+    churn = os.path.join(SANDBOX, 's8-churn')
     end = time.time() + hours * 3600
     minute = 0
     while time.time() < end:
@@ -1188,6 +1181,11 @@ def s8(version, hours):
             break
         with open(samples_path, 'a', encoding='utf-8') as fh:
             fh.write(f'{minute},{out.splitlines()[-1]}\n')
+        # Something for the live index to follow, also on a machine that nobody uses: 100 new files a minute, the last 100 deleted.
+        shutil.rmtree(os.path.join(churn, str(minute - 1)), ignore_errors=True)
+        os.makedirs(os.path.join(churn, str(minute)), exist_ok=True)
+        for i in range(100):
+            touch(os.path.join(churn, str(minute)), f's8-{i}')
         minute += 1
         time.sleep(max(1, 60 - 2))
     rows = [l.split(',') for l in open(samples_path, encoding='utf-8').read().splitlines()[1:]]
@@ -1202,6 +1200,8 @@ def s8(version, hours):
         check(f'soak: private memory stays under 1 GB with the whole drive live (peak {peak:.0f} MB)', peak < 1024, peak)
     else:
         check('soak: ran at least two hours', False, len(rows))
+    shutil.rmtree(churn, ignore_errors=True)
+    check('soak: the index is still live at the end (a file made just now is found)', in_names(touch(SANDBOX, 's8-last')), live_text()[:300])
     errors = []
     for f in glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log')):
         with open(f, encoding='utf-8', errors='ignore') as fh:
