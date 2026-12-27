@@ -635,6 +635,7 @@ if __name__ == '__main__':
             # D7: Explorer's right-click menu requests (starts the app's exe with each switch; adds nothing to Explorer)
             'cx': ('explorer_open_cx', 'explorer_drive_cx', 'explorer_search_cx', 'explorer_changes_cx', 'explorer_ignored_cx',
                    'explorer_first_start_cx', 'explorer_settings_cx'),
+            'services': ('memory_overview', 'memory_services'),
             'memory': ('memory_overview', 'memory_processes', 'memory_services', 'memory_suggestions', 'memory_history')}.get(SWEEP)
     if only:  # just the sections new in that release
         ps('uia.ps1', '-Action', 'click', '-Name', 'File Manager'); time.sleep(2.5)

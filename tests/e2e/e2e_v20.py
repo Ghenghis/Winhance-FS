@@ -624,10 +624,13 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             time.sleep(1.0)
             if os.path.exists(audit_file):
                 os.remove(audit_file)
-            ui('keys', Value='^%+l')
-            wait(lambda: os.path.exists(audit_file), timeout=6, step=0.25)
+            for _ in range(2):  # once more when the keys did not arrive (a busy PC)
+                ui('keys', Value='^%+l')
+                if wait(lambda: os.path.exists(audit_file), timeout=6, step=0.25):
+                    break
             lines = open(audit_file, encoding='utf-8-sig').read().splitlines()[1:] if os.path.exists(audit_file) else ['no audit written']
-            return sorted(set(l for l in lines if l.strip()))
+            # The same file also lists every area's icon colours, for the colour check: those are no faults.
+            return sorted(set(l for l in lines if l.strip() and not l.startswith(('Nav | ', 'Tab | ', 'Header | '))))
 
         try:
             e2e.restart_app()
@@ -807,8 +810,10 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             time.sleep(1.5)
             if os.path.exists(audit):
                 os.remove(audit)
-            ui('keys', Value='^%+l')
-            wait(lambda: os.path.exists(audit), 6, 0.25)
+            for _ in range(2):  # once more when the keys did not arrive (a busy PC)
+                ui('keys', Value='^%+l')
+                if wait(lambda: os.path.exists(audit), 6, 0.25):
+                    break
             lines = open(audit, encoding='utf-8-sig').read().splitlines() if os.path.exists(audit) else ['NO AUDIT']
             bad = [l for l in lines if l.startswith('LowContrast') or l == 'NO AUDIT']
             if bad:

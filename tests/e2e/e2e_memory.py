@@ -55,6 +55,15 @@ def stop(procs: List[subprocess.Popen]) -> None:
 def host_state(exe: str, timeout: float = TIMEOUT) -> str:
     """'running', 'absent' or 'unknown' (the query failed or timed out) for the sweep's copy of PING (its service's
     host). Unknown is never taken as either answer."""
+    # The quick look first: the copy's file name is its own, and Windows ends the test service 30 seconds after its start,
+    # so an answer that takes seconds can come too late.
+    if timeout > 0:
+        try:
+            quick = subprocess.run(['tasklist', '/fo', 'csv', '/nh', '/fi', f'imagename eq {os.path.basename(exe)}'], capture_output=True, text=True, timeout=timeout)
+            if quick.returncode == 0 and os.path.basename(exe).lower() in quick.stdout.lower():
+                return 'running'
+        except (subprocess.TimeoutExpired, OSError):
+            pass
     literal = exe.replace("'", "''")
     script = (f"try {{ $n = @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {{ $_.ExecutablePath -eq '{literal}' }}).Count; "
               "'COUNT=' + $n } catch { 'ERROR' }")
@@ -307,10 +316,10 @@ def install(e2e: Any) -> List[Callable[[], None]]:
             # It never ran, so no process is tied to it with certainty: Force Stop ends nothing and says why.
             done = wait(lambda: bool(texts('^Force stop: 0 of 1 done')), timeout=40, step=1)
             result = (texts('^Force stop: ') or [''])[0]  # the status line, not the button label
-            state = sc('query', name)
+            state, host = sc('query', name), host_state(exe)
             check('Force Stop leaves a service that never ran alone and says why',
-                  done and 'cannot be tied to the service' in result and 'START_PENDING' in state and host_state(exe) == 'running',
-                  result[:200] + ' | ' + state.replace('\n', ' ')[:120])
+                  done and 'cannot be tied to the service' in result and 'START_PENDING' in state and host == 'running',
+                  result[:200] + f' | host {host} | ' + state.replace('\n', ' ')[:120])
             combo('Service filter', 'Running')
         finally:
             try:
