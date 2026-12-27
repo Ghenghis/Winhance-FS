@@ -32,6 +32,15 @@ namespace Winhance.WPF.Features.Common.Behaviors
                 typeof(ComboBoxDropdownBehavior),
                 new PropertyMetadata(null));
 
+        // The scroll area an open drop-down listens to, and how. Only while it is open: a scroll area that lives longer than
+        // the drop-downs in it (rows that are made again at each refresh) kept every one of them in memory.
+        private static readonly DependencyProperty ListeningProperty =
+            DependencyProperty.RegisterAttached(
+                "Listening",
+                typeof((ScrollViewer Viewer, ScrollChangedEventHandler Handler)?),
+                typeof(ComboBoxDropdownBehavior),
+                new PropertyMetadata(null));
+
         public static bool GetStayWithParent(DependencyObject obj)
         {
             return (bool)obj.GetValue(StayWithParentProperty);
@@ -49,18 +58,33 @@ namespace Winhance.WPF.Features.Common.Behaviors
                 {
                     comboBox.DropDownOpened += ComboBox_DropDownOpened;
                     comboBox.DropDownClosed += ComboBox_DropDownClosed;
-
-                    ScrollViewer scrollViewer = FindParentScrollViewer(comboBox);
-                    if (scrollViewer != null)
-                    {
-                        scrollViewer.ScrollChanged += (s, args) => ScrollViewer_ScrollChanged(args, comboBox);
-                    }
                 }
                 else
                 {
                     comboBox.DropDownOpened -= ComboBox_DropDownOpened;
                     comboBox.DropDownClosed -= ComboBox_DropDownClosed;
+                    StopListening(comboBox);
                 }
+            }
+        }
+
+        private static void Listen(ComboBox comboBox)
+        {
+            StopListening(comboBox);
+            if (FindParentScrollViewer(comboBox) is { } viewer)
+            {
+                ScrollChangedEventHandler handler = (_, args) => ScrollViewer_ScrollChanged(args, comboBox);
+                viewer.ScrollChanged += handler;
+                comboBox.SetValue(ListeningProperty, (viewer, handler));
+            }
+        }
+
+        private static void StopListening(ComboBox comboBox)
+        {
+            if (comboBox.GetValue(ListeningProperty) is ValueTuple<ScrollViewer, ScrollChangedEventHandler> on)
+            {
+                on.Item1.ScrollChanged -= on.Item2;
+                comboBox.ClearValue(ListeningProperty);
             }
         }
 
@@ -78,6 +102,7 @@ namespace Winhance.WPF.Features.Common.Behaviors
                     comboBox.SetValue(OriginalPositionProperty, null);
                 }
 
+                Listen(comboBox);
                 if (comboBox.Template.FindName("Popup", comboBox) is Popup popup)
                 {
                     popup.Placement = PlacementMode.Bottom;
@@ -96,6 +121,7 @@ namespace Winhance.WPF.Features.Common.Behaviors
             if (sender is ComboBox comboBox)
             {
                 comboBox.SetValue(OriginalPositionProperty, null);
+                StopListening(comboBox);
 
                 if (comboBox.Template.FindName("Popup", comboBox) is Popup popup)
                 {

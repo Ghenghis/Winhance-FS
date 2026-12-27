@@ -482,7 +482,15 @@ public sealed class AttackATests : IDisposable
         {
             var file = Path.Combine(folder, "results.xml");
             File.WriteAllText(file, "<test-run>" + string.Concat(Enumerable.Repeat("<s>", 60_000)) + string.Concat(Enumerable.Repeat("<test-case name=\"a\"/>", 60_000)) + string.Concat(Enumerable.Repeat("</s>", 60_000)) + "</test-run>");
-            EngineTestResults.Read(ProjectFiles.List(folder, generated: false, default)).Tests.Should().HaveCount(1);
+            var read = EngineTestResults.Read(ProjectFiles.List(folder, generated: false, default));
+            read.Tests.Should().BeEmpty();
+            read.Problems.Should().ContainSingle();
+        },
+        ["one suite with very many tests"] = folder =>
+        {
+            var file = Path.Combine(folder, "results.xml");
+            File.WriteAllText(file, "<test-run><test-suite><properties><property name=\"Category\" value=\"gate:physics\"/></properties>" + string.Concat(Enumerable.Range(0, 60_000).Select(n => $"<test-case fullname=\"t{n}\"/>")) + "</test-suite></test-run>");
+            EngineTestResults.Read(ProjectFiles.List(folder, generated: false, default)).Tests.Should().HaveCount(60_000).And.OnlyContain(t => t.Categories.Count == 1);
         },
         ["a list of projects that is computed without end"] = folder =>
         {

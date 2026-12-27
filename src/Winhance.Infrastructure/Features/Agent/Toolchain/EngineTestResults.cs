@@ -31,8 +31,9 @@ internal static class EngineTestResults
     private const int MaxFiles = 200;
     private const long MaxSize = 64L * 1024 * 1024;
 
-    /// <summary>How many suites around a test are asked for its categories.</summary>
-    private const int MaxDepth = 100;
+    /// <summary>How deep suites are inside each other at most; engines write a few dozen levels. (Reading into a tree looks up through all
+    /// the levels for every element, so a small file with thousands of them would take minutes.)</summary>
+    private const int MaxDepth = 500;
 
     private static readonly string[] Places = { "testresults", "test-results", "test_results", "test-reports", "tests", "test", "reports", "report", "results", "artifacts", "logs", "automation", "coverage", "junit", "saved" };
 
@@ -76,7 +77,19 @@ internal static class EngineTestResults
 
     private static IEnumerable<EngineTest> Xml(string text, ProjectFile file)
     {
-        using var reader = XmlReader.Create(new StringReader(text), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+        using (var levels = XmlReader.Create(new StringReader(text), settings))
+        {
+            while (levels.Read())
+            {
+                if (levels.Depth > MaxDepth)
+                {
+                    throw new XmlException("No test report has so many levels.");
+                }
+            }
+        }
+
+        using var reader = XmlReader.Create(new StringReader(text), settings);
         var root = XDocument.Load(reader).Root!;
         return root.Name.LocalName == "test-run" ? NUnit(root, file) : JUnit(root, file);
     }
@@ -101,7 +114,7 @@ internal static class EngineTestResults
             (string?)t.Attribute("fullname") ?? (string?)t.Attribute("name") ?? string.Empty,
             (string?)t.Attribute("classname") ?? string.Empty,
             (string?)t.Attribute("result") switch { "Passed" => "passed", "Failed" => "failed", "Skipped" => "skipped", _ => "unfinished" },
-            t.AncestorsAndSelf().Take(MaxDepth).SelectMany(Categories).Distinct().ToList(),
+            t.AncestorsAndSelf().SelectMany(Categories).Distinct().ToList(),
             started,
             ended,
             file.Relative)).ToList();

@@ -188,6 +188,14 @@ def unpack(zip_path, into):
     return found[0] if found else None
 
 
+def unpack_missing(version, d):
+    """On a PC where s6 ran they are there already; on a clean machine of its own a step unpacks what it needs."""
+    for name, folder in ((f'Winhance-x64-FrameworkDependent-{version}.zip', 'x64-framework-dependent'), (f'Winhance-x64-Portable-{version}.zip', 'x64-portable')):
+        into = os.path.join(d, 'unpacked', folder)
+        if os.path.exists(os.path.join(d, name)) and not glob.glob(os.path.join(into, '**', 'Winhance.exe'), recursive=True):
+            unpack(os.path.join(d, name), into)
+
+
 def save(version, step):
     out = os.path.join(rc_dir(version), f'gate-{step}.txt')
     with open(out, 'w', encoding='utf-8') as fh:
@@ -544,11 +552,7 @@ def s4(version, cases=None):
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
     answer_first_start()
-    # On a PC where s6 ran they are there already; on a clean machine of its own this step unpacks what it needs.
-    for name, folder in ((f'Winhance-x64-FrameworkDependent-{version}.zip', 'x64-framework-dependent'), (f'Winhance-x64-Portable-{version}.zip', 'x64-portable')):
-        into = os.path.join(d, 'unpacked', folder)
-        if os.path.exists(os.path.join(d, name)) and not glob.glob(os.path.join(into, '**', 'Winhance.exe'), recursive=True):
-            unpack(os.path.join(d, name), into)
+    unpack_missing(version, d)
     if 'engine' in cases or 'settings' in cases:
         s4_engine_settings(d, cases)
     live = [c for c in ('clock', 'sleep', 'disk') if c in cases]
@@ -1141,6 +1145,8 @@ def s8(version, hours):
     Every minute its private memory, handles, threads and GDI/USER objects are written down; at the end the last hour
     must not be above the first by more than 15 % (and 60 MB), and the log must hold no error."""
     d = rc_dir(version)
+    answer_first_start()
+    unpack_missing(version, d)
     exe = (glob.glob(os.path.join(d, 'unpacked', 'x64-portable', '**', 'Winhance.exe'), recursive=True) or [None])[0]
     if not exe:
         check('the x64 portable copy is unpacked (run s6 first)', False)

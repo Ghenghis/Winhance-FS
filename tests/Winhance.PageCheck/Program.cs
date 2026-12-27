@@ -29,7 +29,8 @@ namespace Winhance.PageCheck;
 /// (as translations are), and once with very much to show. It reports broken bindings, cut-off, overlapping or unreadable text, and controls that a
 /// keyboard or a screen reader cannot use, and saves a picture of each.
 /// usage: Winhance.PageCheck [folder for the pictures] [parts of page names, a,b] [guide]. Exit code 1 when something was found.
-/// With "guide" only the two wide pictures are made, for docs/images.
+/// With "guide" only the two wide pictures are made, for docs/images. With "leaks" no pictures are made: every page is read again hundreds
+/// of times, as it does by itself while it is open, and must not keep memory or handles.
 /// WINHANCE_PAGECHECK_DEMO names a new folder for the made-up PC, such as C:\Demo, so that the paths in the pictures read well.
 /// Everything the pages store goes to a temporary folder; drives are made up; the user's own files are not read.
 /// </summary>
@@ -80,6 +81,12 @@ internal static class Program
             try
             {
                 var only = (args.ElementAtOrDefault(1) ?? string.Empty).Split(',');
+                if (args.Contains("leaks"))
+                {
+                    await LookForLeaksAsync(demo, only, found);
+                    return;
+                }
+
                 await LookAtAllAsync(pictures, Path.Combine(scratch, "empty"), demo, only, args.Contains("guide") ? Looks[..2] : Looks, found);
                 if (!args.Contains("guide"))
                 {
@@ -261,6 +268,66 @@ internal static class Program
             }
 
             Save(paper, Path.Combine(pictures, $"{name}-crowded.png"));
+        }
+    }
+
+    private static async Task LookForLeaksAsync(string folder, string[] only, List<string> found)
+    {
+        const int WarmUp = 100;
+        const int Rounds = 400;
+        using var host = Build(folder, busy: true);
+        LocalizationManager.Instance.Initialize(host.Services.GetRequiredService<ILocalizationService>());
+        await Demo.FillAsync(host.Services, folder);
+        foreach (var page in host.Services.GetServices<IAgentPage>().OrderBy(p => p.Order))
+        {
+            var name = page.GetType().Name.Replace("Page", string.Empty, StringComparison.Ordinal);
+            if (!only.Any(o => name.Contains(o, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var paper = new Border { Padding = new Thickness(14), Child = page.CreateView() };
+            paper.SetResourceReference(Border.BackgroundProperty, "WindowBackground");
+            using var window = new HwndSource(new HwndSourceParameters("Winhance page check", 1050, 760) { ParentWindow = new IntPtr(-3), WindowStyle = 0 }) { RootVisual = paper };
+            await LayOutAsync(paper, 1050, 760);
+            await page.ShownAsync();
+            await LayOutAsync(paper, 1050, 760);
+            await Demo.UseAsync(name, paper, folder, host.Services);
+            await AgainAsync(WarmUp);
+            var before = await MeasureAsync();
+            var watch = Stopwatch.StartNew();
+            await AgainAsync(Rounds);
+            var after = await MeasureAsync();
+            Console.WriteLine($"{name}: read {Rounds} times more in {watch.Elapsed.TotalSeconds:N0} s, memory {before.Memory / 1e6:N1} to {after.Memory / 1e6:N1} MB, handles {before.Handles} to {after.Handles}");
+            if (after.Memory - before.Memory > 4_000_000 || after.Handles - before.Handles > 40)
+            {
+                found.Add($"{name}: keeps memory or handles each time it is read again");
+            }
+
+            async Task AgainAsync(int times)
+            {
+                for (var i = 0; i < times; i++)
+                {
+                    await page.ShownAsync();
+                    if (i % 20 == 0)
+                    {
+                        await LayOutAsync(paper, 1050, 760);
+                    }
+                }
+            }
+        }
+
+        static async Task<(long Memory, int Handles)> MeasureAsync()
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+
+            using var me = Process.GetCurrentProcess();
+            return (GC.GetTotalMemory(true), me.HandleCount);
         }
     }
 

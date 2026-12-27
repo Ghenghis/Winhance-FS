@@ -41,6 +41,7 @@ drive and not to a letter, and nothing is changed before you have seen every ste
 ### Changed
 - Drop-downs shorten a long choice with "..." before the arrow, and no longer look for a Windows setting's tooltip on other pages.
 - The "Go to Step 1" button of the WIM utility shows its whole label.
+- A page that makes its rows again no longer keeps every drop-down it ever showed in memory.
 - The README shows what each feature does in short moving pictures; the long descriptions are in `docs/FEATURES.md`. The guide has an
   interactive tour (`docs/tour.html`) with made-up data, and names the right licence (CC BY-NC-SA 4.0) on every page.
 
