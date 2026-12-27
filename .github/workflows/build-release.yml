@@ -1681,15 +1681,21 @@ jobs:
   # the winget manifest, install, repair, uninstall, upgrades from 1.9, 2.0 and the last release, the portable copies, the
   # MCP server (s6), and a missing engine, damaged settings, clock change, sleep and a full disk (s4).
   candidate:
-    name: Release candidate (${{ matrix.step }})
+    name: Release candidate (${{ matrix.step }} ${{ matrix.cases }})
     needs: release
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.draft && needs.release.result == 'success' }}
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        step: [s6, s4]
+      matrix: # each on a clean machine of its own, all at the same time
+        include:
+          - { step: s6, cases: "" } # installs, repairs, removes, upgrades from older versions; every package starts
+          - { step: s4, cases: "engine,settings" }
+          - { step: s4, cases: "clock" }
+          - { step: s4, cases: "sleep" }
+          - { step: s4, cases: "disk" }
+          - { step: s4, cases: "ocr" }
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       WINHANCE_RC_DIR: C:\rc
@@ -1701,13 +1707,13 @@ jobs:
         run: python tests/e2e/release_gate.py download ${{ inputs.version }}
 
       - name: Check the candidate
-        run: python tests/e2e/release_gate.py ${{ matrix.step }} ${{ inputs.version }}
+        run: python tests/e2e/release_gate.py ${{ matrix.step }} ${{ inputs.version }} ${{ matrix.cases }}
 
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: candidate-${{ matrix.step }}
+          name: candidate-${{ strategy.job-index }}
           path: C:\rc\gate-*.txt
           if-no-files-found: ignore
           retention-days: 30

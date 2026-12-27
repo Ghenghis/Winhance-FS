@@ -166,6 +166,19 @@ def pe_machine(path):
     return {0x8664: 'x64', 0x14C: 'x86', 0xAA64: 'ARM64'}.get(int.from_bytes(data[pe + 4:pe + 6], 'little'), 'unknown')
 
 
+def answer_first_start():
+    """On a Windows account that never had Winhance: the answers a person gives once, so that no question waits for somebody (a restore
+    point and a registry backup at the first start, the welcome page, the support question when closing). Settings that are there are
+    left alone."""
+    local = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance')
+    for path, text in ((os.path.join(local, 'Config', 'UserPreferences.json'), json.dumps({'SkipSystemBackup': True, 'RegistryBackupCompleted': True, 'DontShowSupport': True})),
+                       (os.path.join(local, 'welcome-shown'), '')):
+        if not os.path.exists(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(text)
+
+
 def unpack(zip_path, into):
     if os.path.isdir(into):
         shutil.rmtree(into)
@@ -396,6 +409,7 @@ def s6(version):
     d = rc_dir(version)
     number = version.lstrip('v')
     winget_check(version)
+    answer_first_start()
     # Every app started here uses its own (empty) search index: never the user's, and no rebuild of a whole drive.
     os.environ['WINHANCE_FS_INDEX'] = os.path.join(d, 's6-index.bin')
     work = os.path.join(d, 'unpacked')
@@ -439,7 +453,10 @@ def s6(version):
             shutil.rmtree(mcp_dir)
         zipfile.ZipFile(z).extractall(mcp_dir)
         mcp = (glob.glob(os.path.join(mcp_dir, '**', 'Winhance-FS-MCP.exe'), recursive=True) or [None])[0]
-        out = subprocess.run([sys.executable, os.path.join(HERE, 'mcp_smoke.py'), mcp], capture_output=True, text=True, timeout=600) if mcp else None
+        # Its fixture calls the engine by itself: the one of this release, which lies beside the framework-dependent app.
+        engine = glob.glob(os.path.join(work, 'x64-framework-dependent', '**', 'nexus_core.dll'), recursive=True)
+        smoke_env = dict(os.environ, **({'WINHANCE_NEXUS_CORE_DLL': engine[0]} if engine and not os.environ.get('WINHANCE_NEXUS_CORE_DLL') else {}))
+        out = subprocess.run([sys.executable, os.path.join(HERE, 'mcp_smoke.py'), mcp], capture_output=True, text=True, timeout=600, env=smoke_env) if mcp else None
         check('MCP server: protocol smoke test passes', out is not None and out.returncode == 0, out and (out.stdout + out.stderr)[-400:])
     else:
         check('MCP server: file in the release', False, z)
@@ -526,6 +543,7 @@ def s4(version, cases=None):
     step = 's4' if set(cases) == set(S4_CASES) else 's4-' + '-'.join(cases)
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
+    answer_first_start()
     # On a PC where s6 ran they are there already; on a clean machine of its own this step unpacks what it needs.
     for name, folder in ((f'Winhance-x64-FrameworkDependent-{version}.zip', 'x64-framework-dependent'), (f'Winhance-x64-Portable-{version}.zip', 'x64-portable')):
         into = os.path.join(d, 'unpacked', folder)
