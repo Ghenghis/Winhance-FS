@@ -259,7 +259,9 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
             return (null, "After the drive's id comes a plain folder path: no '..', no stream or device name.");
         }
 
-        return (parts.Length == 0 ? root : Path.Combine(root, string.Join('\\', parts)), null);
+        // A plan keeps the long names of its folder, so one that was asked for by an old short name (ALONGF~1) is known by the same.
+        var folder = parts.Length == 0 ? root : Path.Combine(root, string.Join('\\', parts));
+        return (folder.Contains('~') ? Path.GetFullPath(folder) : folder, null);
     }
 
     private bool GoesThroughLink(string root, string folder)

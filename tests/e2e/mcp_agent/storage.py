@@ -1,5 +1,6 @@
 """Agent contract WF-20, WF-21, WF-22, WF-24: storage_plan. Works in a temporary folder with made-up files and models."""
 import base64
+import ctypes
 import glob
 import hashlib
 import json
@@ -52,6 +53,12 @@ def _fixture(root):
     _write(root, 'ollama/blobs/quantize.py', b'print()')
 
 
+def _short(path):
+    """The name such as C:\\Users\\JOHNSM~1 that some drives keep for a folder; the path itself where there is none."""
+    buffer = ctypes.create_unicode_buffer(32768)
+    return buffer.value if ctypes.windll.kernel32.GetShortPathNameW(path, buffer, len(buffer)) else path
+
+
 def _finished(c, env, reply, known=None):
     """The plan of a queued job and the job's result: through job_status where that tool is there, else from the plan
     file it leaves (known: the plan that was there before)."""
@@ -94,6 +101,10 @@ def run(c, env, check, folder):
     data = r.get('data', {})
     check('storage_plan answers with the fields of the contract', r.get('status') == 'ok'
           and {'verifiedBytes', 'conditionalBytes', 'protectedBytes', 'planId', 'reasons'} <= set(data), r)
+    short = _short(root)
+    if short.lower() != root.lower():
+        r2 = c.tool('storage_plan', requestId='storage-3s', rootRef=volume['rootRef'] + os.path.relpath(short, drive).replace('\\', '/'), goal='inspect', cursor=start, limit=2)
+        check('storage_plan: a folder asked for by its old short name is the same folder', r2.get('status') == 'ok' and r2['data'].get('planId') == data.get('planId'), r2)
     if result is not None:
         check('the finished job has the same numbers', [result[k] for k in ('verifiedBytes', 'conditionalBytes', 'protectedBytes')] == [data[k] for k in ('verifiedBytes', 'conditionalBytes', 'protectedBytes')], result)
     check('storage_plan: every byte is in one number',

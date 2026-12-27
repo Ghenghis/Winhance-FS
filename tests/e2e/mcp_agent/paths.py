@@ -65,7 +65,7 @@ def run(c, env, check, folder):
                 plan = json.load(fh)['plan']
         steps = plan.get('steps', [])
         check('path_audit makes a patch_refs plan for the one row that is old',
-              plan.get('operation') == 'patch_refs' and len(steps) == 1 and steps[0]['target'].lower() == hub.lower()
+              plan.get('operation') == 'patch_refs' and len(steps) == 1 and steps[0]['target'].lower() == os.path.realpath(hub).lower()
               and steps[0]['after'].count(project) == 2 and ' 6' not in steps[0]['before'], plan)
         check('the plan names who asked, the project and its drive',
               plan.get('principal') == 'paths-check' and plan.get('projectId') == 'prj-paths' and here['volumeId'] in plan.get('volumes', {}), plan)

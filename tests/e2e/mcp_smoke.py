@@ -301,7 +301,7 @@ def proposals_section(c, queue):
 
 def main():
     fixture()
-    tmp = tempfile.mkdtemp(prefix='wfs-mcp-')
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix='wfs-mcp-'))  # its long name: the answers have long names, and some PCs give C:\Users\JOHNSM~1 here
     catalogs = os.path.join(tmp, 'catalogs')
     proposals = os.path.join(tmp, 'proposals')
     env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'), WINHANCE_FS_CATALOGS=catalogs, WINHANCE_FS_DRIVES=os.path.join(tmp, 'drives'), WINHANCE_FS_AGENT_DATA=os.path.join(tmp, 'agent'),
