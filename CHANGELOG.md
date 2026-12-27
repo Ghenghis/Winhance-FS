@@ -39,6 +39,8 @@ drive and not to a letter, and nothing is changed before you have seen every ste
 - `WINHANCE_FS_AGENT_OFF` turns the new parts off, all or by name.
 
 ### Changed
+- **Space map:** each drive and folder is divided into what it really holds, with the kind, share and size written on every part; a drive also shows
+  what is used and what is free. Before, one drive was a single box in the colour of its largest kind.
 - Drop-downs shorten a long choice with "..." before the arrow, and no longer look for a Windows setting's tooltip on other pages.
 - The "Go to Step 1" button of the WIM utility shows its whole label.
 - A page that makes its rows again no longer keeps every drop-down it ever showed in memory.

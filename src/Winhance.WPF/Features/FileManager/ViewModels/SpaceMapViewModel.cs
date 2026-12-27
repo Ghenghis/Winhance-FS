@@ -77,6 +77,20 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         internal Func<string, bool> Confirm { get; set; } = message =>
             System.Windows.MessageBox.Show(message, "Send to Recycle Bin", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question) == System.Windows.MessageBoxResult.Yes;
 
+        /// <summary>Size and free space of a whole drive, or null for anything else (replaced in tests).</summary>
+        internal Func<string, (long Total, long Free)?> DriveSpace { get; set; } = path =>
+        {
+            try
+            {
+                return Path.GetPathRoot(path) is { Length: > 0 } root && root.TrimEnd('\\').Equals(path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                    && new DriveInfo(root) is { IsReady: true } drive ? (drive.TotalSize, drive.TotalFreeSpace) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return null;
+            }
+        };
+
         /// <summary>Shows the indexed drives (loads the saved index when needed).</summary>
         [RelayCommand]
         private Task ShowTopAsync()
@@ -371,8 +385,11 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 _scopes.Clear();
                 foreach (var row in report.Results.Where(r => r.Size > 0))
                 {
+                    var drive = folder == null ? DriveSpace(row.Path) : null;
                     Items.Add(new TreeMapItem
                     {
+                        Capacity = drive?.Total ?? 0,
+                        Free = drive?.Free ?? 0,
                         Name = row.Name,
                         Path = row.Path,
                         Size = row.Size,
