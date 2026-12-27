@@ -19,6 +19,7 @@
   <ItemGroup>
     <!-- Test hooks (e.g. SafeDirectoryCopy race tests) are internal. -->
     <InternalsVisibleTo Include="Winhance.Tests" />
+    <InternalsVisibleTo Include="Winhance.PageCheck" />
   </ItemGroup>
 
   <ItemGroup>

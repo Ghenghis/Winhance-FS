@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Projects: drives, copies, repairs and assistants · Winhance-FS</title>
+<meta name="description" content="Pin projects to their drive, not to a letter: find every copy and the work that exists only once, fix paths after a move, see why a file will not save, copy with a check, free space safely, and see what your AI assistants are doing.">
+<link rel="stylesheet" href="../assets/site.css">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="../index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.4</span></a><nav class="topnav" aria-label="Main"><a href="../index.html">Home</a><a href="../tour.html">Interactive tour</a><a href="../landing.html">What's new in 2.0</a><a href="getting-started.html" class="keep" aria-current="page">User guide</a><a href="mcp.html">MCP server</a><a href="troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<div class="layout">
+<!--#sidebar--><nav class="sidebar" aria-label="User guide"><details open><summary>Guide menu</summary><div class="group"><p class="group-title">Start</p><ul><li><a href="getting-started.html"><span class="dot" style="background:#06b6d4"></span>Getting started</a></li></ul></div><div class="group"><p class="group-title">File Manager</p><ul><li><a href="file-browser.html"><span class="dot" style="background:#4C8DF6"></span>File Browser</a></li><li><a href="search.html"><span class="dot" style="background:#8E7CF8"></span>Search by name</a></li><li><a href="inside-files.html"><span class="dot" style="background:#C77DFF"></span>Search inside files</a></li><li><a href="activity.html"><span class="dot" style="background:#2BB3C0"></span>Activity</a></li><li><a href="rename-organize.html"><span class="dot" style="background:#3FB950"></span>Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html"><span class="dot" style="background:#F2A93B"></span>Space Recovery and Drive Atlas</a></li><li><a href="environment.html"><span class="dot" style="background:#D4C24A"></span>Environment Doctor</a></li><li><a href="duplicates.html"><span class="dot" style="background:#F778BA"></span>Duplicates</a></li><li><a href="forensics.html"><span class="dot" style="background:#E5534B"></span>Forensics and deleted files</a></li><li><a href="projects.html" aria-current="page"><span class="dot" style="background:#8b5cf6"></span>Projects, repairs and assistants</a></li></ul></div><div class="group"><p class="group-title">Windows tools from Winhance</p><ul><li><a href="software-apps.html"><span class="dot" style="background:#0ea5e9"></span>Software &amp; Apps</a></li><li><a href="optimize.html"><span class="dot" style="background:#22c55e"></span>Optimize</a></li><li><a href="customize.html"><span class="dot" style="background:#a855f7"></span>Customize</a></li><li><a href="settings.html"><span class="dot" style="background:#64748b"></span>Settings</a></li><li><a href="advanced-tools.html"><span class="dot" style="background:#f97316"></span>WIM Util and answer files</a></li></ul></div><div class="group"><p class="group-title">Advanced Tools</p><ul><li><a href="memory-cleaner.html"><span class="dot" style="background:#ec4899"></span>Memory Cleaner</a></li></ul></div><div class="group"><p class="group-title">Reference</p><ul><li><a href="mcp.html"><span class="dot" style="background:#8b5cf6"></span>MCP server for AI assistants</a></li><li><a href="performance.html"><span class="dot" style="background:#22c55e"></span>Performance and memory</a></li><li><a href="privacy.html"><span class="dot" style="background:#6E7C8C"></span>Privacy</a></li><li><a href="troubleshooting.html"><span class="dot" style="background:#B08968"></span>Troubleshooting</a></li></ul></div></details></nav><!--/sidebar-->
+<main id="main">
+<header class="page-head">
+  <p class="eyebrow">File Manager · tab 10 of 10</p>
+  <h1><span class="grad-text">Projects</span>: drives, copies, repairs and assistants</h1>
+  <p class="lede">For people with many projects on many drives, and AI assistants that work in them. A project belongs to a drive, not to a letter, and nothing is changed before you have seen every step.</p>
+  <div class="meta"><span class="badge ok">New in 2.4</span><span class="badge info">You approve every change</span><span class="badge info">Undo</span></div>
+</header>
+
+<ul class="toc">
+  <li><a href="#start">Start here</a></li>
+  <li><a href="#assistants">Assistants</a></li>
+  <li><a href="#drives">Drive library</a></li>
+  <li><a href="#projects">Projects</a></li>
+  <li><a href="#paths">Path fixes</a></li>
+  <li><a href="#access">Access problems</a></li>
+  <li><a href="#care">Drive care</a></li>
+  <li><a href="#storage">Storage plan</a></li>
+  <li><a href="#repairs">Repairs</a></li>
+  <li><a href="#agents">Agents</a></li>
+  <li><a href="#tools">Tools and builds</a></li>
+  <li><a href="#evidence">Evidence and jobs</a></li>
+  <li><a href="#off">Turning things off</a></li>
+</ul>
+
+<h2 id="start">Start here</h2>
+<ol class="steps">
+  <li><strong>Pin a project</strong>On <strong>Drive library</strong>, choose <strong>Pin a project</strong> and pick its folder. Winhance-FS remembers the drive it is on by its identity.</li>
+  <li><strong>Connect your assistant</strong>On <strong>Assistants</strong>, choose <strong>Connect</strong>. The change waits on the Repairs page until you approve it.</li>
+  <li><strong>Work as before</strong>When a drive gets another letter, an assistant asks for the project by name and gets the folder as it is now, or is told which drive to plug in.</li>
+</ol>
+<div class="callout tip"><p class="title">Nothing runs by itself</p><p>The pages read. Whatever changes something is written down as a plan, waits on <a href="#repairs">Repairs</a>, and runs only when you press <strong>Approve and run</strong>.</p></div>
+<p>On every page <strong>green</strong> is fine, <strong>amber</strong> wants a look, <strong>red</strong> does not work or needs you, and grey is neither good nor bad. The words say the same.</p>
+
+<h2 id="assistants">Assistants</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-assistants.png"><picture><source srcset="../images/projects-assistants-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-assistants.png" alt="The Assistants page: Claude Desktop, Claude Code, Codex and Cursor, each with its state in words and the button that helps." loading="lazy"></picture></a><figcaption><strong>Assistants.</strong> What works, what does not, and the one button that helps.</figcaption></figure>
+<p>Which AI assistants on this PC are connected to Winhance-FS, and whether the connection still works: a server that was moved, an older version, a drive that has another letter now. <strong>Connect</strong> and <strong>Repair</strong> change only the Winhance-FS entry in that assistant's own settings file, keep a copy, and can be undone. Other entries stay exactly as they are, and what they contain is never shown.</p>
+<p>What an assistant can then do is on <a href="mcp.html">MCP server for AI assistants</a>.</p>
+
+<h2 id="drives">Drive library</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-drives.png"><picture><source srcset="../images/projects-drives-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-drives.png" alt="The Drive library page: each drive by name with its state and letter, and the pinned projects with their folder below." loading="lazy"></picture></a><figcaption><strong>Drive library.</strong> Known drives, connected or not, and the projects pinned to them.</figcaption></figure>
+<ul>
+  <li>Every drive this PC has seen, connected or not, with the names you give it. Two drives in the same kind of case are told apart by what is on them, never by the letter, the label or the case's serial number.</li>
+  <li>When two connected drives cannot be told apart (one is a clone of the other), Winhance-FS says so and does not guess.</li>
+  <li>For a USB drive: the speed it really runs at, what it could do, and what to try when it is slower than it should be.</li>
+</ul>
+
+<h2 id="projects">Projects</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-copies.png"><picture><source srcset="../images/projects-copies-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-copies.png" alt="The Projects page: a project with the copy to work in, and a copy with work that is only there." loading="lazy"></picture></a><figcaption><strong>Projects.</strong> Which copy to work in, and what exists only once.</figcaption></figure>
+<p>Finds projects in a folder or on a drive (Git, Unity, Godot, Unreal) and puts copies of the same one together. For each copy it says what is <em>only there</em>: changed and new files, stashes, commits that were never pushed, work in a submodule or worktree. A copy counts as <strong>verified</strong> only when every commit and file was found elsewhere; the same address on GitHub is not proof.</p>
+<p>Git itself is never started, so nothing in a project can run by being looked at. An exported game is listed as a build, never as a project.</p>
+
+<h2 id="paths">Path fixes</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-paths.png"><picture><source srcset="../images/projects-paths-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-paths.png" alt="The Path fixes page: settings files that name the old folder, with the value now and after." loading="lazy"></picture></a><figcaption><strong>Path fixes.</strong> What still names the old folder, now and after.</figcaption></figure>
+<p>After a project moved or its drive got another letter: which settings, recent-project lists, shortcuts, links and scheduled tasks still name the old place. It finds the backup that would tonight write to another drive that has the letter now. Only exact mentions can be fixed; a folder called <code>Game 2</code> is not <code>Game</code>. In Unity and Godot projects it also names missing assets and where they went.</p>
+
+<h2 id="access">Access problems</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-access.png"><picture><source srcset="../images/projects-access-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-access.png" alt="The Access problems page: a file in use by a program, the next step, and who has it open." loading="lazy"></picture></a><figcaption><strong>Access problems.</strong> What is in the way, and the next step.</figcaption></figure>
+<p>Paste the path of a file that will not save, open, rename or move. The page says in one sentence what is in the way: a program that has it open (and which), missing permission, a full or read-only drive, a drive locked by BitLocker, a broken link, a file that is only in the cloud. Then the least drastic next step. A file in use is never answered with changed permissions, no program is ever ended by force, and Winhance-FS never sees a BitLocker password or key.</p>
+
+<h2 id="care">Drive care</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-drive-care.png"><picture><source srcset="../images/projects-drive-care-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-drive-care.png" alt="The Drive care page: connected drives with their state and actions, USB sockets, short names for folders and backup guards." loading="lazy"></picture></a><figcaption><strong>Drive care.</strong> Health, sockets, letters, folders and backup guards.</figcaption></figure>
+<ul>
+  <li><strong>State:</strong> what Windows logged against each disk in the last day. A drive with errors is left alone: no speed test, no long reading, no letter change.</li>
+  <li><strong>Watch it</strong> shows what the drive does now without reading from it; <strong>Measure speed</strong> reads a limited amount of files already there and never writes.</li>
+  <li><strong>USB sockets:</strong> plug a drive in where the page asks and give the socket a name. It learns which one is fastest.</li>
+  <li><strong>Prepare eject</strong> says who still uses the drive, and does not eject while anyone does.</li>
+  <li><strong>Preferred letter</strong> and <strong>a folder of its own</strong> keep a drive's place the same. Both are off until you allow them on Repairs.</li>
+  <li><strong>Short names</strong> such as <code>@games</code> mean a folder under whatever letter its drive has.</li>
+  <li><strong>Backup guards:</strong> a small command file to put before a scheduled backup. If a letter means another drive today, the backup does not start and the reason is logged.</li>
+</ul>
+
+<h2 id="storage">Storage plan</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-storage.png"><picture><source srcset="../images/projects-storage-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-storage.png" alt="The Storage page: four numbers for verified, likely, selected and measured space, what could go, and what is protected and why." loading="lazy"></picture></a><figcaption><strong>Storage.</strong> Four numbers that never overlap.</figcaption></figure>
+<p>A plan for a folder or drive: see what could be freed, what a backup must hold, what would be lost if the drive were erased, or what can move. Sparse files, hard links and cloud files are counted for the room they really take. AI models of Ollama and LM Studio are listed with the parts they share, and your own adapters, templates and scripts are kept.</p>
+<p><strong>Verified</strong> means compared in full. <strong>Likely</strong> depends on something the reason names, such as building the project again. What is not known is kept and listed. What you tick goes to the usual proposal, and from there to the Recycle Bin.</p>
+
+<h2 id="repairs">Repairs</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-repairs.png"><picture><source srcset="../images/projects-repairs-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-repairs.png" alt="The Repairs page: plans waiting for approval with every step, what it needs and how to undo it, and what was done before." loading="lazy"></picture></a><figcaption><strong>Repairs.</strong> Every step before it happens, and Undo afterwards.</figcaption></figure>
+<p>The one place where changes are approved. Each plan shows what is there now, what will be there after, what it needs, and whether it can be undone. It is checked again right before every step, runs once, and stops when something is not as it was planned.</p>
+<ul>
+  <li><strong>Copy and check files:</strong> copies a folder or project to another drive and reads every file back. Unplugged halfway, it goes on where it stopped, but only on the same two drives. The originals stay.</li>
+  <li><strong>Move AI models:</strong> copies whole models with what belongs to them; the originals are offered for the Recycle Bin only after the copies were checked.</li>
+  <li>Also: path fixes, asking a program to close, permissions inside one of your projects, ejecting, letters, drive folders, backup guards, connecting assistants.</li>
+</ul>
+<p>Most kinds are <strong>off</strong> until you turn them on under <strong>Kinds of repair</strong>. If Winhance-FS or the PC stops in the middle, the page shows what was done and offers to continue or to undo.</p>
+
+<h2 id="agents">Agents</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-agents.png"><picture><source srcset="../images/projects-agents-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-agents.png" alt="The Agents page: what needs you first, such as an agent that went silent while it holds a lock, each with a message ready to copy." loading="lazy"></picture></a><figcaption><strong>Agents.</strong> What needs you comes first, with a message ready to copy.</figcaption></figure>
+<p>For projects that are coordinated with <a href="https://github.com/Ghenghis/HermesProof">HermesProof</a>: what every agent is doing, over all your pinned projects at once, with its tasks and file locks. It finds what goes wrong between agents: one that went silent while it holds files, a lock that ran out, a task that waits for something finished long ago, two copies of a project whose agents do not see each other. New findings come as one quiet notice; the switch is on the Automatic page. Winhance-FS only reads HermesProof's folder. Tasks and locks stay with HermesProof.</p>
+
+<h2 id="tools">Tools and builds</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-tools.png"><picture><source srcset="../images/projects-tools-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-tools.png" alt="The Tools and builds page: gates with their state, feedback, tools with their version and path, and what would stop an export." loading="lazy"></picture></a><figcaption><strong>Tools and builds.</strong> What passed, what is out of date, and what would stop an export.</figcaption></figure>
+<ul>
+  <li><strong>Tools:</strong> which Node, Python, .NET, Rust, Java and Git a terminal would really start, and whether it is the version the project asks for.</li>
+  <li><strong>Gates</strong> of a game (input, controls, camera, geometry, collision, physics, core loop) from the results your test runs wrote. A result goes out of date when a file it depends on changes, and only then.</li>
+  <li><strong>Exports:</strong> a missing editor or template, too little room or the wrong drive is found before a long build.</li>
+  <li><strong>Feedback:</strong> what you want changed waits until you decide. Silence is never a yes.</li>
+  <li><strong>App check, performance, replays, assets:</strong> from files your tools left; Winhance-FS starts nothing.</li>
+</ul>
+
+<h2 id="evidence">Evidence and jobs</h2>
+<figure class="shot"><a class="zoom" href="../images/projects-evidence.png"><picture><source srcset="../images/projects-evidence-dark.png" media="(prefers-color-scheme: dark)"><img src="../images/projects-evidence.png" alt="The Evidence page: jobs, check results that still hold, a handoff for another PC and what a release still needs." loading="lazy"></picture></a><figcaption><strong>Evidence.</strong> Which results still hold, and what a release still needs.</figcaption></figure>
+<p>The last result of each check and whether it still holds, so that nothing is run twice for no reason. <strong>Handoff</strong> writes a small file for another PC with the project, its results and what is open, without paths, names or keys; what it says is never run there. <strong>Release evidence</strong> lists what is still missing before a release may be called ready, including a way back that was really tried.</p>
+
+<h2 id="off">Turning things off</h2>
+<p>Set <code>WINHANCE_FS_AGENT_OFF</code> in the environment of the app or the server: <code>all</code>, or the names of tools and kinds of repair separated by commas, for example <code>storage_plan,eject</code>. With <code>all</code> the Projects tab is empty and the server has only its older tools. A kind of repair can also be turned off on the Repairs page. The Projects tab keeps its own records in <code>%LOCALAPPDATA%\Winhance-FS</code>; removing a project or drive there changes nothing on the drive.</p>
+
+<!--#pager--><nav class="pager" aria-label="Previous and next page"><a class="prev" href="forensics.html"><span class="dir">Previous</span>Forensics and deleted files</a><a class="next" href="software-apps.html"><span class="dir">Next</span>Software &amp; Apps</a></nav><!--/pager-->
+</main>
+</div>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="getting-started.html">Getting started</a></li><li><a href="file-browser.html">File Browser</a></li><li><a href="search.html">Search by name</a></li><li><a href="inside-files.html">Search inside files</a></li><li><a href="activity.html">Activity</a></li><li><a href="rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="environment.html">Environment Doctor</a></li><li><a href="duplicates.html">Duplicates</a></li><li><a href="forensics.html">Forensics and deleted files</a></li><li><a href="projects.html">Projects, repairs and assistants</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="software-apps.html">Software &amp; Apps</a></li><li><a href="optimize.html">Optimize</a></li><li><a href="customize.html">Customize</a></li><li><a href="settings.html">Settings</a></li><li><a href="advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="memory-cleaner.html">Memory Cleaner</a></li><li><a href="mcp.html">MCP server for AI assistants</a></li><li><a href="performance.html">Performance and memory</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="../tour.html">Interactive tour</a></li><li><a href="../landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips and keeps its licence, CC BY-NC-SA 4.0. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

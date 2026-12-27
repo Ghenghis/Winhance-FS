@@ -10,9 +10,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Winhance-FS-MCP</AssemblyName>
     <RootNamespace>Winhance.Mcp</RootNamespace>
-    <Version>2.3.2</Version>
-    <FileVersion>2.3.2.0</FileVersion>
-    <AssemblyVersion>2.3.2.0</AssemblyVersion>
+    <Version>2.4.0</Version>
+    <FileVersion>2.4.0.0</FileVersion>
+    <AssemblyVersion>2.4.0.0</AssemblyVersion>
     <Company>Ghenghis</Company>
     <Product>Winhance-FS MCP Server</Product>
     <Copyright>Copyright © 2026 Ghenghis</Copyright>
@@ -23,6 +23,7 @@
     <Compile Include="..\Winhance.Core\Features\Common\Enums\LogLevel.cs" Link="Linked\LogLevel.cs" />
     <!-- Plan D14: the one data-root helper, so the MCP server finds the index of a portable copy beside it. -->
     <Compile Include="..\Winhance.Core\Features\Common\Helpers\AppDataPaths.cs" Link="Linked\AppDataPaths.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\Common\Services\NoErrorBoxes.cs" Link="Linked\NoErrorBoxes.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\INexusIndexerService.cs" Link="Linked\INexusIndexerService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IForensicsService.cs" Link="Linked\IForensicsService.cs" />
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IDuplicateFinderService.cs" Link="Linked\IDuplicateFinderService.cs" />
@@ -57,6 +58,18 @@
     <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IChangeProposals.cs" Link="Linked\IChangeProposals.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ChangeProposalRules.cs" Link="Linked\ChangeProposalRules.cs" />
     <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ChangeProposalQueue.cs" Link="Linked\ChangeProposalQueue.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ProposalVolumes.cs" Link="Linked\ProposalVolumes.cs" />
+    <!-- The agent contract: every file in these two folders is part of the server too. -->
+    <Compile Include="..\Winhance.Core\Features\Agent\**\*.cs" LinkBase="Linked\AgentCore" />
+    <Compile Include="..\Winhance.Infrastructure\Features\Agent\**\*.cs" LinkBase="Linked\Agent" />
+    <!-- Agent contract WF-01 to WF-04, WF-08: drives by identity, pinned projects and USB links (read here, saved by the app). -->
+    <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IVolumeIdentityService.cs" Link="Linked\IVolumeIdentityService.cs" />
+    <Compile Include="..\Winhance.Core\Features\FileManager\Interfaces\IUsbLinkService.cs" Link="Linked\IUsbLinkService.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\VolumeIdentity*.cs" Link="Linked\%(Filename)%(Extension)" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\SystemVolumeObservationSource.cs" Link="Linked\SystemVolumeObservationSource.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\*UsbLink*.cs" Link="Linked\%(Filename)%(Extension)" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ProjectMarkers.cs" Link="Linked\ProjectMarkers.cs" />
+    <Compile Include="..\Winhance.Infrastructure\Features\FileManager\Services\ProjectBrief.cs" Link="Linked\ProjectBrief.cs" />
   </ItemGroup>
 
   <ItemGroup>

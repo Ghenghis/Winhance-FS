@@ -1,140 +1,151 @@
-# Winhance-FS - Storage Intelligence & File Forensics
+<!-- The pictures are made by docs/assets/readme/stories.py (feature stories) and tours.py (moving screen tours). -->
 
-```
-██╗    ██╗██╗███╗   ██╗██╗  ██╗ █████╗ ███╗   ██╗ ██████╗███████╗      ███████╗███████╗
-██║    ██║██║████╗  ██║██║  ██║██╔══██╗████╗  ██║██╔════╝██╔════╝      ██╔════╝██╔════╝
-██║ █╗ ██║██║██╔██╗ ██║███████║███████║██╔██╗ ██║██║     █████╗  █████╗█████╗  ███████╗
-██║███╗██║██║██║╚██╗██║██╔══██║██╔══██║██║╚██╗██║██║     ██╔══╝  ╚════╝██╔══╝  ╚════██║
-╚███╔███╔╝██║██║ ╚████║██║  ██║██║  ██║██║ ╚████║╚██████╗███████╗      ██║     ███████║
- ╚══╝╚══╝ ╚═╝╚═╝  ╚═══╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝╚══════╝      ╚═╝     ╚══════╝
-                    STORAGE INTELLIGENCE & FILE FORENSICS FOR WINDOWS
-```
+<h1 align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-dark.svg"><img src="docs/assets/readme/hero-light.svg" alt="Winhance-FS: your files and projects, found and safe, whatever letter the drive has today."></picture>
+</h1>
 
 <p align="center">
-  <a href="https://github.com/Ghenghis/Winhance-FS/releases"><img src="https://img.shields.io/github/v/release/Ghenghis/Winhance-FS?style=for-the-badge&logo=github" alt="Release"></a>
-  <a href="https://github.com/Ghenghis/Winhance-FS/blob/main/LICENSE.txt"><img src="https://img.shields.io/github/license/Ghenghis/Winhance-FS?style=for-the-badge" alt="License"></a>
-  <a href="https://github.com/Ghenghis/Winhance-FS/stargazers"><img src="https://img.shields.io/github/stars/Ghenghis/Winhance-FS?style=for-the-badge" alt="Stars"></a>
-  <img src="https://img.shields.io/badge/.NET-9.0-512BD4?style=for-the-badge&logo=dotnet" alt=".NET 9">
-  <img src="https://img.shields.io/badge/Rust-Backend-DEA584?style=for-the-badge&logo=rust" alt="Rust">
+  <a href="https://github.com/Ghenghis/Winhance-FS/releases/latest"><img src="https://img.shields.io/github/v/release/Ghenghis/Winhance-FS?style=for-the-badge&logo=github&label=Download&color=8b5cf6" alt="Download the latest release"></a>
+  <a href="https://github.com/Ghenghis/Winhance-FS/releases"><img src="https://img.shields.io/github/downloads/Ghenghis/Winhance-FS/total?style=for-the-badge&color=06b6d4" alt="Downloads"></a>
+  <a href="https://github.com/Ghenghis/Winhance-FS/stargazers"><img src="https://img.shields.io/github/stars/Ghenghis/Winhance-FS?style=for-the-badge&color=ec4899" alt="Stars"></a>
+  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/licence-CC%20BY--NC--SA%204.0-64748b?style=for-the-badge" alt="Licence: CC BY-NC-SA 4.0"></a>
 </p>
 
----
+<p align="center">
+  <a href="#what-it-does-for-you"><b>What it does</b></a> &nbsp;·&nbsp;
+  <a href="#install"><b>Install</b></a> &nbsp;·&nbsp;
+  <a href="#connect-your-ai-assistant"><b>AI assistants</b></a> &nbsp;·&nbsp;
+  <a href="docs/tour.html"><b>Interactive tour</b></a> &nbsp;·&nbsp;
+  <a href="#every-page-in-pictures"><b>Pictures</b></a> &nbsp;·&nbsp;
+  <a href="docs/FEATURES.md"><b>Every feature</b></a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md"><b>What's new</b></a>
+</p>
 
-**Winhance-FS** is a fork of [Winhance](https://github.com/memstechtips/Winhance) by memstechtips. It keeps
-everything stock Winhance does (software install/removal, Optimize, Customize, Advanced Tools) and adds a
-**File Manager** section for answering *"Where did my disk space go?"* and getting it back: a dual-pane browser,
-**instant search across whole drives** (a Rust engine that reads the NTFS file table directly), batch rename, a
-folder organizer, space recovery and a duplicate finder, plus an **Environment Doctor** for PATH and environment
-variables and **Forensics** tools (hidden streams, encrypted or disguised files, previous versions, Recycle Bin
-recovery), all with previews, confirmations and undo. A standalone, read-only **MCP server** brings the search
-and inspection tools to AI assistants such as Claude.
+**Winhance-FS** finds anything on your drives in milliseconds, shows where the space went, and keeps track of your projects even when
+Windows gives a drive another letter. Whatever it changes, you see first, approve, and can undo. It is a fork of
+[Winhance](https://github.com/memstechtips/Winhance) and keeps all of it: software install and removal, Optimize, Customize and
+Advanced Tools.
 
-> **Illustrated guide:** [`docs/index.html`](docs/index.html) is the full user guide for 2.0, with a screenshot of
-> every feature, colour legends, diagrams and step-by-step instructions. Download or clone the repository and open
-> it in a browser; it works offline (no web fonts, scripts from other sites or trackers). Start with
-> [Getting started](docs/guide/getting-started.html) or [What's new in 2.0](docs/landing.html). When GitHub Pages
-> serves the `docs` folder, the same pages are at `https://ghenghis.github.io/Winhance-FS/`.
-
----
-
-## Screenshots
-
-All screenshots come from the automated end-to-end test sweep (`tests/e2e/`) running the real app. File
-operations use a throwaway sandbox folder; the Environment Doctor runs on a **demo environment snapshot**
-(`tests/e2e/demo-environment.json`, a fictional `C:\Users\Demo` machine) so no real variables are shown. Pictures
-of whole drives are cropped so no personal paths show. The [illustrated guide](docs/index.html) has every picture
-with its explanation, in light and dark.
-
-### New in 2.0
-
-| Drive Atlas: every drive coloured by kind of file | Search inside files, with OCR of pictures and scans |
-|:---:|:---:|
-| ![Drive Atlas](docs/images/drive-atlas.png) | ![Search inside files](docs/images/inside-files.png) |
-| **Activity: what changed** | **Deleted Files: what can still come back** |
-| ![Activity](docs/images/activity.png) | ![Deleted Files](docs/images/forensics-deleted-files.png) |
-| **Command palette (Ctrl+K)** | **Space map coloured by kind** |
-| ![Command palette](docs/images/command-palette.png) | ![Space map](docs/images/space-map.png) |
-| **Memory Cleaner** | **Memory history and leaks** |
-| ![Memory Cleaner](docs/images/memory-overview.png) | ![Memory history](docs/images/memory-history.png) |
-| **Help in place, every tab and shortcut** | **Drive bars and file icons by kind** |
-| ![Help panel](docs/images/help-panel.png) | ![Drive bars](docs/images/drive-bars.png) |
-
-### Stock Winhance pages (kept, rebranded "Winhance-FS by Ghenghis")
-
-| Software & Apps | Optimize |
-|:---:|:---:|
-| ![Software & Apps](docs/images/stock-software-apps.png) | ![Optimize](docs/images/stock-optimize.png) |
-| **Customize** | **Settings** |
-| ![Customize](docs/images/stock-customize.png) | ![Settings](docs/images/stock-settings.png) |
-
-### New: File Manager
-
-| File Browser — dual pane, copy/move between panes | Right-click menu |
-|:---:|:---:|
-| ![File Browser](docs/images/file-browser.png) | ![Context menu](docs/images/file-browser-context-menu.png) |
-| **Search — instant results while you type** | **Search — query syntax, deleted files marked** |
-| ![Search](docs/images/search.png) | ![Search syntax](docs/images/search-syntax.png) |
-| **Rename validation (invalid names rejected)** | **Delete asks first and uses the Recycle Bin** |
-| ![Rename validation](docs/images/file-browser-rename-validation.png) | ![Delete confirmation](docs/images/file-browser-delete-confirm.png) |
-| **Batch Rename — live preview** | **Batch Rename — regex rule** |
-| ![Batch Rename preview](docs/images/batch-rename.png) | ![Batch Rename regex](docs/images/batch-rename-regex.png) |
-| **Smart Organizer — preview before moving** | **Smart Organizer — strategies** |
-| ![Smart Organizer preview](docs/images/smart-organizer.png) | ![Smart Organizer strategies](docs/images/smart-organizer-strategies.png) |
-| **Space Recovery — treemap, clean temp files, relocate AI models** | **Duplicates — identical files grouped in sets** |
-| ![Space Recovery](docs/images/space-recovery.png) | ![Duplicates](docs/images/duplicates.png) |
-| **Duplicates — keep rule marks the extra copies** | |
-| ![Duplicates marked](docs/images/duplicates-marked.png) | |
-
-### New: Environment Doctor (environment variables and PATH)
-
-| Problems — severity, scope, proposed fix | Repair preview — backed up, verified, auto-rollback |
-|:---:|:---:|
-| ![Environment Doctor problems](docs/images/env-problems.png) | ![Repair preview](docs/images/env-repair-preview.png) |
-| **PATH — every entry with status** | **Command conflicts — which copy runs** |
-| ![PATH entries](docs/images/env-path.png) | ![Command conflicts](docs/images/env-commands.png) |
-| **All variables — secrets always hidden** | **Backups — restore any point** |
-| ![All variables](docs/images/env-variables.png) | ![Backups](docs/images/env-backups.png) |
-
-### New: Forensics (sandbox test files)
-
-| Hidden streams — download markers, hidden data, hidden programs | Content check — encrypted (ransomware) and disguised files |
-|:---:|:---:|
-| ![Hidden streams](docs/images/forensics-streams.png) | ![Content check](docs/images/forensics-content.png) |
-| **Previous versions — Windows snapshots per drive** | **Recycle Bin — search and restore** |
-| ![Previous versions](docs/images/forensics-versions.png) | ![Recycle Bin](docs/images/forensics-recycle-bin.png) |
+> [!TIP]
+> **New in 2.4: the Projects tab.** Drives known by what they are, copies that hold work you would lose, repairs with undo, AI assistants
+> connected with one press, and all your coding agents on one page. [What's new](CHANGELOG.md)
 
 ---
 
-## What's different from stock Winhance
+## What it does for you
 
-| Area | Stock Winhance | Winhance-FS |
-|------|----------------|-------------|
-| **File Manager section** | — | New: File Browser, Search, Batch Rename, Smart Organizer, Space Recovery, Environment Doctor, Duplicates, Forensics |
-| File search | — | Rust engine: whole NTFS drives read from the Master File Table (6 million files in about 6 s on a fast SSD), other drives and folders scanned; results while you type (tens of milliseconds); words, wildcards, path terms, exclusions, `ext:` and `file:`/`folder:` filters; sort by name match, size or date; index saved and reloaded |
-| AI assistants | — | `Winhance-FS-MCP.exe`: a read-only MCP server (search by name and inside files, recent changes, largest files, duplicates, hidden streams, content check, previous versions, Recycle Bin, deleted files, memory status) for Claude Desktop, Claude Code, VS Code, Windsurf, Cursor |
-| Dual-pane browser | — | F5/F6 copy/move between panes, Explorer-compatible cut/copy/paste, F2 rename with validation, Recycle Bin delete, right-click menu |
-| Batch rename | — | 8 rule types, live preview, conflict detection, undo of the last batch |
-| Folder organizer | — | By type / date / project / size / AI category, preview before moving, undo |
-| Space recovery | — | Finds temp files, AI model folders (LM Studio, Ollama, Hugging Face) and package caches; cleans old temp files; **relocates model folders to another drive** and leaves a link so the apps keep working |
-| Duplicate finder | — | Size → quick hash → SHA-256; keep rules (newest, oldest, shortest path, first folder); never follows junctions or counts hard links; every copy re-verified before it goes to the Recycle Bin |
-| Forensics | — | Hidden NTFS streams (Mark of the Web, hidden data, programs hidden in streams) with preview and removal; content check for encrypted (ransomware) and disguised files by header and entropy; previous versions from Windows snapshots; Recycle Bin search and restore; deleted files from the drive table, recovered to another drive |
-| Environment variables / PATH | — | Environment Doctor: detects 45 kinds of problems, command conflicts and runtime homes; previewed repairs with backup, verification and automatic rollback |
-| Updates | Checks memstechtips/Winhance | Checks this repository's releases; version history and rollback |
-| Other tooling | — | Python CLI and AI agents (`src/nexus_cli`, `src/nexus_ai`) and an earlier Python MCP server (`src/nexus_mcp`): separate, experimental components |
-| Software & Apps, Optimize, Customize, Advanced Tools | ✔ | Unchanged from upstream apart from small fixes |
+Every picture tells one story: the problem, what Winhance-FS does, and the result. Click one for the details.
+
+### Your drives and projects
+
+<table>
+<tr>
+<td width="50%"><a href="docs/FEATURES.md#projects--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/drives-dark.svg"><img src="docs/assets/readme/drives-light.svg" alt="Two drives swap letters; a saved path is wrong, Winhance-FS still finds the project."></picture></a></td>
+<td width="50%"><a href="docs/FEATURES.md#projects--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/copies-dark.svg"><img src="docs/assets/readme/copies-light.svg" alt="A scan of three copies of a project finds two commits that exist in only one of them."></picture></a></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/FEATURES.md#projects--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/copy-dark.svg"><img src="docs/assets/readme/copy-light.svg" alt="A copy to a USB drive waits when the cable is pulled, goes on later and is compared file by file."></picture></a></td>
+<td width="50%"><a href="docs/FEATURES.md#projects--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/access-dark.svg"><img src="docs/assets/readme/access-light.svg" alt="A file cannot be saved: Blender has it open. The next step is to save and close it there."></picture></a></td>
+</tr>
+</table>
+
+### Changes you can trust
+
+<table>
+<tr>
+<td width="50%"><a href="docs/FEATURES.md#projects--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/repair-dark.svg"><img src="docs/assets/readme/repair-light.svg" alt="Three steps are approved, run and checked one by one, then taken back with Undo."></picture></a></td>
+<td width="50%"><a href="docs/FEATURES.md#projects--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/storage-dark.svg"><img src="docs/assets/readme/storage-light.svg" alt="Files that can be built again and exact copies go to the Recycle Bin; your work and unknown files are kept."></picture></a></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/FEATURES.md#batch-rename--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/rename-dark.svg"><img src="docs/assets/readme/rename-light.svg" alt="Four camera file names become one tidy pattern, with a preview and undo."></picture></a></td>
+<td width="50%"><a href="docs/FEATURES.md#environment-doctor--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/environment-dark.svg"><img src="docs/assets/readme/environment-light.svg" alt="Broken python, java and PATH entries are repaired after a backup."></picture></a></td>
+</tr>
+</table>
+
+### AI assistants and coding agents
+
+<table>
+<tr>
+<td width="50%"><a href="docs/MCP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/ask-dark.svg"><img src="docs/assets/readme/ask-light.svg" alt="You ask where a project is and whether the old copy can go; the assistant looks it up and suggests, you decide."></picture></a></td>
+<td width="50%"><a href="docs/MCP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/assistants-dark.svg"><img src="docs/assets/readme/assistants-light.svg" alt="Claude, Codex, Cursor and VS Code are connected; a broken connection is repaired with one press."></picture></a></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/HERMESPROOF.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agents-dark.svg"><img src="docs/assets/readme/agents-light.svg" alt="One of three coding agents goes silent while holding a folder; a message for it is ready."></picture></a></td>
+<td width="50%"><a href="docs/FEATURES.md#projects--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/evidence-dark.svg"><img src="docs/assets/readme/evidence-light.svg" alt="A README edit needs no test; a changed Collider.cs needs exactly one of three tests again."></picture></a></td>
+</tr>
+</table>
+
+### Find it, see it, get it back
+
+<table>
+<tr>
+<td width="50%"><a href="docs/FEATURES.md#search--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/search-dark.svg"><img src="docs/assets/readme/search-light.svg" alt="A search is typed and results appear at once, also from a drive that is not connected."></picture></a></td>
+<td width="50%"><a href="docs/FEATURES.md#space-recovery--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/atlas-dark.svg"><img src="docs/assets/readme/atlas-light.svg" alt="A drive as one coloured bar, and a folder as a map of boxes."></picture></a></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/FEATURES.md#forensics--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/undelete-dark.svg"><img src="docs/assets/readme/undelete-light.svg" alt="Deleted files on a USB stick are found and two are copied to another drive."></picture></a></td>
+<td width="50%"><a href="docs/FEATURES.md#memory-cleaner--available"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/memory-dark.svg"><img src="docs/assets/readme/memory-light.svg" alt="Memory is cleaned; three programs are marked ask first, safe to end, and Windows needs it."></picture></a></td>
+</tr>
+</table>
 
 ---
 
-## Requirements
+## How a change happens
 
-- Windows 10 or 11, x64
-- [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0) for the framework-dependent
-  portable zip (the self-contained builds include it)
-- Administrator rights (Winhance asks on start, as stock Winhance does)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/flow-dark.svg"><img src="docs/assets/readme/flow-light.svg" alt="Ask, look, plan, you approve, each step is checked and run, undo."></picture>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor You
+    participant AI as Your AI assistant
+    participant W as Winhance-FS
+    participant D as Your drives
+    You->>AI: "Harbor moved. Fix what still names the old folder."
+    AI->>W: path_audit
+    W->>D: reads settings, shortcuts and links
+    W-->>AI: 2 places name the old folder
+    AI->>W: propose_repair
+    Note over W: Nothing has changed yet
+    W-->>You: every step, now and after
+    You->>W: Approve
+    loop each step
+        W->>D: check it is still as you saw it
+        W->>D: change it, read it back
+    end
+    W-->>You: done and checked, Undo is ready
+```
+
+- **An assistant cannot approve.** It has no tool for it. Only you, in the app.
+- **Changed in the meantime?** Then the step stops instead of guessing.
+- **Deletes go to the Recycle Bin.** Where a drive has none, it says so and asks. [The full list](docs/DESTRUCTIVE_ACTIONS.md)
+- **No account, no telemetry.** What is stored and where: [Privacy](docs/PRIVACY.md)
 
 ---
 
-## Installation
+## See it move
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/tour-projects-dark.webp"><img src="docs/assets/readme/tour-projects-light.webp" alt="A tour of the Projects tab: assistants, drive library, copies, path fixes, access problems, drive care, storage plan, repairs, agents, evidence."></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/tour-files-dark.webp"><img src="docs/assets/readme/tour-files-light.webp" alt="A tour of the file tools: search, search inside files, Drive Atlas, space map, activity, Environment Doctor, Memory Cleaner, command palette."></picture>
+
+> [!NOTE]
+> **Try it yourself:** [docs/tour.html](docs/tour.html) is an interactive tour. Swap drive letters, approve a repair and take it back, ask
+> the assistant, search while you type. It uses made-up data and works offline: download the file with the `docs` folder and open it in
+> a browser. It is also in the app's own guide.
+
+---
+
+## Install
+
+1. **Download** `Winhance-FS-Setup-vX.Y.Z.exe` from the [latest release](https://github.com/Ghenghis/Winhance-FS/releases/latest).
+2. **Run it.** Windows 10 or 11, x64. Winhance asks for Administrator rights, as the original does.
+3. **Open File Manager → Search** and press **Build Index**. From then on every file is a few letters away.
+
+<details>
+<summary><b>Portable versions, checksums, the SmartScreen message, building it yourself</b></summary>
+
+<br>
 
 Download from [GitHub Releases](https://github.com/Ghenghis/Winhance-FS/releases):
 
@@ -158,469 +169,147 @@ page. More in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 To build it yourself: `dotnet build Winhance.sln`, or `scripts/release.ps1 -Version X.Y.Z` for a portable zip
 in `artifacts/release/`.
 
-> **Note:** This project is in active development. See [CHANGELOG.md](CHANGELOG.md) for what changed in each
-> release.
+The framework-dependent zip needs the [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0); the others include it.
+
+</details>
 
 ---
 
-## Credits and support
+## Connect your AI assistant
 
-Winhance-FS is built on [Winhance](https://github.com/memstechtips/Winhance) by **memstechtips**. If stock
-Winhance is useful to you, please support its developer:
+**In the app:** download `Winhance-FS-MCP-x64-vX.Y.Z.zip` too and unzip it anywhere. Then File Manager → **Projects** → **Assistants** → **Connect**. It
+works for Claude Desktop, Claude Code, Codex, Cursor, Windsurf, VS Code and LM Studio, and repairs a connection that broke. For Kilo Code it gives you the
+text to paste.
 
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/memstechtips)
-[![PayPal](https://img.shields.io/badge/PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/memstech)
-
----
-
-## Features Overview
-
-| Status | Meaning |
-|--------|---------|
-| ✅ **Available** | In the app, end-to-end tested |
-| ⚠️ **Backend only** | Implemented in the backend or CLI; no UI in the app yet |
-| 🚧 **Planned** | Not implemented yet |
-
-| Area | Status |
-|------|--------|
-| [File Browser](#file-browser--available) | ✅ Available |
-| [Search](#search--available) (Rust engine, NTFS file table) | ✅ Available |
-| [Search inside files](#search-inside-files--available) (documents, PDFs, OCR of pictures and scans) | ✅ Available |
-| [Activity](#activity--available): what changed on your drives | ✅ Available |
-| [Batch Rename](#batch-rename--available) | ✅ Available |
-| [Smart Organizer](#smart-organizer--available) | ✅ Available |
-| [Space Recovery](#space-recovery--available) | ✅ Available |
-| [Environment Doctor](#environment-doctor--available) (environment variables and PATH) | ✅ Available |
-| [Undo / transaction log](#undo-and-safety) | ✅ Available (rename and organize) |
-| [Duplicate Finder](#duplicate-finder--available) | ✅ Available |
-| [Forensics](#forensics--available): hidden streams, content/entropy check, previous versions, Recycle Bin restore, deleted files from the drive table | ✅ Available |
-| [AI model relocation](#space-recovery--available) | ✅ Available (Space Recovery → Relocate Selected) |
-| [MCP server for AI assistants](#mcp-server-for-ai-assistants--available) | ✅ Available (`Winhance-FS-MCP.exe`) |
-| [Memory Cleaner](#memory-cleaner--available): free RAM, end hung programs, stop stuck services | ✅ Available (Advanced Tools) |
-
----
-
-## File Browser ✅ Available
-
-A dual-pane browser in the **File Manager** section of Winhance.
-
-| Action | How |
-|--------|-----|
-| Open file / enter folder | Double-click or **Enter** |
-| Go up / back | **Backspace**, or the ↑ and ← buttons |
-| Copy / move selection to the other pane | **F5** / **F6** |
-| Cut, copy, paste | **Ctrl+X**, **Ctrl+C**, **Ctrl+V** (works with Windows Explorer in both directions) |
-| Rename | **F2** (invalid names are rejected before anything changes) |
-| Delete | **Del** — asks first and sends items to the Recycle Bin |
-| New folder | **Ctrl+Shift+N** |
-| Refresh | **Ctrl+R** |
-| Properties | **Alt+Enter** |
-| Undo the last copy, move, paste, rename, new folder or delete | **Ctrl+Z** or the **Undo** button (its tooltip says what it undoes) |
-| Tabs | **Ctrl+T** new, **Ctrl+W** close (or middle-click), **Ctrl+Tab** / **Ctrl+Shift+Tab** switch, **Ctrl+Shift+T** reopen; restored at start-up |
-| Path bar | Click a folder to open it, its **›** to pick a subfolder; **Ctrl+L** / **Alt+D** / **F4** to type a path |
-| Back / Forward / Up | **Alt+Left** / **Alt+Right** / **Alt+Up** |
-| Filter the pane, hidden items, preview | **Ctrl+F**, **Ctrl+H**, **Alt+P** |
-| Copy the selected paths (or the folder's) | **Ctrl+Shift+C**; "Copy as quoted path" in the menu |
-| Open a terminal or VS Code here | Right-click → **Open terminal here** (Windows Terminal or PowerShell) / **Open in VS Code** |
-| Everything above | Right-click menu, or **Ctrl+K** and a few letters of its name |
-
-**Command palette (Ctrl+K)**, on any File Manager tab: type part of an action's name and press **Enter**. It finds
-the start of words ("new f"), initials ("nf" for New Folder), other words for it ("trash" for Delete) and letters in
-order. It reaches every File Browser action (with its shortcut shown, so you learn it), every tab and Forensics
-section ("deleted files"), your Quick Access folders, a typed path (`C:\Projects`, `%USERPROFILE%`; a file opens its
-folder with the file selected), and otherwise offers to search all files for the text. Actions you use come first;
-**Esc** closes it. **Ctrl+Shift+P** works too.
-
-Multi-select with **Ctrl**/**Shift**. Copies and moves run in the **Transfers** panel with progress, pause and
-cancel. When a name already exists you choose **Replace** (the old file goes to the Recycle Bin), **Keep both**
-(`name (1).ext`) or **Skip**; nothing is ever overwritten in place. Pasting a folder into itself is refused, and
-moving a folder to another drive copies first and removes the source only after the copy is verified.
-
-**Quick search from any app:** press **Ctrl+Alt+Space** (if another program owns it, Win+Alt+Space or
-Ctrl+Alt+Shift+F; the File Browser shows which) and type part of a name. Enter opens, Ctrl+Enter shows it in
-Explorer. It uses the saved search index (Search tab, Build Index). **Ctrl+S** (or the pin button) saves the search
-in the File Browser's **Quick Access**, where one click runs it again.
-
----
-
-## Search ✅ Available
-
-The **Search** tab finds any file or folder by name on whole drives, with results while you type.
-
-| Step | What happens |
-|------|--------------|
-| **Build Index** | Tick drives and/or add folders. NTFS drives are read straight from the drive's Master File Table, the way "Everything" does it: about 6 seconds for 6 million files on a fast SSD, with every file's size and date and every name of a hard-linked file. Other drives (FAT32, exFAT, network, cloud) and added folders are scanned folder by folder, never following junctions or links. Read-only. The index is saved to `%LOCALAPPDATA%\Winhance-FS\search-index.bin` and loaded the next time you open the tab. |
-| **Type** | Results update as you type, typically in tens of milliseconds across millions of files. The best name matches come first: exact name, then names that start with the text, then names where it starts a word. |
-| **Open** | Enter or double-click opens the item; **Open Location** shows it in Explorer; **Copy Path**. Items deleted or moved since the index was built are greyed and marked. |
-
-| Query | Finds |
-|-------|-------|
-| `tax 2024` | names containing both words (any order, any case) |
-| `"annual report"` | the exact phrase |
-| `*.iso`, `IMG_????.jpg` | wildcard match on the whole name |
-| `projects\ readme` | `readme` in any path containing `projects\` |
-| `report !draft` | excludes names containing `draft` |
-| `ext:pdf;docx` | only those types |
-| `file:` / `folder:` | only files / only folders |
-| `size:>1gb`, `size:<10kb`, `size:10mb..2gb`, `size:empty` | by size (folders by the total size of everything inside) |
-| `dm:today`, `dm:yesterday`, `dm:thisweek`, `dm:7d`, `dm:>30d` | modified today, ..., in the last 7 days, more than 30 days ago |
-| `dm:2024`, `dm:2024-03`, `dm:>2024-01-15`, `dm:2024-01..2024-06` | modified in, after or between dates |
-| `regex:^IMG_\d+\.jpe?g$`, `!regex:copy` | the name matches (or does not match) a regular expression |
-
-Sort by **Largest first** or **Newest first** with an empty box to list the biggest or latest files on every
-indexed drive (`folder:` with **Largest first** lists the biggest folders). Folder results show the total size of
-everything inside.
-
-**Live updates:** whole NTFS drives indexed from their drive table (run Winhance-FS as Administrator) stay up to
-date by themselves from the NTFS change journal: new, renamed, moved and deleted files show up within seconds,
-and changes made while the app was closed are picked up at the next start. The Search tab says which drives are
-live, and why others are not. Live updates need the drive's NTFS change journal (Windows keeps one on system drives;
-if it was not available when the drive was indexed, rebuilding helps only once it is). Folders and other drives are
-updated by building the index again.
-
----
-
-## Search inside files ✅ Available
-
-**Search → Inside files** finds files by the words in them, in folders you choose (**Add My Folders** adds
-Documents, Desktop, Downloads and Pictures). It reads:
-
-- text, notes and code (over 100 kinds), HTML, RTF, Markdown, CSV, JSON, XML and logs;
-- Word, Excel, PowerPoint, OpenDocument and EPUB files;
-- PDFs, and **scanned PDFs, photos and screenshots with Windows' own OCR**, on this PC (nothing is uploaded). OCR uses
-  the languages of your Windows profile that have OCR installed; the panel lists them.
-
-All words must appear (in the file or its name); `"quotes"` find an exact phrase; a word of 3+ letters also finds
-longer words that start with it. Filter by kind (documents, PDF, pictures, text and code, web pages). Each result
-shows the text around the match; double-click opens the file, and **Show in Folder** / **Open in File Browser** go to
-it. **Build Index** shows progress and can be cancelled; later builds read only new and changed files, so updating is
-quick. Read-only: files are only read; online-only OneDrive (and other cloud) files are skipped, never downloaded;
-links, app data, `.git`, `node_modules` and build output folders are not entered. The index is saved to
-`%LOCALAPPDATA%\Winhance-FS\content-index.bin`. Ctrl+K → "Search Inside Files" opens the panel.
-
----
-
-## Activity ✅ Available
-
-The **Activity** tab answers "what changed?": files created, changed, renamed, moved or deleted on the drives that
-live updates keep (see Search), newest first, with the time, folder, size and, for renames and moves, the old name or
-folder. Show the last hour, today, the last 7 or 30 days; only new, changed, renamed/moved or deleted files; filter by
-name or folder. Double-click (or Enter) opens a file; **Show in Folder** selects it in Explorer; **Open in File
-Browser** opens its folder in the app. The list refreshes by itself while the tab is open.
-
-- **Only my files** (on by default) hides Windows, program, app-data and temporary files, so a download, a saved
-  document or a renamed photo is not buried under the churn of the system.
-- A file written many times while it is open is one event; writes a moment after it was created are part of it.
-- Changes made while the app was closed are replayed from the change journal at the next start, with their real
-  times. Activity is kept for 30 days, next to the search index (`search-index.activity.jsonl`).
-- When live updates are off, the tab says why instead of showing an empty list.
-
----
-
-## Batch Rename ✅ Available
-
-Rename many files at once with a live preview that updates as you type.
-
-| Rule | Options |
-|------|---------|
-| Find & Replace | Plain text or regular expression, match case |
-| Add Text | Prefix, suffix or at a character index |
-| Remove Text | Remove every match of a regular expression |
-| Counter | Start, step, digits, separator, prefix or suffix |
-| Change Case | lower, UPPER, Title, Sentence, tOGGLE |
-| Change Extension | New extension for every file |
-| Date | File modified, file created or current date, any .NET date format |
-| Regex | Pattern → replacement |
-
-Rules apply in order and can be reordered. Conflicts are flagged in the preview before anything is renamed,
-and **Undo Last Batch** restores the original names.
-
----
-
-## Smart Organizer ✅ Available
-
-Sorts a folder's files into category subfolders.
-
-- **Strategies:** by file type, date, project, size or AI category
-- **Preview first:** Analyze shows every category, file count and destination before anything moves
-- **Destination:** subfolders in the same folder, or **Move to** another folder
-- **Undo:** restores every file and removes the folders it created
-
----
-
-## Space Recovery ✅ Available
-
-Finds space you can get back on a drive:
-
-| Location | Action |
-|----------|--------|
-| Windows temporary files | **Clean** — files older than 24 hours, skipping files in use, after confirmation |
-| LM Studio, Ollama and Hugging Face model folders | **Relocate Selected** — moves one folder to a drive you pick (checks free space, copies and verifies before removing the original) and leaves a link at the old path; **Move Back** returns it |
-| NuGet, Cargo, npm and pip package caches | **Review** — reported only, never deleted by the app |
-
-Results show size and file count for each location, plus a treemap.
-
-**Cleanup suggestions** list installers in Downloads untouched for 30 days, temporary items nothing wrote to for
-a week, caches programs rebuild, crash dumps, and files of 1 GB or more not modified for a year (from the search
-index). Nothing is removed until you tick items and choose **Send to Recycle Bin**; only old temporary items and
-crash dumps are ticked for you, and Undo in the File Browser brings everything back.
-
-**Space map** shows a drive or folder as a treemap from the search index (no disk scan): double-click to go into
-a folder, and send what you don't need to the Recycle Bin. **Colour by** kind of file, age, copies (same name and
-size elsewhere, 1 MB or more) or safe to clean (temporary files and caches); tick **Rings** to see it as a
-sunburst, with what each item holds in the outer ring.
-
-**Drive Atlas** shows every indexed drive as one coloured bar: documents, pictures, video, music, archives, code,
-apps, disk images, data, fonts, system files and the rest, each with its size, share and file count. Click a
-colour to see that kind's file types with their size, count, largest and newest file; **List files in Search**
-shows the files themselves, **Copy as CSV** gives the table. It reads the search index, so it appears at once
-(about a tenth of a second for five million files) and never scans the disk. Windows' own Storage page rescans
-for minutes and shows a handful of fixed categories.
-
----
-
-## Environment Doctor ✅ Available
-
-The **Environment** tab in File Manager diagnoses and repairs Windows environment variables and PATH, for
-the current user and the whole system. Scanning is read-only; nothing changes until you review the
-fixes and choose **Fix Selected**.
-
-| Area | What it finds |
-|------|---------------|
-| **PATH** (User and System) | Folders that no longer exist, duplicates (including `%VAR%` vs expanded forms and User copies of System entries), quotes, stray spaces, empty `;;` entries, relative paths, files listed as folders, undefined `%VARIABLES%`, folders with no programs, user-writable folders in the System PATH, missing essential Windows folders (`system32`, `Wbem`, PowerShell, OpenSSH), length over legacy limits |
-| **Registry type** | Values with `%VARIABLES%` stored as `REG_SZ`, so Windows never expands them (a classic cause of "command not found") |
-| **Command conflicts** | Which copy of `python`, `node`, `java`, `git`, `dotnet`, `go`, `cargo` and 20 more actually runs, every shadowed copy with its version, the Microsoft Store `python` alias hiding a real install, Windows commands (`find`, `sort`, `curl`, `tar`, `ssh`) shadowed by Git/MSYS/conda tools. **Make this run** moves the folder you choose ahead. |
-| **Runtime homes** | `JAVA_HOME`, `JDK_HOME`, `GOROOT`, `ANDROID_HOME`/`ANDROID_SDK_ROOT`, `CUDA_PATH`, `DOTNET_ROOT`, `MAVEN_HOME`, `GRADLE_HOME`, `NVM_*` and more: missing folder, pointing at `in`, invalid layout, a different install than the one on PATH, with a suggested replacement found on disk |
-| **Developer pitfalls** | Global `PYTHONHOME`/`PYTHONPATH`, `NODE_ENV`, `_JAVA_OPTIONS`/`JAVA_TOOL_OPTIONS`, `PY_PYTHON` naming a Python that is not installed, conda folders on the global PATH, conflicting SDK pairs (`CUDA_PATH` vs `CUDA_HOME` …), User values overriding System ones, manual `PATH_BACKUP` copies, Linux-style `/paths` |
-| **Core variables** | `ComSpec`, `windir`, `OS`, `PATHEXT` (missing `.EXE` etc.), `PSModulePath`, `TEMP`/`TMP` missing or not writable |
-| **Security** | `SSLKEYLOGFILE` (TLS keys written to disk), passwords, tokens and API keys stored as plain variables (values are always hidden in the app and in reports) |
-
-**Repairs are safe by construction:** only unambiguous fixes are pre-selected; every fix is previewed; a full
-backup (JSON + double-clickable `.reg`) is saved first; the plan refuses anything that would empty the System
-PATH, drop `system32`, delete core variables or exceed Windows limits; if another program changed a value since
-the scan, nothing is written; every value is read back after writing and **all changes roll back
-automatically** on any mismatch; running programs are notified (`WM_SETTINGCHANGE`). Any backup can be restored
-from the **Backups** section, and a restore is itself backed up. **Export Report** saves a shareable text report
-with secrets hidden.
-
----
-
-## Duplicate Finder ✅ Available
-
-The **Duplicates** tab finds files with identical content in one or more folders.
-
-| Step | What happens |
-|------|--------------|
-| **Find Duplicates** | Files are grouped by size, then a quick hash (start and end of the file), then confirmed with SHA-256. Junctions and symbolic links are never followed, overlapping folders list a file once, and hard links (one file with two names) are not reported — so a file is never shown as its own duplicate. Filters: minimum size, file types, hidden files. With **Use the search index**, sizes come from the index, so whole drives are searched without listing them first (no folder listed: every indexed drive). |
-| **Mark the Others** | A keep rule picks one copy per set — newest, oldest, shortest path, or the copy in the first folder you listed — and marks the rest. Tick or untick copies by hand. |
-| **Delete Marked** | Asks first. Right before each delete the file is re-checked: it must still exist, not be a hard link to the kept copy, and match the kept copy byte for byte (SHA-256). A set always keeps at least one copy. Files go to the Recycle Bin. |
-
----
-
-## Forensics ✅ Available
-
-The **Forensics** tab inspects a file or folder. All checks are read-only; removing or restoring always asks.
-
-| Section | What it does |
-|---------|--------------|
-| **Hidden Streams** | Lists NTFS alternate data streams, which Explorer never shows: *download markers* (Zone.Identifier, with the site a file came from), metadata written by Windows and sync apps, *unrecognized hidden data*, and *Windows programs hidden inside a stream* (a malware trick). Shows the first bytes of any stream. **Remove Selected** deletes streams without touching the file; removing a download marker is the same as **Unblock** in file Properties. |
-| **Content Check** | Reads each file's header and measures its entropy (randomness, 0–8 bits per byte). Flags **programs disguised as documents** (`holiday.jpg` that is really an `.exe`), **likely encrypted** files — a `.docx`, `.pdf` or `.txt` with no valid header and random content, or a known ransomware extension — and **wrong extensions** (a `.png` that is really a JPEG). |
-| **Previous Versions** | Lists earlier copies of a file or folder kept in Windows snapshots (Volume Shadow Copies, made by System Restore and backups), one row per distinct version, compared with the current file. **Restore a Copy** saves it next to the original; **Replace Current** asks first. Shows which drives have snapshots and opens **System Protection** to turn them on. |
-| **Recycle Bin** | Lists deleted items for every drive with original location, date and size; filter by name; **Restore** puts items back where they were (recreating the folder), **Restore To** puts them elsewhere. Never overwrites an existing file. |
-| **Deleted Files** | Files deleted for good (Shift+Delete, an emptied Recycle Bin) whose entries are still in an NTFS drive's file table (MFT), newest first, with the folder they were in, size, date and whether they can come back: **Recoverable**, **Partly recoverable** (some of the space now holds other files or reads back blank), **Erased by the drive**, **Overwritten** or **Cannot recover** (compressed or encrypted files). **Recover To...** copies the ticked files to a folder on another drive and never overwrites. Needs Administrator rights; read-only on the scanned drive. |
-
-**About SSDs:** after a delete, Windows tells an SSD the space is free (TRIM) and most SSDs erase it within
-seconds. Deleted Files says so instead of handing back a file of blank bytes. Recovery works best on hard
-drives, USB sticks and memory cards, and right after the delete. Files with an earlier copy in Windows snapshots
-can also be found in **Previous Versions**.
-
-**Recover while the drive is idle.** When no program has files open on the drive (a USB stick, a memory card, a
-second disk), Winhance locks it while it copies, so nothing else can write over the freed space, and the status line
-says the drive was locked. Windows does not allow locking a drive in use, such as the system drive. There, recovery
-checks the drive's allocation map before and after the copy and discards a copy whose space changed. Space taken and
-freed again in between cannot be seen, so the status line says the copy was made while the drive was in use: check
-such files. A Windows snapshot (Volume Shadow Copy) does not help here, because it keeps only space in use, never
-free space.
-
----
-
-## Memory Cleaner ✅ Available
-
-**Advanced Tools → Memory Cleaner.** The memory map Sysinternals RAMMap shows, live: in use, modified, standby
-cache by priority, free, compressed, committed, file cache and kernel pools.
-
-**Clean memory.** **Quick Clean** (trim every program's working set, purge the low-priority standby cache: safe any
-time) or **Deep Clean**, which also flushes the system file cache and the modified list, purges the whole standby
-cache, combines identical pages and flushes the registry cache. Or tick operations and **Clean Selected**. The
-result says how much memory became available and how much was emptied (Windows counts the standby cache as
-available, so purging it shows up as "emptied"), with every step's time. **Clean automatically** runs a quick
-clean when available memory falls below a threshold (5 to 40%, at most every 5 minutes, while the app is open).
-
-**What to clean.** **Find What to Clean** lists, biggest first: programs whose window is not responding,
-suspended background apps still holding memory, background programs with no window that used no CPU while
-measured (trim them), many copies of one program (browser helpers, WebView2), services stuck starting or
-stopping, and a large modified list or standby cache when little memory is empty. **Apply** one or **Apply All**.
-
-**Processes.** Every process from one kernel snapshot: memory, memory in RAM, CPU, not responding (the windows
-Alt+Tab shows, as Task Manager decides it), suspended, Efficiency mode, the services it hosts. Filter (most
-memory, not responding, suspended, background, apps) and search by name, window title, PID or service. Select any
-number and **Trim Memory**, **End Process**, **End Process Tree** or **Efficiency Mode**; or **End All Not
-Responding**, **Trim All Background**, **Restart Explorer**.
-
-**Is it safe to end?** Each process and service has a coloured answer: **Safe to end** (green: nothing is lost
-and it starts again when needed), **Ask first** (amber: open work or a feature is lost until it starts again),
-**Windows needs it** (red) or **Unknown** (grey: not in the knowledge base, never called safe). The row's tooltip
-says what it is, who makes it, what stops working and how to undo it. The knowledge base ships with the app: 327
-common programs and every Windows 11 service (`docs/KNOWLEDGE_BASE.md` lists its sources and how to update it).
-
-**Services.** Every service with its state, start type, process and memory. **Stop**, **Restart**, and **Force
-Stop**, which ends the process of a service that does not stop in time, only when that process runs this service
-alone and was seen as its process while the service ran (a process ID reported while a service starts or stops is
-not reliable). A service stuck starting that never ran is left to Windows, which gives up on it by itself.
-
-**History and Leaks.** While Winhance is open, it records in the background, hidden and silent (no window, console
-or question), every 30 seconds: memory, CPU, handles, threads and GPU memory of the programs that hold memory or are
-growing, plus the system's memory and kernel pools. It is kept for 7 days in small daily files (about 11 MB a week,
-in `%LOCALAPPDATA%\Winhance-FS\memory-history`); on battery, samples wait in memory and are written once the PC is
-plugged in. The **History and Leaks** section charts any program over the last hour, 6 hours, 24 hours or 7 days,
-and lists **leaks found by measurement**: a program whose memory or handle count grows steadily (along a straight
-line, almost without drops) for 25 minutes or more, or kernel pools that keep growing (usually a driver leak). A
-program in normal use, such as a browser, rises and falls and is not called a leak. The Overview mentions a leak
-when one is found. One switch turns recording off. A sample costs a few milliseconds (one kernel snapshot; no
-process is opened). Growth is judged only on continuous recording: a gap (the app was closed) starts a new run, so
-levels that differ between sessions are never read as a leak.
-
-The page moves with what it measures: the memory bar's coloured parts glide to their new sizes at each refresh and
-grow in when the map is redrawn, long operations fill a gradient progress bar, sections slide into place, and the
-process and history lists show memory as bars. All motion stops when Windows' animation effects are off.
-
-Ending or stopping always asks first and lists what it will end. Processes Windows cannot run without (csrss,
-wininit, lsass, services, smss, winlogon, the window manager and a few more) are never ended: ending one stops
-Windows with a blue screen, and they are refused before anything is asked. Purging needs Administrator rights,
-which Winhance has.
-
----
-
-## MCP server for AI assistants ✅ Available
-
-`Winhance-FS-MCP.exe` (one self-contained file from the release zip) is a read-only
-[Model Context Protocol](https://modelcontextprotocol.io) server. It gives Claude Desktop, Claude Code, VS Code,
-Windsurf, Cursor and other assistants these tools: `search_files`, `largest_files`, `search_index_status`,
-`build_search_index`, `find_duplicates`, `hidden_streams`, `check_file_contents`, `previous_versions`,
-`recycle_bin`, `deleted_files`, `recent_changes`, `folder_sizes`, `search_file_contents` and `memory_status`. It shares the app's search index and never changes, moves or deletes files; it
-writes only that index (`build_search_index`, which will not drop indexed drives unless told `replace=true`) and
-change proposals: `propose_moves`, `propose_renames` and `propose_recycle` change nothing, they ask you in the app
-("An assistant proposes N changes"), where only the items you tick and approve run, with undo (`proposal_status`
-tells the assistant what you decided).
-Results can include file names, paths, hashes, original paths of deleted items and the download source URLs
-that Windows records on downloaded files.
+**By hand:** `Winhance-FS-MCP.exe` is one file, a [Model Context Protocol](https://modelcontextprotocol.io) server with 36 tools:
 
 ```json
 { "mcpServers": { "winhance-fs": { "command": "C:\\Tools\\Winhance-FS-MCP\\Winhance-FS-MCP.exe" } } }
 ```
 
-Setup for each client, the tools and troubleshooting: [docs/MCP.md](docs/MCP.md).
+| Ask it | It can tell you |
+|--------|-----------------|
+| *"Where is my Harbor project now?"* | The folder today, whatever letter the drive has, and which copy to work in |
+| *"Can I delete D:\Old\Harbor?"* | Whether anything in it exists nowhere else |
+| *"Why can't I save dock.blend?"* | Which program has it open, and the gentlest way out |
+| *"What fills this drive?"* | The largest folders, kinds and files, at once |
+| *"Do I have to run the physics test again?"* | Whether anything it depends on has changed |
+
+It makes no network connection and never changes, moves or deletes a file: it can only propose. Results can include file names, paths and
+the download addresses Windows records on files. Setup for each client, all tools and troubleshooting: [docs/MCP.md](docs/MCP.md).
 
 ---
 
-## Undo and safety
+## Every page in pictures
 
-- Batch rename and organize operations are recorded and can be undone from the app.
-- Deletes go to the Recycle Bin; nothing is permanently deleted without a confirmation that says so. Network
-  and removable drives have no Recycle Bin: the File Browser asks for a permanent delete there by name, and
-  Cleanup, Space Map and Duplicate Finder keep the files instead. Every such action is listed in
-  [docs/DESTRUCTIVE_ACTIONS.md](docs/DESTRUCTIVE_ACTIONS.md). The Forensics tab can restore Recycle Bin items and earlier versions from Windows snapshots.
-- The clipboard follows the Windows convention (copy vs. move), so files cut or copied in Explorer
-  behave the same when pasted into Winhance, and vice versa.
+The pictures come from the automated tests, with made-up projects, sandbox files and a made-up environment.
 
----
+<details>
+<summary><b>Projects: the eleven pages of 2.4</b> (11 pictures)</summary>
 
-## Architecture
+| | |
+|:---:|:---:|
+| **Assistants: connect or repair with one press**<br>![Assistants: connect or repair with one press](docs/images/projects-assistants.png) | **Agents: who works on what, and what is stuck**<br>![Agents: who works on what, and what is stuck](docs/images/projects-agents.png) |
+| **Repairs: every step before it happens, with undo**<br>![Repairs: every step before it happens, with undo](docs/images/projects-repairs.png) | **Drive library: drives by what they are**<br>![Drive library: drives by what they are](docs/images/projects-drives.png) |
+| **Projects: copies, and work that exists only once**<br>![Projects: copies, and work that exists only once](docs/images/projects-copies.png) | **Path fixes: what still names the old folder**<br>![Path fixes: what still names the old folder](docs/images/projects-paths.png) |
+| **Access problems: why a file will not save**<br>![Access problems: why a file will not save](docs/images/projects-access.png) | **Storage plan: what can go, what is protected**<br>![Storage plan: what can go, what is protected](docs/images/projects-storage.png) |
+| **Drive care: health, speed, eject, backup guards**<br>![Drive care: health, speed, eject, backup guards](docs/images/projects-drive-care.png) | **Tools and builds: versions, gates, exports**<br>![Tools and builds: versions, gates, exports](docs/images/projects-tools.png) |
+| **Evidence: which results still hold**<br>![Evidence: which results still hold](docs/images/projects-evidence.png) |  |
 
-```
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                           WINHANCE-FS ARCHITECTURE                              │
-├─────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                 │
-│  ┌─────────────────────────────────────────────────────────────────────────┐    │
-│  │  PRESENTATION LAYER (C# WPF)                                            │    │
-│  │  ├── File Manager Views                                                  │    │
-│  │  ├── Batch Rename UI                                                     │    │
-│  │  ├── Smart Organizer, Space Recovery, Duplicates                         │    │
-│  │  ├── Environment Doctor, Forensics                                       │    │
-│  │  └── Settings & Configuration                                            │    │
-│  └─────────────────────────────────────────────────────────────────────────┘    │
-│                                    │                                            │
-│                                    ▼                                            │
-│  ┌─────────────────────────────────────────────────────────────────────────┐    │
-│  │  SERVICE LAYER (C# Infrastructure)                                       │    │
-│  │  ├── FileManagerService                                                  │    │
-│  │  ├── BatchRenameService                                                  │    │
-│  │  ├── OrganizerService                                                    │    │
-│  │  ├── DuplicateFinderService, ForensicsService                            │    │
-│  │  ├── EnvironmentDoctorService (+ registry / snapshot stores)             │    │
-│  │  └── NexusIndexerService (Rust engine, JSON over FFI)                    │    │
-│  └─────────────────────────────────────────────────────────────────────────┘    │
-│                                    │                                            │
-│                                    ▼                                            │
-│  ┌─────────────────────────────────────────────────────────────────────────┐    │
-│  │  DOMAIN LAYER (C# Core)                                                  │    │
-│  │  ├── Interfaces (IFileManagerService, etc.)                              │    │
-│  │  ├── Models (FileEntry, DuplicateGroup, etc.)                            │    │
-│  │  └── Events (FileOperationEvent, etc.)                                   │    │
-│  └─────────────────────────────────────────────────────────────────────────┘    │
-│                                    │                                            │
-│                                    ▼                                            │
-│  ┌─────────────────────────────────────────────────────────────────────────┐    │
-│  │  NATIVE LAYER (Rust nexus_core)                                          │    │
-│  │  ├── Name index + query engine (search/name_index.rs)                    │    │
-│  │  ├── Raw MFT reader (search/mft_raw.rs), folder walker                   │    │
-│  │  ├── Live updates (search/usn.rs), content index (search/content.rs)     │    │
-│  │  └── JSON FFI for the app and MCP server (ffi/search_api.rs)             │    │
-│  └─────────────────────────────────────────────────────────────────────────┘    │
-│                                    │                                            │
-│                                    ▼                                            │
-│  ┌─────────────────────────────────────────────────────────────────────────┐    │
-│  │  AI TOOLS                                                                │    │
-│  │  ├── Winhance.Mcp (MCP server exe, C#, read-only)                        │    │
-│  │  ├── nexus_mcp (earlier Python MCP server, experimental)                 │    │
-│  │  ├── nexus_ai (ML Tools)                                                 │    │
-│  │  └── nexus_cli (Command Line)                                            │    │
-│  └─────────────────────────────────────────────────────────────────────────┘    │
-│                                                                                 │
-└─────────────────────────────────────────────────────────────────────────────────┘
-```
+</details>
 
----
+<details>
+<summary><b>Files: browse, search, rename, organize</b> (14 pictures)</summary>
 
-## Project Structure
+| | |
+|:---:|:---:|
+| **File Browser: dual pane, copy and move between panes**<br>![File Browser: dual pane, copy and move between panes](docs/images/file-browser.png) | **Right-click menu**<br>![Right-click menu](docs/images/file-browser-context-menu.png) |
+| **Search: results while you type**<br>![Search: results while you type](docs/images/search.png) | **Search: query syntax, deleted files marked**<br>![Search: query syntax, deleted files marked](docs/images/search-syntax.png) |
+| **Search inside files, with OCR of pictures and scans**<br>![Search inside files, with OCR of pictures and scans](docs/images/inside-files.png) | **Activity: what changed**<br>![Activity: what changed](docs/images/activity.png) |
+| **Command palette (Ctrl+K)**<br>![Command palette (Ctrl+K)](docs/images/command-palette.png) | **Drive bars and file icons by kind**<br>![Drive bars and file icons by kind](docs/images/drive-bars.png) |
+| **Batch Rename: live preview**<br>![Batch Rename: live preview](docs/images/batch-rename.png) | **Batch Rename: regex rule**<br>![Batch Rename: regex rule](docs/images/batch-rename-regex.png) |
+| **Smart Organizer: preview before moving**<br>![Smart Organizer: preview before moving](docs/images/smart-organizer.png) | **Smart Organizer: strategies**<br>![Smart Organizer: strategies](docs/images/smart-organizer-strategies.png) |
+| **Invalid names are rejected**<br>![Invalid names are rejected](docs/images/file-browser-rename-validation.png) | **Delete asks first and uses the Recycle Bin**<br>![Delete asks first and uses the Recycle Bin](docs/images/file-browser-delete-confirm.png) |
 
-```
-Winhance-FS-Repo/
-├── src/
-│   ├── Winhance.Core/           # C# Domain layer (interfaces, models)
-│   ├── Winhance.Infrastructure/ # C# Service layer
-│   ├── Winhance.WPF/            # C# WPF Presentation layer
-│   ├── Winhance.Mcp/            # MCP server for AI assistants (Winhance-FS-MCP.exe)
-│   ├── nexus_core/              # Rust search engine (nexus_core.dll)
-│   │   ├── src/indexer/         # MFT enumeration, USN Journal
-│   │   ├── src/search/          # Name index, raw MFT reader, content index, OCR, undelete
-│   │   └── src/ffi/             # C# interop
-│   ├── nexus_ai/                # Python AI tools
-│   ├── nexus_cli/               # Python CLI
-│   └── nexus_mcp/               # Earlier Python MCP server (experimental)
-├── docs/                        # Documentation
-├── scripts/                     # Utility scripts
-└── .github/workflows/           # CI/CD pipelines
-```
+</details>
+
+<details>
+<summary><b>Space, duplicates and memory</b> (8 pictures)</summary>
+
+| | |
+|:---:|:---:|
+| **Drive Atlas: every drive coloured by kind of file**<br>![Drive Atlas: every drive coloured by kind of file](docs/images/drive-atlas.png) | **Space map coloured by kind**<br>![Space map coloured by kind](docs/images/space-map.png) |
+| **Space Recovery: clean temp files, relocate AI models**<br>![Space Recovery: clean temp files, relocate AI models](docs/images/space-recovery.png) | **Duplicates: identical files in sets**<br>![Duplicates: identical files in sets](docs/images/duplicates.png) |
+| **Duplicates: a keep rule marks the extra copies**<br>![Duplicates: a keep rule marks the extra copies](docs/images/duplicates-marked.png) | **Help in place, every tab and shortcut**<br>![Help in place, every tab and shortcut](docs/images/help-panel.png) |
+| **Memory Cleaner**<br>![Memory Cleaner](docs/images/memory-overview.png) | **Memory history and leaks**<br>![Memory history and leaks](docs/images/memory-history.png) |
+
+</details>
+
+<details>
+<summary><b>Environment Doctor and Forensics</b> (11 pictures)</summary>
+
+| | |
+|:---:|:---:|
+| **Problems: severity, scope, proposed fix**<br>![Problems: severity, scope, proposed fix](docs/images/env-problems.png) | **Repair preview: backed up, verified, rolled back on a mismatch**<br>![Repair preview: backed up, verified, rolled back on a mismatch](docs/images/env-repair-preview.png) |
+| **PATH: every entry with its status**<br>![PATH: every entry with its status](docs/images/env-path.png) | **Command conflicts: which copy runs**<br>![Command conflicts: which copy runs](docs/images/env-commands.png) |
+| **All variables, secrets always hidden**<br>![All variables, secrets always hidden](docs/images/env-variables.png) | **Backups: restore any point**<br>![Backups: restore any point](docs/images/env-backups.png) |
+| **Hidden streams: download markers, hidden data, hidden programs**<br>![Hidden streams: download markers, hidden data, hidden programs](docs/images/forensics-streams.png) | **Content check: encrypted and disguised files**<br>![Content check: encrypted and disguised files](docs/images/forensics-content.png) |
+| **Previous versions from Windows snapshots**<br>![Previous versions from Windows snapshots](docs/images/forensics-versions.png) | **Recycle Bin: search and restore**<br>![Recycle Bin: search and restore](docs/images/forensics-recycle-bin.png) |
+| **Deleted files: what can still come back**<br>![Deleted files: what can still come back](docs/images/forensics-deleted-files.png) |  |
+
+</details>
+
+<details>
+<summary><b>The Winhance pages, kept</b> (4 pictures)</summary>
+
+| | |
+|:---:|:---:|
+| **Software & Apps**<br>![Software & Apps](docs/images/stock-software-apps.png) | **Optimize**<br>![Optimize](docs/images/stock-optimize.png) |
+| **Customize**<br>![Customize](docs/images/stock-customize.png) | **Settings**<br>![Settings](docs/images/stock-settings.png) |
+
+</details>
 
 ---
 
-## Documentation
+## Under the hood
+
+```mermaid
+flowchart LR
+    subgraph You
+        A[Winhance-FS app<br/>.NET 9, WPF]
+        B[AI assistants<br/>Claude, Codex, Cursor...]
+    end
+    B -- asks, proposes --> M[MCP server<br/>one exe, no network]
+    A --> S[Services<br/>C#]
+    M --> S
+    S --> R[(Rust engine<br/>nexus_core)]
+    R -- file table, change journal --> D[(Your drives)]
+    S -- approved steps only --> Q[Repairs<br/>check, run, read back, undo]
+    M -. proposals .-> Q
+    A -- you approve --> Q
+    Q --> D
+```
+
+| | |
+|---|---|
+| **Fast** | NTFS drives are read from their own file table: about 6 million files in about 6 seconds on a fast SSD. [Measurements](docs/PERFORMANCE.md) |
+| **Live** | The drive's change journal keeps the index right while you work |
+| **Tested** | Unit tests, acceptance tests per feature, a protocol test of the MCP server and sweeps through the running app |
+| **Traceable** | Pinned build steps, a parts list (SBOM), checksums and an attestation of where each release was built |
+
+More: [Architecture](docs/ARCHITECTURE.md) · [Rust engine](docs/RUST_BACKEND.md) · [Development](docs/DEVELOPMENT.md) ·
+[Compared with stock Winhance](docs/FEATURES.md#whats-different-from-stock-winhance)
+
+---
+
+<details>
+<summary><b>All documentation</b></summary>
 
 | Document | What it covers |
 |----------|----------------|
-| [Illustrated guide (HTML)](docs/index.html) | Every 2.0 feature with screenshots, colour legends, diagrams and step-by-step guides; open in a browser, works offline |
+| [Interactive tour](docs/tour.html) | Try the main ideas with made-up data; open in a browser, works offline |
+| [Every feature in detail](docs/FEATURES.md) | Options, shortcuts, query syntax and limits of each feature |
+| [Illustrated guide (HTML)](docs/index.html) | Every feature with screenshots, colour legends, diagrams and step-by-step guides; open in a browser, works offline |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Error messages and their fixes: SmartScreen warning, missing engine, damaged index, OCR languages, Administrator rights |
 | [Actions that delete or end something](docs/DESTRUCTIVE_ACTIONS.md) | What each one asks, where the data goes, how to undo it |
 | [Privacy](docs/PRIVACY.md) | What is read, what is stored and where, how to delete it, what uses the network |
@@ -636,7 +325,7 @@ Winhance-FS-Repo/
 | [Changelog](CHANGELOG.md) | What changed in each release |
 | [All documentation](docs/README.md) | Index of every page in `docs/` |
 
----
+</details>
 
 ## Feedback and Community
 
@@ -645,14 +334,18 @@ If you have feedback, suggestions, or need help with Winhance-FS, please join th
 [![Join the Discussion](https://img.shields.io/badge/Join-the%20Discussion-2D9F2D?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Ghenghis/Winhance-FS/discussions)
 [![Join Discord Community](https://img.shields.io/badge/Join-Discord%20Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://www.discord.gg/zWGANV8QAX)
 
----
+## Credits and support
+
+Winhance-FS is built on [Winhance](https://github.com/memstechtips/Winhance) by **memstechtips**. If stock
+Winhance is useful to you, please support its developer:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/memstechtips)
+[![PayPal](https://img.shields.io/badge/PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://paypal.me/memstech)
 
 ## License
 
 Winhance-FS is a fork of Winhance by Marco du Plessis and keeps its licence, Creative Commons Attribution-NonCommercial-ShareAlike 4.0 (CC BY-NC-SA 4.0); see [LICENSE](LICENSE.txt). Third-party components keep their own licences, listed in `THIRD-PARTY-NOTICES.md`.
 
----
-
 <p align="center">
-  <i>Built with ❤️ as an extension to <a href="https://github.com/memstechtips/Winhance">Winhance</a></i>
+  <sub>Built as an extension to <a href="https://github.com/memstechtips/Winhance">Winhance</a></sub>
 </p>

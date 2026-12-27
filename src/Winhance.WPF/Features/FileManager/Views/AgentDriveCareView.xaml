@@ -1,0 +1,180 @@
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.AgentDriveCareView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:agent="clr-namespace:Winhance.WPF.Features.FileManager.Agent"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
+  xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
+  d:DataContext="{d:DesignInstance Type=viewModels:DriveCareViewModel}" mc:Ignorable="d">
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <!-- Agent contract WF-09, WF-25 to WF-27, WF-33, WF-34, WF-38. Changes are only prepared here; they are approved under Repairs. -->
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,8">
+      <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveCare_Refresh}" Height="30" Padding="10,0" Margin="6,0,0,0" Command="{Binding RefreshCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_RefreshTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_Refresh}" />
+      <TextBlock x:Name="DriveCareStatus" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Status}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel>
+        <TextBlock Margin="0,0,8,2" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_DriveCare_Drives}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock Margin="0,0,8,6" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_DriveCare_DrivesHelp}" />
+        <ItemsControl x:Name="DriveCareDrives" ItemsSource="{Binding Drives}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveCare_Drives}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
+                <StackPanel>
+                  <WrapPanel>
+                    <TextBlock Margin="0,0,10,0" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name}" />
+                    <TextBlock agent:StateColour.Of="{Binding Tone}" Text="{Binding StateText}" />
+                  </WrapPanel>
+                  <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Health.Reason}" AutomationProperties.LiveSetting="Polite" />
+                  <WrapPanel>
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_CheckAgain}" Command="{Binding DataContext.CheckAgainCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding CanCheckAgain, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_CheckAgainTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_CheckAgainName, Path=Name}" />
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_WatchLoad}" Command="{Binding DataContext.WatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_WatchLoadTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_WatchLoadName, Path=Name}" />
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_Measure}" Command="{Binding DataContext.MeasureCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_MeasureTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_MeasureName, Path=Name}" />
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_ShowUsers}" Command="{Binding DataContext.ShowUsersCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_ShowUsersTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_ShowUsersName, Path=Name}" />
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_Eject}" Command="{Binding DataContext.EjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding IsExternal, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_EjectTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_EjectName, Path=Name}" />
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_Mount}" Command="{Binding DataContext.MountCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding IsDataDrive, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_MountTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_MountName, Path=Name}" />
+                  </WrapPanel>
+                  <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Speed}" AutomationProperties.LiveSetting="Polite" Visibility="{Binding Speed, Converter={StaticResource StringToVisibilityConverter}}" />
+                  <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Users}" AutomationProperties.LiveSetting="Polite" Visibility="{Binding Users, Converter={StaticResource StringToVisibilityConverter}}" />
+                  <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding MountText}" Visibility="{Binding IsDataDrive, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                  <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding EnrolmentText}" />
+                  <WrapPanel Visibility="{Binding IsDataDrive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Margin="0,4,6,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_DriveCare_Letter}" />
+                    <ComboBox Width="80" Height="28" Margin="0,4,6,0" ItemsSource="{Binding Letters}" SelectedItem="{Binding Letter}" ToolTip="{loc:Localize FM_DriveCare_LetterTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_LetterName, Path=Name}" />
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_Enrol}" Command="{Binding DataContext.EnrolCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_EnrolTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_EnrolName, Path=Name}" />
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_Withdraw}" Command="{Binding DataContext.WithdrawCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding IsEnrolled, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_WithdrawTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_WithdrawName, Path=Name}" />
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_RestoreLetter}" Command="{Binding DataContext.RestoreLetterCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_RestoreLetterTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_RestoreLetterName, Path=Name}" />
+                  </WrapPanel>
+                  <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Answer}" AutomationProperties.LiveSetting="Polite" Visibility="{Binding Answer, Converter={StaticResource StringToVisibilityConverter}}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,0,0,6" Content="{loc:Localize FM_DriveCare_StopMeasure}" Command="{Binding MeasureCancelCommand}" Visibility="{Binding MeasureCommand.IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{loc:Localize FM_DriveCare_StopMeasure}" />
+
+        <TextBlock Margin="0,8,8,2" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_DriveCare_Ports}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock Margin="0,0,8,6" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_DriveCare_PortsHelp}" />
+        <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_DriveCare_PortNameTip}" />
+        <WrapPanel Margin="0,0,0,6">
+          <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Width="220" Height="28" Margin="0,4,6,0" VerticalContentAlignment="Center" MaxLength="60" Text="{Binding PortName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_DriveCare_PortNameTip}" />
+          <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_LearnPort}" Command="{Binding LearnPortCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_LearnPortTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_LearnPort}" />
+          <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_StopWaiting}" Command="{Binding LearnPortCancelCommand}" Visibility="{Binding LearnPortCommand.IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{loc:Localize FM_DriveCare_StopWaiting}" />
+        </WrapPanel>
+        <ItemsControl ItemsSource="{Binding SharedHubs}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveCare_SharedHubs}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Margin="0,0,8,4" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl x:Name="DriveCarePorts" ItemsSource="{Binding Ports}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveCare_Ports}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_DriveCare_ForgetPort}" Command="{Binding DataContext.ForgetPortCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_ForgetPortTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_ForgetPortName, Path=Name}" />
+                  <StackPanel>
+                    <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name, Mode=OneWay}" />
+                    <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail, Mode=OneWay}" />
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock Margin="0,8,8,2" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_DriveCare_Paths}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock Margin="0,0,8,6" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_DriveCare_PathsHelp}" />
+        <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_DriveCare_AliasNameTip}" />
+        <WrapPanel Margin="0,0,0,6">
+          <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Width="220" Height="28" Margin="0,4,6,0" VerticalContentAlignment="Center" MaxLength="41" Text="{Binding AliasName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_DriveCare_AliasNameTip}" />
+          <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_AddAlias}" Command="{Binding AddAliasCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_AddAliasTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_AddAlias}" />
+        </WrapPanel>
+        <ItemsControl x:Name="DriveCareAliases" ItemsSource="{Binding Aliases}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveCare_Paths}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <DockPanel Margin="0,0,8,6">
+                <Button DockPanel.Dock="Right" Height="24" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_DriveCare_RemoveAlias}" Command="{Binding DataContext.RemoveAliasCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_RemoveAliasTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_RemoveAliasName, Path=Name}" />
+                <Button DockPanel.Dock="Right" Height="24" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_DriveCare_OpenAlias}" Command="{Binding DataContext.OpenAliasCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_OpenAliasTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_OpenAliasName, Path=Name}" />
+                <TextBlock DockPanel.Dock="Left" Margin="0,0,10,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name, Mode=OneWay}" />
+                <TextBlock VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail, Mode=OneWay}" />
+              </DockPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <DockPanel Margin="0,0,8,6">
+          <Button DockPanel.Dock="Right" Height="28" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_DriveCare_ChooseLibrary}" Command="{Binding ChooseLibraryCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_ChooseLibraryTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_ChooseLibrary}" />
+          <TextBlock VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:LocFormat FM_DriveCare_Library, Path=LibraryFolder}" />
+        </DockPanel>
+
+        <TextBlock Margin="0,8,8,2" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_DriveCare_Guards}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock Margin="0,0,8,6" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_DriveCare_GuardsHelp}" />
+        <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
+          <StackPanel>
+            <TextBlock Margin="0,4,0,0" FontSize="12" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_DriveCare_GuardNameTip}" />
+            <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Width="300" Height="28" Margin="0,4,0,0" HorizontalAlignment="Left" VerticalContentAlignment="Center" MaxLength="60" Text="{Binding GuardName, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{loc:Localize FM_DriveCare_GuardNameTip}" />
+            <ItemsControl ItemsSource="{Binding GuardSources}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveCare_GuardSources}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate><TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:LocFormat FM_DriveCare_Reads}" /></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding GuardDestinations}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveCare_GuardDestinations}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate><TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:LocFormat FM_DriveCare_Writes}" /></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:LocFormat FM_DriveCare_Checker, Path=Checker, NullKey=FM_DriveCare_NoChecker}" />
+            <WrapPanel>
+              <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_AddSource}" Command="{Binding AddSourceCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_AddSourceTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_AddSource}" />
+              <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_AddDestination}" Command="{Binding AddDestinationCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_AddDestinationTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_AddDestination}" />
+              <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_ChooseChecker}" Command="{Binding ChooseCheckerCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_ChooseCheckerTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_ChooseChecker}" />
+              <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_ClearGuard}" Command="{Binding ClearGuardCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_ClearGuardTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_ClearGuard}" />
+              <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_PrepareGuard}" Command="{Binding PrepareGuardCommand}" Width="Auto" FontSize="13" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_PrepareGuardTip}" AutomationProperties.Name="{loc:Localize FM_DriveCare_PrepareGuard}" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <ItemsControl x:Name="DriveCareGuards" ItemsSource="{Binding Guards}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveCare_Guards}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
+                <StackPanel>
+                  <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name, Mode=OneWay}" />
+                  <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail, Mode=OneWay}" />
+                  <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" IsReadOnly="True" Margin="0,4,0,0" Height="28" VerticalContentAlignment="Center" Text="{Binding Command, Mode=OneWay}" ToolTip="{loc:Localize FM_DriveCare_CommandTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_CommandName, Path=Name}" />
+                  <WrapPanel>
+                    <Button Height="28" Padding="10,0" Margin="0,4,6,0" Content="{loc:Localize FM_DriveCare_TryGuard}" Command="{Binding DataContext.TryGuardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveCare_TryGuardTip}" AutomationProperties.Name="{loc:LocFormat FM_DriveCare_TryGuardName, Path=Name}" />
+                  </WrapPanel>
+                  <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Answer}" AutomationProperties.LiveSetting="Polite" Visibility="{Binding Answer, Converter={StaticResource StringToVisibilityConverter}}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding GuardLog}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_DriveCare_GuardLog}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Margin="0,0,8,2" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+    <controls:ListState Grid.Row="1" Count="{Binding Drives.Count}" Icon="Harddisk" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_AtlasDrives_Reading}" EmptyText="{loc:Localize FM_Library_Empty}" />
+  </Grid>
+</UserControl>

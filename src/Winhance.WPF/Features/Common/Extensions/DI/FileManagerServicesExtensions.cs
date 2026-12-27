@@ -5,7 +5,10 @@ using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Common.Services;
+using Winhance.Core.Features.Agent;
+using Winhance.Infrastructure.Features.Agent;
 using Winhance.Infrastructure.Features.FileManager.Services;
+using Winhance.WPF.Features.FileManager.Agent;
 
 namespace Winhance.WPF.Features.Common.Extensions.DI
 {
@@ -114,9 +117,17 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
 
             // Plan D8: changes an assistant proposes through the MCP server wait in a queue; a quiet watch raises a notice,
             // and only what the user ticks and approves runs (File Browser moves and Recycle Bin, one undo entry).
-            services.AddSingleton<ChangeProposalQueue>(_ => new ChangeProposalQueue());
+            // 2.4: the agent contract. Its areas and the pages of the Projects tab are found by themselves.
+            services.AddAgentContract(inApp: true);
+            services.AddAgentPages();
+            if (!AgentSwitch.IsOff("all"))
+            {
+                services.AddHostedService(sp => new VolumeWatchService(sp.GetRequiredService<IVolumeIdentityService>(), sp.GetService<ILogService>()));
+            }
+
+            services.AddSingleton<ChangeProposalQueue>(sp => new ChangeProposalQueue(guard: AgentSwitch.IsOff("drive_guard") ? null : sp.GetRequiredService<IVolumeIdentityService>()));
             services.TryAddSingleton<IChangeProposalQueue>(sp => sp.GetRequiredService<ChangeProposalQueue>());
-            services.TryAddSingleton<IChangeProposalRunner>(sp => new ChangeProposalRunner(sp.GetRequiredService<IChangeProposalQueue>(), sp.GetRequiredService<IFileTransferService>(), sp.GetRequiredService<IFileUndoService>(), sp.GetService<ILogService>()));
+            services.TryAddSingleton<IChangeProposalRunner>(sp => new ChangeProposalRunner(sp.GetRequiredService<IChangeProposalQueue>(), sp.GetRequiredService<IFileTransferService>(), sp.GetRequiredService<IFileUndoService>(), sp.GetService<ILogService>(), guard: AgentSwitch.IsOff("drive_guard") ? null : sp.GetRequiredService<IVolumeIdentityService>()));
             services.AddSingleton<ChangeProposalWatchService>(sp => new ChangeProposalWatchService(sp.GetRequiredService<ChangeProposalQueue>(), sp.GetService<INoticeService>(), sp.GetService<ILogService>(), features: sp.GetService<IAutomaticFeatures>()));
             services.AddHostedService(sp => sp.GetRequiredService<ChangeProposalWatchService>());
             services.AddSingleton<Winhance.WPF.Features.FileManager.Services.AssistantProposalPresenter>();
@@ -128,7 +139,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
 
             // 2.1 (plan Z7): USB disks, SD cards and external drives are catalogued when plugged in and stay searchable.
             services.TryAddSingleton<IRemovableVolumeSource>(_ => new SystemRemovableVolumeSource());
-            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>()));
+            services.AddSingleton<DriveCatalogService>(sp => new DriveCatalogService(new DriveCatalogStore(sp.GetService<ILogService>()), sp.GetRequiredService<IRemovableVolumeSource>(), sp.GetService<INexusIndexerService>(), sp.GetService<ILogService>(), work: sp.GetService<IBackgroundWork>(), features: sp.GetService<IAutomaticFeatures>(), leases: sp.GetService<IVolumeLeases>(), identity: sp.GetService<IVolumeIdentityService>()));
             services.TryAddSingleton<IDriveCatalogService>(sp => sp.GetRequiredService<DriveCatalogService>());
             services.AddHostedService(sp => sp.GetRequiredService<DriveCatalogService>());
             services.TryAddSingleton<ICleanupAdvisor>(sp => new CleanupAdvisor(sp.GetService<INexusIndexerService>()));

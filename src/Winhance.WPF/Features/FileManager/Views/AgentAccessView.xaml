@@ -1,0 +1,92 @@
+<UserControl xmlns:loc="clr-namespace:Winhance.WPF.Features.Common.Extensions"
+             x:Class="Winhance.WPF.Features.FileManager.Views.AgentAccessView"
+  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:agent="clr-namespace:Winhance.WPF.Features.FileManager.Agent"
+  xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
+  d:DataContext="{d:DesignInstance Type=agent:AgentAccessViewModel}" mc:Ignorable="d">
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <!-- Agent contract WF-11, WF-12, WF-31, WF-32, WF-35: a path in; what is wrong, who holds it and the next step out. -->
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="Auto" />
+      <RowDefinition Height="*" />
+    </Grid.RowDefinitions>
+    <DockPanel Grid.Row="0" Margin="0,0,0,6">
+      <Button DockPanel.Dock="Right" x:Name="AccessFolder" Height="30" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Access_PickFolder}" Command="{Binding ChooseFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_PickFolderTip}" AutomationProperties.Name="{loc:Localize FM_Access_PickFolderTip}" />
+      <Button DockPanel.Dock="Right" x:Name="AccessFile" Height="30" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Access_PickFile}" Command="{Binding ChooseFileCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_PickFileTip}" AutomationProperties.Name="{loc:Localize FM_Access_PickFileTip}" />
+      <TextBox x:Name="AccessTarget" Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="30" MinWidth="120" VerticalContentAlignment="Center" Text="{Binding Target, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Access_TargetTip}" AutomationProperties.Name="{loc:Localize FM_Access_Target}">
+        <TextBox.InputBindings>
+          <KeyBinding Key="Enter" Command="{Binding CheckCommand}" />
+        </TextBox.InputBindings>
+      </TextBox>
+    </DockPanel>
+    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+      <Button DockPanel.Dock="Right" x:Name="AccessCheck" Height="30" Padding="16,0" Margin="6,0,0,0" Content="{loc:Localize FM_Access_Check}" Command="{Binding CheckCommand}" Style="{DynamicResource PrimaryButtonStyle}" ToolTip="{loc:Localize FM_Access_CheckTip}" AutomationProperties.Name="{loc:Localize FM_Access_Check}" />
+      <ComboBox DockPanel.Dock="Right" x:Name="AccessOperation" Height="30" MinWidth="130" Margin="6,0,0,0" ItemsSource="{Binding Operations}" SelectedItem="{Binding Operation}" DisplayMemberPath="Text" AutomationProperties.Name="{loc:Localize FM_Access_What}" />
+      <TextBlock x:Name="AccessStatus" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Status}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
+    </DockPanel>
+    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="{Binding HasReport, Converter={StaticResource BooleanToVisibilityConverter}}">
+      <StackPanel>
+        <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
+          <StackPanel>
+            <TextBlock x:Name="AccessCause" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Cause}" />
+            <TextBlock x:Name="AccessSummary" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Summary}" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Access_Next}" />
+            <TextBlock x:Name="AccessNextStep" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding NextStep}" />
+            <TextBlock x:Name="AccessNotes" Visibility="{Binding Notes, Converter={StaticResource StringToVisibilityConverter}}" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Notes}" />
+            <WrapPanel Margin="0,8,0,0">
+              <Button x:Name="AccessUnlock" Visibility="{Binding CanUnlock, Converter={StaticResource BooleanToVisibilityConverter}}" Height="30" Padding="12,0" Margin="0,0,6,4" Content="{loc:Localize FM_Access_Unlock}" Command="{Binding UnlockCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_UnlockTip}" AutomationProperties.Name="{loc:Localize FM_Access_Unlock}" />
+              <StackPanel Visibility="{Binding CanWait, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Button x:Name="AccessWait" Visibility="{Binding IsNotWaiting, Converter={StaticResource BooleanToVisibilityConverter}}" Height="30" Padding="12,0" Margin="0,0,6,4" Content="{loc:Localize FM_Access_Wait}" Command="{Binding WaitCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_WaitTip}" AutomationProperties.Name="{loc:Localize FM_Access_Wait}" />
+                <Button x:Name="AccessStop" Visibility="{Binding IsWaiting, Converter={StaticResource BooleanToVisibilityConverter}}" Height="30" Padding="12,0" Margin="0,0,6,4" Content="{loc:Localize FM_Access_Stop}" Command="{Binding StopWaitingCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_StopTip}" AutomationProperties.Name="{loc:Localize FM_Access_Stop}" />
+              </StackPanel>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+        <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}" Visibility="{Binding HasRepairs, Converter={StaticResource BooleanToVisibilityConverter}}">
+          <StackPanel>
+            <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Access_Repairs}" />
+            <ItemsControl x:Name="AccessRepairs" ItemsSource="{Binding Repairs}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Access_Repairs}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="0,4,0,4">
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Text, Mode=OneWay}" />
+                    <Button Height="30" Padding="12,0" Margin="0,4,0,0" HorizontalAlignment="Left" Content="{loc:Localize FM_Access_Send}" Command="{Binding DataContext.SendCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" IsEnabled="{Binding IsNotSent}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_SendTip}" AutomationProperties.Name="{loc:Localize FM_Access_Send}" AutomationProperties.HelpText="{Binding Text, Mode=OneWay}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <TextBlock Margin="0,4,0,6" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Access_Owners}" Visibility="{Binding HasOwners, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        <ItemsControl x:Name="AccessOwners" ItemsSource="{Binding Owners}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Access_Owners}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
+                <StackPanel>
+                  <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name, Mode=OneWay}" />
+                  <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail, Mode=OneWay}" />
+                  <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding CanDo, Mode=OneWay}" />
+                  <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Files, Mode=OneWay}" Visibility="{Binding HasFiles, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+    <controls:ListState Grid.Row="2" Count="{Binding ReportCount}" Icon="LockQuestion" IsBusy="{Binding IsBusy}" BusyText="{loc:Localize FM_Access_Checking}" EmptyText="{loc:Localize FM_Access_Empty}" />
+  </Grid>
+</UserControl>

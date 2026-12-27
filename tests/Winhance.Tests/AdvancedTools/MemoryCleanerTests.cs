@@ -272,7 +272,8 @@ public sealed class MemoryCleanerTests
             result.Succeeded.Should().BeTrue(result.Message);
             result.Message.Should().StartWith("Ended").And.NotContain(":"); // every process of the tree, no failures
             parent.WaitForExit(30_000).Should().BeTrue();
-            (await Find(child!.Id)).Should().BeNull();
+            var now = await Find(child!.Id); // Windows may have given its number to a new program already
+            (now == null || now.CreateTime != child.CreateTime).Should().BeTrue("the child was ended too");
         }
         finally
         {

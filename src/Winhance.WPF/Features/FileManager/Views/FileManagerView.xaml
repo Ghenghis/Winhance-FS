@@ -7,6 +7,7 @@
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   xmlns:views="clr-namespace:Winhance.WPF.Features.FileManager.Views"
+  xmlns:agent="clr-namespace:Winhance.WPF.Features.FileManager.Agent"
   xmlns:commonControls="clr-namespace:Winhance.WPF.Features.Common.Controls"
   xmlns:behaviors="clr-namespace:Winhance.WPF.Features.Common.Behaviors"
   xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks" d:DataContext="{d:DesignInstance Type=viewModels:FileManagerViewModel}" mc:Ignorable="d" Loaded="View_Loaded" Unloaded="View_Unloaded">
@@ -168,6 +169,8 @@
               <ColumnDefinition Width="*" />
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="Auto" />
+              <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <!-- Tabs are RadioButtons so they are reachable with Tab/arrow keys and announced by screen readers. -->
@@ -257,6 +260,16 @@
                 <TextBlock Text="{loc:Localize FM_FileManager_Forensics}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </RadioButton>
+
+            <!-- Separator -->
+            <Border Grid.Column="17" Width="1" Height="30" Background="{DynamicResource BorderBrush}" />
+
+            <RadioButton Grid.Column="18" Style="{StaticResource FileManagerTabStyle}" Tag="SystemTools" BorderBrush="{DynamicResource FeatureSystemToolsMarkBrush}" Checked="Tab_Checked" Command="{Binding SelectProjectsTabCommand}" IsChecked="{Binding IsProjectsTabSelected, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FileManager_Projects}" ToolTip="{loc:Localize FM_FileManager_ProjectsTip}">
+              <StackPanel Orientation="Horizontal">
+                <iconPacks:PackIconMaterial Kind="SourceRepository" Width="18" Height="18" Foreground="{DynamicResource FeatureSystemToolsBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="{loc:Localize FM_FileManager_Projects}" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center" />
+              </StackPanel>
+            </RadioButton>
           </Grid>
           </ScrollViewer>
           </Grid>
@@ -278,6 +291,9 @@
               </DataTemplate>
               <DataTemplate DataType="{x:Type viewModels:SpaceRecoveryViewModel}">
                 <views:SpaceRecoveryView />
+              </DataTemplate>
+              <DataTemplate DataType="{x:Type agent:AgentHubViewModel}">
+                <views:AgentHubView />
               </DataTemplate>
               <DataTemplate DataType="{x:Type viewModels:EnvironmentDoctorViewModel}">
                 <views:EnvironmentDoctorView />

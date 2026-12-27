@@ -1,11 +1,13 @@
 using System.ComponentModel;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using ModelContextProtocol.Server;
 using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Mcp;
 
@@ -20,7 +22,10 @@ internal static class Out
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string Json(object value) => JsonSerializer.Serialize(value, Options);
+    /// <summary>A reply. Hidden characters of names and texts are written out, so that the assistant sees them.</summary>
+    public static string Json(object value) => OutsideText.InJson(JsonSerializer.Serialize(value, Options));
+
+    public static JsonNode? Node(object value) => JsonSerializer.SerializeToNode(value, Options);
 
     public static string Error(string message, string? hint = null) => Json(new { error = message, hint });
 
@@ -471,7 +476,7 @@ public sealed class SearchTools(SearchIndexHolder index, IDriveCatalogService? c
 
     [McpServerTool(Name = "build_search_index", Title = "Build the search index", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Builds (or rebuilds) the search index for drives like 'C:\\' or folders, and saves it for the Winhance-FS app too. " +
-                 "This is the only tool that writes anything: it replaces the shared index file; no user file is changed. " +
+                 "It replaces the shared index file; no user file is changed. " +
                  "Whole NTFS drives are read from the file table in seconds when this server runs as Administrator; otherwise folders " +
                  "are scanned, which can take minutes for a whole drive. If the current index covers drives or folders that are not " +
                  "in 'roots', the build is refused unless replace=true, so the app's index is not narrowed by accident.")]
@@ -810,6 +815,8 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
 
         var options = new DuplicateScanOptions { MinFileSize = Math.Max(1, (long)(minSizeMb * 1024 * 1024)) };
         var result = await duplicates.ScanForDuplicatesAsync(paths!, options, null, cancellationToken);
+        var shown = result.Groups.Take(Math.Clamp(maxSets, 1, 200)).ToList();
+        var most = Math.Max(2, 1000 / Math.Max(shown.Count, 1)); // one set can have thousands of copies (licences, icons)
         return Out.Json(new
         {
             filesScanned = result.TotalFilesScanned,
@@ -817,12 +824,13 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
             extraCopies = result.DuplicateCount,
             wastedSpace = Out.Size(result.WastedBytes),
             seconds = Math.Round(result.ScanDuration.TotalSeconds, 1),
-            sets = result.Groups.Take(Math.Clamp(maxSets, 1, 200)).Select(g => new
+            sets = shown.Select(g => new
             {
                 size = Out.Size(g.FileSize),
                 wasted = Out.Size(g.WastedBytes),
                 sha256 = g.Hash,
-                files = g.Files.Select(f => new { f.Path, modified = f.ModifiedTime.ToString("yyyy-MM-dd HH:mm") }),
+                files = g.Files.Take(most).Select(f => new { f.Path, modified = f.ModifiedTime.ToString("yyyy-MM-dd HH:mm") }),
+                moreFiles = g.Files.Count > most ? g.Files.Count - most : (int?)null,
             }),
         });
     }

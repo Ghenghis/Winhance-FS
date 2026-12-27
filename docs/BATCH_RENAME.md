@@ -25,5 +25,5 @@ Rules apply in order and can be reordered.
 - Undo records are kept in `%LOCALAPPDATA%\Winhance\FileManager\rename-transactions`.
 
 This page lists only what the app does today. The same text, kept current with each release, is in the
-[README](../README.md#batch-rename--available). The January 2026 version of this page described a larger design
+[FEATURES.md](FEATURES.md#batch-rename--available). The January 2026 version of this page described a larger design
 that was not built. It is in the git history.

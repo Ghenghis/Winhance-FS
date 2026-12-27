@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.4.0] - 2026-12-26
+
+A **Projects** tab for people with many projects on many drives, and AI assistants that work in them. A project belongs to its
+drive and not to a letter, and nothing is changed before you have seen every step. The user guide: `docs/guide/projects.html`.
+
+### Added: the Projects tab (File Manager)
+- **Assistants:** which AI assistants on this PC are connected to Winhance-FS (Claude Desktop, Claude Code, Codex, Cursor, Windsurf,
+  VS Code, LM Studio, Kilo Code) and what is wrong; connect, repair or disconnect one with undo (Kilo Code: text to paste). Only its own entry
+  changes.
+- **Drive library:** every drive this PC has seen, by what it is; clones and swapped letters are recognised, never guessed. Projects
+  are pinned to their drive.
+- **Projects:** all copies of a project (Git, Unity, Godot, Unreal), which one to work in, and work that exists only once: changes,
+  stashes, commits never pushed, submodules, worktrees. No Git command and nothing of a project is run.
+- **Path fixes:** settings, recent lists, shortcuts, links and backups that still name the old folder or letter, with exact fixes and
+  undo; missing Unity and Godot assets and where they went.
+- **Access problems:** why a file will not save, open, rename or move, who holds it, and the least drastic next step.
+- **Drive care:** what Windows logged against each disk, measured speed, named USB sockets, safe eject, a letter or folder that stays
+  the same, short names such as `@games`, and guards for scheduled backups.
+- **Storage plan:** what can go, what is protected and why, in four numbers that never overlap; AI model libraries included.
+- **Repairs:** the one place where changes are approved. Every step before it happens, a check before each step, a journal, going on
+  after an interruption, and undo. Copies to another drive are read back file by file. Most kinds are off until you turn them on.
+- **Agents:** for projects coordinated with HermesProof 0.9: what every coding agent does in all your projects, and what is stuck, with a
+  message ready to copy. New findings come as one quiet notice (switch on the Automatic page).
+- **Tools and builds:** the versions a project really gets, what would stop an export, a game's test gates, replays, performance and
+  your feedback. **Evidence and jobs:** which results still hold, a handoff for another PC, what a release still needs.
+
+### Added: MCP server
+- 15 new tools (36 in all) and 7 ready-made workflows (MCP prompts). See `docs/MCP.md`; every argument: `docs/MCP_TOOLS.md`.
+- The 21 tools of 2.3.2 take the same requests as before.
+- `WINHANCE_FS_AGENT_OFF` turns the new parts off, all or by name.
+
+### Changed
+- **Space map:** each drive and folder is divided into what it really holds, with the kind, share and size written on every part; a drive also shows
+  what is used and what is free. Before, one drive was a single box in the colour of its largest kind.
+- Drop-downs shorten a long choice with "..." before the arrow, and no longer look for a Windows setting's tooltip on other pages.
+- The "Go to Step 1" button of the WIM utility shows its whole label.
+- A page that makes its rows again no longer keeps every drop-down it ever showed in memory.
+- The README shows what each feature does in short moving pictures; the long descriptions are in `docs/FEATURES.md`. The guide has an
+  interactive tour (`docs/tour.html`) with made-up data, and names the right licence (CC BY-NC-SA 4.0) on every page.
+
+### Release
+- Every action of the build is pinned to a commit. The release has a list of parts (SBOM), one list of checksums and an attestation of where it
+  was built (`gh attestation verify <file> --repo Ghenghis/Winhance-FS`).
+
 ## [2.3.2] - 2026-12-13
 
 Colour that organises the app (owner, 2026-12-13: stay on 2.3.1 and polish). Catalog: `docs/COLOURS.md`.

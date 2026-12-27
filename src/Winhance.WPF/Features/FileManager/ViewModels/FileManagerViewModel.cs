@@ -36,6 +36,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         private bool _isSpaceRecoveryTabSelected;
 
         [ObservableProperty]
+        private bool _isProjectsTabSelected;
+
+        [ObservableProperty]
         private bool _isEnvironmentTabSelected;
 
         [ObservableProperty]
@@ -71,6 +74,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         public SpaceRecoveryViewModel? SpaceRecoveryViewModel { get; private set; }
 
         public EnvironmentDoctorViewModel? EnvironmentDoctorViewModel { get; private set; }
+
+        /// <summary>Gets the Projects tab (2.4): drives by identity, pinned projects and what assistants may do.</summary>
+        public Agent.AgentHubViewModel? AgentHubViewModel { get; private set; }
 
         public DuplicateFinderViewModel? DuplicateFinderViewModel { get; private set; }
 
@@ -180,6 +186,7 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                     },
                 },
             };
+            AgentHubViewModel = new Agent.AgentHubViewModel(_serviceProvider?.GetService<IEnumerable<Agent.IAgentPage>>() ?? Array.Empty<Agent.IAgentPage>());
             EnvironmentDoctorViewModel = new EnvironmentDoctorViewModel(_serviceProvider?.GetService<IEnvironmentDoctorService>());
             DuplicateFinderViewModel = new DuplicateFinderViewModel(_serviceProvider?.GetService<IDuplicateFinderService>(), _serviceProvider?.GetService<IDuplicateWatchService>());
             ForensicsViewModel = new ForensicsViewModel(_serviceProvider?.GetService<IForensicsService>(), _serviceProvider?.GetService<IDeletedFileService>(), _serviceProvider?.GetService<IDeletedFileWatch>(), _serviceProvider?.GetService<IRansomwareTripwire>());
@@ -305,6 +312,13 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
                 _ = atlas.RefreshCommand.ExecuteAsync(null);
             }
             IsEnvironmentTabSelected = ReferenceEquals(view, EnvironmentDoctorViewModel);
+            var openedProjects = !IsProjectsTabSelected && view != null && ReferenceEquals(view, AgentHubViewModel);
+            IsProjectsTabSelected = view != null && ReferenceEquals(view, AgentHubViewModel);
+            if (openedProjects)
+            {
+                _ = AgentHubViewModel!.OpenCommand.ExecuteAsync(null);
+            }
+
             IsDuplicatesTabSelected = ReferenceEquals(view, DuplicateFinderViewModel);
             IsForensicsTabSelected = ReferenceEquals(view, ForensicsViewModel);
             IsSearchTabSelected = ReferenceEquals(view, FastSearchViewModel);
@@ -383,6 +397,9 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         [RelayCommand]
         private void SelectActivityTab() => ShowTab(ActivityViewModel);
 
+        [RelayCommand]
+        private void SelectProjectsTab() => ShowTab(AgentHubViewModel);
+
         // The tab headers are RadioButtons bound TwoWay to these flags, so selecting a tab by keyboard,
         // screen reader or UI Automation (which sets IsChecked without a click) also switches the view.
         partial void OnIsBrowserTabSelectedChanged(bool value) => ShowIfSelected(value, BrowserViewModel);
@@ -392,6 +409,8 @@ namespace Winhance.WPF.Features.FileManager.ViewModels
         partial void OnIsOrganizerTabSelectedChanged(bool value) => ShowIfSelected(value, OrganizerViewModel);
 
         partial void OnIsSpaceRecoveryTabSelectedChanged(bool value) => ShowIfSelected(value, SpaceRecoveryViewModel);
+
+        partial void OnIsProjectsTabSelectedChanged(bool value) => ShowIfSelected(value, AgentHubViewModel);
 
         partial void OnIsEnvironmentTabSelectedChanged(bool value) => ShowIfSelected(value, EnvironmentDoctorViewModel);
 

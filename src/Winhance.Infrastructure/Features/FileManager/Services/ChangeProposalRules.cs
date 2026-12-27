@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent.Paths;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -217,8 +218,34 @@ public static class ChangeProposalRules
         return name.Length > 255 ? "the new name is longer than 255 characters" : null;
     }
 
-    /// <summary>Why an item may not be moved, renamed or deleted, or null.</summary>
-    public static string? ProtectedSource(string full, string? queueFolder = null)
+    /// <summary>Why an item may not be moved, renamed or deleted, or null. A path through a link counts for the place it leads
+    /// to as well: Windows' folder is protected under every name.</summary>
+    public static string? ProtectedSource(string full, string? queueFolder = null) =>
+        SourceProblem(full, queueFolder) ?? (Behind(full) is { } real && SourceProblem(real, queueFolder) is { } problem ? $"{problem}; a link on the way leads to {real}" : null);
+
+    /// <summary>Why a folder may not receive items, or null. The same goes for links on the way.</summary>
+    public static string? ProtectedDestination(string folder, string? queueFolder = null) =>
+        ProtectedArea(folder, queueFolder) ?? (Behind(folder, itself: true) is { } real && ProtectedArea(real, queueFolder) is { } problem ? $"{problem} (a link on the way leads to {real})" : null);
+
+    /// <summary>Where an item really is when a junction, folder link or stand-in letter is on the way; null when it is where its
+    /// path says, or Windows does not tell.</summary>
+    /// <param name="itself">Whether the item is followed too when it is a link: what is put into it lands there. Moved or deleted
+    /// is only the link.</param>
+    public static string? Behind(string path, bool itself = false)
+    {
+        for (var at = itself ? path : Path.GetDirectoryName(path); at != null; at = Path.GetDirectoryName(at))
+        {
+            if (Directory.Exists(at))
+            {
+                var rest = path.Length > at.Length ? path[at.Length..].TrimStart('\\') : string.Empty;
+                return RealPath.Of(at) is { } real && !SamePath(real, at) ? Path.Combine(real.EndsWith(':') ? real + "\\" : real, rest) : null;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? SourceProblem(string full, string? queueFolder)
     {
         var root = Path.GetPathRoot(full);
         if (string.IsNullOrEmpty(root) || SamePath(root, full))
@@ -254,9 +281,6 @@ public static class ChangeProposalRules
 
         return null;
     }
-
-    /// <summary>Why a folder may not receive items, or null.</summary>
-    public static string? ProtectedDestination(string folder, string? queueFolder = null) => ProtectedArea(folder, queueFolder);
 
     /// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or lies inside it.</summary>
     public static bool IsSameOrInside(string path, string folder)
@@ -295,6 +319,12 @@ public static class ChangeProposalRules
         try
         {
             var full = Path.GetFullPath(text);
+            if (full.StartsWith(@"\\.\", StringComparison.Ordinal) || full.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                problem = "give the ordinary path (such as C:\\Users\\Name\\Documents\\file.txt), not Windows' name of a device";
+                return null;
+            }
+
             return full.Length > 3 ? full.TrimEnd('\\', '/') : full;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
@@ -345,8 +375,8 @@ public static class ChangeProposalRules
 
         // Program settings in AppData, except the temporary folder (what is there is the user's to move or delete).
         // (The temporary folder itself is one of the personal folders, never changed as a whole.)
-        var temp = Path.GetTempPath();
-        if (!string.IsNullOrEmpty(temp) && IsSameOrInside(full, temp))
+        var temp = Path.GetFullPath(Path.GetTempPath()); // written out: the variable can hold short names (ADMINI~1)
+        if (IsSameOrInside(full, temp))
         {
             return null;
         }

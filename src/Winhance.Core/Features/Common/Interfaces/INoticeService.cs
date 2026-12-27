@@ -50,6 +50,9 @@ public enum NoticeKind
 
     /// <summary>An assistant (through the MCP server) proposes moves, renames or deletes to approve (plan D8).</summary>
     AssistantProposal,
+
+    /// <summary>A coding agent in a pinned project is silent, stuck or waits for an answer (agent contract WF-29).</summary>
+    AgentNeedsLook,
 }
 
 /// <summary>One notice: what finished, in a line, and how long it took (short jobs watched on screen need none).</summary>
@@ -105,6 +108,7 @@ public interface INoticeService
         NoticeKind.DriveFailing => "Drive may be failing",
         NoticeKind.SavedSearchMatch => "New file matches a saved search",
         NoticeKind.AssistantProposal => "Assistant proposes changes",
+        NoticeKind.AgentNeedsLook => "Coding agent needs a look",
         _ => kind.ToString(),
     };
 
@@ -126,6 +130,7 @@ public interface INoticeService
         NoticeKind.DriveFailing => "When a drive shows signs of failing (SMART, bad blocks, a damaged file system), with what to back up first (at most once in 3 days per drive)",
         NoticeKind.SavedSearchMatch => "When a new file matches a saved search you asked to be told about (Quick Access: right-click the search)",
         NoticeKind.AssistantProposal => "When an AI assistant connected to the Winhance-FS MCP server proposes moving, renaming or deleting files (nothing changes until you approve)",
+        NoticeKind.AgentNeedsLook => "When a coding agent in a pinned project goes silent with locks, a lock runs out, tasks wait for each other or an evidence ledger is damaged (once each)",
         _ => string.Empty,
     };
 }

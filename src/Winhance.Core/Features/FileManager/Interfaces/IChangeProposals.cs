@@ -73,6 +73,13 @@ public sealed record ProposedItem(string Path, string? To = null);
 /// <param name="IsFolder">Whether the item is a folder.</param>
 public sealed record ProposedChange(int Number, ProposedChangeKind Kind, string Path, string? To, string? Target, bool IsFolder)
 {
+    /// <summary>Gets where the item really was when it was proposed, when a link is on the way there; null when it was where its
+    /// path says.</summary>
+    public string? RealPath { get; init; }
+
+    /// <summary>Gets the same for where it would end up.</summary>
+    public string? RealTarget { get; init; }
+
     /// <summary>Gets what happened to it.</summary>
     public ProposedChangeOutcome Outcome { get; init; } = ProposedChangeOutcome.Pending;
 
@@ -113,6 +120,10 @@ public sealed record ChangeProposal(
 
     /// <summary>Gets what happened, in a line ("3 of 4 moved; 1 skipped").</summary>
     public string? Summary { get; init; }
+
+    /// <summary>Gets which volume each drive in the proposal was when it was proposed (<c>D:</c> to volume id). An item runs
+    /// only while its drives are still those; null in proposals written before 2.4.</summary>
+    public IReadOnlyDictionary<string, string>? Volumes { get; init; }
 
     /// <summary>Whether it is still waiting but past its expiry time (so it can no longer be approved).</summary>
     public bool IsExpiredAt(DateTime nowUtc) => State == ProposalState.Pending && nowUtc >= ExpiresUtc;

@@ -166,6 +166,19 @@ def pe_machine(path):
     return {0x8664: 'x64', 0x14C: 'x86', 0xAA64: 'ARM64'}.get(int.from_bytes(data[pe + 4:pe + 6], 'little'), 'unknown')
 
 
+def answer_first_start():
+    """On a Windows account that never had Winhance: the answers a person gives once, so that no question waits for somebody (a restore
+    point and a registry backup at the first start, the welcome page, the support question when closing). Settings that are there are
+    left alone."""
+    local = os.path.join(os.environ['LOCALAPPDATA'], 'Winhance')
+    for path, text in ((os.path.join(local, 'Config', 'UserPreferences.json'), json.dumps({'SkipSystemBackup': True, 'RegistryBackupCompleted': True, 'DontShowSupport': True})),
+                       (os.path.join(local, 'welcome-shown'), '')):
+        if not os.path.exists(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(text)
+
+
 def unpack(zip_path, into):
     if os.path.isdir(into):
         shutil.rmtree(into)
@@ -173,6 +186,14 @@ def unpack(zip_path, into):
         z.extractall(into)
     found = glob.glob(os.path.join(into, '**', 'Winhance.exe'), recursive=True)
     return found[0] if found else None
+
+
+def unpack_missing(version, d):
+    """On a PC where s6 ran they are there already; on a clean machine of its own a step unpacks what it needs."""
+    for name, folder in ((f'Winhance-x64-FrameworkDependent-{version}.zip', 'x64-framework-dependent'), (f'Winhance-x64-Portable-{version}.zip', 'x64-portable')):
+        into = os.path.join(d, 'unpacked', folder)
+        if os.path.exists(os.path.join(d, name)) and not glob.glob(os.path.join(into, '**', 'Winhance.exe'), recursive=True):
+            unpack(os.path.join(d, name), into)
 
 
 def save(version, step):
@@ -396,6 +417,7 @@ def s6(version):
     d = rc_dir(version)
     number = version.lstrip('v')
     winget_check(version)
+    answer_first_start()
     # Every app started here uses its own (empty) search index: never the user's, and no rebuild of a whole drive.
     os.environ['WINHANCE_FS_INDEX'] = os.path.join(d, 's6-index.bin')
     work = os.path.join(d, 'unpacked')
@@ -439,7 +461,10 @@ def s6(version):
             shutil.rmtree(mcp_dir)
         zipfile.ZipFile(z).extractall(mcp_dir)
         mcp = (glob.glob(os.path.join(mcp_dir, '**', 'Winhance-FS-MCP.exe'), recursive=True) or [None])[0]
-        out = subprocess.run([sys.executable, os.path.join(HERE, 'mcp_smoke.py'), mcp], capture_output=True, text=True, timeout=600) if mcp else None
+        # Its fixture calls the engine by itself: the one of this release, which lies beside the framework-dependent app.
+        engine = glob.glob(os.path.join(work, 'x64-framework-dependent', '**', 'nexus_core.dll'), recursive=True)
+        smoke_env = dict(os.environ, **({'WINHANCE_NEXUS_CORE_DLL': engine[0]} if engine and not os.environ.get('WINHANCE_NEXUS_CORE_DLL') else {}))
+        out = subprocess.run([sys.executable, os.path.join(HERE, 'mcp_smoke.py'), mcp], capture_output=True, text=True, timeout=600, env=smoke_env) if mcp else None
         check('MCP server: protocol smoke test passes', out is not None and out.returncode == 0, out and (out.stdout + out.stderr)[-400:])
     else:
         check('MCP server: file in the release', False, z)
@@ -526,6 +551,8 @@ def s4(version, cases=None):
     step = 's4' if set(cases) == set(S4_CASES) else 's4-' + '-'.join(cases)
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
+    answer_first_start()
+    unpack_missing(version, d)
     if 'engine' in cases or 'settings' in cases:
         s4_engine_settings(d, cases)
     live = [c for c in ('clock', 'sleep', 'disk') if c in cases]
@@ -1118,35 +1145,30 @@ def s8(version, hours):
     Every minute its private memory, handles, threads and GDI/USER objects are written down; at the end the last hour
     must not be above the first by more than 15 % (and 60 MB), and the log must hold no error."""
     d = rc_dir(version)
+    answer_first_start()
+    unpack_missing(version, d)
     exe = (glob.glob(os.path.join(d, 'unpacked', 'x64-portable', '**', 'Winhance.exe'), recursive=True) or [None])[0]
     if not exe:
         check('the x64 portable copy is unpacked (run s6 first)', False)
         return save(version, 's8')
     samples_path = os.path.join(d, 'soak-samples.csv')
     log_before = {f: os.path.getsize(f) for f in glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log'))}
-    close_all()
-    # Its own index file, so the user's index is never touched.
-    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(d, 'soak-index.bin'))
-    subprocess.Popen([exe], cwd=os.path.dirname(exe), env=env)
-    wait(lambda: 'Winhance' in ps('(Get-Process Winhance -ErrorAction SilentlyContinue).ProcessName'), 120, 2)
-    time.sleep(40)
-    # A live index of the system drive (the app's own index file; built from the NTFS table in about a minute).
-    uia = os.path.join(HERE, 'uia.ps1')
-    uia2 = os.path.join(HERE, 'uia2.ps1')
-    ps(f"& '{uia}' -Action click -Name 'File Manager'")
-    time.sleep(4)
-    ps(f"& '{uia2}' -Action tab -Value 'Search'")
-    time.sleep(3)
-    checks = ps(f"& '{uia2}' -Action checks")
+    # Its own index file, so the user's index is never touched. Opened and indexed the way the other trials do it: with fixed
+    # pauses instead, a slow first start once left the drive without an index, and three hours were spent on an idle app.
+    os.makedirs(SANDBOX, exist_ok=True)
+    started = launch(exe, {'WINHANCE_FS_INDEX': os.path.join(d, 'soak-index.bin')})
     drive = os.environ.get('SystemDrive', 'C:')
-    for line in checks.splitlines():
-        if line.startswith('Index drive ') and drive in line and line.endswith('= Off'):
-            ps(f"& '{uia2}' -Action check -Name '{line.split(' = ')[0]}' -Value on")
-    ps(f"& '{uia2}' -Action btnname -Value 'Build Index'")
-    built = wait(lambda: bool(ps(f"& '{uia2}' -Action texts -Value '^Indexed '")), 1800, 10)
-    check(f'soak: the {drive} drive is indexed and kept live', built)
+    msg = index_system_drive() if started else 'the app did not start'
+    live = msg.startswith('Indexed') and in_names(touch(SANDBOX, 's8-first'))
+    check(f'soak: the {drive} drive is indexed and kept live (a file made just now is found)', live,
+          (msg[:300], ui('checks')[:300], live_text()[:300]))
+    if not live:  # Hours of an app without an index would say nothing.
+        close_all()
+        return save(version, 's8')
+    print(f'      {msg[:200]}', flush=True)
     with open(samples_path, 'w', encoding='utf-8') as fh:
         fh.write('minute,private_mb,working_mb,handles,threads,gdi,user,cpu_s\n')
+    churn = os.path.join(SANDBOX, 's8-churn')
     end = time.time() + hours * 3600
     minute = 0
     while time.time() < end:
@@ -1159,6 +1181,11 @@ def s8(version, hours):
             break
         with open(samples_path, 'a', encoding='utf-8') as fh:
             fh.write(f'{minute},{out.splitlines()[-1]}\n')
+        # Something for the live index to follow, also on a machine that nobody uses: 100 new files a minute, the last 100 deleted.
+        shutil.rmtree(os.path.join(churn, str(minute - 1)), ignore_errors=True)
+        os.makedirs(os.path.join(churn, str(minute)), exist_ok=True)
+        for i in range(100):
+            touch(os.path.join(churn, str(minute)), f's8-{i}')
         minute += 1
         time.sleep(max(1, 60 - 2))
     rows = [l.split(',') for l in open(samples_path, encoding='utf-8').read().splitlines()[1:]]
@@ -1173,6 +1200,8 @@ def s8(version, hours):
         check(f'soak: private memory stays under 1 GB with the whole drive live (peak {peak:.0f} MB)', peak < 1024, peak)
     else:
         check('soak: ran at least two hours', False, len(rows))
+    shutil.rmtree(churn, ignore_errors=True)
+    check('soak: the index is still live at the end (a file made just now is found)', in_names(touch(SANDBOX, 's8-last')), live_text()[:300])
     errors = []
     for f in glob.glob(os.path.join(LOGDIR, 'Winhance_Log_*.log')):
         with open(f, encoding='utf-8', errors='ignore') as fh:

@@ -62,6 +62,9 @@ If you set `WINHANCE_FS_INDEX` or `WINHANCE_CONTENT_INDEX`, the files are at the
 | `%LOCALAPPDATA%\Winhance\FileManager\rename-transactions\` | Batch Rename undo records: old and new names. | Delete the folder. Earlier batches can no longer be undone. |
 | `%LOCALAPPDATA%\Winhance\FileManager\organize-transactions\` | Smart Organizer undo records: where files were moved from and to. | Delete the folder. Earlier moves can no longer be undone. |
 | `%LOCALAPPDATA%\Winhance\EnvironmentBackups\` | Environment Doctor backups of your environment variables. A backup has to hold the values to restore them, so treat this folder like the variables themselves. | Delete the folder. Earlier repairs can no longer be rolled back from the app. |
+| `%LOCALAPPDATA%\Winhance-FS\agent\` | What the Projects tab keeps: plans and what became of them, results of checks, jobs, your notes. Plans and runs are removed after 180 days. | Close the app and any assistant running the MCP server, then delete the folder; earlier repairs can no longer be undone |
+| `%LOCALAPPDATA%\Winhance-FS\drives\` | The drives this PC has seen and the projects you pinned | Forget drives and unpin projects in the app, or delete the folder |
+| `%ProgramData%\Winhance-FS\repair.key` | A random key that marks repair records as written by this Winhance-FS; only administrators can read it | Delete the file; earlier repairs can no longer be continued or undone |
 
 Other parts of the app keep small preference files under `%LOCALAPPDATA%\Winhance` and `%APPDATA%\Winhance`.
 
@@ -81,8 +84,8 @@ The MCP server writes no log file. Its messages go to the assistant's own MCP lo
 - Search inside files does not copy your files. For text, Office and HTML files it keeps words and counts, not
   the text.
 
-To remove everything, delete `%LOCALAPPDATA%\Winhance-FS`, `%LOCALAPPDATA%\Winhance`, `%APPDATA%\Winhance` and
-`%ProgramData%\Winhance`. Deleting the portable app folder does not remove them.
+To remove everything, delete `%LOCALAPPDATA%\Winhance-FS`, `%LOCALAPPDATA%\Winhance`, `%APPDATA%\Winhance`,
+`%ProgramData%\Winhance` and `%ProgramData%\Winhance-FS`. Deleting the portable app folder does not remove them.
 
 ## What uses the network
 

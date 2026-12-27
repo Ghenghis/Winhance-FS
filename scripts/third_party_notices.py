@@ -3,6 +3,7 @@
     python scripts/third_party_notices.py                 # writes THIRD-PARTY-NOTICES.md at the repository root
     python scripts/third_party_notices.py --out <file>    # somewhere else (the release build puts it in each zip)
     python scripts/third_party_notices.py --check         # exit 1 when the file at the root is out of date
+    python scripts/third_party_notices.py --sbom <file> --version 2.4.0   # also the list of parts as CycloneDX 1.5 JSON
 
 Rust: the crates compiled into nexus_core.dll for Windows with its default features, from `cargo metadata` (normal
 dependencies only: build scripts, dev-dependencies and tests do not ship). Each crate's own licence files are
@@ -172,12 +173,42 @@ def render(crates, packages):
     return '\n'.join(lines).rstrip() + '\n'
 
 
+def sbom(crates, packages, version):
+    """The same list for programs that look for known problems in parts (a software bill of materials, CycloneDX 1.5)."""
+    def licence(text):
+        return [{'license': {'id': text}} if re.fullmatch(r'(MIT|Apache-2\.0|BSD-[23]-Clause|ISC|Zlib|Unlicense|MPL-2\.0|MS-PL)', text)
+                else {'expression': text} if re.fullmatch(r'[A-Za-z0-9.+()-]+( (OR|AND|WITH) [A-Za-z0-9.+()-]+)+', text)
+                else {'license': {'name': text}}]
+
+    def part(p, kind):
+        return {'type': 'library', 'bom-ref': f"pkg:{kind}/{p['name']}@{p['version']}", 'name': p['name'], 'version': p['version'],
+                'purl': f"pkg:{kind}/{p['name']}@{p['version']}", 'licenses': licence(p['license']),
+                'externalReferences': [{'type': 'website', 'url': p['url']}]}
+    return {
+        'bomFormat': 'CycloneDX', 'specVersion': '1.5', 'version': 1,
+        'metadata': {'component': {'type': 'application', 'bom-ref': 'winhance-fs', 'name': 'Winhance-FS', 'version': version,
+                                   'purl': f'pkg:github/Ghenghis/Winhance-FS@v{version}'},
+                     'tools': {'components': [{'type': 'application', 'name': 'scripts/third_party_notices.py'}]}},
+        'components': [part(p, 'nuget') for p in packages] + [part(c, 'cargo') for c in crates]
+        + [{'type': 'machine-learning-model', 'bom-ref': f"model:{m['name']}", 'name': m['name'], 'version': m['revision'], 'licenses': licence(m['license']),
+            'description': 'Not in the download: ' + m['use'], 'externalReferences': [{'type': 'distribution', 'url': m['url']}]} for m in MODELS],
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--out', default=os.path.join(REPO, 'THIRD-PARTY-NOTICES.md'))
     ap.add_argument('--check', action='store_true', help='exit 1 when the file is out of date (writes nothing)')
+    ap.add_argument('--sbom', help='also write the list of parts as CycloneDX JSON to this file')
+    ap.add_argument('--version', default='0.0.0')
     a = ap.parse_args()
-    text = render(rust_crates(), nuget_packages())
+    crates, packages = rust_crates(), nuget_packages()
+    text = render(crates, packages)
+    if a.sbom:
+        os.makedirs(os.path.dirname(os.path.abspath(a.sbom)), exist_ok=True)
+        with open(a.sbom, 'w', encoding='utf-8', newline='\n') as fh:
+            json.dump(sbom(crates, packages, a.version.removeprefix('v')), fh, indent=1, ensure_ascii=False)
+        print(f'wrote {a.sbom}: {len(crates) + len(packages)} parts')
     if a.check:
         current = open(a.out, encoding='utf-8').read() if os.path.exists(a.out) else ''
         if current != text:

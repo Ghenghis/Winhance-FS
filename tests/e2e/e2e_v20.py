@@ -627,7 +627,8 @@ def install(e2e: 'Harness | ModuleType') -> List[Sweep]:
             ui('keys', Value='^%+l')
             wait(lambda: os.path.exists(audit_file), timeout=6, step=0.25)
             lines = open(audit_file, encoding='utf-8-sig').read().splitlines()[1:] if os.path.exists(audit_file) else ['no audit written']
-            return sorted(set(l for l in lines if l.strip()))
+            # The same file also lists every area's icon colours, for the colour check: those are no faults.
+            return sorted(set(l for l in lines if l.strip() and not l.startswith(('Nav | ', 'Tab | ', 'Header | '))))
 
         try:
             e2e.restart_app()

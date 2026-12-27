@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Interactive tour of Winhance-FS</title>
+<meta name="description" content="Try the main ideas of Winhance-FS in your browser with made-up data: drives that swap letters, repairs with undo, a copy that survives an unplugged cable, an AI assistant that can only propose, and search as you type.">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/tour.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script src="assets/site.js" defer></script>
+<script src="assets/tour.js" defer></script>
+</head>
+<body>
+<!--#topbar--><a class="skip" href="#main">Skip to the content</a>
+<header class="topbar"><div class="topbar-inner"><a class="brand" href="index.html"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#06b6d4"/><stop offset=".55" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs><rect x="1" y="1" width="30" height="30" rx="8" fill="url(#lg)"/><path d="M7 11.5c0-1.1.9-2 2-2h4.2l2 2H23c1.1 0 2 .9 2 2V21c0 1.1-.9 2-2 2H9c-1.1 0-2-.9-2-2z" fill="#fff" opacity=".95"/><rect x="10" y="15" width="4" height="5" rx="1" fill="#4C8DF6"/><rect x="14.5" y="13.5" width="4" height="6.5" rx="1" fill="#F2A93B"/><rect x="19" y="16.5" width="3.5" height="3.5" rx="1" fill="#E5534B"/></svg><span>Winhance-FS</span><span class="ver">2.4</span></a><nav class="topnav" aria-label="Main"><a href="index.html">Home</a><a href="tour.html" aria-current="page">Interactive tour</a><a href="landing.html">What's new in 2.0</a><a href="guide/getting-started.html" class="keep">User guide</a><a href="guide/mcp.html">MCP server</a><a href="guide/troubleshooting.html">Troubleshooting</a><a href="https://github.com/Ghenghis/Winhance-FS">GitHub</a><a class="cta" href="https://github.com/Ghenghis/Winhance-FS/releases">Download</a></nav></div></header><!--/topbar-->
+<main id="main">
+<section class="hero">
+  <span class="glow a"></span><span class="glow b"></span><span class="glow c"></span>
+  <div class="wrap">
+    <span class="pill"><span class="spark"></span>Interactive tour</span>
+    <h1>Try it here: <span class="grad-text">nothing on your PC is touched</span></h1>
+    <p class="lede" style="max-width:62ch">Five things Winhance-FS does for you, to click and type yourself. All drives, projects and files on this page are made up. The page works offline.</p>
+  </div>
+</section>
+
+<div class="wrap" style="padding-top:1.5rem">
+<ul class="toc">
+  <li><a href="#letters">Letters swap</a></li>
+  <li><a href="#repair">Approve and undo</a></li>
+  <li><a href="#ask">Ask an assistant</a></li>
+  <li><a href="#copy">Pull the plug</a></li>
+  <li><a href="#search">Search</a></li>
+</ul>
+<noscript><p class="callout warn">This page needs JavaScript to be tried. The same ideas with pictures: <a href="guide/projects.html">Projects, repairs and assistants</a>.</p></noscript>
+
+<section class="try" aria-labelledby="letters">
+  <h2 id="letters">Windows swaps the letters</h2>
+  <p>You unplug two drives and plug them in the other way round. A saved path now points to the wrong drive. Winhance-FS knows each drive by what it is.</p>
+  <div class="stage">
+    <div class="drives" id="drives">
+      <div class="drive"><b>Games SSD</b><span class="slot" data-slot="0"></span><span class="has">Harbor, your project</span></div>
+      <div class="drive"><b>Backup</b><span class="slot" data-slot="1"></span><span class="has">Old photos</span></div>
+    </div>
+    <p class="buttons"><button type="button" class="btn primary" id="swap">Swap the letters</button></p>
+    <dl class="facts" aria-live="polite">
+      <div><dt>A saved path</dt><dd><code id="saved">D:\Harbor</code> <span class="badge ok" id="savedSays">right</span></dd></div>
+      <div><dt>Winhance-FS</dt><dd><code id="known">D:\Harbor</code> <span class="badge ok">the right folder</span></dd></div>
+    </dl>
+  </div>
+  <p class="more"><a href="guide/projects.html#drives">How drives are recognised →</a></p>
+</section>
+
+<section class="try" aria-labelledby="repair">
+  <h2 id="repair">Approve, check, undo</h2>
+  <p>Harbor moved to another folder, and three places still name the old one. You see every value before and after. Tick the box to let another program change a file in the meantime.</p>
+  <div class="stage">
+    <ol class="places" id="steps"></ol>
+    <p class="buttons"><button type="button" class="btn primary" id="approve">Approve and run</button><button type="button" class="btn" id="undo" disabled>Undo</button>
+      <label class="tick"><input type="checkbox" id="meddle"> another program changes step 2 first</label></p>
+    <p class="says" id="repairSays" role="status">Nothing has changed yet.</p>
+  </div>
+  <p class="more"><a href="guide/projects.html#repairs">Repairs in the app →</a></p>
+</section>
+
+<section class="try" aria-labelledby="ask">
+  <h2 id="ask">Ask an assistant</h2>
+  <p>Claude, Codex, Cursor and others ask Winhance-FS through its MCP server. They can read and propose. Approving is yours alone.</p>
+  <div class="stage">
+    <div class="chat" id="chat" role="log" aria-live="polite" aria-label="Conversation"></div>
+    <p class="buttons" id="questions"></p>
+  </div>
+  <p class="more"><a href="guide/mcp.html">Connect your assistant →</a></p>
+</section>
+
+<section class="try" aria-labelledby="copy">
+  <h2 id="copy">Pull the plug</h2>
+  <p>A checked copy to a USB drive. Unplug the drive in the middle, plug it in again, or try another drive that got the same letter.</p>
+  <div class="stage">
+    <div class="cable" id="cable"><div class="drive"><b>Work SSD</b><span class="has">240 files</span></div><span class="wire" aria-hidden="true"></span><div class="drive" id="usb"><b id="usbName">USB drive</b><span class="has"><span id="there">0</span> of 240 files</span></div></div>
+    <div class="bar" role="progressbar" aria-label="Copy" aria-valuemin="0" aria-valuemax="240" aria-valuenow="0" id="bar"><span></span></div>
+    <p class="says" id="copySays" role="status">Ready to copy.</p>
+    <p class="buttons"><button type="button" class="btn primary" id="start">Start the copy</button><button type="button" class="btn" id="unplug" disabled>Unplug</button><button type="button" class="btn" id="same" disabled>Plug the same drive in</button><button type="button" class="btn" id="other" disabled>Plug another drive in</button></p>
+  </div>
+  <p class="more"><a href="guide/projects.html#repairs">Checked copies →</a></p>
+</section>
+
+<section class="try" aria-labelledby="search">
+  <h2 id="search">Search as you type</h2>
+  <p>In the app this runs over millions of files. Here it runs over a small made-up list with the same words: <code>harbor</code>, <code>ext:blend;png</code>, <code>size:&gt;50mb</code>, <code>!backup</code>, <code>*.mp4</code>, <code>folder:</code>.</p>
+  <div class="stage">
+    <label class="visually-hidden" for="q">Search the made-up files</label>
+    <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Type a name, or try ext:blend size:&gt;50mb">
+    <p class="buttons" id="examples"></p>
+    <p class="says" id="found" role="status"></p>
+    <div class="table-wrap"><table class="files"><thead><tr><th scope="col">Name</th><th scope="col">Folder</th><th scope="col" class="num">Size</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+  <p class="more"><a href="guide/search.html">All search words →</a></p>
+</section>
+
+<section class="try" aria-labelledby="next">
+  <h2 id="next">And now on your own drives</h2>
+  <p>Every page of the app is described with pictures in the <a href="guide/getting-started.html">user guide</a>.</p>
+  <p class="buttons"><a class="btn primary" href="https://github.com/Ghenghis/Winhance-FS/releases/latest">Download Winhance-FS</a><a class="btn" href="guide/projects.html">Projects, repairs and assistants</a></p>
+</section>
+</div>
+</main>
+<!--#footer--><footer class="footer"><div class="wrap"><div class="cols"><div><h2>Guide</h2><ul><li><a href="guide/getting-started.html">Getting started</a></li><li><a href="guide/file-browser.html">File Browser</a></li><li><a href="guide/search.html">Search by name</a></li><li><a href="guide/inside-files.html">Search inside files</a></li><li><a href="guide/activity.html">Activity</a></li><li><a href="guide/rename-organize.html">Batch Rename and Smart Organizer</a></li><li><a href="guide/space-recovery.html">Space Recovery and Drive Atlas</a></li><li><a href="guide/environment.html">Environment Doctor</a></li><li><a href="guide/duplicates.html">Duplicates</a></li><li><a href="guide/forensics.html">Forensics and deleted files</a></li><li><a href="guide/projects.html">Projects, repairs and assistants</a></li></ul></div><div><h2>Windows tools</h2><ul><li><a href="guide/software-apps.html">Software &amp; Apps</a></li><li><a href="guide/optimize.html">Optimize</a></li><li><a href="guide/customize.html">Customize</a></li><li><a href="guide/settings.html">Settings</a></li><li><a href="guide/advanced-tools.html">WIM Util and answer files</a></li></ul></div><div><h2>More</h2><ul><li><a href="guide/memory-cleaner.html">Memory Cleaner</a></li><li><a href="guide/mcp.html">MCP server for AI assistants</a></li><li><a href="guide/performance.html">Performance and memory</a></li><li><a href="guide/privacy.html">Privacy</a></li><li><a href="guide/troubleshooting.html">Troubleshooting</a></li><li><a href="tour.html">Interactive tour</a></li><li><a href="landing.html">What is new in 2.0</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/Ghenghis/Winhance-FS/releases">Releases and downloads</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/CHANGELOG.md">Changelog</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/FINAL_RELEASE_PLAN.md">Release plan</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/blob/main/docs/DESTRUCTIVE_ACTIONS.md">Actions that delete or end something</a></li><li><a href="https://github.com/Ghenghis/Winhance-FS/issues">Report a problem</a></li></ul></div></div><p class="fine">Winhance-FS is a fork of <a href="https://github.com/memstechtips/Winhance">Winhance</a> by memstechtips and keeps its licence, CC BY-NC-SA 4.0. These pages use no web fonts, scripts from other sites or trackers, and work offline.</p></div></footer><!--/footer-->
+</body>
+</html>

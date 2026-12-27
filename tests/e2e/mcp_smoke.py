@@ -1,11 +1,14 @@
 """Talks to Winhance-FS-MCP.exe over stdio exactly like an MCP client and checks every tool.
 
 usage: python mcp_smoke.py [path-to-Winhance-FS-MCP.exe]
-Works only in C:/Temp/fmtest/mcp, a temporary index file (WINHANCE_FS_INDEX), a temporary drive catalog folder
+Works only in C:/Temp/fmtest/mcp-<process id> (runs do not disturb each other), a temporary index file (WINHANCE_FS_INDEX), a temporary drive catalog folder
 (WINHANCE_FS_CATALOGS) and a temporary proposal queue (WINHANCE_FS_PROPOSALS); the user's real index, catalogs and
 proposals are untouched.
 """
+import atexit
 import ctypes
+import hashlib
+import importlib.util
 import json
 import os
 import random
@@ -18,8 +21,10 @@ import time
 import uuid
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ctypes.windll.kernel32.SetErrorMode(0x8003)  # a server that crashes ends with an error, not with a box on the screen
 EXE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO, 'src', 'Winhance.Mcp', 'bin', 'Debug', 'net9.0-windows', 'Winhance-FS-MCP.exe')
-SB = r'C:\Temp\fmtest\mcp'
+SB = rf'C:\Temp\fmtest\mcp-{os.getpid()}'
+atexit.register(shutil.rmtree, SB, ignore_errors=True)
 PHOTO_2019 = time.mktime((2019, 7, 1, 12, 0, 0, 0, 0, -1))
 PHOTO_2021 = time.mktime((2021, 5, 2, 12, 0, 0, 0, 0, -1))
 results = []
@@ -127,6 +132,90 @@ class Client:
             return {'text': text, 'isError': r['result'].get('isError')}
 
 
+def agent_areas():
+    """The areas of the agent contract: every tests/e2e/mcp_agent/*.py, with TOOLS (its tool names) and
+    run(client, env, check, folder) (its checks; folder is a temporary one of its own, not created yet)."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mcp_agent')
+    areas = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if name.endswith('.py'):
+            spec = importlib.util.spec_from_file_location('mcp_agent_' + name[:-3], os.path.join(folder, name))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            areas.append(module)
+    return areas
+
+
+def drive_checks(c, env):
+    """Agent contract WF-01 to WF-04, WF-08: drives by identity. Reads this PC's drives; the library folder is a
+    temporary one the server must not write to."""
+    r = c.tool('volume_list', requestId='smoke-1', scope='all', limit=1)
+    data = r.get('data', {})
+    check('volume_list answers in the contract envelope', r.get('schemaVersion') == 1 and r.get('requestId') == 'smoke-1' and r.get('status') == 'ok'
+          and r.get('snapshot', {}).get('generation', 0) >= 1 and {'volumes', 'conflicts', 'health', 'capabilities'} <= set(data), r)
+    seen = list(data.get('volumes', []))
+    cursor = r.get('nextCursor')
+    while cursor:
+        page = c.tool('volume_list', requestId='smoke-2', scope='all', limit=1, cursor=cursor)
+        seen += page['data']['volumes']
+        cursor = page.get('nextCursor')
+    system = os.environ['SystemDrive'] + '\\'
+    here = next((v for v in seen if v.get('root') == system), {})
+    check('volume_list pages through every drive once', len(seen) == data.get('total') and len({v['volumeId'] for v in seen}) == len(seen), seen)
+    check('volume_list finds the Windows drive', here.get('status') == 'online', seen)
+    check('volume_list: nothing listed when nothing changed',
+          c.tool('volume_list', requestId='smoke-3', scope='all', since=r['deltaToken'])['data']['volumes'] == [])
+    check('volume_list: a cursor of other drives is refused',
+          c.tool('volume_list', requestId='smoke-4', scope='all', cursor='bm9wZTox').get('reasonCode') == 'stale_cursor')
+    check('volume_list never returns hardware serials or volume names', 'Volume{' not in json.dumps(seen) and 'serial' not in json.dumps(seen).lower(), seen)
+    r = c.tool('usb_diagnose', requestId='smoke-5', volumeId=here.get('volumeId', ''))
+    check('usb_diagnose answers for a connected drive', r.get('data', {}).get('recommendation') or r.get('reasonCode') == 'disk_unknown', r)
+    check('usb_diagnose: an unknown drive is a typed error', c.tool('usb_diagnose', requestId='smoke-6', volumeId='vol-none').get('reasonCode') == 'unknown_volume')
+    check('project_brief: an unknown project is a typed error', c.tool('project_brief', requestId='smoke-7', projectId='prj-none', detail='summary').get('reasonCode') == 'unknown_project')
+    check('a bad request id is refused', c.tool('volume_list', requestId='two words', scope='all').get('reasonCode') == 'invalid_request_id')
+
+    # A project as the app pins it: first on this drive, then on a drive that is away while this one has its letter.
+    folder = os.path.join(SB, 'Documents')
+    library = env['WINHANCE_FS_DRIVES']
+    check('the server writes nothing to the drive library', not os.path.exists(library), library)
+    if here.get('match') != 'unique':
+        print('SKIP  project_brief on the real drive: this PC\'s Windows drive reports no unique identity', flush=True)
+        return
+    marker = hashlib.sha256('\n'.join(['Folder', '', '', '', '']).encode()).hexdigest()[:20]
+    away = 'vol-' + 'a' * 20
+
+    def pin(volume_id, stamp):
+        os.makedirs(library, exist_ok=True)
+        file = os.path.join(library, 'library.json')
+        volume = {'match': 'Unique', 'lastSeenUtc': '2026-01-01T00:00:00Z', 'generation': 3}
+        project = {'id': 'prj-smoke', 'name': 'Smoke', 'volumeId': volume_id, 'relativePath': folder[3:], 'engine': 'Folder', 'marker': marker}
+        text = json.dumps({'version': 1, 'generation': 3, 'projects': [project],
+                           'volumes': [{'id': away, 'label': 'Media A', 'lastRoot': system, 'pastRoots': system[:2], **volume}]})
+        with open(file, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+        os.utime(file, (stamp, stamp))
+        return file, text
+
+    pin(here['volumeId'], time.time() + 5)
+    r = c.tool('project_brief', requestId='smoke-8', projectId='prj-smoke', detail='summary')
+    check('project_brief gives the path of a project whose drive is here', r.get('status') == 'ok' and r['data'].get('path', '').lower() == folder.lower(), r)
+    check('project_brief is at most 2048 bytes', len(json.dumps(r).encode()) <= 2048, len(json.dumps(r)))
+    file, text = pin(away, time.time() + 10)
+    r = c.tool('project_brief', requestId='smoke-9', projectId='prj-smoke', detail='summary')
+    check('project_brief gives no path when another drive has the letter',
+          r.get('status') == 'offline' and 'path' not in r['data'] and 'Media A' in ' '.join(r['data']['blockers']), r)
+    r = c.tool('propose_recycle', paths=[os.path.join(folder, 'notes.txt')], reason='smoke')
+    check('a change to that project under its old letter is refused', 'Smoke' in json.dumps(r) and not r.get('proposalId'), r)
+    with open(file, encoding='utf-8') as fh:
+        check('the server left the library as it was', fh.read() == text)
+    # The user unpins it: the same file may be proposed again.
+    with open(file, 'w', encoding='utf-8') as fh:
+        json.dump({'version': 1, 'generation': 4, 'projects': [], 'volumes': []}, fh)
+    os.utime(file, (time.time() + 15,) * 2)
+    r = c.tool('project_brief', requestId='smoke-10', projectId='prj-smoke', detail='summary')
+    check('an unpinned project is gone', r.get('reasonCode') == 'unknown_project', r)
+
+
 def snapshot(root):
     """Every item below root with its size and modified time (folders: just there)."""
     out = {}
@@ -212,10 +301,10 @@ def proposals_section(c, queue):
 
 def main():
     fixture()
-    tmp = tempfile.mkdtemp(prefix='wfs-mcp-')
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix='wfs-mcp-'))  # its long name: the answers have long names, and some PCs give C:\Users\JOHNSM~1 here
     catalogs = os.path.join(tmp, 'catalogs')
     proposals = os.path.join(tmp, 'proposals')
-    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'), WINHANCE_FS_CATALOGS=catalogs,
+    env = dict(os.environ, WINHANCE_FS_INDEX=os.path.join(tmp, 'index.bin'), WINHANCE_FS_CATALOGS=catalogs, WINHANCE_FS_DRIVES=os.path.join(tmp, 'drives'), WINHANCE_FS_AGENT_DATA=os.path.join(tmp, 'agent'),
                WINHANCE_FS_PROPOSALS=proposals)
 
     if os.environ.get('WINHANCE_EXPECTED_VERSION'):
@@ -237,13 +326,21 @@ def main():
                 'hidden_streams', 'check_file_contents', 'previous_versions', 'recycle_bin', 'folder_sizes',
                 'deleted_files', 'recent_changes', 'search_file_contents', 'memory_status',
                 'file_kinds', 'largest_of_kind', 'photos_by_year',
-                'propose_moves', 'propose_renames', 'propose_recycle', 'proposal_status'}
+                'propose_moves', 'propose_renames', 'propose_recycle', 'proposal_status',
+                'volume_list', 'project_brief', 'usb_diagnose'}
+    areas = agent_areas()
+    for area in areas:
+        expected |= set(area.TOOLS)
     check(f'tools/list has all {len(expected)} tools', set(tools) == expected, sorted(tools))
-    writers = {'build_search_index', 'propose_moves', 'propose_renames', 'propose_recycle'}
+    writers = {'build_search_index', 'propose_moves', 'propose_renames', 'propose_recycle', 'propose_repair', 'job_unsubscribe'}
     ro = [n for n, t in tools.items() if n not in writers and not t.get('annotations', {}).get('readOnlyHint')]
     check('every tool except build_search_index and the propose_ tools is marked read-only', not ro, ro)
     check('no tool is marked destructive', not any(t.get('annotations', {}).get('destructiveHint') for t in tools.values()))
     check('search_files documents the query rules', 'ext:pdf' in tools['search_files']['description'])
+
+    drive_checks(c, env)
+    for area in areas:
+        area.run(c, env, check, os.path.join(tmp, area.__name__))
 
     r = c.tool('search_files', query='beach')
     check('search before any index explains how to build one', 'No search index' in r.get('error', '') and 'Build Index' in r.get('hint', ''), r)

@@ -65,14 +65,6 @@
         <Setter Property="BorderBrush" Value="{DynamicResource ElevatedBackground}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Effect" Value="{x:Null}"/>
-        <Setter Property="ToolTip">
-            <Setter.Value>
-                <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
-                    <ContentPresenter Content="{Binding TooltipData}"
-                                      ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
-                </ToolTip>
-            </Setter.Value>
-        </Setter>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBox">
@@ -212,12 +204,19 @@
                         </ToggleButton>
                         <ContentPresenter x:Name="ContentPresenter"
                                           IsHitTestVisible="False"
-                                          Margin="10,0,20,0"
+                                          Margin="10,0,24,0"
                                           HorizontalAlignment="Left"
                                           VerticalAlignment="Center"
                                           Content="{TemplateBinding SelectionBoxItem}"
                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                          ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
+                                          ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}">
+                            <ContentPresenter.Resources>
+                                <!-- A long choice ends in "..." before the arrow; the open list shows it whole. -->
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                </Style>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
                         <Popup x:Name="Popup"
                                Placement="Bottom"
                                IsOpen="{TemplateBinding IsDropDownOpen}"
@@ -256,6 +255,19 @@
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- The drop-down of a Windows setting: its tooltip shows the registry details or the choice's description, which
+         only a setting has. -->
+    <Style x:Key="SettingComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource ModernComboBoxStyle}">
+        <Setter Property="ToolTip">
+            <Setter.Value>
+                <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
+                    <ContentPresenter Content="{Binding TooltipData}"
+                                      ContentTemplate="{StaticResource UnifiedSettingsTooltipTemplate}"/>
+                </ToolTip>
             </Setter.Value>
         </Setter>
         <Style.Triggers>

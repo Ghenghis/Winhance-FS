@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -36,13 +37,16 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
     };
 
     private readonly Func<DateTime> _utcNow;
+    private readonly IVolumeGuard? _guard;
     private readonly object _gate = new();
 
     /// <param name="folder">The queue folder; <see cref="DefaultFolder"/> when null.</param>
     /// <param name="utcNow">The time now (tests).</param>
     /// <param name="lifetime">How long a proposal can be approved; 24 hours when null.</param>
-    public ChangeProposalQueue(string? folder = null, Func<DateTime>? utcNow = null, TimeSpan? lifetime = null)
+    /// <param name="guard">Refuses items on a drive that is not the one they are meant for; no such check when null.</param>
+    public ChangeProposalQueue(string? folder = null, Func<DateTime>? utcNow = null, TimeSpan? lifetime = null, IVolumeGuard? guard = null)
     {
+        _guard = guard;
         Folder = Path.GetFullPath(folder ?? DefaultFolder());
         _utcNow = utcNow ?? (() => DateTime.UtcNow);
         Lifetime = lifetime ?? DefaultLifetime;
@@ -71,8 +75,19 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
     {
         ArgumentNullException.ThrowIfNull(items);
         var (accepted, refused) = ChangeProposalRules.CheckRequest(kind, items, Folder);
+        if (_guard != null)
+        {
+            var checkedItems = accepted.Select(c => (Item: c, Problem: ProposalVolumes.Problem(_guard, c.Path, c.Target))).ToList();
+            accepted = checkedItems.Where(c => c.Problem == null).Select(c => c.Item).ToList();
+            refused = refused.Concat(checkedItems.Where(c => c.Problem != null).Select(c => new RefusedChange(c.Item.Path, c.Item.To, c.Problem!))).ToList();
+        }
+
         var changes = accepted
-            .Select((c, i) => new ProposedChange(i + 1, kind, c.Path, c.To, c.Target, c.IsFolder))
+            .Select((c, i) => new ProposedChange(i + 1, kind, c.Path, c.To, c.Target, c.IsFolder)
+            {
+                RealPath = ChangeProposalRules.Behind(c.Path),
+                RealTarget = c.Target == null ? null : ChangeProposalRules.Behind(c.Target),
+            })
             .ToList();
         if (changes.Count == 0)
         {
@@ -89,7 +104,10 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
             now,
             now + Lifetime,
             changes,
-            refused);
+            refused)
+        {
+            Volumes = _guard == null ? null : ProposalVolumes.Of(_guard, changes),
+        };
         Save(proposal);
         return new ProposalSubmitResult(proposal, changes, refused);
     }
@@ -133,7 +151,7 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
             var file = FileOf(proposal.Id);
             var tmp = file + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(proposal, Json));
-            File.Move(tmp, file, overwrite: true);
+            AgentFiles.Replace(tmp, file);
         }
     }
 
@@ -212,13 +230,14 @@ public sealed partial class ChangeProposalQueue : IChangeProposalQueue
     {
         try
         {
-            var proposal = JsonSerializer.Deserialize<ChangeProposal>(File.ReadAllText(file), Json);
-            return proposal is { Changes: not null } && IsId(proposal.Id)
+            var proposal = AgentFiles.ReadText(file) is { } text ? JsonSerializer.Deserialize<ChangeProposal>(text, Json) : null;
+            proposal = proposal == null ? null : proposal with { Refused = proposal.Refused ?? Array.Empty<RefusedChange>() };
+            return proposal != null && WholeValue.Is(proposal) && IsId(proposal.Id)
                 && string.Equals(proposal.Id, Path.GetFileNameWithoutExtension(file), StringComparison.OrdinalIgnoreCase)
-                ? proposal with { Refused = proposal.Refused ?? Array.Empty<RefusedChange>() }
+                ? proposal
                 : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
         {
             return null;
         }

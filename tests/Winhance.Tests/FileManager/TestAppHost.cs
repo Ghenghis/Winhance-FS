@@ -26,6 +26,8 @@ internal static class TestAppHost
         return CompositionRoot.CreateWinhanceHost()
             .ConfigureServices(services =>
             {
+                // 2.4: the drive library (the drives are looked at; what is learned goes to the temporary folder).
+                services.AddSingleton<IVolumeIdentityService>(sp => new VolumeIdentityService(sp.GetRequiredService<IVolumeObservationSource>(), new VolumeIdentityStore(Path.Combine(folder, "drives")), sp.GetService<ILogService>()));
                 services.AddSingleton<IBrowserSessionStore>(new BrowserSessionStore(Path.Combine(folder, "browser-session.json")));
                 services.AddSingleton<DuplicateWatchService>(sp => new DuplicateWatchService(
                     sp.GetRequiredService<IDuplicateFinderService>(),

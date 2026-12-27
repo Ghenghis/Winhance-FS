@@ -6,5 +6,5 @@ is not in the app.
 What exists in the code is a service without a screen: `IThemeStudioService` in `src/Winhance.Core` and
 `ThemeStudioService` in `src/Winhance.Infrastructure`. No view or view model in `src/Winhance.WPF` uses it.
 
-The app's own Settings page is shown in the [README](../README.md#screenshots). The old page is in the git
+The app's own Settings page is shown in the [README](../README.md#every-page-in-pictures). The old page is in the git
 history.

@@ -31,16 +31,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-pc-windows-msvc,i686-pc-windows-msvc,aarch64-pc-windows-msvc
 
       - name: Cache Cargo
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/bin/
@@ -66,7 +66,7 @@ jobs:
           }
 
       - name: Upload search engine
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nexus-core
           path: src/target/*-pc-windows-msvc/release/nexus_core.dll
@@ -75,7 +75,7 @@ jobs:
 
       # Plan D7: Explorer's Windows 11 right-click menu handler (src/nexus_shell), for the x64 Setup only.
       - name: Upload Explorer menu handler
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: explorer-shell
           path: src/target/x86_64-pc-windows-msvc/release/winhance_shell.dll
@@ -89,26 +89,39 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Restore the app and the MCP server
         run: |
           dotnet restore src/Winhance.WPF/Winhance.WPF.csproj
           dotnet restore src/Winhance.Mcp/Winhance.Mcp.csproj
 
-      - name: Write THIRD-PARTY-NOTICES.md
-        run: python scripts/third_party_notices.py --out ./notices/THIRD-PARTY-NOTICES.md
+      # The version, its notes and changelog, pinned actions and no keys: before anything long is built.
+      - name: Check the release, write THIRD-PARTY-NOTICES.md and the list of parts
+        shell: bash
+        run: |
+          VERSION="${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}"
+          python scripts/release_gates.py --version "$VERSION"
+          python scripts/third_party_notices.py --out ./notices/THIRD-PARTY-NOTICES.md --sbom "./sbom/Winhance-FS-$VERSION.sbom.cdx.json" --version "$VERSION"
+
+      - name: Upload the list of parts (SBOM)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom
+          path: ./sbom/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload notices
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: third-party-notices
           path: ./notices/THIRD-PARTY-NOTICES.md
@@ -189,23 +202,23 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Download search engine (nexus_core.dll)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: nexus-core
           path: src/target
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
@@ -248,7 +261,7 @@ jobs:
             --output ./publish/${{ matrix.config.artifact_name }}
 
       - name: Download third-party notices
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: third-party-notices
           path: ./publish/${{ matrix.config.artifact_name }}
@@ -272,7 +285,7 @@ jobs:
           echo "SHA256: $hashValue"
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ matrix.config.artifact_name }}
           path: |
@@ -295,16 +308,16 @@ jobs:
             runtime: win-arm64
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download search engine (nexus_core.dll)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: nexus-core
           path: src/target
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -350,8 +363,12 @@ jobs:
           WINHANCE_NEXUS_CORE_DLL: ${{ github.workspace }}\src\target\x86_64-pc-windows-msvc\release\nexus_core.dll
         run: python tests/e2e/mcp_smoke.py "${{ github.workspace }}\publish\mcp\Winhance-FS-MCP.exe"
 
+      - name: Check the MCP documentation against the published server (x64)
+        if: matrix.arch == 'x64'
+        run: python scripts/mcp_reference.py --check "${{ github.workspace }}\publish\mcp\Winhance-FS-MCP.exe"
+
       - name: Download third-party notices
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: third-party-notices
           path: ./notices
@@ -367,7 +384,7 @@ jobs:
           Set-Content -Path "./publish/$zipName.sha256" -Value "$($hash.Hash)  $zipName"
 
       - name: Upload MCP artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-FS-MCP-${{ matrix.arch }}
           path: |
@@ -394,18 +411,18 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Download search engine (nexus_core.dll)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: nexus-core
           path: src/target
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -558,7 +575,7 @@ jobs:
           Write-Host "Registered, holds $exe, removed again."
 
       - name: Upload MSIX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-MSIX-${{ matrix.arch }}
           path: |
@@ -576,7 +593,7 @@ jobs:
 
     steps:
       - name: Download all MSIX artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: Winhance-MSIX-*
           path: ./msix-packages
@@ -643,7 +660,7 @@ jobs:
           }
 
       - name: Upload MSIX Bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-MSIX-Bundle
           path: |
@@ -670,18 +687,18 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Download search engine (nexus_core.dll)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: nexus-core
           path: src/target
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -786,7 +803,7 @@ jobs:
           Set-Content -Path "./publish/$zipName.sha256" -Value "$($hash.Hash)  $zipName"
 
       - name: Upload APPX artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-APPX-${{ matrix.arch }}
           path: |
@@ -804,7 +821,7 @@ jobs:
 
     steps:
       - name: Download all APPX artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: Winhance-APPX-*
           path: ./appx-packages
@@ -861,7 +878,7 @@ jobs:
           }
 
       - name: Upload APPX Bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-APPX-Bundle
           path: |
@@ -881,16 +898,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download x64 artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Winhance-x64
           path: ./x64-build
 
       - name: Download Explorer menu handler
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: explorer-shell
           path: ./explorer-shell
@@ -1043,7 +1060,7 @@ jobs:
           Set-Content -Path "$($setupFile.FullName).sha256" -Value "$($hash.Hash)  $($setupFile.Name)"
 
       - name: Upload Setup Installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-Setup
           path: |
@@ -1059,10 +1076,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download x64 artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Winhance-x64
           path: ./x64-build
@@ -1133,7 +1150,7 @@ jobs:
           Set-Content -Path "./msi-output/$msiName.sha256" -Value "$($hash.Hash)  $msiName"
 
       - name: Upload MSI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-MSI-Installer
           path: |
@@ -1149,10 +1166,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download x64 portable artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Winhance-x64-Portable
           path: ./portable-build
@@ -1233,7 +1250,7 @@ jobs:
           Set-Content -Path "$outputDir/$nupkgName.sha256" -Value "$($hash.Hash)  $nupkgName"
 
       - name: Upload Chocolatey artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-Chocolatey
           path: |
@@ -1252,10 +1269,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download Setup installer
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Winhance-Setup
           path: ./setup
@@ -1292,7 +1309,7 @@ jobs:
           Set-Content -Path "$zip.sha256" -Value "$($hash.Hash)  $zip"
 
       - name: Upload WinGet manifest artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-WinGet-Manifest
           path: |
@@ -1308,10 +1325,10 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Download x64 artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Winhance-x64
           path: ./x64-build
@@ -1366,7 +1383,7 @@ jobs:
           Set-Content -Path "./squirrel-output/$squirrelZip.sha256" -Value "$($hash.Hash)  $squirrelZip"
 
       - name: Upload Squirrel artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-Squirrel
           path: |
@@ -1382,18 +1399,18 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Download search engine (nexus_core.dll)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: nexus-core
           path: src/target
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
@@ -1439,7 +1456,7 @@ jobs:
           Set-Content -Path "./clickonce-output/$clickOnceZip.sha256" -Value "$($hash.Hash)  $clickOnceZip"
 
       - name: Upload ClickOnce artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Winhance-ClickOnce
           path: |
@@ -1454,6 +1471,10 @@ jobs:
     # attached when they succeed and skipped when they fail, so they can never block a release again.
     needs: [rust-build, build, verify, mcp-build, msix-build, msix-bundle, appx-build, appx-bundle, installer-build, msi-build, chocolatey-build, winget-build, squirrel-build, clickonce-build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write       # says who built the files...
+      attestations: write   # ...and keeps the proof with the repository
     if: >-
       always() &&
       (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') &&
@@ -1464,12 +1485,12 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: ./artifacts
 
@@ -1534,6 +1555,9 @@ jobs:
             echo ""
             echo "### The files are not code-signed"
             echo ""
+            echo "\`gh attestation verify <file> --repo ${{ github.repository }}\` proves that a file was built here from this source."
+            echo "\`Winhance-FS-$V.sbom.cdx.json\` lists every part it is made of."
+            echo ""
             echo "Windows SmartScreen may say \"Windows protected your PC\" the first time you run one. Check the download first:"
             echo "in PowerShell, \`Get-FileHash .\\<file> -Algorithm SHA256\` must print the same value as the file's \`.sha256\` file"
             echo "and the list below. Then choose **More info**, then **Run anyway**."
@@ -1547,6 +1571,10 @@ jobs:
           echo '```' >> release_body.md
 
           cat release_body.md
+
+      # Every file is compared with the checksum of the job that built it, and all of them get one list.
+      - name: Check the files and write SHA256SUMS.txt
+        run: python3 scripts/release_gates.py --files ./artifacts
 
       # Publishing a draft release creates its tag, which starts this workflow again; the published files (the ones
       # checked as the release candidate, with their recorded SHA-256) must not be replaced by a second build.
@@ -1563,9 +1591,15 @@ jobs:
             echo "published=false" >> $GITHUB_OUTPUT
           fi
 
+      - name: Attest where the files were built
+        if: steps.existing.outputs.published != 'true'
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        with:
+          subject-checksums: ./artifacts/SHA256SUMS.txt
+
       - name: Create GitHub Release
         if: steps.existing.outputs.published != 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ steps.version.outputs.version }}
           target_commitish: ${{ github.sha }}
@@ -1583,6 +1617,8 @@ jobs:
             ./artifacts/**/*.appxbundle
             ./artifacts/**/*.nupkg
             ./artifacts/**/*.sha256
+            ./artifacts/**/*.sbom.cdx.json
+            ./artifacts/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1595,7 +1631,7 @@ jobs:
 
     steps:
       - name: Download x64 artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Winhance-x64
           path: ./verify
@@ -1640,3 +1676,57 @@ jobs:
 
           Write-Host ""
           Write-Host "✅ All verifications passed!" -ForegroundColor Green
+
+  # The release-candidate checks on the draft's own files, on clean Windows machines: every download against its checksum,
+  # the winget manifest, install, repair, uninstall, upgrades from 1.9, 2.0 and the last release, the portable copies, the
+  # MCP server (s6), and a missing engine, damaged settings, clock change, sleep and a full disk (s4).
+  candidate:
+    name: Release candidate (${{ matrix.step }} ${{ matrix.cases }})
+    needs: release
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.draft && needs.release.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: # each on a clean machine of its own, all at the same time
+        include:
+          - { step: s6, cases: "" } # installs, repairs, removes, upgrades from older versions; every package starts
+          - { step: s4, cases: "engine,settings" }
+          - { step: s4, cases: "clock" }
+          - { step: s4, cases: "sleep" }
+          - { step: s4, cases: "disk" }
+          - { step: s4, cases: "ocr" }
+          - { step: s8, cases: "3.2" } # the endurance run: hours with a live index of a whole drive, memory and handles watched
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      WINHANCE_RC_DIR: C:\rc
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download the draft and compare every file with its checksum
+        run: python tests/e2e/release_gate.py download ${{ inputs.version }}
+
+      # These machines start with 1024 x 768, where the app hides its less important lines (by design).
+      - name: Use a screen as people have it
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()
+
+      - name: Check the candidate
+        run: python tests/e2e/release_gate.py ${{ matrix.step }} ${{ inputs.version }} ${{ matrix.cases }}
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-${{ strategy.job-index }}
+          path: |
+            C:\rc\gate-*.txt
+            C:\rc\soak-samples.csv
+            C:\ProgramData\Winhance\Logs\*
+          if-no-files-found: ignore
+          retention-days: 30

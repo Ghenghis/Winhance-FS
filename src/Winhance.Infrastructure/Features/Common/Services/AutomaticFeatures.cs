@@ -40,6 +40,7 @@ public sealed class AutomaticFeatures : IAutomaticFeatures, IDisposable
         (AutomaticFeatureIds.FolderRules, "Folder rules", "Your watch-folder rules move, copy or recycle matching files, with undo; each rule only shows what it would do until you accept its dry run.", "Smart Organizer → Folder rules"),
         (AutomaticFeatureIds.SearchAlerts, "Saved-search alerts", "A new file matching a saved search you asked to be told about raises one quiet notice.", "File Manager → Quick Access"),
         (AutomaticFeatureIds.AssistantProposals, "Assistant proposals", "Changes an assistant proposes are shown as a notice; nothing runs until you approve it.", "File Manager → notice → Assistant proposal"),
+        (AutomaticFeatureIds.AgentWatch, "Agent watch", "Says once when a coding agent in a pinned project goes silent with locks, waits for something that will not come, or an evidence ledger is damaged.", "File Manager → Projects → Agents"),
     };
 
     private static readonly TimeSpan SaveResultsEvery = TimeSpan.FromMinutes(5);
