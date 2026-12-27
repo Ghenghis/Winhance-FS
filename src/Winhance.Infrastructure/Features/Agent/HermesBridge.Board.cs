@@ -142,7 +142,7 @@ public sealed partial class HermesBridge
         {
             if (Word(p, "owner") is { } name)
             {
-                agents.TryAdd(name, new BoardAgent(name, Word(p, "status") ?? "unknown")
+                agents.TryAdd(name, new BoardAgent(name, State(p, "status") ?? "unknown")
                 {
                     TaskId = Word(p, "task_id") ?? string.Empty,
                     WaitsFor = Word(p, "waiting_on") ?? string.Empty,
@@ -229,11 +229,11 @@ public sealed partial class HermesBridge
             var id = Word(t, "ticket_id");
             if (id != null && t.GetValueOrDefault("ticket_schema_version") is { } version && version is not TaskVersion)
             {
-                files.Say(Tickets, $"{id} is in a format this version of Winhance-FS does not know, so it is not shown.");
+                files.Say(Tickets, $"{OutsideText.Name(id)} is in a format this version of Winhance-FS does not know, so it is not shown.");
             }
-            else if (id != null && Word(t, "status") is not ("closed" or "wontfix" or "duplicate"))
+            else if (id != null && State(t, "status") is not ("closed" or "wontfix" or "duplicate"))
             {
-                tickets.Add(new BoardTicket(id, Word(t, "title") ?? string.Empty, Word(t, "severity") ?? "unknown", Word(t, "status") ?? "unknown", Word(t, "assignee") ?? string.Empty, t.GetValueOrDefault("release_blocker") is true, Time(t, "updated_utc")));
+                tickets.Add(new BoardTicket(id, Word(t, "title") ?? string.Empty, State(t, "severity") ?? "unknown", State(t, "status") ?? "unknown", Word(t, "assignee") ?? string.Empty, t.GetValueOrDefault("release_blocker") is true, Time(t, "updated_utc")));
             }
         }
 
@@ -242,7 +242,7 @@ public sealed partial class HermesBridge
 
     /// <summary>"Assets/Art, README.md and 3 more".</summary>
     internal static string Few(IReadOnlyList<string> names, int most = 3) =>
-        names.Count <= most ? string.Join(", ", names) : $"{string.Join(", ", names.Take(most))} and {names.Count - most} more";
+        string.Join(", ", names.Take(most).Select(OutsideText.Name)) + (names.Count > most ? $" and {names.Count - most} more" : string.Empty);
 
     private HermesLedger.Result CheckLedger(string file, string stamp, string root, CancellationToken cancellationToken)
     {

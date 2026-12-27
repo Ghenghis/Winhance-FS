@@ -468,7 +468,7 @@ public sealed class StoragePlanner(
                 models.Add(model);
                 if (model.FreesBytes > 0)
                 {
-                    OfferModel(model, Array.Empty<StorageCandidateItem>(), $"Remove it in Ollama itself: ollama rm {model.Name}");
+                    OfferModel(model, Array.Empty<StorageCandidateItem>(), OllamaStore.Command("rm", model.Name) is { } command ? $"Remove it in Ollama itself: {command}" : "Remove it in Ollama itself.");
                 }
             }
 

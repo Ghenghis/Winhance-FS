@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -11,6 +12,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services;
 internal static class ProjectMarkers
 {
     private const int MaxRead = 256 * 1024;
+    private const int MaxBranch = 250;
 
     /// <summary>The files in a project's own folder that say what it is built from.</summary>
     private static readonly string[] DependencyFiles =
@@ -45,18 +47,28 @@ internal static class ProjectMarkers
         const string prefix = "ref: ";
         if (!head.StartsWith(prefix, StringComparison.Ordinal))
         {
-            return (null, head);
+            return (null, Commit(head));
         }
 
         var name = head[prefix.Length..].Trim();
-        var branch = name.StartsWith("refs/heads/", StringComparison.Ordinal) ? name["refs/heads/".Length..] : name;
+        var branch = OutsideText.Line(name.StartsWith("refs/heads/", StringComparison.Ordinal) ? name["refs/heads/".Length..] : name);
+        branch = branch.Length <= MaxBranch ? branch : branch[..MaxBranch];
+
+        // The name comes from the project. As a path it could lead to any file of this PC, or to another PC.
+        if (!name.StartsWith("refs/", StringComparison.Ordinal) || name.Contains("..", StringComparison.Ordinal) || name.AsSpan().IndexOfAny('\\', ':') >= 0)
+        {
+            return (branch, null);
+        }
+
         var common = Common(git);
-        var commit = name.Contains("..", StringComparison.Ordinal) ? null
-            : Text(Path.Combine(git, name))?.Trim()
-              ?? Text(Path.Combine(common, name))?.Trim()
-              ?? Text(Path.Combine(common, "packed-refs"))?.Split('\n').FirstOrDefault(l => l.TrimEnd().EndsWith(" " + name, StringComparison.Ordinal))?.Split(' ')[0];
-        return (branch, commit);
+        return (branch, Commit(Text(Path.Combine(git, name))
+            ?? Text(Path.Combine(common, name))
+            ?? Text(Path.Combine(common, "packed-refs"))?.Split('\n').FirstOrDefault(l => l.TrimEnd().EndsWith(" " + name, StringComparison.Ordinal))?.Split(' ')[0]));
     }
+
+    /// <summary>A commit's id; null for any other text, which is then not passed on as one.</summary>
+    private static string? Commit(string? text) =>
+        text?.Trim() is { Length: 40 or 64 } id && id.AsSpan().IndexOfAnyExcept("0123456789abcdefABCDEF") < 0 ? id : null;
 
     /// <summary>Git's own folder, which all worktrees of a repository share, and the address of origin; null parts when there is none.</summary>
     public static (string? Folder, string? Origin) Repository(string folder) => (GitFolder(folder) is { } git ? Path.TrimEndingDirectorySeparator(Common(git)) : null, Origin(folder));
@@ -103,7 +115,7 @@ internal static class ProjectMarkers
     {
         try
         {
-            return Text(Path.Combine(git, "commondir"))?.Trim() is { Length: > 0 } common && Path.GetFullPath(common, git) is var at && !at.StartsWith(@"\\", StringComparison.Ordinal) ? at : git;
+            return Text(Path.Combine(git, "commondir"))?.Trim() is { Length: > 0 } common && Path.GetFullPath(common, git) is var full && !full.StartsWith(@"\\", StringComparison.Ordinal) ? full : git;
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -128,12 +140,19 @@ internal static class ProjectMarkers
             }
             else if (inside && line.StartsWith("url", StringComparison.OrdinalIgnoreCase) && line.Contains('='))
             {
-                return line[(line.IndexOf('=') + 1)..].Trim();
+                return WithoutLogin(line[(line.IndexOf('=') + 1)..].Trim());
             }
         }
 
         return null;
     }
+
+    /// <summary>An address without the name and password in it: they change, and the project stays the same. What is made of
+    /// the address travels with a handoff.</summary>
+    private static string WithoutLogin(string address) =>
+        address.IndexOf("://", StringComparison.Ordinal) is >= 0 and var scheme && address.IndexOf('/', scheme + 3) is var end && address.LastIndexOf('@', end < 0 ? address.Length - 1 : end) is var at && at > scheme
+            ? address[..(scheme + 3)] + address[(at + 1)..]
+            : address;
 
     private static string? Unreal(string folder)
     {

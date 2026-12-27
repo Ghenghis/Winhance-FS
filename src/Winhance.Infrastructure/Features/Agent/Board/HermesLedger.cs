@@ -141,7 +141,7 @@ internal sealed class HermesLedger
             return; // from before HermesProof had a chain
         }
 
-        var name = HermesBridge.Word(entry, "id") ?? "without a name";
+        var name = HermesBridge.Word(entry, "id") is { } id ? OutsideText.Name(id) : "without a name";
         if (HermesJson.Hash(entry, "entry_hash") != hash)
         {
             Break($"Entry {name} of the evidence ledger was changed after it was written.");

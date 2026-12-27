@@ -35,12 +35,15 @@ internal static partial class Reply
             requestId,
             status,
             snapshot = new { generation = now.Generation, source, volumeId, verifiedAt = Iso(now.VerifiedUtc) },
-            warnings = (warnings ?? Array.Empty<string>()).Select(w => w.Length > 180 ? w[..177] + "..." : w).Take(12),
-            data,
+            warnings = Safe((warnings ?? Array.Empty<string>()).Select(w => w.Length > 180 ? w[..177] + "..." : w).Take(12)),
+            data = Safe(data),
             nextCursor,
             reasonCode,
             deltaToken,
         });
+
+    /// <summary>Whatever a tool read (a test's name, a note, an error), no password or key leaves in its reply.</summary>
+    private static JsonNode? Safe(object value) => Redactor.WithoutSecrets(Out.Node(value));
 
     /// <summary>A typed error: a reason code a program can act on and one sentence for people.</summary>
     public static string Fail(string requestId, VolumeSnapshot now, string reasonCode, string message, string status = "failed") =>

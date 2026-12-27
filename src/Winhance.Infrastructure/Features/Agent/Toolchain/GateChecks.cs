@@ -155,7 +155,7 @@ public static partial class GateChecks
 
     internal static string Plain(string input) => input == "tool:engine" ? "the engine version" : input.StartsWith("file:", StringComparison.Ordinal) ? input[5..] : input;
 
-    private static string Short(string name) => name.Length <= 100 ? name : "..." + name[^97..];
+    private static string Short(string name) => OutsideText.Name(name.Length <= 100 ? name : "..." + name[^97..]);
 
     [GeneratedRegex(@"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")]
     private static partial Regex WordPattern();

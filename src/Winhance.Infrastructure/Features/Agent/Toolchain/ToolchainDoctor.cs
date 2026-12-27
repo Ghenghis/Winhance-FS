@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Winhance.Core.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.Agent.Toolchain;
@@ -10,7 +11,7 @@ namespace Winhance.Infrastructure.Features.Agent.Toolchain;
 /// Says which copy of each tool a project would really get, whether that is the version it asks for, and what to try
 /// that can be undone (WF-39).
 /// </summary>
-internal static class ToolchainDoctor
+internal static partial class ToolchainDoctor
 {
     /// <summary>The tools the project uses, and those that are on PATH.</summary>
     public static (IReadOnlyList<ToolFinding> Tools, IReadOnlyList<string> Notes) Check(ToolMachine pc, string root)
@@ -36,7 +37,7 @@ internal static class ToolchainDoctor
             return finding with
             {
                 Reason = $"The project uses {kind.Name}, and PATH leads to none.",
-                Suggestion = known != null ? UseHere(known) : $"Install {kind.Name}{(finding.Pin == null ? string.Empty : " " + finding.Pin.Wants)}, then open a new terminal.",
+                Suggestion = known != null ? UseHere(known) : $"Install {kind.Name}{(finding.Pin == null ? string.Empty : " " + OutsideText.Name(finding.Pin.Wants))}, then open a new terminal.",
             };
         }
 
@@ -73,18 +74,18 @@ internal static class ToolchainDoctor
 
         var other = locator.Others(kind, found, root).FirstOrDefault(c => !c.Path.Equals(finding.Path, StringComparison.OrdinalIgnoreCase) && Fits(c.Version) == true);
         var suggestion = other != null ? UseHere(other)
-            : $"Install {kind.Name} {pin.Wants} beside this one and put its folder first on PATH in the terminal used for this project only. The copy at {finding.Path} stays as it is.";
+            : $"Install {kind.Name} {OutsideText.Name(pin.Wants)} beside this one and put its folder first on PATH in the terminal used for this project only. The copy at {finding.Path} stays as it is.";
         return fits == false
             ? finding with
             {
                 State = ToolState.Conflict,
-                Reason = $"{pin.File} asks for {pin.Wants}, but typing {kind.Command} runs {finding.Version} from {finding.Path}.",
+                Reason = $"{pin.File} asks for {OutsideText.Name(pin.Wants)}, but typing {kind.Command} runs {finding.Version} from {finding.Path}.",
                 Suggestion = suggestion,
             }
             : finding with
             {
                 State = ToolState.Unknown,
-                Reason = finding.Reason ?? $"{pin.File} asks for {pin.Wants}, which cannot be compared with {finding.Version} here.",
+                Reason = finding.Reason ?? $"{pin.File} asks for {OutsideText.Name(pin.Wants)}, which cannot be compared with {finding.Version} here.",
                 Suggestion = finding.Version == null ? suggestion : null,
             };
     }
@@ -107,7 +108,18 @@ internal static class ToolchainDoctor
     }
 
     private static string UseHere(ToolCopy copy) =>
-        $"Use {copy.Version ?? "the copy"} at {copy.Path} in one terminal: $env:PATH = '{Path.GetDirectoryName(copy.Path)};' + $env:PATH. Closing the terminal undoes it.";
+        $"Use {copy.Version ?? "the copy"} at {copy.Path} in one terminal: $env:PATH = '{Quoted(Path.GetDirectoryName(copy.Path)!)};' + $env:PATH. Closing the terminal undoes it.";
+
+    /// <summary>A folder for a command in single quotes. A folder can have a quote in its name, and PowerShell takes the
+    /// curly ones for the same; left alone, the rest of the name would be a command.</summary>
+    private static string Quoted(string folder) => QuotePattern().Replace(folder, "$0$0");
+
+    [GeneratedRegex("['\u2018-\u201B]")]
+    private static partial Regex QuotePattern();
+
+    /// <summary>The plain name of a Rust toolchain. Whatever else a project's file says is not put into a command.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\z")]
+    private static partial Regex ChannelPattern();
 
     /// <summary>dotnet itself is a launcher: the SDK that runs is chosen by global.json from those installed beside it.</summary>
     private static ToolFinding DotNet(ToolFinding finding, bool needed, string root)
@@ -136,8 +148,8 @@ internal static class ToolchainDoctor
         {
             State = ToolState.Conflict,
             Version = null,
-            Reason = $"{wants.File} asks for the .NET SDK {wants.Version} ({wants.RollForward}), and none of those beside {finding.Path} fits ({(sdks.Count == 0 ? "there are none" : string.Join(", ", sdks))}).",
-            Suggestion = $"Install the SDK {wants.Version}; it goes beside the others and changes none of them.",
+            Reason = $"{wants.File} asks for the .NET SDK {OutsideText.Name(wants.Version ?? string.Empty)} ({OutsideText.Name(wants.RollForward)}), and none of those beside {finding.Path} fits ({(sdks.Count == 0 ? "there are none" : string.Join(", ", sdks))}).",
+            Suggestion = $"Install the SDK {OutsideText.Name(wants.Version ?? string.Empty)}; it goes beside the others and changes none of them.",
         };
     }
 
@@ -190,7 +202,7 @@ internal static class ToolchainDoctor
                 : finding with
                 {
                     State = ToolState.Conflict,
-                    Reason = $"{pin.File} asks for {pin.Wants}, but {finding.Path} is {finding.Version}.",
+                    Reason = $"{pin.File} asks for {OutsideText.Name(pin.Wants)}, but {finding.Path} is {finding.Version}.",
                     Suggestion = "Put the folder of rustup's rustc first on PATH in the terminal used for this project. Closing the terminal undoes it.",
                 };
         }
@@ -198,8 +210,8 @@ internal static class ToolchainDoctor
         return finding with
         {
             State = ToolState.Missing,
-            Reason = $"{pin.File} asks for the Rust toolchain {pin.Wants}, which is not installed. rustup would download it at the next build.",
-            Suggestion = $"Add it beside the others: rustup toolchain install {pin.Wants}. To undo: rustup toolchain uninstall {pin.Wants}.",
+            Reason = $"{pin.File} asks for the Rust toolchain {OutsideText.Name(pin.Wants)}, which is not installed. rustup would download it at the next build.",
+            Suggestion = ChannelPattern().IsMatch(pin.Wants) ? $"Add it beside the others: rustup toolchain install {pin.Wants}. To undo: rustup toolchain uninstall {pin.Wants}." : $"That is not the name of a toolchain. Look at {pin.File} with the user.",
         };
     }
 }

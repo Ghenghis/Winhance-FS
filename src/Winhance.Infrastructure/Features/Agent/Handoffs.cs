@@ -72,10 +72,10 @@ public sealed class Handoffs(IVolumeIdentityService volumes, IEvidenceStore evid
 
         var state = hermes.Read(projectId);
         var open = state.Tasks.Where(t => t.IsOpen).Take(MaxTasks).ToList();
-        gaps.AddRange(open.Select(t => new HandoffGap("task", t.Id, t.Owner.Length > 0 ? $"Open, with {t.Owner}." : "Open, with nobody.")));
+        gaps.AddRange(open.Select(t => new HandoffGap("task", t.Id, t.Owner.Length > 0 ? $"Open, with {OutsideText.Name(t.Owner)}." : "Open, with nobody.")));
         gaps.AddRange(open.SelectMany(t => t.DependsOn
             .Where(d => state.Tasks.FirstOrDefault(o => o.Id == d)?.IsOpen != false)
-            .Select(d => new HandoffGap("dependency", d, $"{t.Id} waits for it."))));
+            .Select(d => new HandoffGap("dependency", d, $"{OutsideText.Name(t.Id)} waits for it."))));
         if (state.Present && state.Problem != null)
         {
             gaps.Add(new HandoffGap("task", "HermesProof", state.Problem));

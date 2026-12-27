@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Winhance.Core.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Toolchain;
 using Winhance.Infrastructure.Features.FileManager.Services;
 
 namespace Winhance.Infrastructure.Features.Agent.Repairs;
@@ -201,7 +202,7 @@ public static partial class ModelStores
     private static bool IsPartial(string name) => name.StartsWith("downloading_", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".part", StringComparison.OrdinalIgnoreCase);
 
     private static List<string> Present(IEnumerable<string?> folders) => folders
-        .Where(f => !string.IsNullOrWhiteSpace(f) && Directory.Exists(f))
+        .Where(f => !string.IsNullOrWhiteSpace(f) && !ProjectFiles.IsFar(f) && Directory.Exists(f))
         .Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f!)))
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToList();

@@ -62,7 +62,7 @@ public sealed class HandoffExchange(Handoffs handoffs, IReleaseBundles releases,
     {
         var exchange = hermes.Exchange(projectId) ?? throw new InvalidOperationException("No pinned project has that id.");
         var file = Path.Combine(_exchange, projectId + ".json");
-        AgentFiles.Write(file, exchange);
+        AgentFiles.Write(file, Redactor.WithoutSecrets(JsonSerializer.SerializeToNode(exchange, AgentFiles.Json))!);
         return file;
     }
 
@@ -74,7 +74,7 @@ public sealed class HandoffExchange(Handoffs handoffs, IReleaseBundles releases,
         var known = Received().ToDictionary(r => r.Manifest.Id, StringComparer.Ordinal);
         foreach (var file in Directory.EnumerateFiles(folder, "winhance-handoff-*.json").OrderByDescending(File.GetLastWriteTimeUtc).Take(MaxFiles))
         {
-            var name = Path.GetFileName(file);
+            var name = OutsideText.Name(Path.GetFileName(file));
             try
             {
                 if (new FileInfo(file).Length > MaxFile)
@@ -191,7 +191,7 @@ public sealed class HandoffExchange(Handoffs handoffs, IReleaseBundles releases,
         _ => Array.Empty<string>(),
     };
 
-    private static string Short(string name) => new(name.Take(60).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+    private static string Short(string name) => OutsideText.Line(name.Length <= 60 ? name : name[..60]);
 
     private static HandoffManifest? Manifest(JsonObject content)
     {

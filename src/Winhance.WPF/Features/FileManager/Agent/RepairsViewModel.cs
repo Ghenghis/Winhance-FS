@@ -117,7 +117,7 @@ public sealed partial class RepairPlanCard : RepairCard
     public string Needs { get; }
 
     public string From => (Review.Proposal.Principal is { } who
-            ? string.Format(CultureInfo.CurrentCulture, RepairsViewModel.T("FM_Repairs_From", "Proposed by {0} on {1}."), who, When(Review.Proposal.CreatedUtc))
+            ? string.Format(CultureInfo.CurrentCulture, RepairsViewModel.T("FM_Repairs_From", "Proposed by {0} on {1}."), OutsideText.Name(who), When(Review.Proposal.CreatedUtc))
             : string.Format(CultureInfo.CurrentCulture, RepairsViewModel.T("FM_Repairs_FromYou", "Made by you on {0}."), When(Review.Proposal.CreatedUtc)))
         + " " + string.Format(CultureInfo.CurrentCulture, RepairsViewModel.T("FM_Repairs_Expires", "You can approve it until {0}."), When(Review.Proposal.ExpiresUtc));
 

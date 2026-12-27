@@ -1,11 +1,13 @@
 using System.ComponentModel;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using ModelContextProtocol.Server;
 using Winhance.Core.Features.AdvancedTools.Interfaces;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.AdvancedTools.Services;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Mcp;
 
@@ -20,7 +22,10 @@ internal static class Out
         Converters = { new JsonStringEnumConverter() },
     };
 
-    public static string Json(object value) => JsonSerializer.Serialize(value, Options);
+    /// <summary>A reply. Hidden characters of names and texts are written out, so that the assistant sees them.</summary>
+    public static string Json(object value) => OutsideText.InJson(JsonSerializer.Serialize(value, Options));
+
+    public static JsonNode? Node(object value) => JsonSerializer.SerializeToNode(value, Options);
 
     public static string Error(string message, string? hint = null) => Json(new { error = message, hint });
 

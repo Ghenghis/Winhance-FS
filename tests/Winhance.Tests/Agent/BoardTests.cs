@@ -338,7 +338,7 @@ public sealed class BoardTests : IDisposable
         board.Read().Findings.Should().BeEmpty("the worktree has no folder of its own yet");
 
         Queued("claimed", "T-5", "codex", project: "physics-tree");
-        board.Read().Findings.Should().ContainSingle().Which.Should().Match<BoardFinding>(f => f.Kind == "separate_folders" && f.What.Contains("Harbor Game, physics-tree"));
+        board.Read().Findings.Should().ContainSingle().Which.Should().Match<BoardFinding>(f => f.Kind == "separate_folders" && f.What.Contains("\"Harbor Game\", physics-tree"));
 
         // Pinned itself it is the same finding, not a second one; and it stops when the work there is over.
         _pc.Volumes.Pin(tree);

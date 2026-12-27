@@ -285,7 +285,7 @@ internal sealed partial class LockOwners : ILockOwners
             1000 => LockOwnerKind.System,
             _ => LockOwnerKind.Background,
         };
-        var owner = new LockOwner(pid, info.Started, info.AppName is { Length: > 0 } name ? name : program ?? $"Process {pid}")
+        var owner = new LockOwner(pid, info.Started, info.AppName is { Length: > 0 } name ? OutsideText.Short(name) : program ?? $"Process {pid}")
         {
             Program = program,
             Kind = kind,

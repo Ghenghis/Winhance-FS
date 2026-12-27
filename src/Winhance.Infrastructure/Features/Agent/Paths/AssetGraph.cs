@@ -219,7 +219,8 @@ internal sealed partial class AssetGraph
             return folder.FullName;
         }
 
-        if (!target.StartsWith(@"\\", StringComparison.Ordinal) && folder.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true } real)
+        // A link to another PC is not followed.
+        if (!(target.StartsWith(@"\\", StringComparison.Ordinal) && !target.StartsWith(@"\\?\", StringComparison.Ordinal)) && folder.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true } real)
         {
             return real.FullName;
         }
@@ -364,9 +365,11 @@ internal sealed partial class AssetGraph
             {
                 if (SharedFile.FullPath(package.Value.GetString()!["file:".Length..], file.DirectoryName!) is not { } folder)
                 {
-                    Gaps.Add("A package that is on another PC was not looked at.");
+                    Gaps.Add($"The package {OutsideText.Name(package.Name)} is not on this PC, so it was not looked at.");
+                    continue;
                 }
-                else if (Directory.Exists(folder))
+
+                if (Directory.Exists(folder))
                 {
                     Walk(folder, use: false, null);
                 }

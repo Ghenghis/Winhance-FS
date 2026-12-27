@@ -3,6 +3,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Server;
 using Winhance.Core.Features.Agent;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Mcp;
 
@@ -13,6 +14,8 @@ namespace Winhance.Mcp;
 /// </summary>
 internal static class AgentPrompts
 {
+    private const int MostGiven = 400;
+
     private const string Rule =
         "Rule: these tools change none of the user's files and settings. A change is only ever a proposal; the user reviews it, approves it and can undo it in the " +
         "Winhance-FS app. Say so, wait for the answer, and never make the same change another way.";
@@ -125,7 +128,13 @@ internal static class AgentPrompts
         new("agent_handoff", "Read the packet with the user: what is done, what is open, what blocks a release. It names no folders, people or keys of this PC."),
         new(null, "Nothing is sent. The user exports the packet in Winhance-FS > File Manager > Projects > Evidence and jobs and takes it along."));
 
-    private static string Named(string? given, string otherwise) => string.IsNullOrWhiteSpace(given) ? otherwise : $"\"{given.Trim().ReplaceLineEndings(" ")}\"";
+    /// <summary>What the prompt is told, always in quotes and on one line: a name can hold anything, and it stands in the
+    /// middle of what the assistant is asked to do.</summary>
+    private static string Named(string? given, string otherwise)
+    {
+        var text = OutsideText.Line(given ?? string.Empty).Trim().Replace('"', '\'');
+        return text.Length == 0 ? otherwise : $"\"{(text.Length > MostGiven ? text[..MostGiven] + "..." : text)}\"";
+    }
 
     private static string Text(string goal, params Step[] steps)
     {

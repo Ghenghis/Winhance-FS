@@ -121,7 +121,7 @@ internal static class CheckoutRanking
         Count(place.HasOwnChanges, 100, "It holds commits or edits of its own.");
         Count(place.HasHistory, 40, "It has its Git history.");
         Count(place.Commits.Others > 0 && place.Commits.Held == place.Commits.Others, 30, "Its repository holds the commits of all other copies.");
-        Count(place.Branch != null, 20, $"It is on the branch {place.Branch}.");
+        Count(place.Branch != null, 20, $"It is on the branch {OutsideText.Name(place.Branch ?? string.Empty)}.");
         Count(place.HasProjectFile, 10, "Its project file is here.");
         if (reasons.Count == 0)
         {

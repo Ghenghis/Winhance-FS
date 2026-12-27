@@ -19,7 +19,7 @@ internal static partial class EngineEditors
     {
         if (ToolLocator.Line(Path.Combine(root, "ProjectSettings", "ProjectVersion.txt"), "m_EditorVersion:") is { Length: > 0 } unity)
         {
-            return new EditorPin("Unity", unity, "ProjectSettings/ProjectVersion.txt");
+            return new EditorPin("Unity", OutsideText.Name(unity), "ProjectSettings/ProjectVersion.txt");
         }
 
         var godot = Path.Combine(root, "project.godot");
@@ -32,7 +32,7 @@ internal static partial class EngineEditors
         if (ProjectFiles.Files(root, "*.uproject").FirstOrDefault() is { } uproject)
         {
             using var json = ToolPins.Json(uproject);
-            return new EditorPin("Unreal", json == null ? string.Empty : ToolPins.String(json.RootElement, "EngineAssociation") ?? string.Empty, Path.GetFileName(uproject));
+            return new EditorPin("Unreal", json == null ? string.Empty : OutsideText.Name(ToolPins.String(json.RootElement, "EngineAssociation") ?? string.Empty), Path.GetFileName(uproject));
         }
 
         return null;
@@ -75,7 +75,7 @@ internal static partial class EngineEditors
             foreach (var entry in data.EnumerateArray())
             {
                 if (ToolPins.String(entry, "version") is { } version && entry.TryGetProperty("location", out var at) && at.ValueKind == JsonValueKind.Array
-                    && at.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.String).Select(l => l.GetString()).FirstOrDefault(File.Exists) is { } exe)
+                    && at.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.String).Select(l => l.GetString()!).FirstOrDefault(IsHere) is { } exe)
                 {
                     yield return new EngineEditor("Unity", version, exe);
                 }
@@ -93,7 +93,7 @@ internal static partial class EngineEditors
             .Append(Path.Combine(pc.LocalAppData, "Programs", "Godot"))
             .Concat(ProjectFiles.Folders(Path.Combine(pc.LocalAppData, "Microsoft", "WinGet", "Packages")).Where(f => Path.GetFileName(f).StartsWith("GodotEngine", StringComparison.OrdinalIgnoreCase)).SelectMany(f => ProjectFiles.Folders(f).Prepend(f)));
         var files = folders.SelectMany(f => ProjectFiles.Files(f, "godot*.exe"))
-            .Concat(new[] { "GODOT", "GODOT4", "GODOT_BIN" }.Select(pc.Variable).OfType<string>().Where(File.Exists));
+            .Concat(new[] { "GODOT", "GODOT4", "GODOT_BIN" }.Select(pc.Variable).OfType<string>().Where(IsHere));
         foreach (var file in files.Where(f => !f.Contains("_console", StringComparison.OrdinalIgnoreCase)))
         {
             var match = GodotPattern().Match(Path.GetFileName(file));
@@ -135,6 +135,8 @@ internal static partial class EngineEditors
             yield return new EngineEditor("Unreal", build.Version!, build.Path);
         }
     }
+
+    private static bool IsHere(string file) => !ProjectFiles.IsFar(file) && File.Exists(file);
 
     private static string? UnrealVersion(string folder)
     {

@@ -1,10 +1,8 @@
-using System.Linq;
-
 namespace Winhance.Infrastructure.Features.Agent;
 
 /// <summary>
 /// The name an assistant gives itself, in one form wherever it is kept or compared: a plan made for a client is that
-/// client's again when it comes back, and nobody passes for another by a space or a control character.
+/// client's again when it comes back, and nobody passes for another by a space or a character that is not seen.
 /// </summary>
 public static class ClientName
 {
@@ -15,10 +13,10 @@ public static class ClientName
     /// <param name="title">Its name for people. Many clients give one beside their name for programs.</param>
     public static string? Of(string? title, string? name) => Clean(title) ?? Clean(name);
 
-    /// <summary>The name without control characters, spaces around it and what is past <see cref="MaxLength"/>; null when nothing is left.</summary>
+    /// <summary>The name without control and hidden characters, spaces around it and what is past <see cref="MaxLength"/>; null when nothing is left.</summary>
     public static string? Clean(string? name)
     {
-        var text = name == null ? string.Empty : new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        var text = name == null ? string.Empty : OutsideText.Without(name).Trim();
         if (text.Length > MaxLength)
         {
             // Never half of a character that takes two, and no space at the new end: cleaned again it stays the same.

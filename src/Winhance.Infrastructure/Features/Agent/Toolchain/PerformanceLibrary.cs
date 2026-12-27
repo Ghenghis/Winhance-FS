@@ -60,7 +60,7 @@ internal static class PerformanceLibrary
             return new PerformanceComparison("none", before, after, Array.Empty<PerformanceMetric>(), new[] { before == null ? "Two runs are needed for a comparison." : "No run is newer than the baseline yet." });
         }
 
-        var reasons = new[] { before, after }.Where(c => c.Problem != null).Select(c => $"{c.Name}: {c.Problem}").Concat(Differences(before, after)).ToList();
+        var reasons = new[] { before, after }.Where(c => c.Problem != null).Select(c => $"{OutsideText.Name(c.Name)}: {c.Problem}").Concat(Differences(before, after)).ToList();
         if (reasons.Count > 0)
         {
             return new PerformanceComparison("incomparable", before, after, Array.Empty<PerformanceMetric>(), reasons);
@@ -71,7 +71,7 @@ internal static class PerformanceLibrary
         var off = names.Where(n => replays.FirstOrDefault(r => r.Name.Equals(n, StringComparison.OrdinalIgnoreCase)) is not { State: ReplayState.Valid }).ToList();
         if (off.Count > 0)
         {
-            return new PerformanceComparison("stale", before, after, Array.Empty<PerformanceMetric>(), off.Select(n => $"The replay {n} that drove it does not hold any more. Play it again and measure again.").ToList());
+            return new PerformanceComparison("stale", before, after, Array.Empty<PerformanceMetric>(), off.Select(n => $"The replay {OutsideText.Name(n)} that drove it does not hold any more. Play it again and measure again.").ToList());
         }
 
         var metrics = new List<PerformanceMetric>
@@ -102,7 +102,7 @@ internal static class PerformanceLibrary
 
         if (before.Driver != null && after.Driver != null && before.Driver != after.Driver)
         {
-            reasons.Add($"The graphics driver changed ({before.Driver}, then {after.Driver}).");
+            reasons.Add($"The graphics driver changed ({OutsideText.Name(before.Driver)}, then {OutsideText.Name(after.Driver)}).");
         }
 
         var unmeasured = before.PeakMemoryMb == null || after.PeakMemoryMb == null || before.StallMs == null || after.StallMs == null;
@@ -123,7 +123,7 @@ internal static class PerformanceLibrary
             {
                 if (!string.Equals(x.Trim(), y.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
-                    found.Add($"Another {what}: {x}, then {y}.");
+                    found.Add($"Another {what}: {OutsideText.Name(x)}, then {OutsideText.Name(y)}.");
                 }
             }
             else if (needed || x != y)
@@ -154,16 +154,16 @@ internal static class PerformanceLibrary
         var machine = ToolPins.Object(run, "machine") ?? run;
         capture = capture with
         {
-            Name = ToolPins.String(run, "name") ?? name,
+            Name = ToolPins.Said(run, "name") ?? name,
             CapturedUtc = DateTimeOffset.TryParse(ToolPins.String(run, "capturedUtc"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at.UtcDateTime : file.ModifiedUtc,
-            Gpu = ToolPins.String(machine, "gpu"),
-            Cpu = ToolPins.String(machine, "cpu"),
-            Driver = ToolPins.String(machine, "driver"),
-            Route = ToolPins.String(run, "route"),
-            Resolution = ToolPins.String(run, "resolution"),
-            Quality = ToolPins.String(run, "quality"),
-            Build = ToolPins.String(run, "build"),
-            Replay = ToolPins.String(run, "replay"),
+            Gpu = ToolPins.Said(machine, "gpu"),
+            Cpu = ToolPins.Said(machine, "cpu"),
+            Driver = ToolPins.Said(machine, "driver"),
+            Route = ToolPins.Said(run, "route"),
+            Resolution = ToolPins.Said(run, "resolution"),
+            Quality = ToolPins.Said(run, "quality"),
+            Build = ToolPins.Said(run, "build"),
+            Replay = ToolPins.Said(run, "replay"),
         };
         List<double> frames = Numbers(run, "frameTimesMs"), memory = Numbers(run, "memoryMb"), stalls = Numbers(run, "stallsMs");
         var hasStalls = run.TryGetProperty("stallsMs", out _);
@@ -193,13 +193,14 @@ internal static class PerformanceLibrary
             return null;
         }
 
+        string? Fact(string name) => table.Facts.TryGetValue(name, out var said) ? OutsideText.Short(said) : null;
         return Measured(
             new PerformanceCapture(file.Relative, Path.GetFileNameWithoutExtension(file.Name), file.ModifiedUtc)
             {
-                Gpu = table.Facts.GetValueOrDefault("gpu"),
-                Cpu = table.Facts.GetValueOrDefault("cpu"),
-                Build = table.Facts.GetValueOrDefault("buildversion"),
-                Route = table.Facts.GetValueOrDefault("route"),
+                Gpu = Fact("gpu"),
+                Cpu = Fact("cpu"),
+                Build = Fact("buildversion"),
+                Route = Fact("route"),
             },
             table.Frames,
             table.Memory.Count > 0 ? table.Memory.Max() : null,
