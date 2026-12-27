@@ -232,7 +232,10 @@ namespace Winhance.Core.Features.FileManager.Interfaces
 
         public int DuplicateGroupsFound { get; set; }
 
-        public double PercentComplete => TotalFiles > 0 ? (double)FilesProcessed / TotalFiles * 100 : 0;
+        /// <summary>Gets or sets the bytes to read in all, when known: then the percentage counts bytes, not files.</summary>
+        public long TotalBytes { get; set; }
+
+        public double PercentComplete => TotalBytes > 0 ? System.Math.Clamp((double)BytesProcessed / TotalBytes * 100, 0, 100) : TotalFiles > 0 ? (double)FilesProcessed / TotalFiles * 100 : 0;
     }
 
     public enum HashType

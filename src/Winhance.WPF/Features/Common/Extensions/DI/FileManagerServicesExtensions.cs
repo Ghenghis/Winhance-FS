@@ -28,7 +28,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
             services.TryAddSingleton<IBatchRenameService, BatchRenameService>();
             services.TryAddSingleton<IOrganizerService, OrganizerService>();
             services.TryAddSingleton<ISearchService, SearchService>();
-            services.TryAddSingleton<IDuplicateFinderService, DuplicateFinderService>();
+            services.TryAddSingleton<IDuplicateFinderService>(sp => new Winhance.Infrastructure.Features.FileManager.Services.DuplicateFinderService(
+                sp.GetRequiredService<Winhance.Core.Features.Common.Interfaces.ILogService>(),
+                sp.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>(),
+                new Winhance.Infrastructure.Features.FileManager.Services.FileHashMemory(Winhance.Core.Features.Common.Helpers.AppDataPaths.InFsRoot("file-hashes.bin"))));
             services.TryAddSingleton<IForensicsService>(sp => new ForensicsService(sp.GetService<ILogService>()));
 
             // Environment & PATH Doctor (registry-backed store; factory because the service has a test constructor)

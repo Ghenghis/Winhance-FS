@@ -20,7 +20,10 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
     public partial class DuplicateFinderService : IDuplicateFinderService
     {
         private readonly ILogService _logService;
+        private const int QuickSample = 64 * 1024;
+
         private readonly INexusIndexerService? _nexusIndexer;
+        private readonly FileHashMemory? _memory;
 
         /// <summary>Most same-size groups read from the index in one scan.</summary>
         public const int MaxIndexGroups = 5000;
@@ -28,10 +31,11 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         /// <summary>Most files of one size taken from the index (more than this are rarely all duplicates).</summary>
         public const int MaxIndexPathsPerGroup = 500;
 
-        public DuplicateFinderService(ILogService logService, INexusIndexerService? nexusIndexer = null)
+        public DuplicateFinderService(ILogService logService, INexusIndexerService? nexusIndexer = null, FileHashMemory? memory = null)
         {
             _logService = logService ?? throw new ArgumentNullException(nameof(logService));
             _nexusIndexer = nexusIndexer;
+            _memory = memory;
         }
 
         /// <inheritdoc />
@@ -312,9 +316,36 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         {
             var filesToHash = sizeGroups.Sum(g => g.Count);
 
+            // The bar counts bytes: a sample of every file, and all of a file whose sample has a match. Files that need no
+            // second look are ticked off with their whole size, so the bar only ever moves on and ends at 100.
+            long SampleOf(FileInfo f) => Math.Min(f.Length, QuickSample * 2);
+            var bytesToRead = sizeGroups.Sum(g => g.Sum(f => SampleOf(f) + (options.VerifyWithFullHash ? f.Length : 0)));
+            long bytesDone = 0;
+            var unchanged = 0;
+
             // Sample hash per size group, then a full (streamed) hash for matching samples.
             var duplicateGroups = new ConcurrentBag<DuplicateFileGroup>();
             long filesProcessed = 0;
+            var lastReport = 0L;
+            void Tell(string phase, string file, bool always)
+            {
+                if (progress == null || (!always && System.Diagnostics.Stopwatch.GetElapsedTime(lastReport).TotalMilliseconds < 100))
+                {
+                    return;
+                }
+
+                lastReport = System.Diagnostics.Stopwatch.GetTimestamp();
+                progress.Report(new DuplicateScanProgress
+                {
+                    Phase = phase,
+                    FilesProcessed = filesProcessed,
+                    TotalFiles = filesToHash,
+                    BytesProcessed = bytesDone,
+                    TotalBytes = bytesToRead,
+                    CurrentFile = file,
+                    DuplicateGroupsFound = duplicateGroups.Count,
+                });
+            }
 
             foreach (var sizeGroup in sizeGroups)
             {
@@ -333,18 +364,12 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     }
 
                     filesProcessed++;
-                    progress?.Report(new DuplicateScanProgress
-                    {
-                        Phase = "Hashing files",
-                        FilesProcessed = filesProcessed,
-                        TotalFiles = filesToHash,
-                        CurrentFile = file.Name,
-                        DuplicateGroupsFound = duplicateGroups.Count,
-                    });
+                    Tell("Hashing files", file.Name, filesProcessed == 1 || filesProcessed == filesToHash);
 
                     try
                     {
-                        var hash = await ComputeQuickHashAsync(file.FullName, ct);
+                        var (hash, known) = await RememberedAsync(file.FullName, false, null, ct);
+                        unchanged += known ? 1 : 0;
                         if (!hashGroups.ContainsKey(hash))
                         {
                             hashGroups[hash] = new List<FileInfo>();
@@ -356,6 +381,13 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     {
                         _logService.Log(LogLevel.Warning, $"Failed to hash {file.FullName}: {ex.Message}");
                     }
+
+                    bytesDone += SampleOf(file);
+                }
+
+                if (options.VerifyWithFullHash)
+                {
+                    bytesDone += sizeGroup.Sum(f => f.Length) - hashGroups.Values.Where(g => g.Count > 1).Sum(g => g.Sum(f => f.Length));
                 }
 
                 // Create duplicate groups from hash matches
@@ -364,7 +396,14 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
                     // Optionally verify with full hash
                     if (options.VerifyWithFullHash)
                     {
-                        var verifiedGroups = await VerifyWithFullHashAsync(hashGroup.Value, ct);
+                        var verifiedGroups = await VerifyWithFullHashAsync(
+                            hashGroup.Value,
+                            (file, read) =>
+                            {
+                                bytesDone += read;
+                                Tell("Comparing whole files", file.Name, false);
+                            },
+                            ct);
                         foreach (var vg in verifiedGroups)
                         {
                             duplicateGroups.Add(vg);
@@ -384,7 +423,44 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             result.Groups = duplicateGroups.OrderByDescending(g => g.WastedBytes).ThenBy(g => g.Files[0].Path, StringComparer.OrdinalIgnoreCase).ToList();
             result.DuplicateCount = result.Groups.Sum(g => g.Count - 1);
             result.WastedBytes = result.Groups.Sum(g => g.WastedBytes);
+            if (unchanged > 0)
+            {
+                result.Notes.Add($"{unchanged:N0} of {filesProcessed:N0} files had not changed since they were last read, so they were not read again.");
+            }
 
+            _memory?.Save();
+        }
+
+        /// <summary>The hash of a file: the remembered one when nothing about the file changed, else read now.</summary>
+        private async Task<(string Hash, bool Known)> RememberedAsync(string path, bool full, Action<long>? read, CancellationToken ct)
+        {
+            if (_memory == null)
+            {
+                return (full ? await ComputeFullHashAsync(path, ct, read) : await ComputeQuickHashAsync(path, ct), false);
+            }
+
+            var before = StampOf(path);
+            if (before is { } stamp && _memory.Find(stamp, full) is { } known)
+            {
+                read?.Invoke(stamp.Size);
+                return (known, true);
+            }
+
+            var hash = full ? await ComputeFullHashAsync(path, ct, read) : await ComputeQuickHashAsync(path, ct);
+
+            // Remembered only when nobody wrote to it in the meantime.
+            if (before is { } same && StampOf(path) == same)
+            {
+                _memory.Keep(same, full, hash);
+            }
+
+            return (hash, false);
+        }
+
+        private static FileHashMemory.Stamp? StampOf(string path)
+        {
+            using var handle = File.OpenHandle(ExactPath.For(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return FileHashMemory.Of(handle);
         }
 
         private void CollectFiles(string path, List<FileInfo> files, DuplicateScanOptions options, HashSet<string> seenPaths)
@@ -501,7 +577,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
         private async Task<string> ComputeQuickHashAsync(string path, CancellationToken ct)
         {
             // Use xxHash-style quick hash (read first/last 64KB + size)
-            const int sampleSize = 64 * 1024;
+            const int sampleSize = QuickSample;
             var fileInfo = new FileInfo(ExactPath.For(path));
 
             using var md5 = MD5.Create();
@@ -530,15 +606,22 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
             return BitConverter.ToString(hash).Replace("-", string.Empty, StringComparison.Ordinal);
         }
 
-        private async Task<string> ComputeFullHashAsync(string path, CancellationToken ct)
+        private async Task<string> ComputeFullHashAsync(string path, CancellationToken ct, Action<long>? read = null)
         {
-            using var sha256 = SHA256.Create();
+            using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             await using var stream = ReadPace.Open(ExactPath.For(path), FileShare.Read, 81920, FileOptions.Asynchronous);
-            var hash = await sha256.ComputeHashAsync(stream, ct);
-            return BitConverter.ToString(hash).Replace("-", string.Empty, StringComparison.Ordinal);
+            var buffer = new byte[256 * 1024];
+            int count;
+            while ((count = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                sha256.AppendData(buffer, 0, count);
+                read?.Invoke(count);
+            }
+
+            return BitConverter.ToString(sha256.GetHashAndReset()).Replace("-", string.Empty, StringComparison.Ordinal);
         }
 
-        private async Task<List<DuplicateFileGroup>> VerifyWithFullHashAsync(List<FileInfo> files, CancellationToken ct)
+        private async Task<List<DuplicateFileGroup>> VerifyWithFullHashAsync(List<FileInfo> files, Action<FileInfo, long> read, CancellationToken ct)
         {
             var fullHashGroups = new Dictionary<string, List<FileInfo>>();
 
@@ -551,7 +634,7 @@ namespace Winhance.Infrastructure.Features.FileManager.Services
 
                 try
                 {
-                    var fullHash = await ComputeFullHashAsync(file.FullName, ct);
+                    var (fullHash, _) = await RememberedAsync(file.FullName, true, n => read(file, n), ct);
                     if (!fullHashGroups.ContainsKey(fullHash))
                     {
                         fullHashGroups[fullHash] = new List<FileInfo>();

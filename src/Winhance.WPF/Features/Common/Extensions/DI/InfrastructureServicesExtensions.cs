@@ -248,8 +248,10 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 });
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IAdvancedFileOperations,
                 Winhance.Infrastructure.Features.FileManager.Services.AdvancedFileOperationsService>();
-            services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IDuplicateFinderService,
-                Winhance.Infrastructure.Features.FileManager.Services.DuplicateFinderService>();
+            services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.IDuplicateFinderService>(sp => new Winhance.Infrastructure.Features.FileManager.Services.DuplicateFinderService(
+                sp.GetRequiredService<Winhance.Core.Features.Common.Interfaces.ILogService>(),
+                sp.GetService<Winhance.Core.Features.FileManager.Interfaces.INexusIndexerService>(),
+                new Winhance.Infrastructure.Features.FileManager.Services.FileHashMemory(Winhance.Core.Features.Common.Helpers.AppDataPaths.InFsRoot("file-hashes.bin"))));
             services.AddSingleton<Winhance.Core.Features.FileManager.Interfaces.ISpaceAnalyzerService,
                 Winhance.Infrastructure.Features.FileManager.Services.SpaceAnalyzerService>();
 
