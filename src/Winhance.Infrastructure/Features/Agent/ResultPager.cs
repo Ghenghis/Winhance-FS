@@ -150,10 +150,10 @@ public sealed class ResultPager(string? folder = null, Func<DateTime>? clock = n
 
     private void Save(string id, Kept kept)
     {
-        ExclusiveFile.Retry(() => AgentFiles.Write(FileOf(id), kept));
+        AgentFiles.Write(FileOf(id), kept);
         foreach (var old in Directory.EnumerateFiles(_folder, "pg-*.json").Where(f => _clock() - File.GetLastWriteTimeUtc(f) > Keep).ToList())
         {
-            File.Delete(old);
+            AgentFiles.Clear(old);
         }
     }
 

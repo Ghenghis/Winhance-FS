@@ -37,7 +37,7 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
 
         foreach (var old in Of(receipt.ProjectId).Where(r => r.CheckId == receipt.CheckId).Skip(KeepPerCheck))
         {
-            File.Delete(FileOf(old));
+            AgentFiles.Clear(FileOf(old));
         }
     }
 

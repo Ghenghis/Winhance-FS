@@ -33,7 +33,7 @@ public sealed partial class SystemStorageSignals : IStorageSignalSource
 
             var address = SystemVolumeObservationSource.Ask(handle, 0x00041018, null, 8); // IOCTL_SCSI_GET_ADDRESS
             var port = address is { Length: >= 5 } ? DosNames.Target($"Scsi{address[4]}:") : null;
-            output.Add(new AttachedDisk(disk, device, Arrived(path) ?? DateTime.UtcNow.AddMilliseconds(-Environment.TickCount64), port));
+            output.Add(new AttachedDisk(disk, device, Since(Arrived(path), DateTime.UtcNow, TimeSpan.FromMilliseconds(Environment.TickCount64)), port));
         }
 
         return output;
@@ -73,6 +73,11 @@ public sealed partial class SystemStorageSignals : IStorageSignalSource
     }
 
     public string? DeviceOf(string root) => DosNames.Target(root.TrimEnd('\\'));
+
+    /// <summary>When a disk came. Windows stamps that once; when the PC's clock was ahead then and was set right since, the
+    /// stamp is in the future, and every error until that time would look older than the disk. Then, and when Windows does not
+    /// say, it counts from the start of Windows: device names are not given twice in between.</summary>
+    internal static DateTime Since(DateTime? stamped, DateTime now, TimeSpan running) => stamped is { } at && at <= now ? at : now - running;
 
     /// <summary>The event ids mean one thing each in the providers asked for.</summary>
     internal static StorageSignal? SignalOf(int id) => id switch

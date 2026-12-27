@@ -501,6 +501,23 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
                 }
             }
 
+            // The file it was at when Winhance ended can have its name already without a note of it. Its folder was not there
+            // before the copy, so what is exactly its original is that copy.
+            var at = job.Store != null ? -1 : Left(job, log).Where(i => !log.Failed.ContainsKey(i)).DefaultIfEmpty(-1).First();
+            if (at >= 0 && File.Exists(job.Target(job.Manifest.Files[at].Path)))
+            {
+                var file = job.Manifest.Files[at];
+                var path = Path.Combine(job.TargetRoot, file.Path).TrimEnd('\\');
+                if (job.IsOriginal(file) && FileCopier.HashOf(job.Target(file.Path), cancellationToken).Hash == FileCopier.HashOf(job.Source(file.Path), cancellationToken).Hash)
+                {
+                    remove[path] = at;
+                }
+                else
+                {
+                    kept.Add($"{path} is there and is not as its original");
+                }
+            }
+
             // A folder that holds nothing else goes as one item, so it can be put back as one.
             var whole = job.Store == null && kept.Count == 0 && remove.Count > 1 && !SafeDirectoryCopy.ContainsLinks(new DirectoryInfo(job.TargetRoot)) && ExactPath.Files(job.TargetRoot).All(f => remove.ContainsKey(ExactPath.Normal(f.FullName)));
             var result = remove.Count == 0 ? null : await _transfers.RecycleAsync(whole ? new[] { job.TargetRoot } : remove.Keys.ToList(), cancellationToken).ConfigureAwait(false);
@@ -518,12 +535,12 @@ public sealed class CopyVerifiedOperation : ILongRepairOperation
 
             foreach (var folder in log.Folders.AsEnumerable().Reverse())
             {
-                var at = Path.Combine(job.TargetVolume.Root!, folder);
+                var made = Path.Combine(job.TargetVolume.Root!, folder);
                 Quietly(() =>
                 {
-                    if (Directory.Exists(at) && !Directory.EnumerateFileSystemEntries(at).Any())
+                    if (Directory.Exists(made) && !Directory.EnumerateFileSystemEntries(made).Any())
                     {
-                        Directory.Delete(at);
+                        Directory.Delete(made);
                     }
 
                     return true;

@@ -1,7 +1,10 @@
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Winhance.Core.Features.Agent;
+using Winhance.Core.Features.FileManager.Interfaces;
 
 namespace Winhance.Mcp;
 
@@ -29,12 +32,33 @@ internal static class AgentToolCatalog
     {
         foreach (var tool in All.Where(t => !AgentSwitch.IsOff(t.Name)))
         {
-            builder.Services.AddSingleton(services => McpServerTool.Create(
-                tool.Method,
-                request => ActivatorUtilities.CreateInstance(request.Services ?? services, tool.Type),
-                new McpServerToolCreateOptions { Services = services }));
+            builder.Services.AddSingleton<McpServerTool>(services => new Answering(
+                McpServerTool.Create(
+                    tool.Method,
+                    request => ActivatorUtilities.CreateInstance(request.Services ?? services, tool.Type),
+                    new McpServerToolCreateOptions { Services = services }),
+                services.GetRequiredService<IVolumeIdentityService>()));
         }
 
         return builder;
+    }
+
+    /// <summary>A tool that also answers in the contract's form when Winhance-FS's data folder cannot be read or written: full,
+    /// read-only, or on a drive that is away. The client learns what is wrong instead of only that something is.</summary>
+    private sealed class Answering(McpServerTool tool, IVolumeIdentityService volumes) : DelegatingMcpServerTool(tool)
+    {
+        public override async ValueTask<CallToolResult> InvokeAsync(RequestContext<CallToolRequestParams> request, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return await base.InvokeAsync(request, cancellationToken);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                var id = request.Params?.Arguments?.TryGetValue("requestId", out var given) == true && given.ValueKind == JsonValueKind.String ? given.GetString()! : string.Empty;
+                var text = Reply.Fail(id, volumes.Current(), ex is IOException ? "io_error" : "access_denied", $"A file could not be read or written: {ex.Message}");
+                return new CallToolResult { Content = [new TextContentBlock { Text = text }] };
+            }
+        }
     }
 }

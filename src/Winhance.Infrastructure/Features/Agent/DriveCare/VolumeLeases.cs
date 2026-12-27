@@ -78,7 +78,7 @@ public sealed class VolumeLeases : IVolumeLeases, IDisposable
 
             if (!IsRunning(lease))
             {
-                Delete(file);
+                AgentFiles.Clear(file);
             }
             else if (lease.VolumeId == volumeId)
             {
@@ -147,22 +147,10 @@ public sealed class VolumeLeases : IVolumeLeases, IDisposable
             _held.Remove(hold);
         }
 
-        Delete(FileOf(hold.Lease.Id));
+        AgentFiles.Clear(FileOf(hold.Lease.Id));
     }
 
     private string FileOf(string id) => Path.Combine(_folder, id + ".json");
-
-    private static void Delete(string file)
-    {
-        try
-        {
-            File.Delete(file);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // being read; the next look drops it
-        }
-    }
 
     private static bool IsRunning(VolumeLease lease)
     {

@@ -17,7 +17,7 @@ namespace Winhance.Infrastructure.Features.AgentApp.Repairs;
 /// Says once that an assistant proposed a repair. Quiet: no window, no question, and nothing runs from here. It has the
 /// switches of the other assistant proposals (the Automatic page, <c>WINHANCE_PROPOSALS_WATCH=0</c>).
 /// </summary>
-public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notices, IAutomaticFeatures? features, ILogService? log = null, TimeSpan? interval = null) : BackgroundService
+public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notices, IAutomaticFeatures? features, ILogService? log = null, TimeSpan? interval = null, Action? atStart = null) : BackgroundService
 {
     /// <summary>Plans, proposals, journals and checkpoints older than this are removed.</summary>
     public static readonly TimeSpan Keep = TimeSpan.FromDays(180);
@@ -60,9 +60,19 @@ public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notic
             {
                 if (now - File.GetLastWriteTimeUtc(file) > Keep)
                 {
-                    File.Delete(file);
+                    AgentFiles.Clear(file);
                     removed++;
                 }
+            }
+        }
+
+        // What a program that was ended in the middle of a write left.
+        foreach (var left in Directory.Exists(root) ? Directory.EnumerateFiles(root, "*.tmp", SearchOption.AllDirectories) : Array.Empty<string>())
+        {
+            if (now - File.GetLastWriteTimeUtc(left) > TimeSpan.FromDays(1))
+            {
+                AgentFiles.Clear(left);
+                removed++;
             }
         }
 
@@ -86,6 +96,7 @@ public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notic
                     if (!pruned)
                     {
                         pruned = true;
+                        atStart?.Invoke();
                         Prune(AgentFiles.Folder(string.Empty), DateTime.UtcNow);
                     }
 
@@ -94,8 +105,9 @@ public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notic
                         Look();
                     }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    // Whatever it was: the next look may go well, and without this one there would be none until the next start.
                     log?.Log(LogLevel.Warning, $"Repairs: the queue could not be read: {ex.Message}");
                 }
             }

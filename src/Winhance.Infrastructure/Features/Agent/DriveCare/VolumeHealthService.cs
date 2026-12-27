@@ -186,7 +186,7 @@ public sealed class VolumeHealthService : IVolumeHealth
     /// <summary>Reads the disks and the log again when a drive came or went, or a few seconds have passed.</summary>
     private Look Refresh(VolumeSnapshot now)
     {
-        if (_look is { } known && known.Generation == now.Generation && _clock() - known.At < Fresh)
+        if (_look is { } known && known.Generation == now.Generation && (_clock() - known.At).Duration() < Fresh) // a clock that was set back does not keep an old look for hours
         {
             return known;
         }

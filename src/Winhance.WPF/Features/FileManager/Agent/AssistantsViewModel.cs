@@ -134,18 +134,18 @@ public sealed partial class AssistantsViewModel(IAssistantConnections connection
     }
 
     [RelayCommand]
-    private async Task ChooseAsync()
+    private Task ChooseAsync() => PageWork.TryAsync(async () =>
     {
         if (PickProgram() is { } file)
         {
             Status = await Task.Run(() => connections.Choose(file)) ?? T("FM_Assistants_Chosen", "Winhance remembers this program. Assistants that start another one can be repaired below.");
             await LookAsync();
         }
-    }
+    }, text => Status = text);
 
     /// <summary>Hands the change over for review. It is made only when the user approves it on the Repairs page.</summary>
     [RelayCommand]
-    private async Task ChangeAsync(AssistantRow? row)
+    private Task ChangeAsync(AssistantRow? row) => PageWork.TryAsync(async () =>
     {
         if (row is { HasAction: true, Connection.Offer: { } change })
         {
@@ -153,7 +153,7 @@ public sealed partial class AssistantsViewModel(IAssistantConnections connection
                 ?? AssistantRow.Format(T("FM_Assistants_Sent", "{0}: sent to Repairs. Open the Repairs page to review and approve it; until then nothing changes."), row.Name);
             await LookAsync();
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand]
     private void Copy(AssistantRow? row)

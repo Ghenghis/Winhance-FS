@@ -213,7 +213,7 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
     internal Func<string, bool> OpenAt { get; set; } = folder => Explorer.OpenFolder(folder);
 
     /// <summary>Reads the board and changes only the rows that are different, so the page neither jumps nor loses the focus.</summary>
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => PageWork.TryAsync(async () =>
     {
         if (_isReading)
         {
@@ -229,7 +229,7 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
         {
             _isReading = false;
         }
-    }
+    }, text => Status = text);
 
     private void Show(BoardState state)
     {
@@ -293,13 +293,13 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
     }
 
     [RelayCommand]
-    private void OpenProject(BoardProjectRow? row)
+    private void OpenProject(BoardProjectRow? row) => PageWork.Try(() =>
     {
         if (row != null && (volumes.Locate(row.Id)?.Path is not { } folder || !OpenAt(folder)))
         {
             Status = F("FM_Board_FolderGone", "The folder of {0} is not there now.", row.Name);
         }
-    }
+    }, text => Status = text);
 
     /// <summary>Makes a shown list the same as a new one, touching only the rows that differ.</summary>
     internal static void Sync<TRow>(ObservableCollection<TRow> shown, IReadOnlyList<TRow> rows)

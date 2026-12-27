@@ -265,7 +265,7 @@ public sealed partial class DriveCareViewModel : ObservableObject
     };
 
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => Agent.PageWork.TryAsync(async () =>
     {
         IsBusy = true;
         try
@@ -301,7 +301,7 @@ public sealed partial class DriveCareViewModel : ObservableObject
         {
             IsBusy = false;
         }
-    }
+    }, text => Status = text);
 
     /// <summary>The fresh check that ends "left alone".</summary>
     [RelayCommand]
@@ -309,7 +309,7 @@ public sealed partial class DriveCareViewModel : ObservableObject
     {
         if (row != null)
         {
-            row.Health = await Task.Run(() => _health.CheckAgain(row.Volume.Id));
+            await Agent.PageWork.TryAsync(async () => row.Health = await Task.Run(() => _health.CheckAgain(row.Volume.Id)), text => row.Answer = text);
         }
     }
 
@@ -323,9 +323,9 @@ public sealed partial class DriveCareViewModel : ObservableObject
         }
 
         row.Speed = DriveAtlasViewModel.T("FM_DriveCare_Watching", "Watching for three seconds...");
-        row.Speed = await _speeds.WatchAsync(row.Volume.Id, TimeSpan.FromSeconds(3), CancellationToken.None) is { } load
+        await Agent.PageWork.TryAsync(async () => row.Speed = await _speeds.WatchAsync(row.Volume.Id, TimeSpan.FromSeconds(3), CancellationToken.None) is { } load
             ? string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_DriveCare_LoadNow", "Right now: reading {0} MB/s, writing {1} MB/s, busy {2}% of the time. Nothing was read for this."), load.ReadMBps, load.WriteMBps, load.BusyPercent)
-            : DriveAtlasViewModel.T("FM_DriveCare_NoCounters", "Windows does not count for this disk.");
+            : DriveAtlasViewModel.T("FM_DriveCare_NoCounters", "Windows does not count for this disk."), text => row.Speed = text);
     }
 
     /// <summary>A small read, only when the user asks for it.</summary>
@@ -353,19 +353,14 @@ public sealed partial class DriveCareViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ShowUsersAsync(DriveCareRow? row)
+    private Task ShowUsersAsync(DriveCareRow? row) => row == null ? Task.CompletedTask : Agent.PageWork.TryAsync(async () =>
     {
-        if (row == null)
-        {
-            return;
-        }
-
         var users = await Task.Run(() => _users.Of(row.Volume.Id));
         var lines = users.Select(u => $"{(u.InUseNow ? DriveAtlasViewModel.T("FM_DriveCare_UsesNow", "In use now") : DriveAtlasViewModel.T("FM_DriveCare_KnowsIt", "Refers to it"))}: {u.Name} ({KindText(u.Kind)})").ToList();
         row.Users = lines.Count == 0
             ? DriveAtlasViewModel.T("FM_DriveCare_NoUsers", "Nothing known uses it. A program may still have a file open; Windows is asked about that before the drive is ejected or gets another letter.")
             : string.Join(Environment.NewLine, lines);
-    }
+    }, text => row.Users = text);
 
     [RelayCommand]
     private Task EjectAsync(DriveCareRow? row) => PrepareAsync(row, () => _eject.Plan(row!.Volume.Id));
@@ -417,8 +412,11 @@ public sealed partial class DriveCareViewModel : ObservableObject
     {
         if (row != null)
         {
-            _settings.Withdraw(row.Volume.Id);
-            row.Enrolment = null;
+            Agent.PageWork.Try(() =>
+            {
+                _settings.Withdraw(row.Volume.Id);
+                row.Enrolment = null;
+            }, text => row.Answer = text);
         }
     }
 
@@ -480,7 +478,7 @@ public sealed partial class DriveCareViewModel : ObservableObject
 
     /// <summary>Opens what a short name stands for at this moment, whatever the list still shows.</summary>
     [RelayCommand]
-    private void OpenAlias(PathAliasRow? row)
+    private void OpenAlias(PathAliasRow? row) => Agent.PageWork.Try(() =>
     {
         if (row == null)
         {
@@ -496,7 +494,7 @@ public sealed partial class DriveCareViewModel : ObservableObject
         {
             Status = now.Problem ?? string.Empty;
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand]
     private Task RemoveAliasAsync(PathAliasRow? row) => row == null ? Task.CompletedTask : ThenRefreshAsync(() => _aliases.Remove(row.Alias.Name));
@@ -543,19 +541,14 @@ public sealed partial class DriveCareViewModel : ObservableObject
 
     /// <summary>Runs a guard's check now, as the scheduled backup would.</summary>
     [RelayCommand]
-    private async Task TryGuardAsync(BackupGuardRow? row)
+    private Task TryGuardAsync(BackupGuardRow? row) => row == null ? Task.CompletedTask : Agent.PageWork.TryAsync(async () =>
     {
-        if (row == null)
-        {
-            return;
-        }
-
         var verdict = await Task.Run(() => _guard.Try(row.Guard.Id));
         row.Answer = verdict.Ok
             ? DriveAtlasViewModel.T("FM_DriveCare_GuardOk", "The backup may run: every drive is the right one.")
             : string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_DriveCare_GuardStopped", "The backup would be stopped. {0}"), string.Join(" ", verdict.Problems));
         Fill(GuardLog, _guards.Log(10));
-    }
+    }, text => row.Answer = text);
 
     private void AddFolder(ObservableCollection<string> list, string title)
     {

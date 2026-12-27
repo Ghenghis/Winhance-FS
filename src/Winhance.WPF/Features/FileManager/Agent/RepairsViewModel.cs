@@ -385,7 +385,7 @@ public sealed partial class RepairsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ApproveAsync(RepairPlanCard? card)
+    private Task ApproveAsync(RepairPlanCard? card) => PageWork.TryAsync(async () =>
     {
         if (card is not { CanApprove: true, Review.Plan: { } plan })
         {
@@ -402,10 +402,10 @@ public sealed partial class RepairsViewModel : ObservableObject
         }
 
         await RunAsync(card.Title, stop => _broker.RunAsync(approval, stop));
-    }
+    }, text => Status = text);
 
     [RelayCommand]
-    private async Task RejectAsync(RepairPlanCard? card)
+    private Task RejectAsync(RepairPlanCard? card) => PageWork.TryAsync(async () =>
     {
         if (card != null)
         {
@@ -413,7 +413,7 @@ public sealed partial class RepairsViewModel : ObservableObject
             Status = string.Format(CultureInfo.CurrentCulture, T("FM_Repairs_Rejected", "Rejected: {0}. Nothing was changed."), card.Title);
             await RefreshAsync();
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand]
     private Task ContinueAsync(RepairRunCard? card) => card is { CanContinue: true } ? RunAsync(card.Title, stop => _broker.ContinueAsync(card.Run.Id, stop)) : Task.CompletedTask;
@@ -477,7 +477,7 @@ public sealed partial class RepairsViewModel : ObservableObject
 
     /// <summary>Lists the models of the chosen folder, or finds the model folders first.</summary>
     [RelayCommand]
-    private async Task FindModelsAsync()
+    private Task FindModelsAsync() => PageWork.TryAsync(async () =>
     {
         var asked = ModelFolder;
         var (folders, folder, store) = await Task.Run(() =>
@@ -509,7 +509,7 @@ public sealed partial class RepairsViewModel : ObservableObject
         Status = ModelRows.Count > 0 ? string.Format(CultureInfo.CurrentCulture, T("FM_Repairs_ModelsFound", "Models in {1}: {0}. Choose which to copy."), ModelRows.Count, folder)
             : folder.Length == 0 ? T("FM_Repairs_NoModelFolder", "No model folder of Ollama or LM Studio was found. Choose the folder yourself.")
             : string.Format(CultureInfo.CurrentCulture, T("FM_Repairs_NoModels", "No models of Ollama or LM Studio are in {0}."), folder);
-    }
+    }, text => Status = text);
 
     private Task PlanAsync(Func<CancellationToken, RepairPlan> make) => WorkAsync(T("FM_Repairs_Planning", "Listing the files"), stop => Task.Run(() =>
     {
@@ -557,6 +557,10 @@ public sealed partial class RepairsViewModel : ObservableObject
         catch (OperationCanceledException)
         {
             Status = T("FM_Repairs_YouStopped", "You stopped it.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Status = ex.Message;
         }
         finally
         {

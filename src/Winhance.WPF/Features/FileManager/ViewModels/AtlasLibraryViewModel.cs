@@ -143,7 +143,7 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
     };
 
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => Agent.PageWork.TryAsync(async () =>
     {
         if (_volumes == null)
         {
@@ -178,7 +178,7 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
         {
             IsBusy = false;
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand]
     private async Task PinAsync()
@@ -209,14 +209,14 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
     [RelayCommand]
     private Task ForgetAsync(LibraryDriveRow? row) => ChangeAsync(row == null ? null : v => v.Forget(row.Volume.Id));
 
-    private async Task ChangeAsync(Func<IVolumeIdentityService, bool>? change)
+    private Task ChangeAsync(Func<IVolumeIdentityService, bool>? change) => Agent.PageWork.TryAsync(async () =>
     {
         if (_volumes != null && change != null)
         {
             await Task.Run(() => change(_volumes));
             await RefreshAsync();
         }
-    }
+    }, text => Status = text);
 
     [RelayCommand]
     private void Open(LibraryProjectRow? row)
@@ -236,7 +236,17 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
             return;
         }
 
-        var link = await Task.Run(() => _usb.Diagnose(row.Volume.Id));
+        UsbDiagnosis? link;
+        try
+        {
+            link = await Task.Run(() => _usb.Diagnose(row.Volume.Id));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            row.Link = ex.Message;
+            return;
+        }
+
         row.Link = link == null
             ? DriveAtlasViewModel.T("FM_Library_LinkUnknown", "Windows does not say how this drive is connected.")
             : link.Negotiated == UsbSpeedClass.Unknown

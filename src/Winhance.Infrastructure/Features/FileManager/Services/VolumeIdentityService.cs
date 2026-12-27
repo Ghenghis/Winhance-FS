@@ -274,7 +274,15 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
                 return false;
             }
 
-            Save();
+            try
+            {
+                Save();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _fileTime = DateTime.MinValue; // what the user is told was not kept does not stay in memory either
+                throw;
+            }
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
@@ -303,7 +311,14 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
         _verified = _clock();
         if (changed)
         {
-            Save();
+            try
+            {
+                Save();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log?.Log(LogLevel.Warning, $"The drive library could not be saved: {ex.Message}");
+            }
         }
 
         return changed || reloaded;
@@ -460,15 +475,8 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
             return;
         }
 
-        try
-        {
-            _store.Save(new SavedVolumes(VolumeIdentityStore.Version, _generation, _volumes.Values.Select(v => v with { Root = null }).ToList(), _projects.Values.ToList()));
-            _fileTime = _store.FileTimeUtc();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _log?.Log(LogLevel.Warning, $"The drive library could not be saved: {ex.Message}");
-        }
+        _store.Save(new SavedVolumes(VolumeIdentityStore.Version, _generation, _volumes.Values.Select(v => v with { Root = null }).ToList(), _projects.Values.ToList()));
+        _fileTime = _store.FileTimeUtc();
     }
 
     /// <summary>A partition identity and a file system serial, neither of them a filler value.</summary>
