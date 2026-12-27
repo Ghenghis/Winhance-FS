@@ -46,6 +46,9 @@ public sealed partial class BackgroundStatusViewModel : ObservableObject
     [ObservableProperty]
     private bool _isIndeterminate = true;
 
+    /// <summary>Gets a value indicating whether the strip has a Pause button.</summary>
+    public bool CanPause => true;
+
     /// <summary>Gets title and detail, for a window too narrow to show them whole.</summary>
     public string FullText => $"{Title}  {Detail}".Trim();
 
@@ -119,13 +122,7 @@ public sealed partial class BackgroundStatusViewModel : ObservableObject
         IsStopped = reading.State == PulseState.Stopped;
         IsIndeterminate = _followed.Progress == null && !IsStopped;
         IsSpinning = !IsStopped && AnimationsOn();
-        var share = _followed.Progress is { } p ? $"{Math.Floor(Math.Clamp(p, 0, 1) * 100):0} % · " : string.Empty;
-        Pulse = reading.State switch
-        {
-            PulseState.Stopped => share + $"no progress for {WorkPulse.About(reading.Quiet)}; it may have stopped",
-            PulseState.Busy => share + $"a hard part, still working ({WorkPulse.About(reading.Quiet)})",
-            _ => reading.Remaining is { } left ? share + $"{WorkPulse.About(left)} left" : share + $"working for {WorkPulse.About(reading.Elapsed)}",
-        };
+        Pulse = PulseText.Of(reading, _followed.Progress);
     }
 
     private void Follow(BackgroundJob? job)

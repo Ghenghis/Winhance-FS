@@ -37,5 +37,6 @@ public sealed record SystemLoad(
 /// <summary>Reads how busy the PC is. Each call covers the time since the call before it.</summary>
 public interface ISystemLoadReader : IDisposable
 {
-    SystemLoad Read();
+    /// <param name="withHelpers">Counts the programs Winhance started (PowerShell, winget, Git) as its own work too.</param>
+    SystemLoad Read(bool withHelpers = false);
 }

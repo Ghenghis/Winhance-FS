@@ -228,6 +228,7 @@
                                                                 <RowDefinition Height="Auto"/>
                                                                 <RowDefinition Height="Auto"/>
                                                                 <RowDefinition Height="Auto"/>
+                                                                <RowDefinition Height="Auto"/>
                                                         </Grid.RowDefinitions>
 
                                                         <!-- Content Presenter for ViewModel-based navigation -->
@@ -251,8 +252,12 @@
                                                                             behaviors:MotionBehaviors.SlideInWhenShown="True"
                                                                             Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
 
+                                                        <!-- What the page is doing: how far, how long, working or stopped -->
+                                                        <controls:BackgroundStatusStrip Grid.Row="5" Margin="0,8,0,0" DataContext="{Binding PageWork}" AutomationProperties.Name="Work of this page"
+                                                                                        Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
+
                                                         <!-- How busy the PC is, live -->
-                                                        <controls:LiveStatsStrip Grid.Row="5" Margin="0,8,0,0" DataContext="{Binding LiveStats}"/>
+                                                        <controls:LiveStatsStrip Grid.Row="6" Margin="0,8,0,0" DataContext="{Binding LiveStats}"/>
                                                 </Grid>
                                         </Grid>
 

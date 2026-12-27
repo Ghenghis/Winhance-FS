@@ -51,13 +51,17 @@ internal sealed class Strips : IAgentPage
             job.Report(done - ((10 - i) * 0.01), detail);
         }
 
-        strip.Beat(TimeSpan.FromSeconds(at), ownWork);
+        for (var i = 11; i <= at; i++)
+        {
+            strip.Beat(TimeSpan.FromSeconds(i), ownWork);
+        }
+
         return strip;
     }
 
     private sealed class NoReader : ISystemLoadReader
     {
-        public SystemLoad Read() => throw new NotSupportedException();
+        public SystemLoad Read(bool withHelpers) => throw new NotSupportedException();
 
         public void Dispose()
         {

@@ -94,6 +94,7 @@
 
             <Button Grid.Column="4" Command="{Binding TogglePauseCommand}" Padding="10,2" MinWidth="70" MinHeight="24" FontSize="12" Style="{DynamicResource SecondaryButtonStyle}"
                     Content="{Binding PauseLabel}" ToolTip="{Binding PauseHint}"
+                    Visibility="{Binding CanPause, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
                     AutomationProperties.Name="{Binding PauseLabel, StringFormat='{}{0} background work'}"/>
         </Grid>
     </Border>

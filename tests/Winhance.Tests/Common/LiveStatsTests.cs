@@ -61,11 +61,17 @@ public class LiveStatsTests(ITestOutputHelper output)
             pulse.Look(S(i), true).State.Should().Be(PulseState.Busy);
         }
 
-        pulse.Look(S(310), false).State.Should().Be(PulseState.Busy);
+        pulse.Look(S(308), false).State.Should().Be(PulseState.Busy);
+        pulse.Look(S(317), false).State.Should().Be(PulseState.Busy);
+        pulse.Look(S(326), false).State.Should().Be(PulseState.Busy);
         pulse.Look(S(330), false).State.Should().Be(PulseState.Stopped);
-        pulse.Look(S(331), false).Remaining.Should().BeNull();
-        pulse.Report(S(332), 0.41);
-        pulse.Look(S(332), false).State.Should().Be(PulseState.Working);
+        pulse.Look(S(900), false).State.Should().Be(PulseState.Busy, "nobody looked for minutes, so nothing is known about them");
+        pulse.Look(S(910), false);
+        pulse.Look(S(920), false);
+        pulse.Look(S(930), false).State.Should().Be(PulseState.Stopped);
+        pulse.Look(S(931), false).Remaining.Should().BeNull();
+        pulse.Report(S(932), 0.41);
+        pulse.Look(S(932), false).State.Should().Be(PulseState.Working);
     }
 
     [Fact]
@@ -86,7 +92,11 @@ public class LiveStatsTests(ITestOutputHelper output)
             strip.IsStopped.Should().BeFalse();
             strip.Beat(S(25), true);
             strip.Pulse.Should().Contain("still working");
-            strip.Beat(S(70), false);
+            for (var i = 26; i <= 70; i++)
+            {
+                strip.Beat(S(i), false);
+            }
+
             strip.IsStopped.Should().BeTrue();
             strip.IsSpinning.Should().BeFalse("nothing may move when the work does not");
             strip.Pulse.Should().StartWith("10 %").And.Contain("may have stopped");
@@ -116,6 +126,60 @@ public class LiveStatsTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WorkOfAStartedProgram_CountsAsOwnWork()
+    {
+        using var reader = new SystemLoadReader();
+        using var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -Command \"$e=(Get-Date).AddSeconds(20); while((Get-Date) -lt $e){}\"") { CreateNoWindow = true, UseShellExecute = false })!;
+        try
+        {
+            Thread.Sleep(1000);
+            reader.Read(true);
+            Thread.Sleep(500);
+            reader.Read(true).OwnCpuPercentOfOneCore.Should().BeGreaterThan(30);
+        }
+        finally
+        {
+            helper.Kill();
+        }
+    }
+
+    [Fact]
+    public void AnyPage_IsFollowedByItsOwnBusyTextAndPercentage()
+    {
+        var time = S(0);
+        var work = new PageWorkViewModel { Now = () => time };
+        var page = new Page();
+        work.Follow(page);
+        work.Follow(page);
+        work.Beat(S(5), true);
+        work.IsVisible.Should().BeFalse("it is not busy");
+
+        page.Set(busy: true, "Reading", 0);
+        work.Beat(S(1), true);
+        work.IsVisible.Should().BeFalse("short work is not announced");
+        work.Beat(S(3), true);
+        (work.IsVisible, work.Title, work.IsIndeterminate).Should().Be((true, "Reading", true));
+        for (var i = 1; i <= 10; i++)
+        {
+            time = S(i);
+            page.Set(true, "Comparing", i * 5);
+        }
+
+        work.Beat(S(10), true);
+        (work.Title, work.Progress, work.IsIndeterminate).Should().Be(("Comparing", 50.0, false));
+        work.Pulse.Should().Be("50 % · about 10 s left");
+        for (var i = 11; i <= 60; i++)
+        {
+            work.Beat(S(i), false);
+        }
+
+        (work.IsStopped, work.IsSpinning, work.Progress).Should().Be((true, false, 50.0));
+        page.Set(false, "Done", 100);
+        work.Beat(S(61), false);
+        (work.IsVisible, work.IsStopped).Should().Be((false, false));
+    }
+
+    [Fact]
     public void AMissingReading_IsADash_NotAZero()
     {
         var stats = new LiveStatsViewModel(new Fixed());
@@ -125,9 +189,26 @@ public class LiveStatsTests(ITestOutputHelper output)
         stats.Disk.Value.Should().Be("R –  W –");
     }
 
+    private sealed class Page : System.ComponentModel.INotifyPropertyChanged
+    {
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+        public bool IsBusy { get; private set; }
+
+        public string StatusMessage { get; private set; } = string.Empty;
+
+        public double Progress { get; private set; }
+
+        public void Set(bool busy, string text, double progress)
+        {
+            (IsBusy, StatusMessage, Progress) = (busy, text, progress);
+            PropertyChanged?.Invoke(this, new(null));
+        }
+    }
+
     private sealed class Fixed : ISystemLoadReader
     {
-        public SystemLoad Read() => throw new NotSupportedException();
+        public SystemLoad Read(bool withHelpers) => throw new NotSupportedException();
 
         public void Dispose()
         {

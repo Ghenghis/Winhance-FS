@@ -115,6 +115,7 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 ?? new Winhance.Infrastructure.Features.FileManager.Services.BackgroundWork(),
                 liveStats: sp.GetRequiredService<LiveStatsViewModel>()));
             services.AddSingleton<Winhance.Core.Features.Common.Interfaces.ISystemLoadReader, Winhance.Infrastructure.Features.Common.Services.SystemLoadReader>();
+            services.AddSingleton(sp => new PageWorkViewModel(sp.GetRequiredService<LiveStatsViewModel>()));
             services.AddSingleton(sp => new LiveStatsViewModel(
                 sp.GetRequiredService<Winhance.Core.Features.Common.Interfaces.ISystemLoadReader>(),
                 sp.GetService<Winhance.Core.Features.Common.Interfaces.IUserPreferencesService>()));

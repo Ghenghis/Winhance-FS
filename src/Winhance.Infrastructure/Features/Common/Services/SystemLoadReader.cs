@@ -25,10 +25,11 @@ public sealed class SystemLoadReader : ISystemLoadReader
     private long _at;
     private TimeSpan _ownCpu;
     private ulong _ownBytes;
+    private Dictionary<int, (TimeSpan Cpu, ulong Bytes)> _helpers = new();
     private IntPtr _buffer;
     private uint _bufferSize;
 
-    public SystemLoad Read()
+    public SystemLoad Read(bool withHelpers = false)
     {
         lock (_gate)
         {
@@ -46,6 +47,16 @@ public sealed class SystemLoadReader : ISystemLoadReader
             var memory = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
             GlobalMemoryStatusEx(ref memory);
             var (ownCpu, ownBytes) = Own(seconds);
+            if (withHelpers)
+            {
+                var helpers = Helpers(seconds);
+                (ownCpu, ownBytes) = (ownCpu + helpers.CpuOfOneCore, ownBytes + helpers.BytesPerSecond);
+            }
+            else
+            {
+                _helpers.Clear();
+            }
+
             double? idle = null;
             foreach (var (name, value) in Values(_idle))
             {
@@ -183,6 +194,66 @@ public sealed class SystemLoadReader : ISystemLoadReader
         return result;
     }
 
+    /// <summary>What the programs started by Winhance, and those they started, used since the last look.</summary>
+    private (double CpuOfOneCore, double BytesPerSecond) Helpers(double seconds)
+    {
+        var parents = new List<(int Id, int Parent)>();
+        var snapshot = CreateToolhelp32Snapshot(2, 0);
+        if (snapshot == new IntPtr(-1))
+        {
+            return (0, 0);
+        }
+
+        try
+        {
+            var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
+            for (var more = Process32First(snapshot, ref entry); more; more = Process32Next(snapshot, ref entry))
+            {
+                parents.Add(((int)entry.Id, (int)entry.Parent));
+            }
+        }
+        finally
+        {
+            CloseHandle(snapshot);
+        }
+
+        var family = new HashSet<int> { Environment.ProcessId };
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var (id, parent) in parents)
+            {
+                grew |= id != 0 && family.Contains(parent) && family.Add(id);
+            }
+        }
+
+        family.Remove(Environment.ProcessId);
+        double cpu = 0, bytes = 0;
+        var now = new Dictionary<int, (TimeSpan Cpu, ulong Bytes)>();
+        foreach (var id in family)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(id);
+                var used = (Cpu: process.TotalProcessorTime, Bytes: GetProcessIoCounters(process.Handle, out var io) ? io.ReadBytes + io.WriteBytes : 0);
+                now[id] = used;
+                var before = _helpers.GetValueOrDefault(id);
+                if (used.Cpu >= before.Cpu && used.Bytes >= before.Bytes && seconds > 0)
+                {
+                    cpu += 100 * (used.Cpu - before.Cpu).TotalSeconds / seconds;
+                    bytes += (used.Bytes - before.Bytes) / seconds;
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // It has just ended, or may not be read.
+            }
+        }
+
+        _helpers = now;
+        return (cpu, bytes);
+    }
+
     private List<(string Name, double Value)> Values(IntPtr counter)
     {
         var values = new List<(string, double)>();
@@ -242,6 +313,34 @@ public sealed class SystemLoadReader : ISystemLoadReader
     {
         public ulong Reads, Writes, Others, ReadBytes, WriteBytes, OtherBytes;
     }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry
+    {
+        public uint Size, Usage, Id;
+        public IntPtr Heap;
+        public uint Module, Threads, Parent;
+        public int Priority;
+        public uint Flags;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string File;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint process);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
 
     [DllImport("pdh.dll", CharSet = CharSet.Unicode, EntryPoint = "PdhOpenQueryW")]
     private static extern uint PdhOpenQuery(string? source, IntPtr user, out IntPtr query);

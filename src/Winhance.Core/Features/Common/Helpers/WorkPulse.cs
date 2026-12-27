@@ -39,8 +39,9 @@ public sealed class WorkPulse
     private readonly TimeSpan _start;
     private TimeSpan _lastNews;
     private TimeSpan _lastWork;
+    private TimeSpan _lastLook;
 
-    public WorkPulse(TimeSpan now) => _start = _lastNews = _lastWork = now;
+    public WorkPulse(TimeSpan now) => _start = _lastNews = _lastWork = _lastLook = now;
 
     /// <summary>The task reported. <paramref name="done"/> is 0 to 1, or null when it cannot be measured.</summary>
     public void Report(TimeSpan now, double? done)
@@ -68,10 +69,13 @@ public sealed class WorkPulse
     /// <param name="ownWork">Whether Winhance itself is computing, reading or writing now.</param>
     public PulseReading Look(TimeSpan now, bool ownWork)
     {
-        if (ownWork)
+        // Nobody looked for a while (the window was hidden, the PC slept): what happened then is not known, so the wait begins anew.
+        if (ownWork || now - _lastLook > QuietAfter)
         {
             _lastWork = now;
         }
+
+        _lastLook = now;
 
         var quiet = now - _lastNews;
         var state = quiet < QuietAfter ? PulseState.Working

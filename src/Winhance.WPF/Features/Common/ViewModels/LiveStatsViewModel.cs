@@ -70,6 +70,9 @@ public sealed partial class LiveStatsViewModel : ObservableObject
 
     public SystemLoad? Last { get; private set; }
 
+    /// <summary>Gets or sets a value indicating whether programs started by Winhance count as its own work too.</summary>
+    public bool WatchHelpers { get; set; }
+
     /// <summary>Starts reading once a second (called when the strip is on screen).</summary>
     public async void Start()
     {
@@ -164,7 +167,7 @@ public sealed partial class LiveStatsViewModel : ObservableObject
         _reading = true;
         try
         {
-            Show(await Task.Run(_reader.Read));
+            Show(await Task.Run(() => _reader.Read(WatchHelpers)));
         }
         catch (ObjectDisposedException)
         {

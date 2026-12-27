@@ -109,6 +109,9 @@ namespace Winhance.WPF.Features.Common.ViewModels
         /// <summary>Gets the background work strip (plan C11); null in tests that build this without it.</summary>
         public BackgroundStatusViewModel? BackgroundStatus { get; }
 
+        /// <summary>Gets what the page in front is doing for the user.</summary>
+        public PageWorkViewModel? PageWork { get; }
+
         /// <summary>Gets the live readings at the bottom of the window.</summary>
         public LiveStatsViewModel? LiveStats { get; }
 
@@ -148,7 +151,8 @@ namespace Winhance.WPF.Features.Common.ViewModels
             BackgroundStatusViewModel? backgroundStatus = null,
             ErrorNoticeViewModel? errorNotice = null,
             NoticeBarViewModel? notices = null,
-            LiveStatsViewModel? liveStats = null
+            LiveStatsViewModel? liveStats = null,
+            PageWorkViewModel? pageWork = null
         )
         {
             _navigationService = navigationService;
@@ -169,6 +173,8 @@ namespace Winhance.WPF.Features.Common.ViewModels
             ErrorNotice = errorNotice;
             Notices = notices;
             LiveStats = liveStats;
+            PageWork = pageWork;
+            pageWork?.FollowPages();
 
             SaveUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ExportConfigurationAsync());
             ImportUnifiedConfigCommand = new AsyncRelayCommand(async () => await _configurationService.ImportConfigurationAsync());
