@@ -355,7 +355,7 @@ internal sealed partial class AssetGraph
         try
         {
             using var manifest = JsonDocument.Parse(text);
-            if (!manifest.RootElement.TryGetProperty("dependencies", out var all) || all.ValueKind != JsonValueKind.Object)
+            if (manifest.RootElement.ValueKind != JsonValueKind.Object || !manifest.RootElement.TryGetProperty("dependencies", out var all) || all.ValueKind != JsonValueKind.Object)
             {
                 return;
             }

@@ -230,6 +230,28 @@ public sealed class AttackATests : IDisposable
     }
 
     [Fact]
+    public async Task Two_Approvals_At_Once_And_Two_Apps_Make_A_Plan_Run_Once()
+    {
+        var words = new WordOperation("repair_acl") { Words = { ["colour"] = "red", ["shape"] = "red" } };
+        var (first, second) = (_bench.Broker(words), _bench.Broker(words));
+        var plan = _bench.Propose("repair_acl", WordOperation.Step("colour", "red", "blue"));
+        var other = _bench.Propose("repair_acl", WordOperation.Step("shape", "red", "blue"));
+        var approvals = new[] { first.Approve(plan.Id, plan.PlanDigest).Approval!, second.Approve(plan.Id, plan.PlanDigest).Approval! };
+        var waits = first.Approve(other.Id, other.PlanDigest).Approval!;
+        using var inside = new ManualResetEventSlim();
+        words.During = _ => inside.Wait(TimeSpan.FromSeconds(10));
+
+        var running = first.RunAsync(approvals[0]);
+        SpinWait.SpinUntil(() => words.Ran.Count == 1, TimeSpan.FromSeconds(10)).Should().BeTrue();
+        (await first.RunAsync(waits)).Ruling.Decision.Should().Be(RepairDecision.NoChange, "one at a time");
+        (await second.RunAsync(approvals[1])).Ruling.MayRun.Should().BeFalse("the other app is at it");
+        inside.Set();
+        (await running).Run!.State.Should().Be(RepairRunState.Done);
+        (await first.RunAsync(waits)).Run!.State.Should().Be(RepairRunState.Done, "its approval was not used up");
+        words.Ran.Should().Equal("colour", "shape");
+    }
+
+    [Fact]
     public void A_Kind_The_User_Turned_Off_Stays_Off_Without_Its_File_And_With_An_Older_One()
     {
         var broker = _bench.Broker(new WordOperation("patch_refs", onByDefault: true));
@@ -256,6 +278,15 @@ public sealed class AttackATests : IDisposable
         var again = new RepairSeal(key, adminOnly: false);
         again.Fits("text", text).Should().BeTrue();
         (again.IsKept("choice"), again.IsKept("older"), again.IsKept(null)).Should().Be((true, false, false));
+
+        // And for the key only administrators can open, when the test has that right.
+        var own = Path.Combine(_bench.Root, "key", "own.key");
+        if (new RepairSeal(own, adminOnly: true) is { Problem: null } admin)
+        {
+            admin.Keep("choice");
+            new RepairSeal(own, adminOnly: true).IsKept("choice").Should().BeTrue();
+            RepairSeal.IsAdminOnly(new FileInfo(own).GetAccessControl()).Should().BeTrue();
+        }
     }
 
     // ---- One damaged file
@@ -306,19 +337,15 @@ public sealed class AttackATests : IDisposable
         var (toWindows, toPrograms, mine) = (Path.Combine(_bench.Root, "w"), Path.Combine(_bench.Root, "p"), RepairsBench.Write(Path.Combine(_bench.Root, "mine.txt"), 3));
         RepairsBench.Junction(toWindows, windows);
         RepairsBench.Junction(toPrograms, programs);
-
-        foreach (var item in new[] { @"\\.\" + windows + @"\notepad.exe", "//./" + windows.Replace('\\', '/') + "/notepad.exe", Path.Combine(toWindows, "notepad.exe"), Path.Combine(toPrograms, "Common Files") })
+        try
         {
-            ChangeProposalRules.CheckItem(ProposedChangeKind.Rename, item, "other").Problem.Should().NotBeNull(item);
+            OnlyLooks(toWindows, toPrograms, windows, mine);
         }
-
-        foreach (var folder in new[] { @"\\.\" + windows, toWindows, toPrograms })
+        finally
         {
-            ChangeProposalRules.CheckItem(ProposedChangeKind.Move, mine, folder).Problem.Should().NotBeNull(folder);
+            Directory.Delete(toWindows); // not left for anything that tidies up behind the test
+            Directory.Delete(toPrograms);
         }
-
-        ChangeProposalRules.CheckItem(ProposedChangeKind.Move, mine, _bench.DriveA).Problem.Should().BeNull();
-        ChangeProposalRules.CheckItem(ProposedChangeKind.Rename, toWindows, "link").Problem.Should().BeNull("the link itself is the user's own");
 
         // The folder is exchanged for a link to another one after the user saw the proposal.
         var (old, kept) = (Path.Combine(_bench.Root, "Old"), Path.Combine(_bench.Root, "Kept"));
@@ -333,6 +360,23 @@ public sealed class AttackATests : IDisposable
 
         done.Changes[0].Outcome.Should().Be(ProposedChangeOutcome.Skipped);
         File.Exists(precious).Should().BeTrue();
+    }
+
+    /// <summary>Asks the rules about Windows' own folders. Nothing is changed there.</summary>
+    private void OnlyLooks(string toWindows, string toPrograms, string windows, string mine)
+    {
+        foreach (var item in new[] { @"\\.\" + windows + @"\notepad.exe", "//./" + windows.Replace('\\', '/') + "/notepad.exe", Path.Combine(toWindows, "notepad.exe"), Path.Combine(toPrograms, "Common Files") })
+        {
+            ChangeProposalRules.CheckItem(ProposedChangeKind.Rename, item, "other").Problem.Should().NotBeNull(item);
+        }
+
+        foreach (var folder in new[] { @"\\.\" + windows, toWindows, toPrograms })
+        {
+            ChangeProposalRules.CheckItem(ProposedChangeKind.Move, mine, folder).Problem.Should().NotBeNull(folder);
+        }
+
+        ChangeProposalRules.CheckItem(ProposedChangeKind.Move, mine, _bench.DriveA).Problem.Should().BeNull();
+        ChangeProposalRules.CheckItem(ProposedChangeKind.Rename, toWindows, "link").Problem.Should().BeNull("the link itself is the user's own");
     }
 
     [Fact]
@@ -399,7 +443,7 @@ public sealed class AttackATests : IDisposable
         },
         ["changes on changes in a Git pack"] = folder =>
         {
-            var (store, last) = Pack(folder, deltas: 7, each: 60_000_000);
+            var (store, last) = Pack(folder, deltas: 8, each: 60_000_000);
             store.Read(last).Should().BeNull();
             store.Close();
         },
@@ -437,7 +481,7 @@ public sealed class AttackATests : IDisposable
         ["a test report of suites in suites"] = folder =>
         {
             var file = Path.Combine(folder, "results.xml");
-            File.WriteAllText(file, "<test-run>" + string.Concat(Enumerable.Repeat("<s>", 30_000)) + string.Concat(Enumerable.Repeat("<test-case name=\"a\"/>", 30_000)) + string.Concat(Enumerable.Repeat("</s>", 30_000)) + "</test-run>");
+            File.WriteAllText(file, "<test-run>" + string.Concat(Enumerable.Repeat("<s>", 60_000)) + string.Concat(Enumerable.Repeat("<test-case name=\"a\"/>", 60_000)) + string.Concat(Enumerable.Repeat("</s>", 60_000)) + "</test-run>");
             EngineTestResults.Read(ProjectFiles.List(folder, generated: false, default)).Tests.Should().HaveCount(1);
         },
         ["a list of projects that is computed without end"] = folder =>
@@ -449,6 +493,19 @@ public sealed class AttackATests : IDisposable
             }
 
             FluentActions.Invoking(() => SqliteRows.Read(file, new SqliteTable("projects", "path", "data"))).Should().Throw<IOException>();
+        },
+
+        // These ended the whole check of the project they are in.
+        ["a package list that is no list"] = folder =>
+        {
+            Directory.CreateDirectory(Path.Combine(folder, "Packages"));
+            File.WriteAllText(Path.Combine(folder, "Packages", "manifest.json"), "[]");
+            AssetGraph.Read(folder, unity: true, null, default).LostPaths.Should().BeEmpty();
+        },
+        ["a test report without tests"] = folder =>
+        {
+            File.WriteAllText(Path.Combine(folder, "index.json"), "{\"reportCreatedOn\":\"2026.01.02-03.04.05\"}");
+            EngineTestResults.Read(ProjectFiles.List(folder, generated: false, default)).Problems.Should().ContainSingle();
         },
 
         // This one took the whole program with it.

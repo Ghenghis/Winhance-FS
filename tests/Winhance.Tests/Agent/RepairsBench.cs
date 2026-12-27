@@ -187,9 +187,21 @@ internal sealed class RepairsBench : IDisposable, IVolumeObservationSource
                 File.SetAttributes(file, FileAttributes.Normal);
             }
 
-            foreach (var link in Directory.EnumerateDirectories(Root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }).Where(d => new DirectoryInfo(d).LinkTarget != null).ToList())
+            // The links themselves, and never through one: a test may have made one to a place that is not its own.
+            var folders = new Stack<string>(new[] { Root });
+            while (folders.TryPop(out var folder))
             {
-                Directory.Delete(link); // the link itself; what it leads to is in this folder too
+                foreach (var inside in new DirectoryInfo(folder).GetDirectories("*", new EnumerationOptions { AttributesToSkip = 0 }))
+                {
+                    if (inside.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        inside.Delete();
+                    }
+                    else
+                    {
+                        folders.Push(inside.FullName);
+                    }
+                }
             }
 
             Directory.Delete(Root, recursive: true);

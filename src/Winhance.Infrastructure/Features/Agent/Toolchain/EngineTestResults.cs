@@ -56,7 +56,7 @@ internal static class EngineTestResults
 
                 tests.AddRange(file.Extension == ".json" ? Unreal(text, file) : Xml(text, file));
             }
-            catch (Exception ex) when (ex is XmlException or JsonException or InvalidOperationException)
+            catch (Exception ex) when (ex is XmlException or JsonException or InvalidOperationException or KeyNotFoundException)
             {
                 problems.Add($"{file.Relative} is damaged or was not finished, so its tests do not count.");
             }
