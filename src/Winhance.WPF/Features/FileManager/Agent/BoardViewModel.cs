@@ -19,11 +19,16 @@ using static Winhance.WPF.Features.FileManager.Agent.EvidenceText;
 namespace Winhance.WPF.Features.FileManager.Agent;
 
 /// <summary>One line of the board: an agent, a task, a lock, a request or a ticket.</summary>
-public sealed record BoardRow(string Title, string State, string Detail);
+public sealed record BoardRow(string Title, string State, string Detail)
+{
+    public StateTone Tone { get; init; }
+}
 
 /// <summary>Something that needs somebody.</summary>
 public sealed record BoardFindingRow(string Id, string Severity, string Project, string What, string NextStep, string Since, string Agent, string Message)
 {
+    public StateTone Tone { get; init; }
+
     public bool HasSince => Since.Length > 0;
 
     /// <summary>Gets the text of its button: for whom the message is.</summary>
@@ -118,7 +123,15 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
         agent.TaskId.Length > 0 ? F("FM_Board_OnTask", "Task: {0}.", agent.TaskId) : null,
         agent.WaitsFor.Length > 0 ? F("FM_Board_WaitsFor", "Waits for: {0}.", agent.WaitsFor) : null,
         agent.SeenUtc is { } seen ? F("FM_Board_Seen", "Last seen: {0}.", When(seen)) : null,
-        agent.Note.Length > 0 ? agent.Note : null));
+        agent.Note.Length > 0 ? agent.Note : null))
+    {
+        Tone = isSilent ? StateTone.Bad : agent.Status switch
+        {
+            "working" or "reviewing" or "testing" => StateTone.Good,
+            "blocked" or "waiting" => StateTone.Watch,
+            _ => StateTone.Plain,
+        },
+    };
 
     private static BoardRow Task(BoardTask task, BoardProject project)
     {
@@ -265,7 +278,10 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
             BoardSeverity.High => T("FM_Board_Urgent", "Important"),
             BoardSeverity.Medium => T("FM_Board_LookAt", "Worth a look"),
             _ => T("FM_Board_GoodToKnow", "Good to know"),
-        }, f.ProjectName, f.What, f.NextStep, f.SinceUtc is { } since ? F("FM_Board_Since", "Since {0}", BoardProjectRow.When(since)) : string.Empty, f.Agent, f.Message)).ToList());
+        }, f.ProjectName, f.What, f.NextStep, f.SinceUtc is { } since ? F("FM_Board_Since", "Since {0}", BoardProjectRow.When(since)) : string.Empty, f.Agent, f.Message)
+        {
+            Tone = f.Severity switch { BoardSeverity.High => StateTone.Bad, BoardSeverity.Medium => StateTone.Watch, _ => StateTone.Plain },
+        }).ToList());
 
         MoreFindings = state.Findings.Count > FindingsShown ? F("FM_Board_More", "Not shown here: {0}", state.Findings.Count - FindingsShown) : string.Empty;
 

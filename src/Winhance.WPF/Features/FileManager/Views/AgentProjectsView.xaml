@@ -54,7 +54,7 @@
                           </StackPanel>
                         </DockPanel>
                         <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Protection}" />
+                        <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="SemiBold" agent:StateColour.Of="{Binding Tone}" Text="{Binding Protection}" />
                         <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Reason}" />
                         <Expander Margin="0,4,0,0" IsExpanded="False" Header="{loc:Localize FM_Projects_More}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:LocFormat FM_Projects_MoreName, Path=Folder}">
                           <TextBlock Margin="24,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding More}" />

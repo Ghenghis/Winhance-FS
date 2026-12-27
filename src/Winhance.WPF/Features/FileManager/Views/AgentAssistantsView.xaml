@@ -41,7 +41,7 @@
           <DataTemplate>
             <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
               <StackPanel>
-                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.HeadingLevel="Level3"><Run FontWeight="SemiBold" Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{DynamicResource AccentBrush}" Text="{Binding State, Mode=OneWay}" /></TextBlock>
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.HeadingLevel="Level3"><Run FontWeight="SemiBold" Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run agent:StateColour.Of="{Binding Tone}" Text="{Binding State, Mode=OneWay}" /></TextBlock>
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Problem, Mode=OneWay}" Visibility="{Binding HasProblem, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Starts, Mode=OneWay}" Visibility="{Binding HasStarts, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding WhileRunning}" Visibility="{Binding HasWhileRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />

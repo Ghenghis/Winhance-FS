@@ -58,6 +58,23 @@ public sealed class AttackCTests : IDisposable
     }
 
     [Fact]
+    public void A_List_That_Could_Not_Be_Read_Is_Not_Written_Over()
+    {
+        using var pc = new FakePc();
+        pc.Connect(pc.Home, "System", 0, external: false);
+        pc.Aliases.Set("one", pc.Root);
+        var add = () => pc.Aliases.Set("two", pc.Root);
+        using (new FileStream(Path.Combine(pc.Data, "aliases.json"), FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            add.Should().Throw<IOException>("it looked empty only because another program had it").WithMessage("*Try again*");
+        }
+
+        pc.Aliases.All().Select(a => a.Name).Should().Equal("one");
+        add();
+        pc.Aliases.All().Select(a => a.Name).Should().Equal("one", "two");
+    }
+
+    [Fact]
     public void One_Damaged_Record_Does_Not_Hide_The_Other_Jobs()
     {
         using var jobs = new AgentJobs(_root);

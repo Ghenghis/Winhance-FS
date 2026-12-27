@@ -30,7 +30,7 @@
                 <TextBlock DockPanel.Dock="Left" Width="46" Margin="0,3,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Repairs_After}" />
                 <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding After}" />
               </DockPanel>
-              <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Text="{Binding State}" Visibility="{Binding HasState, Converter={StaticResource BooleanToVisibilityConverter}}" />
+              <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap" agent:StateColour.Of="{Binding Tone}" FontWeight="SemiBold" Text="{Binding State}" Visibility="{Binding HasState, Converter={StaticResource BooleanToVisibilityConverter}}" />
               <TextBlock Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" FontWeight="SemiBold" Text="{Binding Problem}" Visibility="{Binding HasProblem, Converter={StaticResource BooleanToVisibilityConverter}}" />
             </StackPanel>
           </Grid>
@@ -116,7 +116,7 @@
         <Border Margin="0,0,8,10" Padding="14,12" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
           <StackPanel>
             <TextBlock Margin="0" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" FontWeight="SemiBold" Text="{Binding Title}" />
-            <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap"><Run FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Text="{Binding StateText, Mode=OneWay}" /><Run Foreground="{DynamicResource SubTextColor}" Text="  " /><Run Foreground="{DynamicResource SubTextColor}" Text="{Binding WhenText, Mode=OneWay}" /></TextBlock>
+            <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap"><Run FontWeight="SemiBold" agent:StateColour.Of="{Binding Tone}" Text="{Binding StateText, Mode=OneWay}" /><Run Foreground="{DynamicResource SubTextColor}" Text="  " /><Run Foreground="{DynamicResource SubTextColor}" Text="{Binding WhenText, Mode=OneWay}" /></TextBlock>
             <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Summary}" Visibility="{Binding HasSummary, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" FontWeight="SemiBold" Text="{Binding Problem}" Visibility="{Binding HasProblem, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding ModelText}" Visibility="{Binding IsModels, Converter={StaticResource BooleanToVisibilityConverter}}" />

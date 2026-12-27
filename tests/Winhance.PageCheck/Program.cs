@@ -57,6 +57,7 @@ internal static class Program
             return 2;
         }
 
+        Demo.IsForGuide = args.Contains("guide");
         Environment.SetEnvironmentVariable("WINHANCE_THEME", "dark");
         Environment.SetEnvironmentVariable("WINHANCE_SCHEME", "classic");
         Environment.SetEnvironmentVariable("WINHANCE_COLORS", "color");
@@ -106,6 +107,11 @@ internal static class Program
         {
             try
             {
+                foreach (var file in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal); // Git writes its objects read-only
+                }
+
                 Directory.Delete(folder, true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

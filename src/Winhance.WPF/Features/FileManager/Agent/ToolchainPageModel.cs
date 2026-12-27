@@ -24,6 +24,8 @@ public sealed record ToolchainProject(string Id, string Name)
 /// <summary>One thing that was checked: its name, how it stands in words, why, and what to do about it.</summary>
 public sealed record ToolchainRow(string Title, string State, string Detail, string Next = "")
 {
+    public StateTone Tone { get; init; }
+
     public bool HasNext => Next.Length > 0;
 
     public override string ToString() => $"{Title}: {State}. {Detail} {Next}".TrimEnd();
@@ -298,13 +300,16 @@ public sealed partial class ToolchainPageModel : ObservableObject
                 _ => T("FM_Toolchain_Unknown", "Not certain"),
             },
             string.Join(" · ", new[] { string.Join(" · ", new[] { t.Version, t.Path, t.Pin == null ? null : T("FM_Toolchain_Pin", "{0} asks for {1}", t.Pin.File, t.Pin.Wants) }.Where(p => !string.IsNullOrEmpty(p))), t.State == ToolState.Conflict ? string.Empty : t.Reason }.Where(p => !string.IsNullOrEmpty(p))),
-            t.Suggestion ?? string.Empty))
-            .Concat(report.Drift.Select(d => new ToolchainRow(d.Tool, T("FM_Toolchain_Drift", "Changed"), T("FM_Toolchain_DriftDetail", "It was {0} at the last check and is {1} now.", d.Was, d.Now)))));
+            t.Suggestion ?? string.Empty)
+        {
+            Tone = t.State switch { ToolState.Ok => StateTone.Good, ToolState.Conflict => StateTone.Watch, ToolState.Missing => StateTone.Bad, _ => StateTone.Plain },
+        })
+            .Concat(report.Drift.Select(d => new ToolchainRow(d.Tool, T("FM_Toolchain_Drift", "Changed"), T("FM_Toolchain_DriftDetail", "It was {0} at the last check and is {1} now.", d.Was, d.Now)) { Tone = StateTone.Watch })));
         Editors = report.Editors.Count == 0
             ? T("FM_Toolchain_NoEditors", "No Unity, Godot or Unreal editor was found.")
             : T("FM_Toolchain_Editors", "Editors on this PC: {0}", string.Join(", ", report.Editors.Select(e => $"{e.Engine} {e.Version}")));
         Replace(Exports, report.Exports.SelectMany(e => e.Checks
-            .Select(c => new ToolchainRow(CheckName(c.Id), Word(c.State), c.Detail, c.Next ?? string.Empty))
+            .Select(c => new ToolchainRow(CheckName(c.Id), Word(c.State), c.Detail, c.Next ?? string.Empty) { Tone = ToneOf(c.State) })
             .Prepend(new ToolchainRow(
                 e.Target.Length > 0 ? $"{e.Engine}: {e.Target}" : e.Engine,
                 Word(e.State),
@@ -313,7 +318,10 @@ public sealed partial class ToolchainPageModel : ObservableObject
                     PreflightState.Ok => T("FM_Toolchain_ExportReady", "The export can start."),
                     PreflightState.Stop => T("FM_Toolchain_ExportStop", "Do not start it yet: it would fail or go to the wrong place."),
                     _ => T("FM_Toolchain_ExportUnknown", "Something could not be told, so it does not count as ready."),
-                }))));
+                })
+            {
+                Tone = ToneOf(e.State),
+            })));
     }
 
     private void Fill(GateSummary summary)
@@ -329,7 +337,10 @@ public sealed partial class ToolchainPageModel : ObservableObject
                 _ => T("FM_Toolchain_GateMissing", "Not tested"),
             },
             g.Reason,
-            g.Changed.Count == 0 ? string.Empty : T("FM_Toolchain_Changed", "Changed: {0}", string.Join(", ", g.Changed.Take(4)) + (g.Changed.Count > 4 ? ", ..." : string.Empty)))));
+            g.Changed.Count == 0 ? string.Empty : T("FM_Toolchain_Changed", "Changed: {0}", string.Join(", ", g.Changed.Take(4)) + (g.Changed.Count > 4 ? ", ..." : string.Empty)))
+        {
+            Tone = g.State switch { GateState.Passed => StateTone.Good, GateState.Failed => StateTone.Bad, GateState.Stale => StateTone.Watch, _ => StateTone.Plain },
+        }));
         Decide();
         Replace(Replays, summary.Replays.Select(r => new ToolchainRow(
             r.Name,
@@ -342,7 +353,10 @@ public sealed partial class ToolchainPageModel : ObservableObject
                 _ => T("FM_Toolchain_ReplayUnusable", "Not repeatable"),
             },
             r.Reason,
-            r.Changed.Count == 0 ? string.Empty : T("FM_Toolchain_Changed", "Changed: {0}", string.Join(", ", r.Changed.Take(4))))));
+            r.Changed.Count == 0 ? string.Empty : T("FM_Toolchain_Changed", "Changed: {0}", string.Join(", ", r.Changed.Take(4))))
+        {
+            Tone = r.State switch { ReplayState.Valid => StateTone.Good, ReplayState.Failed => StateTone.Bad, ReplayState.Stale or ReplayState.Unplayed => StateTone.Watch, _ => StateTone.Plain },
+        }));
         App = $"{(summary.App.State switch { "passed" => T("FM_Toolchain_GatePassed", "Passed"), "failed" => T("FM_Toolchain_GateFailed", "Failed"), "not_set_up" => T("FM_Toolchain_NotSetUp", "Not set up"), _ => T("FM_Toolchain_Unknown", "Not certain") })}. {summary.App.Reason}";
         Replace(Runs, summary.Captures.Select(c => new ToolchainRun(c)));
         Before = Runs.FirstOrDefault(r => r.Capture.File == summary.Performance.Before?.File);
@@ -628,7 +642,7 @@ public sealed partial class ToolchainPageModel : ObservableObject
         Replace(Metrics, comparison.Metrics.Select(m => new ToolchainRow(
             MetricName(m.Name),
             m.Worse ? T("FM_Toolchain_Worse", "Worse") : T("FM_Toolchain_NotWorse", "Not worse"),
-            T("FM_Toolchain_MetricDetail", "{0} {2} before, {1} {2} now", m.Before.ToString("0.##", CultureInfo.CurrentCulture), m.After.ToString("0.##", CultureInfo.CurrentCulture), m.Unit))));
+            T("FM_Toolchain_MetricDetail", "{0} {2} before, {1} {2} now", m.Before.ToString("0.##", CultureInfo.CurrentCulture), m.After.ToString("0.##", CultureInfo.CurrentCulture), m.Unit)) { Tone = m.Worse ? StateTone.Bad : StateTone.Good }));
     }
 
     // ------------------------------------------------------------ Assets
@@ -686,6 +700,8 @@ public sealed partial class ToolchainPageModel : ObservableObject
         to.Clear();
         all.ForEach(to.Add);
     }
+
+    private static StateTone ToneOf(PreflightState state) => state switch { PreflightState.Ok => StateTone.Good, PreflightState.Stop => StateTone.Bad, _ => StateTone.Plain };
 
     private static string Word(PreflightState state) => state switch
     {

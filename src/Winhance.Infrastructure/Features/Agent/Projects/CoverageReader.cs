@@ -73,7 +73,9 @@ internal sealed class CoverageReader(CheckoutReader reader, ReadLimits limits, C
         var only = compared.Select(c => c.Work).Aggregate((a, b) => a.IntersectBy(b.Select(Key), Key).ToList()).OrderBy(o => o.Detail != null).ToList();
         return only.Count > 0
             ? new WorkCoverage(folder, CoverageDecision.ProtectUnique, only.Count == 1 ? only[0].Detail is { } detail ? $"{only[0].Name}: {detail}" : $"{only[0].Name} exists only here." : $"{only.Count:N0} things exist only here, such as {only[0].Name}.") { Comparisons = comparisons, OnlyHere = only.Take(mostNamed).ToList() }
-            : new WorkCoverage(folder, CoverageDecision.Unknown, comparisons.Count == 1 ? comparisons[0].Reason : "No single copy was shown to hold all of it.") { Comparisons = comparisons };
+            : new WorkCoverage(folder, CoverageDecision.Unknown, comparisons.Count == 1 ? comparisons[0].Reason : $"No single copy was shown to hold all of it. The closest is {Closest().Other}: {Closest().Reason}") { Comparisons = comparisons };
+
+        CopyComparison Closest() => comparisons.OrderBy(c => c.Checks.Count == 0).ThenBy(c => c.Checks.Count(x => x.Result != "same")).First();
 
         static string Key(CoverageCheck check) => check.Kind + "|" + check.Name;
     }

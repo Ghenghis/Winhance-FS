@@ -434,6 +434,7 @@ public sealed class ProjectsTests : ProjectFixture
         var stingy = new ProjectInventoryService(Volumes, Small, Small with { ReadBytes = 10 });
         Git(Root, "clone", "-q", "--no-hardlinks", Remote("Game"), In("Second"));
         (await stingy.CheckAsync(In("Second"), new[] { ours })).Decision.Should().Be(CoverageDecision.Unknown);
+        (await Service.CheckAsync(ours, new[] { In("Backup"), In("Linked") })).Reason.Should().Contain("The closest is").And.Contain(In("Linked")).And.Contain("share the same file");
     }
 
     [GitFact]

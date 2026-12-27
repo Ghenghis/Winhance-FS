@@ -6,6 +6,8 @@ using Winhance.Core.Features.Common.Enums;
 using Winhance.Core.Features.Common.Interfaces;
 using Winhance.Core.Features.Common.Models;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.DriveCare;
 using Winhance.Infrastructure.Features.Agent.Paths;
 using Winhance.WPF.Features.Common.Services;
 using Winhance.WPF.Features.FileManager.Agent;
@@ -15,7 +17,10 @@ namespace Winhance.PageCheck;
 /// <summary>The made-up PC the pages are shown on: its drives and apps, and what a busy week leaves in the library.</summary>
 internal static class Demo
 {
-    private const string Long = "A project with a really long folder name that nobody would type twice";
+    /// <summary>Gets or sets a value indicating whether the pictures are for the guide: names that read well, not ones that are hard on the pages.</summary>
+    public static bool IsForGuide { get; set; }
+
+    private static string Long => IsForGuide ? "Lighthouse" : "A project with a really long folder name that nobody would type twice";
 
     public static void Register(IServiceCollection services, bool busy, string folder)
     {
@@ -23,6 +28,11 @@ internal static class Demo
         services.AddSingleton<IUsbLinkSource, SlowLink>();
         services.AddSingleton<IPathSources>(new Apps(Path.Combine(folder, "home")));
         services.AddSingleton<IServerProgram>(new Servers(busy));
+        if (busy)
+        {
+            services.AddSingleton<IStorageSignalSource, Signals>();
+            services.AddSingleton<ILockOwners, Owners>();
+        }
     }
 
     /// <summary>Two projects, one of them a small game with results, replays, measurements, a coordinator and rubbish, and
@@ -34,8 +44,9 @@ internal static class Demo
         var projects = Path.Combine(folder, "projects");
         var game = Path.Combine(projects, "Harbor Game");
         Game(game);
-        Write(Path.Combine(projects, Long, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Long\"\n");
+        Write(Path.Combine(projects, Long, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Lighthouse\"\n");
         Agents(game, Path.Combine(projects, Long));
+        var copies = Copies(game, folder);
 
         // The drive was at W: before, and an editor still names the folder there.
         drives.Home = "W:\\";
@@ -43,6 +54,11 @@ internal static class Demo
         drives.Home = "C:\\";
         var harbor = volumes.Pin(game);
         volumes.Pin(Path.Combine(projects, Long));
+        if (!IsForGuide)
+        {
+            copies.ForEach(c => volumes.Pin(c));
+        }
+
         var old = "W:" + game[2..].Replace("\\", "\\\\");
         Write(Path.Combine(folder, "home", "Roaming", "Code", "User", "settings.json"), $"{{\"terminal.integrated.cwd\":\"{old}\",\"files.dialog.defaultPath\":\"{old}\\\\Assets\"}}");
 
@@ -57,11 +73,11 @@ internal static class Demo
         feedback.Add(harbor.Id, "The boat turns too slowly at the quay, and the camera cuts through the crane when it follows.", ["controls", "camera"], []);
 
         // One copy is done and can be undone, one waits; an assistant asks for the third.
-        var copies = services.GetRequiredService<ICopyPlanner>();
+        var planner = services.GetRequiredService<ICopyPlanner>();
         var queue = services.GetRequiredService<IRepairQueue>();
         var broker = services.GetRequiredService<IRepairBroker>();
         broker.Allow(RepairOperations.CopyVerified, true);
-        var first = copies.PlanCopy(Path.Combine(game, "Assets"), Path.Combine(folder, "backup"));
+        var first = planner.PlanCopy(Path.Combine(game, "Assets"), Path.Combine(folder, "backup"));
         queue.ProposeFromApp(first.Id, first.Operation);
         var waiting = broker.Waiting().Single();
         if (broker.Approve(waiting.Proposal.Id, waiting.Proposal.PlanDigest) is not { Approval: { } approval })
@@ -70,9 +86,9 @@ internal static class Demo
         }
 
         await broker.RunAsync(approval);
-        var second = copies.PlanCopy(game, Path.Combine(folder, "second backup"));
+        var second = planner.PlanCopy(game, Path.Combine(folder, "second backup"));
         queue.ProposeFromApp(second.Id, second.Operation);
-        var asked = copies.PlanCopy(Path.Combine(game, "Replays"), Path.Combine(folder, "backup"), "Claude Code");
+        var asked = planner.PlanCopy(Path.Combine(game, "Replays"), Path.Combine(folder, "backup"), "Claude Code");
         queue.Propose("demo-1", asked.Id, asked.Operation, "Claude Code");
     }
 
@@ -91,15 +107,25 @@ internal static class Demo
 
                 break;
             case "Projects":
-                await hand.ChooseAsync("PinnedProjects", "Harbor");
-                await hand.PressAsync("LookAtPinned");
+                if (IsForGuide)
+                {
+                    var model = services.GetServices<IAgentPage>().OfType<ProjectsPage>().Single().CreateView().DataContext as ProjectsViewModel;
+                    model!.PickFolder = () => folder;
+                    await model.ChooseCommand.ExecuteAsync(null);
+                }
+                else
+                {
+                    await hand.ChooseAsync("PinnedProjects", "Harbor");
+                    await hand.PressAsync("LookAtPinned");
+                }
+
                 break;
             case "Paths":
                 await hand.ChooseAsync("PathsProject", "Harbor");
                 await hand.PressAsync("PathsCheck");
                 break;
             case "Access":
-                var held = Path.Combine(folder, "open in another program.txt");
+                var held = Path.Combine(folder, "projects", "Harbor Game", "Assets", "Art", Owners.Held);
                 await File.WriteAllTextAsync(held, "held");
                 using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 {
@@ -140,10 +166,75 @@ internal static class Demo
         static string Ours(string program) => $"\"winhance-fs\": {{ \"command\": \"{program.Replace("\\", "\\\\")}\", \"args\": [] }}";
         Write(Path.Combine(home, ".claude.json"), Json(Ours(Servers.Current)));
         Write(Path.Combine(home, "Roaming", "Claude", "claude_desktop_config.json"), Json(Ours(Servers.Current) + ","));
-        Write(Path.Combine(home, ".cursor", "mcp.json"), Json("\"hermes3d-locks\": { \"command\": \"cmd\" }, \"hp-mha-serena\": { \"command\": \"cmd\", \"args\": [\"C:\\\\gone\\\\server.mjs\"] }, \"docs\": { \"url\": \"https://example.com/mcp\" }, " + Ours(Servers.Older)));
+        Write(Path.Combine(home, ".cursor", "mcp.json"), Json("\"github\": { \"command\": \"cmd\" }, \"browser\": { \"command\": \"cmd\", \"args\": [\"C:\\\\gone\\\\server.mjs\"] }, \"docs\": { \"url\": \"https://example.com/mcp\" }, " + Ours(Servers.Older)));
         Write(Path.Combine(home, ".codeium", "windsurf", "mcp_config.json"), Json(Ours("W" + Servers.Current[1..])));
         Write(Path.Combine(home, ".codex", "config.toml"), "model = \"best\"\n");
         Write(Path.Combine(home, ".config", "kilo", "kilo.jsonc"), "{ }\n");
+    }
+
+    /// <summary>Makes a real repository of the game and two more copies of it, one with work that is nowhere else. Without Git on
+    /// this PC the game keeps its made-up one, and there are no copies.</summary>
+    private static List<string> Copies(string game, string folder)
+    {
+        var (old, spare) = (Path.Combine(folder, "old", "Old harbor"), Path.Combine(folder, "spare", "Spare harbor"));
+        Write(Path.Combine(game, ".gitignore"), "/Library/\n/obj/\n/build/\n/.hermes3d_orchestrator/\n");
+        Directory.Move(Path.Combine(game, ".git"), Path.Combine(folder, "made-up.git"));
+        if (!Git(game, "init", "-q", "-b", "main"))
+        {
+            Directory.Move(Path.Combine(folder, "made-up.git"), Path.Combine(game, ".git"));
+            return [];
+        }
+
+        Directory.Delete(Path.Combine(folder, "made-up.git"), true);
+        Git(game, "add", "-A");
+        Git(game, "commit", "-q", "-m", "The quay and the crane");
+        Git(game, "update-ref", "refs/remotes/origin/main", "HEAD");
+        foreach (var copy in new[] { old, spare })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            Git(folder, "clone", "-q", "--no-hardlinks", game, copy); // else both share their files on the disk, and are one copy
+        }
+
+        foreach (var (name, what) in new[] { ("Tide", "Tide that follows the moon"), ("Fog", "Fog in the morning") })
+        {
+            Write(Path.Combine(old, "Assets", "Scripts", name + ".cs"), $"public class {name} {{ }}");
+            Git(old, "add", "-A");
+            Git(old, "commit", "-q", "-m", what);
+        }
+
+        foreach (var place in new[] { game, old, spare })
+        {
+            Git(place, "config", "remote.origin.url", "https://example.com/harbor.git");
+            Git(place, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+        }
+
+        return [old, spare];
+    }
+
+    /// <summary>Runs Git for the made-up projects, without this PC's own settings. False when it is not there or did not work.</summary>
+    private static bool Git(string folder, params string[] words)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = folder, CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (var word in new[] { "-c", "user.name=Demo", "-c", "user.email=demo@example.com", "-c", "core.autocrlf=false", "-c", "gc.auto=0" }.Concat(words))
+        {
+            start.ArgumentList.Add(word);
+        }
+
+        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        start.Environment["GIT_CONFIG_GLOBAL"] = "NUL";
+        try
+        {
+            using var git = System.Diagnostics.Process.Start(start)!;
+            git.OutputDataReceived += (_, _) => { };
+            git.BeginOutputReadLine();
+            var said = git.StandardError.ReadToEnd();
+            git.WaitForExit();
+            return git.ExitCode == 0 ? true : throw new InvalidOperationException($"git {words[0]}: {said}");
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
     }
 
     private static void Game(string game)
@@ -239,23 +330,54 @@ internal static class Demo
         public string Fingerprint() => Home;
 
         public IReadOnlyList<VolumeObservation> Observe() => busy
-            ? [Drive(Home, "ab12", "Work SSD", false), Drive("Q:\\", "ef56", "Archive", true), Drive("R:\\", "ef56", "Archive", true) with { VolumeName = "copy" }, Drive("S:\\", "77aa", string.Empty, true)]
-            : [Drive(Home, "ab12", "Windows", false)];
+            ? [Drive(Home, "ab12", "Work SSD", 0), Drive("Q:\\", "ef56", "Archive", 1), Drive("R:\\", "ef56", "Archive", 2) with { VolumeName = "copy" }, Drive("S:\\", "77aa", string.Empty, 3)]
+            : [Drive(Home, "ab12", "Windows", 0)];
 
-        private static VolumeObservation Drive(string at, string id, string label, bool external) => new(at)
+        private static VolumeObservation Drive(string at, string id, string label, int disk) => new(at)
         {
             PartitionId = "gpt:" + id,
             Serial = id.ToUpperInvariant() + "-1C2D",
             PartitionLength = 5,
             Label = label,
             VolumeName = id,
-            Model = "Generic USB 3.2 Enclosure",
-            FileSystem = external ? "exFAT" : "NTFS",
+            Model = disk > 0 ? "USB 3.2 Enclosure" : "NVMe SSD",
+            FileSystem = disk > 0 ? "exFAT" : "NTFS",
             TotalBytes = 2_000_000_000_000,
             FreeBytes = 140_000_000_000,
-            IsExternal = external,
-            DiskNumber = 1,
+            IsExternal = disk > 0,
+            DiskNumber = disk,
         };
+    }
+
+    /// <summary>What Windows logged: one drive had to try again a few times, and one has errors.</summary>
+    private sealed class Signals : IStorageSignalSource
+    {
+        private static readonly DateTime Now = DateTime.UtcNow;
+
+        public IReadOnlyList<AttachedDisk> Disks() => Enumerable.Range(0, 4).Select(n => new AttachedDisk(n, Device(n), Now.AddHours(-9), $@"\Device\RaidPort{n}")).ToList();
+
+        public IReadOnlyList<StorageEvent> Events(DateTime sinceUtc) =>
+        [
+            .. Enumerable.Range(1, 3).Select(n => new StorageEvent(Now.AddMinutes(-70 * n), StorageSignal.Retry, Device(1), null)),
+            .. Enumerable.Range(1, 6).Select(n => new StorageEvent(Now.AddMinutes(-25 * n), StorageSignal.Error, Device(3), null)),
+        ];
+
+        public string? DeviceOf(string root) => null;
+
+        private static string Device(int disk) => $@"\Device\Harddisk{disk}\DR{disk}";
+    }
+
+    /// <summary>Blender has a file of the game open.</summary>
+    private sealed class Owners : ILockOwners
+    {
+        public const string Held = "dock.blend";
+
+        private static readonly long Started = DateTime.UtcNow.AddMinutes(-95).ToFileTimeUtc();
+
+        public LockLook Of(IReadOnlyList<string> files, TimeSpan whichFiles, CancellationToken cancellationToken = default) =>
+            new(files.Where(f => f.EndsWith(Held, StringComparison.OrdinalIgnoreCase)).Select(f => new LockOwner(4312, Started, "Blender") { Program = "blender.exe", Kind = LockOwnerKind.App, SameUser = true, SameSession = true, CanClose = true, Windows = 1, Files = [f] }).ToList(), true);
+
+        public long? StartOf(int processId) => processId == 4312 ? Started : null;
     }
 
     private sealed class SlowLink : IUsbLinkSource

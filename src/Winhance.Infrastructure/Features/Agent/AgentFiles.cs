@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -33,8 +34,12 @@ public static class AgentFiles
         return Path.Combine(root, name);
     }
 
+    /// <summary>Files that are there and could not be opened the last time they were read.</summary>
+    private static readonly ConcurrentDictionary<string, bool> Unread = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The value in a file, or null when it is missing, unreadable or damaged. A file that lacks a part its type
-    /// always has is damaged too: nobody who reads it has to expect a hole.</summary>
+    /// always has is damaged too: nobody who reads it has to expect a hole. One that could not be opened is not written over
+    /// afterwards (see <see cref="Write{T}"/>).</summary>
     public static T? Read<T>(string file)
         where T : class
     {
@@ -65,12 +70,20 @@ public static class AgentFiles
             try
             {
                 using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                Unread.TryRemove(file, out _);
                 return read(stream);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                if (i == 5 || !File.Exists(file))
+                if (!File.Exists(file))
                 {
+                    Unread.TryRemove(file, out _);
+                    return null;
+                }
+
+                if (i == (ex is IOException ? 25 : 5))
+                {
+                    Unread[file] = true;
                     return null;
                 }
 
@@ -79,8 +92,15 @@ public static class AgentFiles
         }
     }
 
+    /// <exception cref="IOException">The file could not be written, or is there and could not be read just before: what is changed
+    /// in a list that looked empty for that reason would replace all the rest of it.</exception>
     public static void Write<T>(string file, T value)
     {
+        if (Unread.TryRemove(file, out _) && File.Exists(file))
+        {
+            throw new IOException($"{Path.GetFileName(file)} is used by another program at the moment, so nothing was changed. Try again.");
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         var tmp = file + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
         try

@@ -60,6 +60,14 @@ public sealed record CheckoutRow(ProjectCheckout Checkout, bool IsWorkIn)
         _ => T("FM_Projects_NotProven", "Not proven to exist elsewhere"),
     };
 
+    public StateTone Tone => Checkout.Coverage.Decision switch
+    {
+        _ when Checkout.Kind == CheckoutKind.PlayerBuild => StateTone.Plain,
+        CoverageDecision.ProtectUnique => StateTone.Watch,
+        CoverageDecision.VerifiedCopy => StateTone.Good,
+        _ => StateTone.Plain,
+    };
+
     public string Reason => Checkout.Coverage.Reason;
 
     /// <summary>Gets what is only here, what could not be told, and what the project is missing, one per line.</summary>

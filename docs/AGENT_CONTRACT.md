@@ -78,6 +78,8 @@ process are in `tests/e2e/mcp_agent`. The user guide is `docs/guide/projects.htm
    files could make Windows sign in to another PC, or put a file of this PC into a handoff; a pin or an approval could be lost while another program
    read the file; a very long plan or 100 projects froze the page.
 3. **The user's view.** Every page empty, busy and crowded, dark and light, wide and narrow, with texts a third longer; every sentence read; this guide.
+   Changed because of it: "passed" and "failed" had the same colour, and now what is fine, to be watched and broken is green, amber and red; a copy that
+   cannot be proven says which other copy comes closest and why; words such as "enrol" became "keep this letter".
 
 What the attackers left open, on purpose or because it could not be tried here:
 

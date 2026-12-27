@@ -24,6 +24,8 @@ public sealed record RepairStepRow(int Number, string What, string Target, strin
 
     public bool HasAfter => After.Length > 0;
 
+    public StateTone Tone { get; init; }
+
     public bool HasState => State.Length > 0;
 
     public bool HasProblem => Problem.Length > 0;
@@ -182,6 +184,14 @@ public sealed class RepairRunCard : RepairCard
         RepairRunState.Undone => RepairsViewModel.T("FM_Repairs_StateUndone", "Undone"),
         RepairRunState.PartlyUndone => RepairsViewModel.T("FM_Repairs_StatePartlyUndone", "Undone in part"),
         _ => RepairsViewModel.T("FM_Repairs_StateUnverified", "Record not trusted"),
+    };
+
+    public StateTone Tone => Run.State switch
+    {
+        RepairRunState.Done => StateTone.Good,
+        RepairRunState.Running or RepairRunState.Undone => StateTone.Plain,
+        RepairRunState.Unverified => StateTone.Bad,
+        _ => StateTone.Watch,
     };
 
     public string WhenText => RepairPlanCard.When(Run.StartedUtc);
@@ -627,7 +637,7 @@ public sealed partial class RepairsViewModel : ObservableObject
 
     private RepairRunCard Card(RepairRun run)
     {
-        var steps = run.Plan?.Steps.Select((s, i) => new RepairStepRow(i + 1, char.ToUpper(s.Verb[0], CultureInfo.CurrentCulture) + s.Verb[1..], s.Target, s.Before ?? string.Empty, s.After ?? string.Empty, NameOf(run.Steps[i].State), run.Steps[i].Problem ?? string.Empty)).ToList() ?? new List<RepairStepRow>();
+        var steps = run.Plan?.Steps.Select((s, i) => new RepairStepRow(i + 1, char.ToUpper(s.Verb[0], CultureInfo.CurrentCulture) + s.Verb[1..], s.Target, s.Before ?? string.Empty, s.After ?? string.Empty, NameOf(run.Steps[i].State), run.Steps[i].Problem ?? string.Empty) { Tone = ToneOf(run.Steps[i].State) }).ToList() ?? new List<RepairStepRow>();
         return new RepairRunCard(run, steps, SummaryOf(run), _models.Of(run), FilesOf(run.Plan));
     }
 
@@ -649,6 +659,14 @@ public sealed partial class RepairsViewModel : ObservableObject
     private Func<IReadOnlyList<string>>? FilesOf(RepairPlan? plan) => plan == null || !_broker.HasDetails(plan)
         ? null
         : () => plan.Steps.SelectMany((s, i) => (plan.Steps.Count > 1 ? new[] { $"{i + 1}: {s.Target}" } : Array.Empty<string>()).Concat(_broker.Details(plan, i)!.Lines)).ToList();
+
+    private static StateTone ToneOf(RepairStepState state) => state switch
+    {
+        RepairStepState.Verified => StateTone.Good,
+        RepairStepState.Prepared or RepairStepState.Applied or RepairStepState.Kept => StateTone.Watch,
+        RepairStepState.Failed => StateTone.Bad,
+        _ => StateTone.Plain,
+    };
 
     private static string NameOf(RepairStepState state) => state switch
     {

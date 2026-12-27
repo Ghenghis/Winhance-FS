@@ -17,6 +17,9 @@ public sealed partial class EvidenceJobRow : ObservableObject
     private string _state = string.Empty;
 
     [ObservableProperty]
+    private StateTone _tone;
+
+    [ObservableProperty]
     private string _detail = string.Empty;
 
     [ObservableProperty]
@@ -53,6 +56,7 @@ public sealed partial class EvidenceJobRow : ObservableObject
             AgentJobState.Failed => EvidenceText.T("FM_Evidence_JobFailed", "Failed"),
             _ => EvidenceText.T("FM_Evidence_JobCancelled", "Stopped"),
         };
+        Tone = s.State switch { AgentJobState.Done => StateTone.Good, AgentJobState.Failed => StateTone.Bad, _ => StateTone.Plain };
         var parts = new List<string>();
         if (IsRunning)
         {
@@ -112,6 +116,9 @@ public sealed partial class EvidenceJobRow : ObservableObject
 public sealed partial class EvidenceReceiptRow(EvidenceReceipt receipt) : ObservableObject
 {
     [ObservableProperty]
+    private StateTone _tone;
+
+    [ObservableProperty]
     private string _decision = EvidenceText.T("FM_Evidence_NotLooked", "Not compared yet");
 
     [ObservableProperty]
@@ -134,6 +141,8 @@ public sealed partial class EvidenceReceiptRow(EvidenceReceipt receipt) : Observ
         EvidenceOutcome.Failed => EvidenceText.T("FM_Evidence_Failed", "Failed"),
         _ => EvidenceText.T("FM_Evidence_Partial", "Not complete"),
     };
+
+    public StateTone OutcomeTone { get; } = receipt.Outcome switch { EvidenceOutcome.Passed => StateTone.Good, EvidenceOutcome.Failed => StateTone.Bad, _ => StateTone.Watch };
 
     public string Detail { get; } = string.Join(" · ", new[]
     {
@@ -162,6 +171,7 @@ public sealed partial class EvidenceReceiptRow(EvidenceReceipt receipt) : Observ
     {
         CanCompare = false;
         Reason = string.Join(" ", decision.Reasons);
+        Tone = decision.Decision switch { "reuse" => StateTone.Good, "join" or "invalidate" => StateTone.Plain, _ => StateTone.Watch };
         Decision = decision.Decision switch
         {
             "reuse" => EvidenceText.T("FM_Evidence_Holds", "Still holds"),

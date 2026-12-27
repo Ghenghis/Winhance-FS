@@ -37,6 +37,8 @@ public sealed record LibraryProjectRow(ProjectBrief Brief)
         ? DriveAtlasViewModel.T("FM_Library_Ready", "Ready")
         : DriveAtlasViewModel.T("FM_Library_Blocked", "Not available");
 
+    public Agent.StateTone Tone => Brief.Paused != null ? Agent.StateTone.Bad : IsReady ? Agent.StateTone.Good : Agent.StateTone.Watch;
+
     public override string ToString() => $"{Name}: {StateText}. {Detail}";
 }
 

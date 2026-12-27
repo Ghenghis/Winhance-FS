@@ -41,7 +41,7 @@
         <StackPanel Margin="0,0,0,8">
           <WrapPanel>
             <TextBlock Margin="0,0,10,0" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Title}" />
-            <TextBlock Foreground="{DynamicResource AccentBrush}" FontWeight="Normal" Text="{Binding State}" />
+            <TextBlock agent:StateColour.Of="{Binding Tone}" FontWeight="Normal" Text="{Binding State}" />
           </WrapPanel>
           <TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
           <TextBlock FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Next}" Visibility="{Binding HasNext, Converter={StaticResource BooleanToVisibilityConverter}}" />

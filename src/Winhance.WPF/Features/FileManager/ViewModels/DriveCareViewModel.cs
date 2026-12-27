@@ -21,6 +21,7 @@ public sealed partial class DriveCareRow : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StateText))]
+    [NotifyPropertyChangedFor(nameof(Tone))]
     [NotifyPropertyChangedFor(nameof(CanCheckAgain))]
     private VolumeHealth _health;
 
@@ -71,6 +72,14 @@ public sealed partial class DriveCareRow : ObservableObject
         VolumeIoState.Watch => DriveAtlasViewModel.T("FM_DriveCare_Watch", "Worth watching"),
         VolumeIoState.Stop => DriveAtlasViewModel.T("FM_DriveCare_Stop", "Left alone"),
         _ => DriveAtlasViewModel.T("FM_DriveCare_Unknown", "Not known"),
+    };
+
+    public Agent.StateTone Tone => Health.State switch
+    {
+        VolumeIoState.Healthy => Agent.StateTone.Good,
+        VolumeIoState.Watch => Agent.StateTone.Watch,
+        VolumeIoState.Stop => Agent.StateTone.Bad,
+        _ => Agent.StateTone.Plain,
     };
 
     public bool CanCheckAgain => Health.State is VolumeIoState.Stop or VolumeIoState.Watch;

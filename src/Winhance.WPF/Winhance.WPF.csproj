@@ -26,6 +26,7 @@
   <!-- Theme files are now included by default -->
   <ItemGroup>
     <InternalsVisibleTo Include="Winhance.Tests" />
+    <InternalsVisibleTo Include="Winhance.PageCheck" />
   </ItemGroup>
 
   <ItemGroup>

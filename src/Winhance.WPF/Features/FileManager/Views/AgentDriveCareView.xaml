@@ -4,6 +4,7 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+  xmlns:agent="clr-namespace:Winhance.WPF.Features.FileManager.Agent"
   xmlns:controls="clr-namespace:Winhance.WPF.Features.FileManager.Controls"
   xmlns:viewModels="clr-namespace:Winhance.WPF.Features.FileManager.ViewModels"
   d:DataContext="{d:DesignInstance Type=viewModels:DriveCareViewModel}" mc:Ignorable="d">
@@ -37,7 +38,7 @@
                 <StackPanel>
                   <WrapPanel>
                     <TextBlock Margin="0,0,10,0" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name}" />
-                    <TextBlock Foreground="{DynamicResource AccentBrush}" Text="{Binding StateText}" />
+                    <TextBlock agent:StateColour.Of="{Binding Tone}" Text="{Binding StateText}" />
                   </WrapPanel>
                   <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Health.Reason}" AutomationProperties.LiveSetting="Polite" />
                   <WrapPanel>

@@ -41,7 +41,7 @@
               <DockPanel Margin="0,4,0,4">
                 <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="8,0,0,0" Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Evidence_Stop}" Command="{Binding DataContext.StopJobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Evidence_StopTip}" AutomationProperties.Name="{loc:LocFormat FM_Evidence_StopName, Path=Title}" />
                 <StackPanel>
-                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}"><Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding State, Mode=OneWay}" Foreground="{DynamicResource AccentBrush}" /></TextBlock>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}"><Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding State, Mode=OneWay}" agent:StateColour.Of="{Binding Tone}" /></TextBlock>
                   <ProgressBar Height="5" Margin="0,4,0,2" Maximum="100" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsUnmeasured, Mode=OneWay}" Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{loc:LocFormat FM_Evidence_ProgressName, Path=Title}" />
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
                 </StackPanel>
@@ -73,7 +73,7 @@
               <DockPanel Margin="0,4,0,4">
                 <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="8,0,0,0" Visibility="{Binding CanCompare, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Evidence_Compare}" Command="{Binding DataContext.CompareCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Evidence_CompareTip}" AutomationProperties.Name="{loc:LocFormat FM_Evidence_CompareName, Path=Name}" />
                 <StackPanel>
-                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{Binding CheckId}"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding Outcome, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Decision, Mode=OneWay}" Foreground="{DynamicResource AccentBrush}" /></TextBlock>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{Binding CheckId}"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding Outcome, Mode=OneWay}" agent:StateColour.Of="{Binding OutcomeTone}" /><Run Text=" · " /><Run Text="{Binding Decision, Mode=OneWay}" agent:StateColour.Of="{Binding Tone}" /></TextBlock>
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Reason}" />
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
                 </StackPanel>

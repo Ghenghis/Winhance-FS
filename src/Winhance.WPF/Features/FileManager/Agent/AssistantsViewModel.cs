@@ -34,6 +34,14 @@ public sealed class AssistantRow(AssistantConnection connection)
         _ => T("FM_Assistants_StateUnreadable", "Settings file cannot be read"),
     };
 
+    public StateTone Tone { get; } = connection.State switch
+    {
+        AssistantState.Connected => StateTone.Good,
+        AssistantState.NotConnected or AssistantState.OtherProgram => StateTone.Plain,
+        AssistantState.TurnedOff or AssistantState.OlderServer or AssistantState.NewerServer => StateTone.Watch,
+        _ => StateTone.Bad,
+    };
+
     public string Problem { get; } = connection.IsWaiting ? T("FM_Assistants_Waiting", "A change for it waits on the Repairs page. Approve or reject it there.") : connection.Problem;
 
     public bool HasProblem => Problem.Length > 0;
