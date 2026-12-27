@@ -526,6 +526,11 @@ def s4(version, cases=None):
     step = 's4' if set(cases) == set(S4_CASES) else 's4-' + '-'.join(cases)
     d = rc_dir(version)
     os.makedirs(d, exist_ok=True)
+    # On a PC where s6 ran they are there already; on a clean machine of its own this step unpacks what it needs.
+    for name, folder in ((f'Winhance-x64-FrameworkDependent-{version}.zip', 'x64-framework-dependent'), (f'Winhance-x64-Portable-{version}.zip', 'x64-portable')):
+        into = os.path.join(d, 'unpacked', folder)
+        if os.path.exists(os.path.join(d, name)) and not glob.glob(os.path.join(into, '**', 'Winhance.exe'), recursive=True):
+            unpack(os.path.join(d, name), into)
     if 'engine' in cases or 'settings' in cases:
         s4_engine_settings(d, cases)
     live = [c for c in ('clock', 'sleep', 'disk') if c in cases]
