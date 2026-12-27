@@ -40,11 +40,11 @@ public sealed class StoragePlanStore(string? folder = null)
 
     public Ledger StartLedger(string planId) => new(FileOf(planId, ".omissions.jsonl"));
 
-    public IEnumerable<StorageOmission> Omissions(string planId)
+    public IEnumerable<StorageOmission> Omissions(string planId, int skip = 0)
     {
         var file = AgentFiles.IsId(planId, Prefix) ? FileOf(planId, ".omissions.jsonl") : null;
         return file != null && File.Exists(file)
-            ? File.ReadLines(file).Select(Line).OfType<StorageOmission>()
+            ? File.ReadLines(file).Skip(skip).Select(Line).OfType<StorageOmission>()
             : Enumerable.Empty<StorageOmission>();
     }
 

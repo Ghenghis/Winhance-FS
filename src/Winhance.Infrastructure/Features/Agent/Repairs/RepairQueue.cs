@@ -25,6 +25,9 @@ public sealed partial class RepairQueue(IRepairPlans plans, IVolumeIdentityServi
     /// <summary>Gets the folder watched for new proposals.</summary>
     public string Folder => _folder;
 
+    /// <inheritdoc/>
+    public DateTime? SettledUtc => AgentFiles.SettledUtc(_folder);
+
     public RepairProposeResult Propose(string requestId, string planId, string operation, string? principal)
     {
         if (requestId == null || !RequestPattern().IsMatch(requestId))

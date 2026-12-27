@@ -4,7 +4,9 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Winhance.Core.Features.Agent;
@@ -182,7 +184,10 @@ public sealed partial class BoardProjectRow(string id) : ObservableObject
 public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentityService volumes) : ObservableObject
 {
     private const int FindingsShown = 50;
+    private const int ProjectsShown = 10;
 
+    private int _most = ProjectsShown;
+    private BoardState? _state;
     private bool _isReading;
     private string _summary = string.Empty;
 
@@ -199,6 +204,10 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
     /// <summary>How many findings are not shown; empty when all are.</summary>
     [ObservableProperty]
     private string _moreFindings = string.Empty;
+
+    /// <summary>The text of the button for more projects; empty when all are shown.</summary>
+    [ObservableProperty]
+    private string _moreProjects = string.Empty;
 
     public ObservableCollection<BoardFindingRow> Findings { get; } = new();
 
@@ -224,7 +233,7 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
         _isReading = true;
         try
         {
-            Show(await Task.Run(() => board.Read()));
+            await ShowAsync(await Task.Run(() => board.Read()));
         }
         finally
         {
@@ -232,9 +241,25 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
         }
     }, text => Status = text);
 
-    private void Show(BoardState state)
+    /// <summary>Shows the board; new projects card by card, so that the app goes on answering meanwhile.</summary>
+    private async Task ShowAsync(BoardState state)
     {
-        var coordinated = state.Projects.Where(p => p.HasCoordinator).ToList();
+        var projects = state.Projects.Count(p => p.HasCoordinator);
+        while (Projects.Count + 1 < Math.Min(_most, projects) && SynchronizationContext.Current is DispatcherSynchronizationContext)
+        {
+            Show(state, Projects.Count + 1);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
+
+        Show(state, _most);
+    }
+
+    private void Show(BoardState state, int most)
+    {
+        _state = state;
+        var all = state.Projects.Where(p => p.HasCoordinator).ToList();
+        var coordinated = all.Take(most).ToList(); // a card for each of a hundred projects would freeze the app
+        MoreProjects = most == _most && all.Count > coordinated.Count ? F("FM_Agent_More", "Show more (not shown: {0})", all.Count - coordinated.Count) : string.Empty;
         Sync(Findings, state.Findings.Take(FindingsShown).Select(f => new BoardFindingRow(f.Id, f.Severity switch
         {
             BoardSeverity.High => T("FM_Board_Urgent", "Important"),
@@ -265,9 +290,9 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
         }
 
         Sync(Unread, state.Projects.Where(p => p.Problem != null).Select(p => $"{p.Name}: {p.Problem}").ToList());
-        IsEmpty = coordinated.Count == 0;
+        IsEmpty = all.Count == 0;
         IsCalm = !IsEmpty && Findings.Count == 0;
-        var summary = IsEmpty ? string.Empty : F("FM_Board_Status", "Projects with coding agents: {0}. To look at: {1}.", coordinated.Count, state.Findings.Count);
+        var summary = IsEmpty ? string.Empty : F("FM_Board_Status", "Projects with coding agents: {0}. To look at: {1}.", all.Count, state.Findings.Count);
         if (summary != _summary || Status.Length == 0)
         {
             Status = _summary = summary;
@@ -294,9 +319,17 @@ public sealed partial class BoardViewModel(IAgentBoard board, IVolumeIdentitySer
     }
 
     [RelayCommand]
-    private void OpenProject(BoardProjectRow? row) => PageWork.Try(() =>
+    private Task ShowMoreProjectsAsync()
     {
-        if (row != null && (volumes.Locate(row.Id)?.Path is not { } folder || !OpenAt(folder)))
+        _most += ProjectsShown;
+        return _state is { } state ? ShowAsync(state) : Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    private Task OpenProjectAsync(BoardProjectRow? row) => PageWork.TryAsync(async () =>
+    {
+        // Its drive may have to spin up first.
+        if (row != null && !await Task.Run(() => volumes.Locate(row.Id)?.Path is { } folder && OpenAt(folder)))
         {
             Status = F("FM_Board_FolderGone", "The folder of {0} is not there now.", row.Name);
         }

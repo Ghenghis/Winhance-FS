@@ -50,7 +50,7 @@ public sealed class DriveCareSettings(string? folder = null, Func<DateTime>? clo
 
         var drive = new EnrolledDrive(volume.Id, letter, _clock());
         Change(s => s.Enrolled.Any(e => e.Letter == letter && e.VolumeId != volume.Id && _clock() < e.UntilUtc)
-            ? throw new InvalidOperationException($"Another drive is already enrolled for {letter}:.")
+            ? throw new InvalidOperationException($"{letter}: is already kept for another drive.")
             : s with { Enrolled = s.Enrolled.Where(e => e.VolumeId != volume.Id).Append(drive).ToList() });
         return drive;
     }

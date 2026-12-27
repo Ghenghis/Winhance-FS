@@ -120,6 +120,9 @@ public sealed partial class EvidenceReceiptRow(EvidenceReceipt receipt) : Observ
     [ObservableProperty]
     private bool _canCompare;
 
+    /// <summary>Gets or sets a value indicating whether it was compared, or found to take long, since it is on the page.</summary>
+    public bool IsLookedAt { get; set; }
+
     public string CheckId { get; } = receipt.CheckId;
 
     /// <summary>Gets what was checked, in words: ids such as replay:14cf519e are for programs.</summary>

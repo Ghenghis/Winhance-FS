@@ -83,6 +83,7 @@
           <TextBlock Margin="0,0,8,10" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding MoreFindings}" Visibility="{Binding MoreFindings, Converter={StaticResource StringToVisibilityConverter}}" />
         </StackPanel>
         <ItemsControl x:Name="BoardProjects" ItemsSource="{Binding Projects}" ItemTemplate="{StaticResource ProjectTemplate}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Board_ProjectsTitle}" />
+        <Button x:Name="BoardMoreProjects" HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,0,0,10" Visibility="{Binding MoreProjects, Converter={StaticResource StringToVisibilityConverter}}" Content="{Binding MoreProjects}" Command="{Binding ShowMoreProjectsCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding MoreProjects}" />
         <StackPanel Visibility="{Binding Unread.Count, Converter={StaticResource CountToVisibilityConverter}}">
           <TextBlock Margin="0,4,0,2" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Board_UnreadTitle}" AutomationProperties.HeadingLevel="Level2" />
           <ItemsControl ItemsSource="{Binding Unread}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Board_UnreadTitle}">

@@ -418,7 +418,7 @@ public sealed class BoardTests : IDisposable
         var row = page.Projects.Single();
         string? opened = null;
         page.OpenAt = folder => (opened = folder) != null;
-        page.OpenProjectCommand.Execute(row);
+        await page.OpenProjectCommand.ExecuteAsync(row);
         opened.Should().Be(Path.Combine(_pc.Root, "Harbor Game"));
         row.Agents.Select(a => (a.Title, a.State)).Should().Equal(new[] { ("codex", "Silent"), ("Agents not seen for a day: 1", "") }, "what it said 40 minutes ago is not so now");
         row.Tasks.Select(t => t.State).Should().BeEquivalentTo("In work: codex", "Cannot start yet");

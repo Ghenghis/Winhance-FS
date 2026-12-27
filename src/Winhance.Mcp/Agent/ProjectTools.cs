@@ -94,7 +94,7 @@ public sealed class ProjectTools(IVolumeIdentityService volumes, IProjectInvento
             return Reply.Fail(requestId, now, "stale_volume", "The drive was attached again since. Start again without a cursor.", "stale");
         }
 
-        var page = finished == null ? ProjectInventoryPage.Of(result, offset, size, null) : null;
+        var page = finished == null ? Reply.Fit(size, rows => ProjectInventoryPage.Of(result, offset, rows, null)) : null;
         return Reply.Of(requestId, now, finished ?? (object)page!, result.IsPartial ? "partial" : "ok", "cache", root.Volume.Id, result.LeftOut, result.IsPartial ? "not_all_read" : null,
             page == null ? (string?)finished!["nextCursor"] : page.NextCursor, result.Token);
     }

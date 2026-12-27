@@ -134,9 +134,9 @@ public sealed partial class StorageViewModel : ObservableObject, IAgentJobProgre
 
     public ObservableCollection<StorageNumberRow> Numbers { get; } = new();
 
-    public ObservableCollection<StorageReasonRow> ProtectedReasons { get; } = new();
+    public ShortList<StorageReasonRow> ProtectedReasons { get; } = new(40);
 
-    public ObservableCollection<StorageReasonRow> OtherReasons { get; } = new();
+    public ShortList<StorageReasonRow> OtherReasons { get; } = new(40);
 
     public ObservableCollection<StorageCandidateRow> Candidates { get; } = new();
 
@@ -269,11 +269,9 @@ public sealed partial class StorageViewModel : ObservableObject, IAgentJobProgre
         Candidates.Clear();
         Models.Clear();
         Notes.Clear();
-        foreach (var reason in plan?.Reasons ?? Array.Empty<StorageReason>())
-        {
-            var row = new StorageReasonRow(ClassName(reason.Class), reason.Text, Format("FM_Storage_Amount", "Files: {0:N0} · {1}", reason.Files, Size(reason.Bytes)), string.Join('\n', reason.Examples.Take(2)));
-            (reason.Class is StorageClass.Unknown or StorageClass.Unique or StorageClass.Protected or StorageClass.System ? ProtectedReasons : OtherReasons).Add(row);
-        }
+        var reasons = (plan?.Reasons ?? Array.Empty<StorageReason>()).ToLookup(r => r.Class is StorageClass.Unknown or StorageClass.Unique or StorageClass.Protected or StorageClass.System, RowOf);
+        ProtectedReasons.Fill(reasons[true]);
+        OtherReasons.Fill(reasons[false]);
 
         foreach (var candidate in plan?.Candidates ?? Array.Empty<StorageCandidate>())
         {
@@ -356,6 +354,9 @@ public sealed partial class StorageViewModel : ObservableObject, IAgentJobProgre
             _ => new StorageNumberRow(title, T("FM_Storage_MeasuredUnknown", "unknown"), T("FM_Storage_MeasuredUnknownText", "The drive's free space could not be read.")),
         };
     }
+
+    private static StorageReasonRow RowOf(StorageReason reason) =>
+        new(ClassName(reason.Class), reason.Text, Format("FM_Storage_Amount", "Files: {0:N0} · {1}", reason.Files, Size(reason.Bytes)), string.Join('\n', reason.Examples.Take(2)));
 
     private static StorageModelRow RowOf(StorageModel model)
     {

@@ -35,6 +35,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
     private string? _fingerprint;
     private int _generation;
     private DateTime _verified;
+    private VolumeSnapshot? _snapshot; // asked for before every step and for every project, so it is made once for each change
 
     public VolumeIdentityService(IVolumeObservationSource source, VolumeIdentityStore store, ILogService? log = null, bool remember = true, Func<DateTime>? clock = null)
     {
@@ -55,7 +56,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
         lock (_gate)
         {
             changed = Refresh();
-            snapshot = new VolumeSnapshot(
+            snapshot = _snapshot ??= new VolumeSnapshot(
                 _generation,
                 _verified,
                 _volumes.Values.OrderByDescending(v => v.IsOnline).ThenBy(v => v.Root, StringComparer.OrdinalIgnoreCase).ThenByDescending(v => v.LastSeenUtc).ToList(),
@@ -221,15 +222,14 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
         foreach (var project in now.Projects)
         {
             var home = now.Volumes.FirstOrDefault(v => v.Id == project.VolumeId);
-            if (home == null || home.Id == here?.Id
-                || (here != null && now.Projects.Any(p => p.VolumeId == here.Id && IsAtOrInside(path, Path.Combine(here.Root!, p.RelativePath)))))
+            if (home == null || home.Id == here?.Id)
             {
                 continue;
             }
 
             var old = home.PastRoots.Split(';', StringSplitOptions.RemoveEmptyEntries)
                 .FirstOrDefault(root => !SameRoot(root, home.Root) && IsAtOrInside(path, Path.Combine(root + "\\", project.RelativePath)));
-            if (old != null)
+            if (old != null && (here == null || !now.Projects.Any(p => p.VolumeId == here.Id && IsAtOrInside(path, Path.Combine(here.Root!, p.RelativePath)))))
             {
                 return $"the project {project.Name} is on {home.DisplayName}, which is {(home.Root is { } at ? $"at {at} now" : "not connected")}; {old}\\ is not that drive any more";
             }
@@ -275,6 +275,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
                 return false;
             }
 
+            _snapshot = null;
             try
             {
                 Save();
@@ -306,6 +307,7 @@ public sealed class VolumeIdentityService : IVolumeIdentityService
             return false;
         }
 
+        _snapshot = null;
         var seen = _source.Observe();
         var changed = Apply(seen);
         _fingerprint = fingerprint;

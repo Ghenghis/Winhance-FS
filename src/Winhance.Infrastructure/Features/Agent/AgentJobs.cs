@@ -24,6 +24,9 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
     /// <summary>How long a worker is taken to be alive after its last sign.</summary>
     public static readonly TimeSpan DefaultLease = TimeSpan.FromSeconds(15);
 
+    /// <summary>After this without a sign, while the PC was awake, a job is ended even when nobody asks for it.</summary>
+    private static readonly TimeSpan LongGone = TimeSpan.FromHours(1);
+
     private const int MaxResultChars = 8 * 1024 * 1024;
     private const int MaxSamples = 12;
     private const string WorkerLost = "worker_lost";
@@ -88,6 +91,12 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         {
             if (_starts++ % 100 == 0)
             {
+                // A program that was closed by force, with nobody asking for its job again, leaves one that never ended.
+                foreach (var left in _files.All().Where(j => j.Active() && j.Key != hash && IsAbandoned(j, _awake())))
+                {
+                    _files.Write(Lost(left));
+                }
+
                 _files.Purge(_clock());
             }
 
@@ -290,6 +299,19 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
         return now - first.Seen >= _lease;
     }
 
+    /// <summary>Nobody worked on it for so long that no program will take it over any more.</summary>
+    private bool IsAbandoned(JobRecord job, TimeSpan now) => IsBeforeRestart(job, now) || now - job.Lease > LongGone;
+
+    /// <summary>A job whose worker is gone, ended. The higher number keeps that worker from publishing if it comes back.</summary>
+    private JobRecord Lost(JobRecord job) => job with
+    {
+        Attempt = job.Attempt + 1,
+        State = job.Stopping != null ? AgentJobState.Cancelled : AgentJobState.Failed,
+        ReasonCode = job.Stopping ?? WorkerLost,
+        Error = job.Stopping != null ? null : "The program that did this work closed. Ask for it again.",
+        EndedUtc = _clock(),
+    };
+
     /// <summary>Ends a job nobody works on any more, so that everybody reads the same end.</summary>
     private JobRecord Settle(JobRecord job)
     {
@@ -306,14 +328,7 @@ public sealed class AgentJobs : IAgentJobs, IAgentJobBoard, IDisposable
                 return _files.Read(job.Id) ?? job;
             }
 
-            var ended = current with
-            {
-                Attempt = current.Attempt + 1,
-                State = current.Stopping != null ? AgentJobState.Cancelled : AgentJobState.Failed,
-                ReasonCode = current.Stopping ?? WorkerLost,
-                Error = current.Stopping != null ? null : "The program that did this work closed. Ask for it again.",
-                EndedUtc = _clock(),
-            };
+            var ended = Lost(current);
             _files.Write(ended);
             _silent.TryRemove(job.Id, out _);
             return ended;

@@ -155,7 +155,8 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
             return Reply.Fail(requestId, now, "stale_plan", "The drive was disconnected or changed letter since that plan. Make it again.", "stale");
         }
 
-        var data = Describe(plan, offset, size, out var next);
+        string? next = null;
+        var data = Reply.Fit(size, rows => Describe(plan, offset, rows, out next));
         return Reply.Of(requestId, now, data, plan.IsComplete ? "ok" : "partial", "cache", volume.Id, plan.Notes, nextCursor: next);
     }
 
@@ -176,7 +177,7 @@ public sealed class StorageTools(IStoragePlanner planner, IVolumeIdentityService
     private object Describe(StoragePlan plan, int offset, int size, out string? next, object? copy = null)
     {
         var candidates = plan.Candidates.Skip(offset).Take(size).ToList();
-        var omitted = planner.Omissions(plan.Id).Skip(Math.Max(offset - plan.Candidates.Count, 0)).Take(size - candidates.Count).ToList();
+        var omitted = planner.Omissions(plan.Id, Math.Max(offset - plan.Candidates.Count, 0)).Take(size - candidates.Count).ToList();
         var end = offset + candidates.Count + omitted.Count;
         next = end < plan.Candidates.Count + plan.OmissionLines && candidates.Count + omitted.Count > 0 ? Reply.WriteCursor(plan.Id, end) : null;
         var first = offset == 0;

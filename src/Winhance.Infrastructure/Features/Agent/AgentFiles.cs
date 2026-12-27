@@ -125,6 +125,14 @@ public static class AgentFiles
         }
     }
 
+    /// <summary>
+    /// When a file was last added to a folder, replaced or removed there; while that is the same, the folder need not be
+    /// listed again. Null when it is not there, and while it changed only just now: some file systems count in steps of two
+    /// seconds, so the next change could look like this one.
+    /// </summary>
+    public static DateTime? SettledUtc(string folder) =>
+        Directory.Exists(folder) && Directory.GetLastWriteTimeUtc(folder) is var changed && DateTime.UtcNow - changed > TimeSpan.FromSeconds(4) ? changed : null;
+
     /// <summary>A short stable hash for ids and keys.</summary>
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..20].ToLowerInvariant();
 

@@ -36,6 +36,33 @@
           </Grid>
         </Border>
       </DataTemplate>
+      <!-- All steps of a long plan scroll in a frame of their own, which makes only the ones on screen. -->
+      <Style x:Key="StepsList" TargetType="ItemsControl">
+        <Setter Property="Focusable" Value="False" />
+        <Style.Triggers>
+          <DataTrigger Binding="{Binding IsLong}" Value="True">
+            <Setter Property="MaxHeight" Value="480" />
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+            <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
+            <Setter Property="ItemsPanel">
+              <Setter.Value>
+                <ItemsPanelTemplate>
+                  <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+              </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ItemsControl">
+                  <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="True" AutomationProperties.Name="{loc:Localize FM_Repairs_StepsTitle}">
+                    <ItemsPresenter Margin="0,0,8,0" />
+                  </ScrollViewer>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
       <DataTemplate x:Key="PlanTemplate">
         <Border Margin="0,0,8,10" Padding="14,12" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
           <StackPanel>
@@ -50,7 +77,7 @@
             </Border>
             <StackPanel Visibility="{Binding HasPlan, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <TextBlock Margin="0,10,0,2" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Text="{Binding StepsText}" />
-                <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" Focusable="False" />
+                <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" Style="{StaticResource StepsList}" />
                 <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,6,0,0" Visibility="{Binding HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding MoreText}" Command="{Binding ShowAllCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding MoreText}" />
                 <Expander Margin="0,8,0,0" Visibility="{Binding HasFiles, Converter={StaticResource BooleanToVisibilityConverter}}" IsExpanded="{Binding IsFilesOpen}" Header="{loc:Localize FM_Repairs_Files}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:LocFormat FM_Repairs_FilesName, Path=Title}">
                   <ListBox MaxHeight="220" Margin="0,4,0,0" ItemsSource="{Binding Files}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:LocFormat FM_Repairs_FilesName, Path=Title}">
@@ -102,7 +129,7 @@
             </WrapPanel>
             <Expander Margin="0,4,0,0" Header="{loc:Localize FM_Repairs_StepsTitle}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:LocFormat FM_Repairs_StepsName, Path=Title}">
               <StackPanel>
-                <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" Focusable="False" />
+                <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}" Style="{StaticResource StepsList}" />
                 <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,6,0,0" Visibility="{Binding HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding MoreText}" Command="{Binding ShowAllCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding MoreText}" />
                 <Expander Margin="0,8,0,0" Visibility="{Binding HasFiles, Converter={StaticResource BooleanToVisibilityConverter}}" IsExpanded="{Binding IsFilesOpen}" Header="{loc:Localize FM_Repairs_Files}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:LocFormat FM_Repairs_FilesName, Path=Title}">
                   <ListBox MaxHeight="220" Margin="0,4,0,0" ItemsSource="{Binding Files}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:LocFormat FM_Repairs_FilesName, Path=Title}">
@@ -154,6 +181,7 @@
           <TextBlock Margin="0,4,0,6" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Repairs_WaitingTitle}" />
           <TextBlock Margin="0,0,0,10" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Repairs_NothingWaits}" Visibility="{Binding Waiting.Count, Converter={StaticResource InverseCountToVisibilityConverter}}" />
           <ItemsControl x:Name="RepairsWaiting" ItemsSource="{Binding Waiting}" ItemTemplate="{StaticResource PlanTemplate}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Repairs_WaitingTitle}" />
+          <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,0,0,10" Visibility="{Binding Waiting.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding Waiting.MoreText}" Command="{Binding Waiting.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding Waiting.MoreText}" />
         </StackPanel>
         <Expander x:Name="RepairsPlan" Margin="0,4,8,10" Header="{loc:Localize FM_Repairs_PlanTitle}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_Repairs_PlanTitle}">
           <StackPanel Margin="4,4,0,0">
@@ -214,6 +242,7 @@
           <TextBlock Margin="0,4,0,6" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Repairs_HistoryTitle}" />
           <TextBlock Margin="0,0,0,10" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Repairs_NoHistory}" Visibility="{Binding History.Count, Converter={StaticResource InverseCountToVisibilityConverter}}" />
           <ItemsControl x:Name="RepairsHistory" ItemsSource="{Binding History}" ItemTemplate="{StaticResource RunTemplate}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Repairs_HistoryTitle}" />
+          <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,0,0,10" Visibility="{Binding History.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding History.MoreText}" Command="{Binding History.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding History.MoreText}" />
         </StackPanel>
         <ItemsControl x:Name="RepairsNotRun" ItemsSource="{Binding NotRun}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Repairs_NotRunList}">
           <ItemsControl.ItemTemplate>

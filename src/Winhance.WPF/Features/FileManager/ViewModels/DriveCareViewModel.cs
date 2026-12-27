@@ -83,7 +83,7 @@ public sealed partial class DriveCareRow : ObservableObject
         ? string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_DriveCare_Enrolled", "May get {0}: back, until {1}. Each time you approve it first."), e.Letter, e.UntilUtc.ToLocalTime().ToString("d", CultureInfo.CurrentCulture))
         : _whyProtected is { } why
             ? string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_DriveCare_Protected", "Its letter is never changed: {0}."), why)
-            : DriveAtlasViewModel.T("FM_DriveCare_NotEnrolled", "Not enrolled: its letter is never changed.");
+            : DriveAtlasViewModel.T("FM_DriveCare_NotEnrolled", "Its letter is never changed.");
 
     public string MountText => Mount is { } folder
         ? string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_DriveCare_MountedAt", "Also at {0}, under any letter."), folder)
@@ -478,14 +478,14 @@ public sealed partial class DriveCareViewModel : ObservableObject
 
     /// <summary>Opens what a short name stands for at this moment, whatever the list still shows.</summary>
     [RelayCommand]
-    private void OpenAlias(PathAliasRow? row) => Agent.PageWork.Try(() =>
+    private Task OpenAliasAsync(PathAliasRow? row) => Agent.PageWork.TryAsync(async () =>
     {
         if (row == null)
         {
             return;
         }
 
-        var now = _aliases.Resolve(row.Name);
+        var now = await Task.Run(() => _aliases.Resolve(row.Name));
         if (now.Path is { } folder)
         {
             OpenFolder?.Invoke(folder);
@@ -547,7 +547,7 @@ public sealed partial class DriveCareViewModel : ObservableObject
         row.Answer = verdict.Ok
             ? DriveAtlasViewModel.T("FM_DriveCare_GuardOk", "The backup may run: every drive is the right one.")
             : string.Format(CultureInfo.CurrentCulture, DriveAtlasViewModel.T("FM_DriveCare_GuardStopped", "The backup would be stopped. {0}"), string.Join(" ", verdict.Problems));
-        Fill(GuardLog, _guards.Log(10));
+        Fill(GuardLog, await Task.Run(() => _guards.Log(10)));
     }, text => row.Answer = text);
 
     private void AddFolder(ObservableCollection<string> list, string title)

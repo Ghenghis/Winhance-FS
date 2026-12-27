@@ -22,15 +22,26 @@ public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notic
     /// <summary>Plans, proposals, journals and checkpoints older than this are removed.</summary>
     public static readonly TimeSpan Keep = TimeSpan.FromDays(180);
 
+    /// <summary>The list of files of a copy that never began goes sooner: it can be many megabytes, and its plan held for a day.</summary>
+    internal static readonly TimeSpan KeepUnused = TimeSpan.FromDays(7);
+
     private readonly HashSet<string> _told = new(StringComparer.Ordinal);
+    private DateTime? _seen;
 
     /// <summary>Raised after a look found a proposal that was not there before (on a background thread).</summary>
     public event EventHandler? Arrived;
 
-    /// <summary>One look at the queue; the notices posted.</summary>
+    /// <summary>One look at the queue; the notices posted. While nothing was added, the proposals of half a year are not read
+    /// again every few seconds.</summary>
     internal IReadOnlyList<Notice> Look()
     {
         var posted = new List<Notice>();
+        var settled = queue.SettledUtc;
+        if (settled != null && settled == _seen)
+        {
+            return posted;
+        }
+
         foreach (var proposal in queue.List().Where(p => p is { State: RepairProposalState.Waiting, Principal: not null }).Reverse())
         {
             if (_told.Add(proposal.Id))
@@ -41,6 +52,7 @@ public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notic
             }
         }
 
+        _seen = settled;
         if (posted.Count > 0)
         {
             Arrived?.Invoke(this, EventArgs.Empty);
@@ -58,7 +70,8 @@ public sealed class RepairWatchService(IRepairQueue queue, INoticeService? notic
             var at = Path.Combine(root, folder);
             foreach (var file in Directory.Exists(at) ? Directory.EnumerateFiles(at, pattern) : Array.Empty<string>())
             {
-                if (now - File.GetLastWriteTimeUtc(file) > Keep)
+                var age = now - File.GetLastWriteTimeUtc(file);
+                if (age > Keep || (age > KeepUnused && folder == "copies" && !File.Exists(Path.ChangeExtension(file, ".log"))))
                 {
                     AgentFiles.Clear(file);
                     removed++;

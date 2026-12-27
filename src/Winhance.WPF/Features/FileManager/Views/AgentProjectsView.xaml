@@ -12,6 +12,7 @@
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="/Features/Common/Resources/Converters/Converters.xaml"/>
+        <ResourceDictionary Source="/Features/FileManager/Views/AgentShared.xaml"/>
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </UserControl.Resources>
@@ -30,46 +31,44 @@
       <Button x:Name="StopProjects" Content="{loc:Localize FM_Projects_Stop}" Height="30" Padding="10,0" Margin="0,0,0,4" Visibility="{Binding IsBusy, Converter={StaticResource BooleanToVisibilityConverter}}" Command="{Binding StopCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_StopTip}" AutomationProperties.Name="{loc:Localize FM_Projects_StopTip}" />
     </WrapPanel>
     <TextBlock Grid.Row="1" x:Name="ProjectsStatus" Margin="0,0,0,8" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Status}" AutomationProperties.Name="{Binding Status}" AutomationProperties.LiveSetting="Polite" />
-    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <ItemsControl x:Name="ProjectFamilies" ItemsSource="{Binding Families}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Projects_List}">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
-              <StackPanel>
-                <TextBlock TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Title}" />
-                <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Text="{Binding Choice}" />
-                <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Reason}" />
-                <ItemsControl ItemsSource="{Binding Checkouts}" Focusable="False">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Border Margin="0,8,0,0" Padding="0,8,0,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ContentSectionBorderBrush}">
-                        <StackPanel>
-                          <DockPanel>
-                            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="6,0,0,0" Visibility="{Binding CanPin, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Projects_Pin}" Command="{Binding DataContext.PinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_PinTip}" AutomationProperties.Name="{loc:LocFormat FM_Projects_PinName, Path=Folder}" />
-                            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="6,0,0,0" Visibility="{Binding CanUnpin, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Projects_Unpin}" Command="{Binding DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_UnpinTip}" AutomationProperties.Name="{loc:LocFormat FM_Projects_UnpinName, Path=Folder}" />
-                            <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Projects_Open}" Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_OpenTip}" AutomationProperties.Name="{loc:LocFormat FM_Projects_OpenName, Path=Folder}" />
-                            <StackPanel>
-                              <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding KindText}" />
-                              <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Folder}" />
-                            </StackPanel>
-                          </DockPanel>
-                          <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                          <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Protection}" />
-                          <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Reason}" />
-                          <Expander Margin="0,4,0,0" IsExpanded="False" Header="{loc:Localize FM_Projects_More}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:LocFormat FM_Projects_MoreName, Path=Folder}">
-                            <TextBlock Margin="24,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding More}" />
-                          </Expander>
-                        </StackPanel>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </ScrollViewer>
+    <ItemsControl Grid.Row="2" x:Name="ProjectFamilies" Style="{StaticResource ScrollingCards}" ItemsSource="{Binding Families}" AutomationProperties.Name="{loc:Localize FM_Projects_List}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
+            <StackPanel>
+              <TextBlock TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Title}" />
+              <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Text="{Binding Choice}" />
+              <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Reason}" />
+              <ItemsControl ItemsSource="{Binding Checkouts}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Margin="0,8,0,0" Padding="0,8,0,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ContentSectionBorderBrush}">
+                      <StackPanel>
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="6,0,0,0" Visibility="{Binding CanPin, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Projects_Pin}" Command="{Binding DataContext.PinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_PinTip}" AutomationProperties.Name="{loc:LocFormat FM_Projects_PinName, Path=Folder}" />
+                          <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="6,0,0,0" Visibility="{Binding CanUnpin, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Projects_Unpin}" Command="{Binding DataContext.UnpinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_UnpinTip}" AutomationProperties.Name="{loc:LocFormat FM_Projects_UnpinName, Path=Folder}" />
+                          <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Projects_Open}" Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Projects_OpenTip}" AutomationProperties.Name="{loc:LocFormat FM_Projects_OpenName, Path=Folder}" />
+                          <StackPanel>
+                            <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding KindText}" />
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Folder}" />
+                          </StackPanel>
+                        </DockPanel>
+                        <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Protection}" />
+                        <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Reason}" />
+                        <Expander Margin="0,4,0,0" IsExpanded="False" Header="{loc:Localize FM_Projects_More}" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:LocFormat FM_Projects_MoreName, Path=Folder}">
+                          <TextBlock Margin="24,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding More}" />
+                        </Expander>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
     <controls:ListState Grid.Row="2" Count="{Binding Families.Count}" Icon="FolderSearchOutline" IsBusy="{Binding IsBusy}" BusyText="{Binding Progress}" EmptyText="{loc:Localize FM_Projects_Empty}" NoneFoundText="{loc:Localize FM_Projects_None}" />
   </Grid>
 </UserControl>

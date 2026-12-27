@@ -33,7 +33,7 @@ public sealed class DriveCarePage : IAgentPage
         _model = new DriveCareViewModel(volumes, health, ports, speeds, users, facts, aliases, guards, settings, eject, letters, mounts, guard)
         {
             Propose = plan => repairs.ProposeFromApp(plan.Id, plan.Operation),
-            OpenFolder = path => Explorer.OpenFolder(path),
+            OpenFolder = path => Task.Run(() => Explorer.OpenFolder(path)), // its drive may have to spin up
         };
     }
 

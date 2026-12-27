@@ -81,6 +81,7 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,6,0,0" Visibility="{Binding Receipts.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding Receipts.MoreText}" Command="{Binding Receipts.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding Receipts.MoreText}" />
       </StackPanel>
     </Border>
     <Border Margin="0,0,8,10" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">

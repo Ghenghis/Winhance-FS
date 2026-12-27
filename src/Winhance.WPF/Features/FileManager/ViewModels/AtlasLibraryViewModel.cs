@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.FileManager.Services;
+using Winhance.WPF.Features.FileManager.Agent;
 
 namespace Winhance.WPF.Features.FileManager.ViewModels;
 
@@ -52,13 +53,13 @@ public sealed partial class LibraryDriveRow : ObservableObject
     public LibraryDriveRow(KnownVolume volume, IReadOnlyList<LibraryProjectRow> projects)
     {
         Volume = volume;
-        Projects = projects;
+        Projects.Fill(projects);
         _name = volume.DisplayName;
     }
 
     public KnownVolume Volume { get; }
 
-    public IReadOnlyList<LibraryProjectRow> Projects { get; }
+    public ShortList<LibraryProjectRow> Projects { get; } = new(30);
 
     public bool IsOnline => Volume.IsOnline;
 
@@ -162,9 +163,15 @@ public sealed partial class AtlasLibraryViewModel : ObservableObject
                     .Select(v => new LibraryDriveRow(v, briefs.Where(b => b.Location.Project.VolumeId == v.Id).Select(b => new LibraryProjectRow(b)).ToList()))
                     .ToList(), LockedDrives?.Invoke() ?? Array.Empty<string>());
             });
+            var before = Drives.ToDictionary(d => d.Volume.Id, StringComparer.Ordinal);
             Drives.Clear();
             foreach (var row in rows)
             {
+                if (before.TryGetValue(row.Volume.Id, out var shown))
+                {
+                    row.Projects.Continue(shown.Projects);
+                }
+
                 Drives.Add(row);
             }
 

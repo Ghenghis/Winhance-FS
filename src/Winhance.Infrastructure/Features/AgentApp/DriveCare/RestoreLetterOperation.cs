@@ -39,7 +39,7 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
         var letter = settings.Enrolment(volumeId)?.Letter ?? previewLetter;
         if (letter == '\0')
         {
-            return new DriveProposal("preview_only", "Choose a letter and enrol the drive first.");
+            return new DriveProposal("preview_only", "Choose a letter and press \"Keep this letter\" first.");
         }
 
         if (DrivePaths.SameRoot(drive.Root, $"{letter}:"))
@@ -94,7 +94,7 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
 
         if (settings.Enrolment(drive.Volume.Id)?.Letter != letter)
         {
-            return $"The drive is not enrolled for {letter}: (any more).";
+            return $"{letter}: is not kept for this drive (any more).";
         }
 
         var (code, reason) = Judge(drive, letter);
@@ -151,7 +151,7 @@ public sealed class RestoreLetterOperation(IVolumeIdentityService volumes, IVolu
         var code = DriveRules.Letter(settings.Enrolment(drive.Volume.Id)?.Letter == letter, unique, state.State == VolumeIoState.Healthy, kept == null, taken == null, busy == null);
         return (code, code switch
         {
-            "preview_only" => $"{drive.Root} would become {letter}:. Nothing is prepared until you enrol the drive." + ((taken ?? busy) is { } first ? $" Now it could not be done: {first}" : string.Empty),
+            "preview_only" => $"{drive.Root} would become {letter}:. Nothing is prepared until you press \"Keep this letter\"." + ((taken ?? busy) is { } first ? $" Now it could not be done: {first}" : string.Empty),
             "refused" when !unique => drive.Volume.Problem ?? "The drive cannot be told from another one.",
             "refused" when kept != null => $"The letter of {drive.Root} is never changed: {kept}.",
             "refused" => $"Only a drive without any sign of trouble gets another letter. {state.Reason}",

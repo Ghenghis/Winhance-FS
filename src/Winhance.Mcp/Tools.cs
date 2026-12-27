@@ -815,6 +815,8 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
 
         var options = new DuplicateScanOptions { MinFileSize = Math.Max(1, (long)(minSizeMb * 1024 * 1024)) };
         var result = await duplicates.ScanForDuplicatesAsync(paths!, options, null, cancellationToken);
+        var shown = result.Groups.Take(Math.Clamp(maxSets, 1, 200)).ToList();
+        var most = Math.Max(2, 1000 / Math.Max(shown.Count, 1)); // one set can have thousands of copies (licences, icons)
         return Out.Json(new
         {
             filesScanned = result.TotalFilesScanned,
@@ -822,12 +824,13 @@ public sealed class InspectionTools(IDuplicateFinderService duplicates, IForensi
             extraCopies = result.DuplicateCount,
             wastedSpace = Out.Size(result.WastedBytes),
             seconds = Math.Round(result.ScanDuration.TotalSeconds, 1),
-            sets = result.Groups.Take(Math.Clamp(maxSets, 1, 200)).Select(g => new
+            sets = shown.Select(g => new
             {
                 size = Out.Size(g.FileSize),
                 wasted = Out.Size(g.WastedBytes),
                 sha256 = g.Hash,
-                files = g.Files.Select(f => new { f.Path, modified = f.ModifiedTime.ToString("yyyy-MM-dd HH:mm") }),
+                files = g.Files.Take(most).Select(f => new { f.Path, modified = f.ModifiedTime.ToString("yyyy-MM-dd HH:mm") }),
+                moreFiles = g.Files.Count > most ? g.Files.Count - most : (int?)null,
             }),
         });
     }
