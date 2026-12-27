@@ -658,7 +658,7 @@ public sealed class AcceptanceATests : IDisposable
         var saved = File.ReadAllText(file);
         var opened = new List<string>();
         page.OpenFolder = opened.Add;
-        page.OpenAliasCommand.Execute(page.Aliases.Single());
+        await page.OpenAliasCommand.ExecuteAsync(page.Aliases.Single());
         opened.Should().Equal(folder);
 
         // On the Access page and in access_diagnose.
@@ -670,7 +670,7 @@ public sealed class AcceptanceATests : IDisposable
         // Another disk takes the letter; the drive comes back as R:.
         _pc.Connect(_pc.Home, "Media B", 2);
         access.DiagnosePath(@"@harbor\ground.gd", AccessOperation.Read).Should().Match<AccessReport>(r => r.Cause == AccessCause.OfflineVolume && r.Summary.Contains("Media A"));
-        page.OpenAliasCommand.Execute(page.Aliases.Single());
+        await page.OpenAliasCommand.ExecuteAsync(page.Aliases.Single());
         opened.Should().ContainSingle("the folder at the old letter is another drive's");
         page.Status.Should().Contain("Media A");
         _pc.Connect(@"R:\", "Media A", 1);

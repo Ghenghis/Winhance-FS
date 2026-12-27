@@ -95,13 +95,14 @@ public sealed partial class EvidenceViewModel : ObservableObject
     public EvidenceViewModel(EvidenceServices services)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
+        Receipts.Grown += (_, _) => _ = WithProject(project => CompareAllAsync(project, _comparing?.Token ?? default));
     }
 
     public ObservableCollection<EvidenceJobRow> Jobs { get; } = new();
 
     public ObservableCollection<EvidenceProject> Projects { get; } = new();
 
-    public ObservableCollection<EvidenceReceiptRow> Receipts { get; } = new();
+    public ShortList<EvidenceReceiptRow> Receipts { get; } = new(30);
 
     public ObservableCollection<EvidenceHandoffRow> Received { get; } = new();
 
@@ -447,10 +448,7 @@ public sealed partial class EvidenceViewModel : ObservableObject
         token.ThrowIfCancellationRequested();
         Coordination = !hermes.Present ? hermes.Problem ?? T("FM_Evidence_NoHermes", "This project has no HermesProof folder. Everything can be read; files are only changed through proposals you approve.")
             : hermes.Problem ?? F("FM_Evidence_Coordinated", "HermesProof looks after this project (open tasks: {0}, locks: {1}). It gives the locks and approvals, not Winhance.", hermes.Tasks.Count(t => t.IsOpen), hermes.Locks.Count);
-        foreach (var receipt in receipts)
-        {
-            Receipts.Add(new EvidenceReceiptRow(receipt));
-        }
+        Receipts.Fill(receipts.Select(r => new EvidenceReceiptRow(r)));
 
         try
         {
@@ -468,8 +466,9 @@ public sealed partial class EvidenceViewModel : ObservableObject
 
     private async Task CompareAllAsync(EvidenceProject project, CancellationToken token)
     {
-        foreach (var row in Receipts.ToList())
+        foreach (var row in Receipts.Where(r => !r.IsLookedAt).ToList())
         {
+            row.IsLookedAt = true;
             // Quick ones are compared at once; the others when the user asks.
             var decision = await Task.Run(async () => _services.Checks.Cost(project.Id, row.CheckId).IsLarge ? null : await _services.Checks.LookAsync(project.Id, row.CheckId, ReadPriority.Interactive, null, token), token);
             token.ThrowIfCancellationRequested();

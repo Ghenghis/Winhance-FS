@@ -54,6 +54,7 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
+              <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,0,0,0" Visibility="{Binding Rows.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding Rows.MoreText}" Command="{Binding Rows.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding Rows.MoreText}" />
             </StackPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>

@@ -118,9 +118,11 @@
 
         <TextBlock Style="{StaticResource PlanHeading}" Text="{Binding ProtectedTitle}" />
         <ItemsControl x:Name="StorageProtected" ItemsSource="{Binding ProtectedReasons}" ItemTemplate="{StaticResource ReasonTemplate}" Focusable="False" AutomationProperties.Name="{Binding ProtectedTitle}" />
+        <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,0,0,8" Visibility="{Binding ProtectedReasons.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding ProtectedReasons.MoreText}" Command="{Binding ProtectedReasons.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding ProtectedReasons.MoreText}" />
         <StackPanel Visibility="{Binding HasOtherReasons, Converter={StaticResource BooleanToVisibilityConverter}}">
           <TextBlock Style="{StaticResource PlanHeading}" Text="{Binding OtherTitle}" />
           <ItemsControl ItemsSource="{Binding OtherReasons}" ItemTemplate="{StaticResource ReasonTemplate}" Focusable="False" AutomationProperties.Name="{Binding OtherTitle}" />
+          <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,0,0,8" Visibility="{Binding OtherReasons.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding OtherReasons.MoreText}" Command="{Binding OtherReasons.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding OtherReasons.MoreText}" />
         </StackPanel>
 
         <StackPanel Visibility="{Binding HasModels, Converter={StaticResource BooleanToVisibilityConverter}}">

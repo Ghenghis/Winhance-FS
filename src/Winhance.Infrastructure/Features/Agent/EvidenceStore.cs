@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Enumeration;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -49,26 +50,41 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
             return Array.Empty<EvidenceReceipt>();
         }
 
-        // Asked several times for every check, and a receipt can name thousands of files: each is read once.
+        // Asked several times for every check, and a receipt can name thousands of files: each is read once, and they are
+        // only looked at again when one was added or replaced.
         lock (_sync)
         {
             var before = _known.ProjectId == projectId ? _known : new Known(projectId);
-            var now = new Known(projectId) { Inputs = before.Inputs };
-            var folder = new DirectoryInfo(Path.Combine(_folder, projectId));
-            foreach (var file in folder.Exists ? folder.EnumerateFiles("rcp-*.json") : Array.Empty<FileInfo>())
+            var settled = AgentFiles.SettledUtc(Path.Combine(_folder, projectId));
+            if (settled != null && settled == before.SettledUtc)
             {
-                if (before.Files.TryGetValue(file.Name, out var kept) && kept.WrittenUtc == file.LastWriteTimeUtc && kept.Length == file.Length)
+                return before.Newest;
+            }
+
+            var now = new Known(projectId) { Inputs = before.Inputs };
+            var files = Files(Path.Combine(_folder, projectId)).ToLookup(f => before.Files.TryGetValue(f.Name, out var kept) && kept.WrittenUtc == f.WrittenUtc && kept.Length == f.Length);
+            foreach (var (name, _, _) in files[true])
+            {
+                now.Files[name] = before.Files[name];
+            }
+
+            // Several at a time: a project looked at for the first time can have thousands.
+            foreach (var ((name, written, length), read) in files[false].AsParallel().Select(f => (f, AgentFiles.Read<EvidenceReceipt>(Path.Combine(_folder, projectId, f.Name)))))
+            {
+                if (read is { Inputs: not null } receipt && receipt.ProjectId == projectId && AgentFiles.IsId(receipt.Id, "rcp-"))
                 {
-                    now.Files[file.Name] = kept;
+                    now.Files[name] = (written, length, receipt with { Inputs = receipt.Inputs.Select(now.Shared).ToList() });
                 }
-                else if (AgentFiles.Read<EvidenceReceipt>(file.FullName) is { Inputs: not null } receipt && receipt.ProjectId == projectId && AgentFiles.IsId(receipt.Id, "rcp-"))
+                else
                 {
-                    now.Files[file.Name] = (file.LastWriteTimeUtc, file.Length, receipt with { Inputs = receipt.Inputs.Select(now.Shared).ToList() });
+                    settled = null; // a virus scanner may hold it for a moment, so it is tried again
                 }
             }
 
+            now.SettledUtc = settled;
+            now.Newest = now.Files.Values.Select(f => f.Receipt).OrderByDescending(r => r.EndedUtc).ToList();
             _known = now;
-            return now.Files.Values.Select(f => f.Receipt).OrderByDescending(r => r.EndedUtc).ToList();
+            return now.Newest;
         }
     }
 
@@ -164,6 +180,14 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
         (then.Where(i => now.TryGetValue(i.Name, out var f) && f != i.Fingerprint).Select(i => i.Name).ToList(),
          then.Where(i => !now.ContainsKey(i.Name)).Select(i => i.Name).ToList());
 
+    /// <summary>The receipts in a folder as its list has them, without opening one.</summary>
+    private static IEnumerable<(string Name, DateTime WrittenUtc, long Length)> Files(string folder) => !Directory.Exists(folder)
+        ? Array.Empty<(string, DateTime, long)>()
+        : new FileSystemEnumerable<(string, DateTime, long)>(folder, (ref FileSystemEntry e) => (e.FileName.ToString(), e.LastWriteTimeUtc.UtcDateTime, e.Length))
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry e) => !e.IsDirectory && e.FileName.StartsWith("rcp-", StringComparison.Ordinal) && e.FileName.EndsWith(".json", StringComparison.Ordinal),
+        };
+
     private string FileOf(EvidenceReceipt receipt) => Path.Combine(_folder, receipt.ProjectId, receipt.Id + ".json");
 
     private string RunFile(string projectId, string checkId) => Path.Combine(_folder, projectId, "run-" + AgentFiles.Hash(checkId) + ".json");
@@ -174,6 +198,11 @@ public sealed class EvidenceStore(string? folder = null, IAgentJobs? jobs = null
         public string ProjectId { get; } = projectId;
 
         public Dictionary<string, (DateTime WrittenUtc, long Length, EvidenceReceipt Receipt)> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public IReadOnlyList<EvidenceReceipt> Newest { get; set; } = Array.Empty<EvidenceReceipt>();
+
+        /// <summary>Gets when their folder last changed (see <see cref="AgentFiles.SettledUtc"/>).</summary>
+        public DateTime? SettledUtc { get; set; }
 
         public HashSet<EvidenceInput> Inputs { get; init; } = new();
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -29,6 +30,8 @@ public sealed class AgentWatchService(IAgentBoard board, INoticeService? notices
     private readonly Func<DateTime> _clock = clock ?? (() => DateTime.UtcNow);
     private Dictionary<string, DateTime>? _told;
 
+    private TimeSpan Every => interval ?? TimeSpan.FromMinutes(1);
+
     /// <summary>One look at the board; the notices posted.</summary>
     internal IReadOnlyList<Notice> Look(CancellationToken cancellationToken = default)
     {
@@ -51,6 +54,10 @@ public sealed class AgentWatchService(IAgentBoard board, INoticeService? notices
         return posted;
     }
 
+    /// <summary>When to look again: with hundreds of projects a look takes longer, so it is made less often and the watch never
+    /// takes more than a thousandth of the PC's time.</summary>
+    internal TimeSpan Next(TimeSpan took) => took * 1000 > Every ? took * 1000 : Every;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (AgentSwitch.IsOff("work_board"))
@@ -61,14 +68,15 @@ public sealed class AgentWatchService(IAgentBoard board, INoticeService? notices
         try
         {
             await (work?.AppShown ?? Task.CompletedTask).WaitAsync(stoppingToken).ConfigureAwait(false);
-            while (true)
+            for (var wait = Every; ;)
             {
-                await Task.Delay(interval ?? TimeSpan.FromMinutes(1), stoppingToken).ConfigureAwait(false);
+                await Task.Delay(wait, stoppingToken).ConfigureAwait(false);
                 if (work?.IsPaused == true || features?.IsOn(AutomaticFeatureIds.AgentWatch) == false)
                 {
                     continue;
                 }
 
+                var started = Stopwatch.GetTimestamp();
                 try
                 {
                     Look(stoppingToken);
@@ -77,6 +85,8 @@ public sealed class AgentWatchService(IAgentBoard board, INoticeService? notices
                 {
                     log?.Log(LogLevel.Warning, $"Agent watch: the board could not be read: {ex.Message}");
                 }
+
+                wait = Next(Stopwatch.GetElapsedTime(started));
             }
         }
         catch (OperationCanceledException)

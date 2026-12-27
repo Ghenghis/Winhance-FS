@@ -103,9 +103,12 @@ public sealed partial class HermesBridge(IVolumeIdentityService volumes, IEviden
     public string? LockOn(string fullPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(fullPath);
-        foreach (var project in volumes.Current().Projects)
+        var now = volumes.Current();
+        foreach (var project in now.Projects)
         {
-            if (volumes.Locate(project.Id) is not { State: ProjectState.Ready, Path: { } root } || !VolumeRef.IsBelow(fullPath, root) || ReadLocks(project.Id) is not { Present: true } state)
+            // Asked before every step of a repair: only the projects the path is in are looked at on the disk.
+            if (now.Volumes.FirstOrDefault(v => v.Id == project.VolumeId)?.Root is not { } drive || !VolumeRef.IsBelow(fullPath, Path.Combine(drive, project.RelativePath))
+                || volumes.Locate(project.Id) is not { State: ProjectState.Ready, Path: { } root } || !VolumeRef.IsBelow(fullPath, root) || ReadLocks(project.Id) is not { Present: true } state)
             {
                 continue;
             }

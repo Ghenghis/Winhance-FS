@@ -80,6 +80,10 @@ public interface IRepairQueue
     /// <summary>The proposals, newest first. One past its time is listed as expired.</summary>
     IReadOnlyList<RepairProposal> List();
 
+    /// <summary>Gets when a proposal was last added or decided: while that is the same, <see cref="List"/> is too. Null when it
+    /// cannot be told.</summary>
+    DateTime? SettledUtc => null;
+
     /// <summary>Records what became of a proposal (the app only).</summary>
     void Record(string proposalId, RepairProposalState state, string summary);
 }
@@ -260,4 +264,7 @@ public interface IRepairBroker
 
     /// <summary>The files and losses of a long step; null when its kind has none.</summary>
     RepairDetails? Details(RepairPlan plan, int step);
+
+    /// <summary>Whether the steps of a plan have <see cref="Details"/>, without reading them: they can name 500,000 files.</summary>
+    bool HasDetails(RepairPlan plan);
 }

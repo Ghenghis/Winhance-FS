@@ -25,6 +25,8 @@ public sealed class RepairBroker : IRepairBroker
     /// checks everything else itself.</summary>
     private static readonly string[] PathKeys = { "path", "file", "folder", "source", "target" };
 
+    private const string NotApproved = "The approval does not hold for this plan any more. Make a new plan.";
+
     private readonly IRepairQueue _queue;
     private readonly IRepairPlans _plans;
     private readonly IVolumeIdentityService _volumes;
@@ -272,15 +274,24 @@ public sealed class RepairBroker : IRepairBroker
         return Finished(plan);
     });
 
+    public bool HasDetails(RepairPlan plan) => _operations.GetValueOrDefault(plan.Operation) is ILongRepairOperation;
+
     public RepairDetails? Details(RepairPlan plan, int step)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return _operations.GetValueOrDefault(plan.Operation) is ILongRepairOperation operation ? operation.Details(plan, plan.Steps[step]) : null;
     }
 
-    /// <summary>Everything that must hold for the whole plan. Asked for the review and again right before every step.</summary>
+    /// <summary>Everything that must hold for the whole plan. Asked for the review and before a run.</summary>
     /// <param name="approval">Null while nobody approved it.</param>
-    internal RepairRuling Rule(RepairPlan plan, RepairApproval? approval)
+    internal RepairRuling Rule(RepairPlan plan, RepairApproval? approval) =>
+        approval != null && _operations.ContainsKey(plan.Operation) && (approval.PlanId != plan.Id || approval.PlanDigest != RepairPlanStore.Digest(plan))
+            ? new RepairRuling(RepairDecision.Replan, NotApproved)
+            : RuleNow(plan, approval);
+
+    /// <summary>What can change while a plan runs, asked again right before every step. That the plan is the approved one is
+    /// settled before the first: it is not read again, and working out its digest takes longer than most steps.</summary>
+    private RepairRuling RuleNow(RepairPlan plan, RepairApproval? approval)
     {
         if (!_operations.TryGetValue(plan.Operation, out var operation))
         {
@@ -289,9 +300,9 @@ public sealed class RepairBroker : IRepairBroker
 
         if (approval != null)
         {
-            if (approval.PlanId != plan.Id || approval.PlanDigest != RepairPlanStore.Digest(plan) || _clock() >= approval.ExpiresUtc)
+            if (_clock() >= approval.ExpiresUtc)
             {
-                return new RepairRuling(RepairDecision.Replan, "The approval does not hold for this plan any more. Make a new plan.");
+                return new RepairRuling(RepairDecision.Replan, NotApproved);
             }
 
             if (approval.User != _user())
@@ -372,7 +383,7 @@ public sealed class RepairBroker : IRepairBroker
                 }
 
                 token.ThrowIfCancellationRequested();
-                if (Rule(plan, approval) is { MayRun: false } no)
+                if (RuleNow(plan, approval) is { MayRun: false } no)
                 {
                     stopped = no.Reason;
                     break;

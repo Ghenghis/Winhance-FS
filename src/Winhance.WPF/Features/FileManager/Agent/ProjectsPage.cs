@@ -10,7 +10,7 @@ namespace Winhance.WPF.Features.FileManager.Agent;
 /// <summary>Projects, their copies, and what is only in one of them (WF-13, WF-14, WF-15, WF-19).</summary>
 public sealed class ProjectsPage(IVolumeIdentityService volumes, IProjectInventory inventory) : IAgentPage
 {
-    private readonly ProjectsViewModel _model = new(volumes, inventory) { OpenFolder = path => Explorer.OpenFolder(path) };
+    private readonly ProjectsViewModel _model = new(volumes, inventory) { OpenFolder = path => Task.Run(() => Explorer.OpenFolder(path)) };
 
     public string TitleKey => "FM_Agent_Projects_Title";
 

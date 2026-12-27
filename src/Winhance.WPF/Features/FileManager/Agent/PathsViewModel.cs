@@ -32,7 +32,7 @@ public sealed record PathRow(string Title, string State, string Where, string Be
 }
 
 /// <summary>Findings that call for the same thing.</summary>
-public sealed record PathGroup(string Title, IReadOnlyList<PathRow> Rows)
+public sealed record PathGroup(string Title, ShortList<PathRow> Rows)
 {
     public override string ToString() => Title;
 }
@@ -181,7 +181,9 @@ public sealed partial class PathsViewModel(IVolumeIdentityService volumes, IPath
         {
             if (rows.ToList() is { Count: > 0 } list)
             {
-                Groups.Add(new PathGroup($"{title} ({list.Count.ToString(CultureInfo.CurrentCulture)})", list));
+                var shown = new ShortList<PathRow>(30);
+                shown.Fill(list);
+                Groups.Add(new PathGroup($"{title} ({list.Count.ToString(CultureInfo.CurrentCulture)})", shown));
             }
         }
 

@@ -2456,6 +2456,7 @@
   "FM_FileManager_Projects": "Projects",
   "FM_FileManager_ProjectsTip": "Your drives and projects by what they are, and what assistants may do with them",
   "FM_Agent_Pages": "Pages of the Projects tab",
+  "FM_Agent_More": "Show more (not shown: {0})",
   "FM_Agent_Assistants_Title": "Assistants",
   "FM_Assistants_Server": "Server program",
   "FM_Assistants_Choose": "Choose the program",

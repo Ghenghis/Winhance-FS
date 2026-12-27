@@ -345,7 +345,8 @@ public interface IStoragePlanner
     StoragePlan? Load(string planId);
 
     /// <summary>Everything a plan leaves out, read from its file one line at a time.</summary>
-    IEnumerable<StorageOmission> Omissions(string planId);
+    /// <param name="skip">How many are passed over; that is quick, also among millions.</param>
+    IEnumerable<StorageOmission> Omissions(string planId, int skip = 0);
 
     /// <summary>What came of a plan; null when nothing was proposed from it.</summary>
     StorageReceipt? Receipt(string planId);

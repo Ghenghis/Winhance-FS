@@ -132,6 +132,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,0,0,8" Visibility="{Binding Feedback.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding Feedback.MoreText}" Command="{Binding Feedback.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding Feedback.MoreText}" />
           </StackPanel>
         </Expander>
 
@@ -153,6 +154,7 @@
             </WrapPanel>
             <TextBlock Style="{StaticResource Said}" Text="{Binding ExportFolder}" />
             <ItemsControl x:Name="ToolchainExports" ItemsSource="{Binding Exports}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Toolchain_Exports}" />
+            <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,6,0,0" Visibility="{Binding Exports.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding Exports.MoreText}" Command="{Binding Exports.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding Exports.MoreText}" />
           </StackPanel>
         </Expander>
 
@@ -188,6 +190,7 @@
           <StackPanel Margin="18,4,0,0">
             <TextBlock Style="{StaticResource Said}" Text="{loc:Localize FM_Toolchain_ReplaysIntro}" />
             <ItemsControl ItemsSource="{Binding Replays}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Toolchain_Replays}" />
+            <Button HorizontalAlignment="Left" Height="28" Padding="10,0" Margin="0,6,0,0" Visibility="{Binding Replays.HasMore, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{Binding Replays.MoreText}" Command="{Binding Replays.ShowMoreCommand}" Style="{DynamicResource SecondaryButtonStyle}" AutomationProperties.Name="{Binding Replays.MoreText}" />
           </StackPanel>
         </Expander>
 

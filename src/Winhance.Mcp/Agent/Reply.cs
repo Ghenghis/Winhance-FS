@@ -50,6 +50,22 @@ internal static partial class Reply
     public static string Queued(string requestId, VolumeSnapshot now, AgentJobTicket ticket, string? volumeId = null) =>
         Of(requestId, now, new { jobId = ticket.JobId, subscriptionId = ticket.SubscriptionId, joined = ticket.Joined }, "queued", volumeId: volumeId);
 
+    /// <summary>A page of at most so many rows, or of fewer when these are too long for one reply.</summary>
+    /// <param name="page">Makes a page of a number of rows.</param>
+    public static T Fit<T>(int rows, Func<int, T> page)
+    {
+        while (true)
+        {
+            var made = page(rows);
+            if (rows <= 1 || Out.Json(made!).Length <= ResultPager.MaxChars)
+            {
+                return made;
+            }
+
+            rows /= 2;
+        }
+    }
+
     /// <summary>A finished job's result as an object.</summary>
     public static JsonNode? Result(AgentJobStatus job) => job.ResultJson == null ? null : JsonNode.Parse(job.ResultJson);
 

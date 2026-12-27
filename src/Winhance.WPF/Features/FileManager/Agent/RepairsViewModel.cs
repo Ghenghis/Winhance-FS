@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -36,11 +37,14 @@ public abstract partial class RepairCard : ObservableObject
     /// <summary>Steps shown before "Show all".</summary>
     public const int FirstSteps = 20;
 
+    /// <summary>From this many on, all steps scroll in a frame of their own.</summary>
+    private const int ManySteps = 100;
+
     private readonly IReadOnlyList<RepairStepRow> _all;
     private readonly Func<IReadOnlyList<string>>? _readFiles;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Steps), nameof(HasMore))]
+    [NotifyPropertyChangedFor(nameof(Steps), nameof(HasMore), nameof(IsLong))]
     private bool _showsAll;
 
     [ObservableProperty]
@@ -65,6 +69,8 @@ public abstract partial class RepairCard : ObservableObject
     public IReadOnlyList<RepairStepRow> Steps => ShowsAll || _all.Count <= FirstSteps ? _all : _all.Take(FirstSteps).ToList();
 
     public bool HasMore => !ShowsAll && _all.Count > FirstSteps;
+
+    public bool IsLong => ShowsAll && _all.Count > ManySteps;
 
     public string MoreText => string.Format(CultureInfo.CurrentCulture, RepairsViewModel.T("FM_Repairs_ShowAll", "Show all {0} steps"), _all.Count);
 
@@ -265,6 +271,8 @@ public sealed partial class RepairsViewModel : ObservableObject
     private readonly ModelRelocation _models;
     private readonly IVolumeIdentityService _volumes;
     private readonly SemaphoreSlim _reading = new(1, 1);
+    private readonly ConcurrentDictionary<(string Run, RepairRunState State, DateTime Ended), string> _summaries = new();
+    private Task _allowing = Task.CompletedTask;
     private CancellationTokenSource? _stop;
 
     [ObservableProperty]
@@ -307,12 +315,12 @@ public sealed partial class RepairsViewModel : ObservableObject
         }
     }
 
-    public ObservableCollection<RepairPlanCard> Waiting { get; } = new();
+    public ShortList<RepairPlanCard> Waiting { get; } = new(5);
 
     /// <summary>Gets the runs that ended with Winhance: shown first, because only the user can decide what becomes of them.</summary>
     public ObservableCollection<RepairRunCard> Interrupted { get; } = new();
 
-    public ObservableCollection<RepairRunCard> History { get; } = new();
+    public ShortList<RepairRunCard> History { get; } = new(10);
 
     /// <summary>Gets the plans that were rejected or expired, one line each.</summary>
     public ObservableCollection<string> NotRun { get; } = new();
@@ -345,6 +353,7 @@ public sealed partial class RepairsViewModel : ObservableObject
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task RefreshAsync()
     {
+        await Task.WhenAny(_allowing); // a switch the user just turned counts
         await _reading.WaitAsync();
         try
         {
@@ -354,9 +363,11 @@ public sealed partial class RepairsViewModel : ObservableObject
                 _broker.Kinds(),
                 _queue.List().Where(p => p.State is RepairProposalState.Rejected or RepairProposalState.Expired).Take(20).ToList(),
                 _broker.Problem));
-            Fill(Waiting, waiting);
-            Fill(Interrupted, runs.Where(r => r.Run.State == RepairRunState.Interrupted).ToList());
-            Fill(History, runs.Where(r => r.Run.State != RepairRunState.Interrupted).ToList());
+            Waiting.Fill(Continued(Waiting, waiting));
+            var interrupted = Continued(Interrupted, runs.Where(r => r.Run.State == RepairRunState.Interrupted));
+            Interrupted.Clear();
+            interrupted.ForEach(Interrupted.Add);
+            History.Fill(Continued(History, runs.Where(r => r.Run.State != RepairRunState.Interrupted)));
             NotRun.Clear();
             foreach (var p in notRun)
             {
@@ -573,11 +584,15 @@ public sealed partial class RepairsViewModel : ObservableObject
         }
     }
 
-    private void Allow(RepairKindRow row)
+    private void Allow(RepairKindRow row) => _allowing = AllowAsync(row.Kind.Operation, row.IsOn);
+
+    /// <summary>Not on the page's thread: the switch waits while the broker reads the record of a long repair.</summary>
+    private async Task AllowAsync(string operation, bool on)
     {
+        await Task.WhenAny(_allowing); // one after the other, so the last one holds
         try
         {
-            _broker.Allow(row.Kind.Operation, row.IsOn);
+            await Task.Run(() => _broker.Allow(operation, on));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -607,12 +622,25 @@ public sealed partial class RepairsViewModel : ObservableObject
     private RepairRunCard Card(RepairRun run)
     {
         var steps = run.Plan?.Steps.Select((s, i) => new RepairStepRow(i + 1, char.ToUpper(s.Verb[0], CultureInfo.CurrentCulture) + s.Verb[1..], s.Target, s.Before ?? string.Empty, s.After ?? string.Empty, NameOf(run.Steps[i].State), run.Steps[i].Problem ?? string.Empty)).ToList() ?? new List<RepairStepRow>();
-        var summary = run.Plan == null ? string.Empty : string.Join(" ", run.Plan.Steps.Select((_, i) => _broker.Details(run.Plan, i)?.Summary).Where(t => t != null).Take(5));
-        return new RepairRunCard(run, steps, summary, _models.Of(run), FilesOf(run.Plan));
+        return new RepairRunCard(run, steps, SummaryOf(run), _models.Of(run), FilesOf(run.Plan));
+    }
+
+    /// <summary>What the operation says about the first steps of a run. That reads their lists of files, which can be long,
+    /// and says the same for ever once the run has ended.</summary>
+    private string SummaryOf(RepairRun run)
+    {
+        if (run.Plan is not { } plan || !_broker.HasDetails(plan))
+        {
+            return string.Empty;
+        }
+
+        return run.EndedUtc is { } ended ? _summaries.GetOrAdd((run.Id, run.State, ended), _ => Read()) : Read();
+
+        string Read() => string.Join(" ", plan.Steps.Select((_, i) => _broker.Details(plan, i)?.Summary).Where(t => t != null).Take(5));
     }
 
     /// <summary>Reads the files of a plan's steps when the user opens them; null when its steps have none.</summary>
-    private Func<IReadOnlyList<string>>? FilesOf(RepairPlan? plan) => plan == null || _broker.Details(plan, 0) == null
+    private Func<IReadOnlyList<string>>? FilesOf(RepairPlan? plan) => plan == null || !_broker.HasDetails(plan)
         ? null
         : () => plan.Steps.SelectMany((s, i) => (plan.Steps.Count > 1 ? new[] { $"{i + 1}: {s.Target}" } : Array.Empty<string>()).Concat(_broker.Details(plan, i)!.Lines)).ToList();
 
@@ -628,19 +656,20 @@ public sealed partial class RepairsViewModel : ObservableObject
         _ => T("FM_Repairs_StepKept", "Could not be taken back"),
     };
 
-    private static void Fill<T>(ObservableCollection<T> list, IReadOnlyList<T> now)
+    /// <summary>The cards read again, with what the user opened on those they replace.</summary>
+    private static List<T> Continued<T>(IEnumerable<T> shown, IEnumerable<T> now)
         where T : RepairCard
     {
-        var old = list.ToDictionary(c => c.Key, StringComparer.Ordinal);
-        list.Clear();
-        foreach (var card in now)
+        var old = shown.ToDictionary(c => c.Key, StringComparer.Ordinal);
+        var cards = now.ToList();
+        foreach (var card in cards)
         {
             if (old.TryGetValue(card.Key, out var before))
             {
                 card.Continue(before);
             }
-
-            list.Add(card);
         }
+
+        return cards;
     }
 }

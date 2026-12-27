@@ -101,6 +101,9 @@ public sealed partial class ToolchainPageModel : ObservableObject
     private readonly IFeedbackInbox _feedback;
     private readonly IProjectSetups _setups;
     private GateSummary? _summary;
+    private Task _showing = Task.CompletedTask;
+    private bool _isFilling;
+    private int _fills;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasProject))]
@@ -152,15 +155,15 @@ public sealed partial class ToolchainPageModel : ObservableObject
 
     public ObservableCollection<ToolchainRow> Gates { get; } = new();
 
-    public ObservableCollection<ToolchainFeedbackRow> Feedback { get; } = new();
+    public ShortList<ToolchainFeedbackRow> Feedback { get; } = new(10);
 
     public ObservableCollection<string> NewLinks { get; } = new();
 
     public ObservableCollection<ToolchainRow> Tools { get; } = new();
 
-    public ObservableCollection<ToolchainRow> Exports { get; } = new();
+    public ShortList<ToolchainRow> Exports { get; } = new(40);
 
-    public ObservableCollection<ToolchainRow> Replays { get; } = new();
+    public ShortList<ToolchainRow> Replays { get; } = new(40);
 
     public ObservableCollection<ToolchainRun> Runs { get; } = new();
 
@@ -211,6 +214,8 @@ public sealed partial class ToolchainPageModel : ObservableObject
         {
             Status = T("FM_Toolchain_NoProjects", "No project is pinned yet. Pin one on the Drive library page.");
         }
+
+        await _showing;
     }
 
     partial void OnProjectChanged(ToolchainProject? value)
@@ -228,8 +233,26 @@ public sealed partial class ToolchainPageModel : ObservableObject
         Decision = T("FM_Toolchain_NotChecked", "Not checked yet.");
         App = Comparison = AssetsText = Editors = string.Empty;
         CheckCancelCommand.Execute(null);
-        FillChoices();
-        FillFeedback();
+        ShowTarget(null); // until the saved one is read
+        ExportFolder = string.Empty;
+        Feedback.Clear();
+        _showing = ShowSavedAsync(value);
+    }
+
+    /// <summary>What was saved about a project: a file for each feedback, and a drive that may have to wake up.</summary>
+    private async Task ShowSavedAsync(ToolchainProject? project)
+    {
+        var fills = _fills;
+        var (setup, drives, items) = await Task.Run(() =>
+        {
+            var saved = project == null ? null : _setups.Of(project.Id);
+            return (saved, DrivesFor(saved), project == null ? Array.Empty<FeedbackItem>() : _feedback.Of(project.Id));
+        });
+        if (project == Project && fills == _fills) // nothing newer is shown already
+        {
+            FillChoices(setup, drives);
+            FillFeedback(items);
+        }
     }
 
     [RelayCommand(IncludeCancelCommand = true)]
@@ -434,9 +457,11 @@ public sealed partial class ToolchainPageModel : ObservableObject
         return true;
     }
 
-    private void FillFeedback()
+    private void FillFeedback() => FillFeedback(Project == null ? Array.Empty<FeedbackItem>() : _feedback.Of(Project.Id));
+
+    private void FillFeedback(IReadOnlyList<FeedbackItem> items)
     {
-        var items = Project == null ? Array.Empty<FeedbackItem>() : _feedback.Of(Project.Id);
+        _fills++;
         Replace(Feedback, items.Select(i => new ToolchainFeedbackRow(i, string.Join(", ", i.Affects.Select(PartName)), i.State switch
         {
             FeedbackState.Accepted => T("FM_Toolchain_Accepted", "Accepted"),
@@ -503,10 +528,18 @@ public sealed partial class ToolchainPageModel : ObservableObject
 
     partial void OnExportTargetChanged(string? value)
     {
-        if (Project is { } project && _setups.Of(project.Id).ExportTarget != value)
+        if (!_isFilling && Project is { } project && _setups.Of(project.Id).ExportTarget != value)
         {
             Save(s => s with { ExportTarget = value });
         }
+    }
+
+    /// <summary>Shows what is saved, which is not a choice of the user's to save again.</summary>
+    private void ShowTarget(string? target)
+    {
+        _isFilling = true;
+        ExportTarget = target;
+        _isFilling = false;
     }
 
     private void Save(Func<ProjectSetup, ProjectSetup> change)
@@ -532,8 +565,17 @@ public sealed partial class ToolchainPageModel : ObservableObject
     private void FillChoices()
     {
         var setup = Project == null ? null : _setups.Of(Project.Id);
-        ExportTarget = setup?.ExportTarget;
-        var drive = setup?.ExportVolumeId == null ? null : _volumes.Current().Volumes.FirstOrDefault(v => v.Id == setup.ExportVolumeId);
+        FillChoices(setup, DrivesFor(setup));
+    }
+
+    /// <summary>The drives, when the export folder needs one of them named.</summary>
+    private VolumeSnapshot? DrivesFor(ProjectSetup? setup) => setup?.ExportVolumeId == null ? null : _volumes.Current();
+
+    private void FillChoices(ProjectSetup? setup, VolumeSnapshot? drives)
+    {
+        _fills++;
+        ShowTarget(setup?.ExportTarget);
+        var drive = drives?.Volumes.FirstOrDefault(v => v.Id == setup!.ExportVolumeId);
         ExportFolder = setup?.ExportFolder == null ? T("FM_Toolchain_NoExportFolder", "No export folder is chosen.") : T("FM_Toolchain_ExportFolder", "Exports go to {0} on {1}.", setup.ExportFolder, drive?.DisplayName ?? "?");
     }
 
@@ -624,6 +666,12 @@ public sealed partial class ToolchainPageModel : ObservableObject
 
     private static void Replace<TRow>(ObservableCollection<TRow> to, IEnumerable<TRow> rows)
     {
+        if (to is ShortList<TRow> list)
+        {
+            list.Fill(rows);
+            return;
+        }
+
         var all = rows.ToList();
         to.Clear();
         all.ForEach(to.Add);

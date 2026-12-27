@@ -9,7 +9,7 @@ namespace Winhance.WPF.Features.FileManager.Agent;
 /// <summary>The assistants on this PC and their connection to the MCP server (HP-08).</summary>
 public sealed class AssistantsPage(IAssistantConnections connections) : IAgentPage
 {
-    private readonly AssistantsViewModel _model = new(connections) { ShowFile = path => Explorer.Select(path) };
+    private readonly AssistantsViewModel _model = new(connections) { ShowFile = path => Task.Run(() => Explorer.Select(path)) };
 
     public string TitleKey => "FM_Agent_Assistants_Title";
 

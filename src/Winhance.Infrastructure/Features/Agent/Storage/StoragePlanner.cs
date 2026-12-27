@@ -44,7 +44,7 @@ public sealed class StoragePlanner(
     public StoragePlan? Load(string planId) => _store.Load(planId);
 
     /// <inheritdoc/>
-    public IEnumerable<StorageOmission> Omissions(string planId) => _store.Omissions(planId);
+    public IEnumerable<StorageOmission> Omissions(string planId, int skip = 0) => _store.Omissions(planId, skip);
 
     /// <inheritdoc/>
     public StorageReceipt? Receipt(string planId) => _store.Receipt(planId);

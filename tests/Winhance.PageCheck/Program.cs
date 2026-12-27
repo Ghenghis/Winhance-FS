@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Winhance.Core.Features.Common.Helpers;
 using Winhance.Core.Features.Common.Interfaces;
+using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.WPF.Features.Common.Extensions.DI;
 using Winhance.WPF.Features.Common.Resources.Theme;
 using Winhance.WPF.Features.Common.Services;
@@ -24,7 +25,7 @@ namespace Winhance.PageCheck;
 /// <summary>
 /// Opens every page of the Projects tab with the app's own services and looks at it, without showing a window: with
 /// nothing recorded yet and with a busy demo library, in both themes, wide and narrow, and with texts a third longer
-/// (as translations are). It reports broken bindings, cut-off, overlapping or unreadable text, and controls that a
+/// (as translations are), and once with very much to show. It reports broken bindings, cut-off, overlapping or unreadable text, and controls that a
 /// keyboard or a screen reader cannot use, and saves a picture of each.
 /// usage: Winhance.PageCheck [folder for the pictures] [part of a page's name]. Exit code 1 when something was found.
 /// Everything the pages store goes to a temporary folder; drives are made up; the user's own files are not read.
@@ -180,9 +181,53 @@ internal static class Program
                 }
             }
         }
+
+        await LookAtCrowdAsync(pictures, Path.Combine(scratch, "crowded"), only, found);
     }
 
-    private static IHost Build(string folder, bool busy)
+    /// <summary>Every page with very much to show: it may only build what fits on some screens.</summary>
+    private static async Task LookAtCrowdAsync(string pictures, string folder, string only, List<string> found)
+    {
+        using var host = Build(folder, busy: true, crowded: true);
+        LocalizationManager.Instance.Initialize(host.Services.GetRequiredService<ILocalizationService>());
+        Crowd.Fill(host.Services, folder);
+        foreach (var page in host.Services.GetServices<IAgentPage>().OrderBy(p => p.Order))
+        {
+            var name = page.GetType().Name.Replace("Page", string.Empty, StringComparison.Ordinal);
+            if (!name.Contains(only, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var paper = new Border { Padding = new Thickness(14), Child = page.CreateView() };
+            paper.SetResourceReference(Border.BackgroundProperty, "WindowBackground");
+            using var window = new HwndSource(new HwndSourceParameters("Winhance page check", 1050, 760) { ParentWindow = new IntPtr(-3), WindowStyle = 0 }) { RootVisual = paper };
+            using var busy = new Crowd.Stopwatches();
+            await LayOutAsync(paper, 1050, 760);
+            await page.ShownAsync();
+            await LayOutAsync(paper, 1050, 760);
+            try
+            {
+                await Crowd.UseAsync(name, paper);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException)
+            {
+                found.Add($"{name} crowded: could not be used: {ex.Message}");
+            }
+
+            await LayOutAsync(paper, 1050, 760);
+            var elements = Crowd.Elements(paper);
+            Console.WriteLine($"{name} crowded: {elements:N0} elements, busy for {busy.Longest.TotalMilliseconds:N0} ms at a time");
+            if (elements > Crowd.MostElements)
+            {
+                found.Add($"{name} crowded: builds {elements:N0} elements at once, so it freezes the app; build only what is on screen");
+            }
+
+            Save(paper, Path.Combine(pictures, $"{name}-crowded.png"));
+        }
+    }
+
+    private static IHost Build(string folder, bool busy, bool crowded = false)
     {
         Environment.SetEnvironmentVariable(AppDataPaths.DataRootVariable, folder);
         return CompositionRoot.CreateWinhanceHost()
@@ -191,6 +236,11 @@ internal static class Program
                 services.AddSingleton<ILocalizationService, LongerStrings>();
                 services.AddSingleton<ILogService, NoLog>();
                 Demo.Register(services, busy, folder);
+                if (crowded)
+                {
+                    services.AddSingleton<IVolumeObservationSource>(new Crowd.Drives(char.ToUpperInvariant(Path.GetPathRoot(folder)![0])));
+                    Crowd.Register(services);
+                }
             })
             .Build();
     }
