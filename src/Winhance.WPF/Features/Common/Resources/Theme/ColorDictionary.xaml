@@ -85,6 +85,11 @@
     <!-- 2.0: defaults for keys the File Manager uses (ThemeManager replaces them for the chosen theme). -->
     <SolidColorBrush x:Key="AccentBrush" Color="{DynamicResource DarkAccentColor}"/>
     <SolidColorBrush x:Key="CardBackground" Color="#252628"/>
+    <SolidColorBrush x:Key="LoadCpuBrush" Color="#22D3EE"/>
+    <SolidColorBrush x:Key="LoadGpuBrush" Color="#A78BFA"/>
+    <SolidColorBrush x:Key="LoadMemoryBrush" Color="#34D399"/>
+    <SolidColorBrush x:Key="LoadDiskBrush" Color="#FBBF24"/>
+    <SolidColorBrush x:Key="LoadNetworkBrush" Color="#F472B6"/>
     <SolidColorBrush x:Key="BorderBrush" Color="#3E4044"/>
     <SolidColorBrush x:Key="AccentColorLight" Color="#33FFDE00"/>
     <SolidColorBrush x:Key="PrimaryHueLightBrush" Color="#2EFFDE00"/>

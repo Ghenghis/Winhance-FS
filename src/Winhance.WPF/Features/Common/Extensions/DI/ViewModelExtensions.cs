@@ -112,7 +112,12 @@ namespace Winhance.WPF.Features.Common.Extensions.DI
                 openInApp: key => sp.GetService<Winhance.WPF.Features.FileManager.Services.AssistantProposalPresenter>()?.Open(key)));
             services.AddSingleton(sp => new BackgroundStatusViewModel(
                 sp.GetService<Winhance.Core.Features.FileManager.Interfaces.IBackgroundWork>()
-                ?? new Winhance.Infrastructure.Features.FileManager.Services.BackgroundWork()));
+                ?? new Winhance.Infrastructure.Features.FileManager.Services.BackgroundWork(),
+                liveStats: sp.GetRequiredService<LiveStatsViewModel>()));
+            services.AddSingleton<Winhance.Core.Features.Common.Interfaces.ISystemLoadReader, Winhance.Infrastructure.Features.Common.Services.SystemLoadReader>();
+            services.AddSingleton(sp => new LiveStatsViewModel(
+                sp.GetRequiredService<Winhance.Core.Features.Common.Interfaces.ISystemLoadReader>(),
+                sp.GetService<Winhance.Core.Features.Common.Interfaces.IUserPreferencesService>()));
             return services;
         }
 

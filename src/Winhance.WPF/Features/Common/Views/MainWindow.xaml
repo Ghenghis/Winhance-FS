@@ -227,6 +227,7 @@
                                                                 <RowDefinition Height="Auto"/>
                                                                 <RowDefinition Height="Auto"/>
                                                                 <RowDefinition Height="Auto"/>
+                                                                <RowDefinition Height="Auto"/>
                                                         </Grid.RowDefinitions>
 
                                                         <!-- Content Presenter for ViewModel-based navigation -->
@@ -249,6 +250,9 @@
                                                         <controls:NoticeBar Grid.Row="4" Margin="0,8,0,0" DataContext="{Binding Notices}"
                                                                             behaviors:MotionBehaviors.SlideInWhenShown="True"
                                                                             Visibility="{Binding IsVisible, Converter={StaticResource BooleanToVisibilityConverter}, FallbackValue=Collapsed}"/>
+
+                                                        <!-- How busy the PC is, live -->
+                                                        <controls:LiveStatsStrip Grid.Row="5" Margin="0,8,0,0" DataContext="{Binding LiveStats}"/>
                                                 </Grid>
                                         </Grid>
 

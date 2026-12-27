@@ -152,7 +152,7 @@ internal static class Program
 
             // Last the tab itself: the row of buttons with its first page.
             var pages = host.Services.GetServices<IAgentPage>().OrderBy(p => p.Order).ToList();
-            foreach (var page in pages.Append(new Tab(new AgentHubViewModel(pages))))
+            foreach (var page in pages.Append(new Tab(new AgentHubViewModel(pages))).Append(new Strips()))
             {
                 var name = page.GetType().Name.Replace("Page", string.Empty, StringComparison.Ordinal);
                 if (!only.Any(o => name.Contains(o, StringComparison.OrdinalIgnoreCase)))

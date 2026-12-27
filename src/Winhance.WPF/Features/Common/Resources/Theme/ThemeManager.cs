@@ -262,6 +262,12 @@ namespace Winhance.WPF.Features.Common.Resources.Theme
                     // row's tint too (#B45309 gave 4.2:1 on the pink scheme's selected row; #92400E gives 5.9:1).
                     ("WarningTextBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0xF5, 0x9E, 0x0B) : Color.FromRgb(0x92, 0x40, 0x0E))),
                     ("SuccessTextBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0x14, 0xB8, 0xA6) : Color.FromRgb(0x0F, 0x76, 0x6E))),
+                    // The live readings at the bottom: one colour each, readable at 4.5:1 in both themes.
+                    ("LoadCpuBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0x22, 0xD3, 0xEE) : Color.FromRgb(0x0E, 0x74, 0x90))),
+                    ("LoadGpuBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0xA7, 0x8B, 0xFA) : Color.FromRgb(0x6D, 0x28, 0xD9))),
+                    ("LoadMemoryBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0x34, 0xD3, 0x99) : Color.FromRgb(0x04, 0x78, 0x57))),
+                    ("LoadDiskBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0xFB, 0xBF, 0x24) : Color.FromRgb(0x92, 0x40, 0x0E))),
+                    ("LoadNetworkBrush", new SolidColorBrush(IsDarkTheme ? Color.FromRgb(0xF4, 0x72, 0xB6) : Color.FromRgb(0xBE, 0x18, 0x5D))),
                     ("CardBackground", new SolidColorBrush(themeColors["CardBackgroundColor"])),
                     ("BorderBrush", new SolidColorBrush(themeColors["SubtleBorderColor"])),
                     ("AccentColorLight", new SolidColorBrush(WithAlpha(accent, 0x1A))), // plan C1: light enough that grey text on a selected row reads at 4.5:1

@@ -10,7 +10,8 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="160"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
@@ -44,18 +45,54 @@
                 </iconPacks:PackIconMaterial.Style>
             </iconPacks:PackIconMaterial>
 
-            <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12">
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12"
+                       Foreground="{DynamicResource ControlForeground}" ToolTip="{Binding FullText}">
                 <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource ControlForeground}"/>
                 <Run Text="  "/>
                 <Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource HelpIconForeground}"/>
             </TextBlock>
 
-            <ProgressBar Grid.Column="2" Height="6" Margin="12,0" VerticalAlignment="Center" Maximum="100"
+            <TextBlock Grid.Column="2" Text="{Binding Pulse}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"
+                       AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsStopped}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+
+            <ProgressBar Grid.Column="3" Width="136" Height="8" Margin="12,0" VerticalAlignment="Center" Maximum="100"
                          Value="{Binding Progress, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
                          AutomationProperties.Name="Background work progress"
-                         Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                         Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ProgressBar.Style>
+                    <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                        <Style.Triggers>
+                            <!-- Stopped work: a still, amber bar. Only work that goes on may move. -->
+                            <DataTrigger Binding="{Binding IsStopped}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ProgressBar">
+                                            <Grid>
+                                                <Border x:Name="PART_Track" CornerRadius="4" Background="{TemplateBinding Foreground}" Opacity="0.25"/>
+                                                <Border x:Name="PART_Indicator" CornerRadius="4" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}"/>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ProgressBar.Style>
+            </ProgressBar>
 
-            <Button Grid.Column="3" Command="{Binding TogglePauseCommand}" Padding="10,2" MinWidth="70" FontSize="12"
+            <Button Grid.Column="4" Command="{Binding TogglePauseCommand}" Padding="10,2" MinWidth="70" MinHeight="24" FontSize="12" Style="{DynamicResource SecondaryButtonStyle}"
                     Content="{Binding PauseLabel}" ToolTip="{Binding PauseHint}"
                     AutomationProperties.Name="{Binding PauseLabel, StringFormat='{}{0} background work'}"/>
         </Grid>

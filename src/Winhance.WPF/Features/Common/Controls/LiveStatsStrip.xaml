@@ -1,0 +1,62 @@
+<UserControl x:Class="Winhance.WPF.Features.Common.Controls.LiveStatsStrip"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
+             AutomationProperties.Name="Live readings of this PC">
+    <UserControl.Resources>
+        <!-- A plain bar: it shows exactly the reading, with no glide or sweep that would look like more or less. -->
+        <ControlTemplate x:Key="LoadBar" TargetType="ProgressBar">
+            <Grid>
+                <Border x:Name="PART_Track" CornerRadius="3" Background="{TemplateBinding Foreground}" Opacity="0.22"/>
+                <Border x:Name="PART_Indicator" CornerRadius="3" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}"/>
+            </Grid>
+        </ControlTemplate>
+    </UserControl.Resources>
+    <Border CornerRadius="10" Padding="12,5" Background="{DynamicResource ContentSectionBackground}"
+            BorderBrush="{DynamicResource ContentSectionBorderBrush}" BorderThickness="1">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Command="{Binding ChangeUnitCommand}" Content="{Binding UnitLabel}" FontSize="12" Padding="8,2" MinHeight="24" MinWidth="82" Style="{DynamicResource SecondaryButtonStyle}" VerticalAlignment="Center"
+                    ToolTip="Change how speeds are shown: bytes, bits, or always MB/s" AutomationProperties.Name="{Binding UnitLabel, StringFormat='Speeds in {0}. Change unit'}"/>
+            <!-- Fixed widths: the row must not jump when a number gets longer. -->
+            <WrapPanel VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Cpu.Hint}">
+                <iconPacks:PackIconMaterial Kind="Chip" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadCpuBrush}"/>
+                <TextBlock Text="{Binding Cpu.Name, Mode=OneTime}" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}"/>
+                <ProgressBar Width="40" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Maximum="100" Foreground="{DynamicResource LoadCpuBrush}"
+                             Value="{Binding Cpu.Percent, Mode=OneWay}" Template="{StaticResource LoadBar}"
+                             AutomationProperties.Name="{Binding Cpu.Name, StringFormat='{}{0} load'}"/>
+                <TextBlock Text="{Binding Cpu.Value}" MinWidth="38" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadCpuBrush}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Gpu.Hint}">
+                <iconPacks:PackIconMaterial Kind="ExpansionCard" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadGpuBrush}"/>
+                <TextBlock Text="{Binding Gpu.Name, Mode=OneTime}" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}"/>
+                <ProgressBar Width="40" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Maximum="100" Foreground="{DynamicResource LoadGpuBrush}"
+                             Value="{Binding Gpu.Percent, Mode=OneWay}" Template="{StaticResource LoadBar}"
+                             AutomationProperties.Name="{Binding Gpu.Name, StringFormat='{}{0} load'}"/>
+                <TextBlock Text="{Binding Gpu.Value}" MinWidth="38" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadGpuBrush}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Memory.Hint}">
+                <iconPacks:PackIconMaterial Kind="Memory" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadMemoryBrush}"/>
+                <TextBlock Text="{Binding Memory.Name, Mode=OneTime}" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}"/>
+                <ProgressBar Width="40" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Maximum="100" Foreground="{DynamicResource LoadMemoryBrush}"
+                             Value="{Binding Memory.Percent, Mode=OneWay}" Template="{StaticResource LoadBar}"
+                             AutomationProperties.Name="{Binding Memory.Name, StringFormat='{}{0} load'}"/>
+                <TextBlock Text="{Binding Memory.Value}" MinWidth="86" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadMemoryBrush}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Disk.Hint}">
+                <iconPacks:PackIconMaterial Kind="Harddisk" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadDiskBrush}"/>
+                <TextBlock Text="{Binding Disk.Name, Mode=OneTime}" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}"/>
+                <ProgressBar Width="40" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Maximum="100" Foreground="{DynamicResource LoadDiskBrush}"
+                             Value="{Binding Disk.Percent, Mode=OneWay}" Template="{StaticResource LoadBar}"
+                             AutomationProperties.Name="{Binding Disk.Name, StringFormat='{}{0} load'}"/>
+                <TextBlock Text="{Binding Disk.Value}" MinWidth="176" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadDiskBrush}"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Network.Hint}">
+                <iconPacks:PackIconMaterial Kind="SwapVertical" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadNetworkBrush}"/>
+                <TextBlock Text="{Binding Network.Name, Mode=OneTime}" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}"/>
+                <TextBlock Text="{Binding Network.Value}" MinWidth="150" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadNetworkBrush}"/>
+            </StackPanel>
+            </WrapPanel>
+        </DockPanel>
+    </Border>
+</UserControl>
