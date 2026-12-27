@@ -84,11 +84,24 @@ internal static class EngineTestResults
     private static List<EngineTest> NUnit(XElement run, ProjectFile file)
     {
         var (started, ended) = Span(file, Time(run, "start-time"), Time(run, "end-time"), Seconds(run, "duration"));
+
+        // Read once for each suite: one with thousands of tests would else be gone through again for every one of them.
+        var known = new Dictionary<XElement, IReadOnlyList<string>>();
+        IReadOnlyList<string> Categories(XElement of)
+        {
+            if (!known.TryGetValue(of, out var names))
+            {
+                known[of] = names = of.Elements("properties").Elements("property").Where(p => (string?)p.Attribute("name") == "Category").Select(p => (string?)p.Attribute("value") ?? string.Empty).ToList();
+            }
+
+            return names;
+        }
+
         return run.Descendants("test-case").Select(t => new EngineTest(
             (string?)t.Attribute("fullname") ?? (string?)t.Attribute("name") ?? string.Empty,
             (string?)t.Attribute("classname") ?? string.Empty,
             (string?)t.Attribute("result") switch { "Passed" => "passed", "Failed" => "failed", "Skipped" => "skipped", _ => "unfinished" },
-            t.AncestorsAndSelf().Take(MaxDepth).Elements("properties").Elements("property").Where(p => (string?)p.Attribute("name") == "Category").Select(p => (string?)p.Attribute("value") ?? string.Empty).Distinct().ToList(),
+            t.AncestorsAndSelf().Take(MaxDepth).SelectMany(Categories).Distinct().ToList(),
             started,
             ended,
             file.Relative)).ToList();

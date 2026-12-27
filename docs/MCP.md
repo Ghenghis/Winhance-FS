@@ -79,7 +79,7 @@ Every argument of every tool: [MCP_TOOLS.md](MCP_TOOLS.md), generated from the p
 | `photos_by_year` | Pictures (or another kind) per year, newest first, with size and the largest one; with a year, that year's pictures with their paths and the folders that hold most of them. The year is the file's modified time (cameras and phones keep it when photos are copied); the photo's EXIF date is not read. | "Where are my photos from 2019?" |
 | `search_index_status` | Which drives and folders are indexed, how many items, when. | "Is my D: drive in the search index?" |
 | `build_search_index` | Builds or rebuilds the index for drives (`C:\`) or folders. Refuses to drop drives or folders the current index covers unless `replace=true`. | "Index C: and D:\Projects" |
-| `find_duplicates` | Files with identical content (SHA-256) in one or more folders, with wasted space. | "Find duplicate photos in Pictures and D:\Backup" |
+| `find_duplicates` | Files with identical content (SHA-256) in one or more folders, with wasted space. A set lists its first copies; `moreFiles` says how many more there are. | "Find duplicate photos in Pictures and D:\Backup" |
 | `hidden_streams` | NTFS alternate data streams: download markers (with the source site), hidden data, programs hidden inside files. | "Did anything in Downloads come from the internet with a hidden payload?" |
 | `check_file_contents` | Programs disguised as documents, files that look encrypted (ransomware sign), wrong extensions. | "Check Documents for encrypted or disguised files" |
 | `previous_versions` | Earlier copies of a file or folder in Windows snapshots (System Restore, backups). | "Are there older versions of report.docx?" |

@@ -69,6 +69,26 @@ process are in `tests/e2e/mcp_agent`. The user guide is `docs/guide/projects.htm
 - `connect_client` is a kind of repair that only the app's Assistants page can make. `propose_repair` takes the eight kinds of the contract and refuses it.
 - Beyond the kit: `work_board`, the Agents and Assistants pages and the ready-made workflows (see `docs/HERMESPROOF.md`).
 
+## Three passes
+
+1. **Behaviour.** Every feature was held against its acceptance text and the kit's own cases by somebody who had not built it. 59 faults were found.
+2. **Attack.** Four attackers tried to break the finished product: authority and safety, privacy and hostile text, interruption and upgrade, speed and
+   scale. Of 100 attacks 39 held at once and 50 broke something, which was fixed and has a test now (`tests/Winhance.Tests/Agent/Attack`,
+   `tests/e2e/mcp_agent/attack_*.py`). The worst that was fixed: a plan written by another program could say one thing and do another; a project's
+   files could make Windows sign in to another PC, or put a file of this PC into a handoff; a pin or an approval could be lost while another program
+   read the file; a very long plan or 100 projects froze the page.
+3. **The user's view.** Every page empty, busy and crowded, dark and light, wide and narrow, with texts a third longer; every sentence read; this guide.
+
+What the attackers left open, on purpose or because it could not be tried here:
+
+- Secrets are recognised by how they are written. A password with nothing beside it that says so is not. Most tools give full paths, which can
+  hold your user name; only handoffs, release files and the board promise none.
+- Tools that take a path accept network paths, because people with a NAS need them.
+- The Recycle Bin goes by path: a file that was rewritten after it was proposed is still the one that goes there.
+- A file whose name holds half an emoji (which Windows allows) is not copied; the page says so and does not call the copy complete.
+- A `.gitignore` with 20,000 patterns takes about 17 seconds. Test reports up to 64 MB are read whole.
+- Not tried: a really full disk, a FAT drive, a clock set months ahead, and millions of files in one project (measured up to about 200,000).
+
 ## Not proven on a real device
 
 The PC it was built on had no USB disk, no second PC and no BitLocker drive. Swapped, cloned and unplugged drives, USB hubs, eject, letters and folder
