@@ -69,6 +69,8 @@ public sealed class AttackCTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "job-" + new string('a', 32) + ".json"), "{}");
         File.WriteAllText(Path.Combine(_root, "job-" + new string('b', 32) + ".json"), File.ReadAllText(Path.Combine(_root, good.JobId + ".json")).Replace(good.JobId, "job-" + new string('b', 32), StringComparison.Ordinal).Replace("\"subscribers\":{", "\"subscribers\":null,\"x\":{", StringComparison.Ordinal));
         jobs.Jobs().Should().ContainSingle().Which.Status.JobId.Should().Be(good.JobId);
+        jobs.Stop(good.JobId);
+        SpinWait.SpinUntil(() => jobs.Status(good.JobId)?.EndedUtc != null, TimeSpan.FromSeconds(20)).Should().BeTrue("its last note is written before the folder goes");
     }
 
     [Fact]
