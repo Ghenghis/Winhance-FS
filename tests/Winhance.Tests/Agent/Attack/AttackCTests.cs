@@ -2,11 +2,13 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Moq;
 using Winhance.Core.Features.Agent;
 using Winhance.Core.Features.FileManager.Interfaces;
 using Winhance.Infrastructure.Features.Agent;
 using Winhance.Infrastructure.Features.Agent.DriveCare;
 using Winhance.Infrastructure.Features.Agent.Storage;
+using Winhance.Infrastructure.Features.AgentApp.Board;
 using Winhance.Infrastructure.Features.AgentApp.Repairs;
 using Winhance.Infrastructure.Features.FileManager.Services;
 using Winhance.Tests.Agent.DriveCare;
@@ -220,6 +222,32 @@ public sealed class AttackCTests : IDisposable
         bench.Queue.Record(proposal.Id, RepairProposalState.Running, "It is running.");
         bench.Broker(word).Settle();
         bench.Queue.List().Single().Should().Match<RepairProposal>(p => p.State == RepairProposalState.Partial && p.Summary == "Not finished: 2 of 2 steps are done and checked.");
+    }
+
+    [Fact]
+    public async Task One_Look_That_Goes_Wrong_Does_Not_End_A_Watch()
+    {
+        var looks = 0;
+        var board = new Mock<IAgentBoard>();
+        board.Setup(b => b.Read(It.IsAny<CancellationToken>())).Returns(() => ++looks == 1 ? throw new InvalidOperationException("a file nobody thought of") : new BoardState(DateTime.UtcNow, Array.Empty<BoardProject>(), Array.Empty<BoardFinding>()));
+        using var agents = new AgentWatchService(board.Object, null, null, folder: _root, interval: TimeSpan.FromMilliseconds(5));
+        var asked = 0;
+        var queue = new Mock<IRepairQueue>();
+        queue.Setup(q => q.List()).Returns(() =>
+        {
+            asked++;
+            return Array.Empty<RepairProposal>();
+        });
+
+        // What goes wrong at the start also keeps this test from clearing old files of the PC's own data folder.
+        using var repairs = new RepairWatchService(queue.Object, null, null, interval: TimeSpan.FromMilliseconds(5), atStart: () => throw new InvalidOperationException("a file nobody thought of"));
+        await agents.StartAsync(CancellationToken.None);
+        await repairs.StartAsync(CancellationToken.None);
+        SpinWait.SpinUntil(() => (Volatile.Read(ref looks) > 2 && Volatile.Read(ref asked) > 2) || agents.ExecuteTask!.IsCompleted || repairs.ExecuteTask!.IsCompleted, TimeSpan.FromSeconds(20));
+        agents.ExecuteTask!.IsCompleted.Should().BeFalse();
+        repairs.ExecuteTask!.IsCompleted.Should().BeFalse();
+        await agents.StopAsync(CancellationToken.None);
+        await repairs.StopAsync(CancellationToken.None);
     }
 
     [Fact]
