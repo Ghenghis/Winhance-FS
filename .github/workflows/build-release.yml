@@ -1706,6 +1706,15 @@ jobs:
       - name: Download the draft and compare every file with its checksum
         run: python tests/e2e/release_gate.py download ${{ inputs.version }}
 
+      # These machines start with 1024 x 768, where the app hides its less important lines (by design).
+      - name: Use a screen as people have it
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue
+          Start-Sleep 3
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()
+
       - name: Check the candidate
         run: python tests/e2e/release_gate.py ${{ matrix.step }} ${{ inputs.version }} ${{ matrix.cases }}
 
