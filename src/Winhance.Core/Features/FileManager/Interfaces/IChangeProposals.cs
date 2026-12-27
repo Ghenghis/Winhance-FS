@@ -73,6 +73,13 @@ public sealed record ProposedItem(string Path, string? To = null);
 /// <param name="IsFolder">Whether the item is a folder.</param>
 public sealed record ProposedChange(int Number, ProposedChangeKind Kind, string Path, string? To, string? Target, bool IsFolder)
 {
+    /// <summary>Gets where the item really was when it was proposed, when a link is on the way there; null when it was where its
+    /// path says.</summary>
+    public string? RealPath { get; init; }
+
+    /// <summary>Gets the same for where it would end up.</summary>
+    public string? RealTarget { get; init; }
+
     /// <summary>Gets what happened to it.</summary>
     public ProposedChangeOutcome Outcome { get; init; } = ProposedChangeOutcome.Pending;
 

@@ -32,14 +32,15 @@ public static class AgentFiles
         return Path.Combine(root, name);
     }
 
-    /// <summary>The value in a file, or null when it is missing, unreadable or damaged.</summary>
+    /// <summary>The value in a file, or null when it is missing, unreadable or damaged. A file that lacks a part its type
+    /// always has is damaged too: nobody who reads it has to expect a hole.</summary>
     public static T? Read<T>(string file)
         where T : class
     {
         try
         {
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return JsonSerializer.Deserialize<T>(stream, Json);
+            return JsonSerializer.Deserialize<T>(stream, Json) is { } value && WholeValue.Is(value) ? value : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Winhance.Core.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Projects;
 
 namespace Winhance.Infrastructure.Features.Agent.Paths;
 
@@ -50,7 +51,7 @@ internal static class UnityProject
             }
 
             all.Add(path);
-            if (!File.Exists(Path.Combine(root, path)) && (guid == null || !graph.Has.ContainsKey(guid)))
+            if (!(SharedFile.FullPath(path, root) is { } file && File.Exists(file)) && (guid == null || !graph.Has.ContainsKey(guid)))
             {
                 missing.Add(path);
             }
@@ -59,15 +60,6 @@ internal static class UnityProject
         }
     }
 
-    private static IReadOnlyList<string> Lines(string root, string file)
-    {
-        try
-        {
-            return File.ReadAllLines(Path.Combine(root, "ProjectSettings", file)).Select(l => l.Trim()).ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return Array.Empty<string>();
-        }
-    }
+    private static IReadOnlyList<string> Lines(string root, string file) =>
+        SharedFile.Text(Path.Combine(root, "ProjectSettings", file))?.Split('\n').Select(l => l.Trim()).ToList() ?? new List<string>();
 }

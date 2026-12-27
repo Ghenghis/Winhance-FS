@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Winhance.Core.Features.Common.Helpers;
 using Winhance.Core.Features.FileManager.Interfaces;
+using Winhance.Infrastructure.Features.Agent;
 
 namespace Winhance.Infrastructure.Features.FileManager.Services;
 
@@ -55,7 +56,7 @@ public sealed class VolumeIdentityStore
     {
         try
         {
-            if (!File.Exists(file) || JsonSerializer.Deserialize<SavedVolumes>(File.ReadAllText(file), Json) is not { Volumes: not null, Projects: not null } saved)
+            if (!File.Exists(file) || JsonSerializer.Deserialize<SavedVolumes>(File.ReadAllText(file), Json) is not { Volumes: not null, Projects: not null } saved || !WholeValue.Is(saved))
             {
                 return null;
             }

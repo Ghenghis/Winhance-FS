@@ -53,7 +53,7 @@ internal sealed record JournalEntry(JournalKind Kind, DateTime Utc)
 /// <summary>
 /// What was done to a plan (agent contract WF-36), one file per plan. Every line is on the disk before the next thing
 /// happens, and each is sealed together with the line before it: lines cannot be changed, taken out or put in. That the
-/// file must be new is also what makes a plan run once.
+/// file must be new is also what makes a plan run once, so a journal under another plan's name is not one.
 /// </summary>
 internal sealed class RepairJournal : IDisposable
 {
@@ -76,7 +76,7 @@ internal sealed class RepairJournal : IDisposable
     public static RepairJournal? Open(string file, RepairSeal seal)
     {
         var log = new LineLog(file);
-        if (Parse(log.Lines, seal) != null)
+        if (Parse(file, log.Lines, seal) != null)
         {
             return new RepairJournal(log, seal, log.Lines[^1][..64]);
         }
@@ -100,7 +100,7 @@ internal sealed class RepairJournal : IDisposable
     {
         var id = Path.GetFileNameWithoutExtension(file);
         var held = LineLog.IsHeld(file);
-        if (LineLog.Read(file) is not { } lines || Parse(lines, seal) is not { } entries)
+        if (LineLog.Read(file) is not { } lines || Parse(file, lines, seal) is not { } entries)
         {
             return new RepairRun(id, RepairRunState.Unverified, null, Array.Empty<RepairStepRecord>(), File.GetCreationTimeUtc(file))
             {
@@ -111,8 +111,11 @@ internal sealed class RepairJournal : IDisposable
         return Fold(id, entries, held);
     }
 
-    /// <summary>The entries; null when there is none or one does not have its seal.</summary>
-    private static List<JournalEntry>? Parse(IReadOnlyList<string> lines, RepairSeal seal)
+    /// <summary>The run of a plan.</summary>
+    public static string RunId(string planId) => "run-" + planId["plan-".Length..];
+
+    /// <summary>The entries; null when there is none, one does not have its seal, or they are of another plan than the file is.</summary>
+    private static List<JournalEntry>? Parse(string file, IReadOnlyList<string> lines, RepairSeal seal)
     {
         var (entries, last) = (new List<JournalEntry>(), string.Empty);
         foreach (var line in lines)
@@ -126,7 +129,7 @@ internal sealed class RepairJournal : IDisposable
             last = line[..64];
         }
 
-        return entries is [{ Kind: JournalKind.Begin, Plan: not null }, ..] ? entries : null;
+        return entries is [{ Kind: JournalKind.Begin, Plan: { } plan }, ..] && RunId(plan.Id) == Path.GetFileNameWithoutExtension(file) ? entries : null;
     }
 
     private static RepairRun Fold(string id, List<JournalEntry> entries, bool held)

@@ -207,6 +207,7 @@ internal sealed class GitObjects
         }
 
         var deltas = new Stack<byte[]>();
+        long held = 0; // of all deltas at once: each can be a few bytes in the pack and very large here
         var at = offset;
         (GitKind Kind, byte[] Data) value;
         while (true)
@@ -217,7 +218,8 @@ internal sealed class GitObjects
             }
 
             var (type, size, next) = pack.Header(at);
-            if (size > MostObjectBytes || deltas.Count > 5000)
+            held += size;
+            if (size < 0 || held > MostObjectBytes || deltas.Count > 5000)
             {
                 throw new InvalidDataException("An object is too large to read.");
             }

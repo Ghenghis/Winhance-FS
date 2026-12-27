@@ -379,7 +379,7 @@ internal sealed partial class ProjectGraph
     [GeneratedRegex(@"\bI[A-Z]\w+")]
     private static partial Regex InterfacePattern();
 
-    [GeneratedRegex(@"IMPLEMENT_\w*AUTOMATION_TEST\s*\([^""]{1,200}""([^""]+)""")]
+    [GeneratedRegex(@"IMPLEMENT_\w{0,60}?AUTOMATION_TEST\s*\([^""]{1,200}""([^""]+)""")]
     private static partial Regex UnrealTestPattern();
 
     [GeneratedRegex(@"[A-Za-z_]\w{2,}")]

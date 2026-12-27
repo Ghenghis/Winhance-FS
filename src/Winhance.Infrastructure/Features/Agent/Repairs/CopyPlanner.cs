@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -54,8 +55,7 @@ public sealed class CopyPlanner(IVolumeIdentityService volumes, IRepairPlans pla
         var manifest = single ? new CopyManifest(new[] { Describe(new FileInfo(from), string.Empty) }, Array.Empty<string>(), route, Array.Empty<CopyLink>(), Array.Empty<CopyLeftOut>())
             : List(now, from, origin.Relative.Length == 0, route, cancellationToken);
         CheckTarget(to, end.Volume, manifest.Files);
-        var what = $"{CopyManifests.Count(manifest.Files.Count, "file")}, {CopyManifests.Size(manifest.Bytes)}";
-        var step = Step(single ? "copy file" : "copy folder", manifest, origin, end, to, $"{what} at {from}", $"the same {what}, each read back and checked, at {to}; the originals stay as they are", new Dictionary<string, string>());
+        var step = Step(Words(manifest, from, to), origin, end, new Dictionary<string, string>());
         var notes = Notes(origin.Volume, end.Volume);
         if (manifest.LeftOut.Count + manifest.Links.Count > 0)
         {
@@ -108,12 +108,10 @@ public sealed class CopyPlanner(IVolumeIdentityService volumes, IRepairPlans pla
             cancellationToken.ThrowIfCancellationRequested();
             var files = model.Files.Where(listed.Add).Select(f => File(from, f)).ToList();
             var manifest = new CopyManifest(files, Array.Empty<string>(), route, Array.Empty<CopyLink>(), Array.Empty<CopyLeftOut>());
-            var what = $"{CopyManifests.Count(files.Count, "file")}, {CopyManifests.Size(manifest.Bytes)}";
             var shared = model.Files.Count - files.Count;
             manifests.Add(manifest);
-            steps.Add(Step("copy model", manifest, origin, end, model.Name, $"{what} in {from}{(shared == 0 ? string.Empty : $" ({CopyManifests.Count(shared, "shared part")} with a model above)")}",
-                $"the same {what}, each read back and checked, in {to}; the originals stay as they are",
-                new Dictionary<string, string> { [CopyManifests.Store] = store.Kind, [CopyManifests.Model] = model.Name }));
+            steps.Add(Step(Words(manifest, from, to, model.Name, shared), origin, end,
+                new Dictionary<string, string> { [CopyManifests.Store] = store.Kind, [CopyManifests.Model] = model.Name, [CopyManifests.Shared] = shared.ToString(CultureInfo.InvariantCulture) }));
         }
 
         CheckTarget(to, end.Volume, manifests.SelectMany(m => m.Files).ToList());
@@ -139,11 +137,27 @@ public sealed class CopyPlanner(IVolumeIdentityService volumes, IRepairPlans pla
         }
     }
 
-    private static RepairStep Step(string verb, CopyManifest manifest, (KnownVolume Volume, string Relative) from, (KnownVolume Volume, string Relative) to, string target, string before, string after, Dictionary<string, string> data)
+    /// <summary>What the user reads of one copy. Its numbers are written one way for everybody: an assistant's server makes the
+    /// plan, and the app, which can be set to another language, compares it.</summary>
+    /// <param name="model">Null when it is a folder or file.</param>
+    /// <param name="shared">How many parts of the model are copied with one before it.</param>
+    internal static RepairStep Words(CopyManifest manifest, string from, string to, string? model = null, int shared = 0)
+    {
+        var numbers = CultureInfo.InvariantCulture;
+        var what = $"{CopyManifests.Count(manifest.Files.Count, "file", culture: numbers)}, {CopyManifests.Size(manifest.Bytes, numbers)}";
+        var before = model == null ? $"{what} at {from}" : $"{what} in {from}{(shared == 0 ? string.Empty : $" ({CopyManifests.Count(shared, "shared part", culture: numbers)} with a model above)")}";
+        return new RepairStep(
+            model != null ? "copy model" : manifest.Files is [{ Path.Length: 0 }] ? "copy file" : "copy folder",
+            model ?? to,
+            before,
+            $"the same {what}, each read back and checked, {(model == null ? "at" : "in")} {to}; the originals stay as they are");
+    }
+
+    private static RepairStep Step(RepairStep words, (KnownVolume Volume, string Relative) from, (KnownVolume Volume, string Relative) to, Dictionary<string, string> data)
     {
         data[CopyManifests.Source] = VolumeRef.Of(from.Volume.Id, from.Relative);
         data[CopyManifests.Target] = VolumeRef.Of(to.Volume.Id, to.Relative);
-        return new RepairStep(verb, target, before, after) { Data = data };
+        return words with { Data = data };
     }
 
     private RepairPlan Save(string title, IReadOnlyList<RepairStep> steps, VolumeSnapshot now, IReadOnlyList<CopyManifest> manifests, KnownVolume from, KnownVolume to, IReadOnlyList<string> notes, string? principal, string? projectId, string target)

@@ -22,6 +22,8 @@ internal sealed class CopyJob
     private readonly Dictionary<string, int> _attached;
     private readonly string _realSource;
     private readonly string _realTarget;
+    private readonly string? _model;
+    private readonly int _shared;
 
     /// <exception cref="CopyStoppedException">It cannot run now; the message is for the user.</exception>
     public CopyJob(RepairPlan plan, RepairStep step, string folder, IVolumeIdentityService volumes, IModelRuntimes runtimes, CopyManifest? cached = null)
@@ -33,6 +35,8 @@ internal sealed class CopyJob
             ?? throw new CopyStoppedException("The list of files of this plan is missing or was changed. Make a new plan.");
         Id = step.Data[CopyManifests.Manifest];
         Store = step.Data.GetValueOrDefault(CopyManifests.Store);
+        _model = step.Data.GetValueOrDefault(CopyManifests.Model);
+        _shared = int.TryParse(step.Data.GetValueOrDefault(CopyManifests.Shared), out var shared) ? shared : 0;
         SourceRoot = VolumeRef.Resolve(now, step.Data.GetValueOrDefault(CopyManifests.Source)) ?? throw new CopyStoppedException("The drive with the originals is not connected.");
         TargetRoot = VolumeRef.Resolve(now, step.Data.GetValueOrDefault(CopyManifests.Target)) ?? throw new CopyStoppedException("The destination drive is not connected.");
         (SourceVolume, _) = VolumeRef.Find(now, SourceRoot)!.Value;
@@ -65,6 +69,9 @@ internal sealed class CopyJob
     public string Source(string relative) => ExactPath.For(relative.Length == 0 ? SourceRoot : Path.Combine(SourceRoot, relative));
 
     public string Target(string relative) => ExactPath.For(relative.Length == 0 ? TargetRoot : Path.Combine(TargetRoot, relative));
+
+    /// <summary>What a plan has to say of it.</summary>
+    public RepairStep Words() => CopyPlanner.Words(Manifest, SourceRoot, TargetRoot, _model, _shared);
 
     /// <summary>Where an unfinished copy is.</summary>
     public string Part(int index) => Path.Combine(Path.GetDirectoryName(Target(Manifest.Files[index].Path))!, CopyManifests.PartName(Id, index));

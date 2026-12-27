@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Winhance.Infrastructure.Features.Agent;
+using Winhance.Infrastructure.Features.Agent.Repairs;
 
 namespace Winhance.Infrastructure.Features.AgentApp.Repairs;
 
@@ -33,23 +35,41 @@ internal sealed record CopyMark(string Kind)
 
 /// <summary>
 /// How far one copy_verified step is: which files are copied and checked, and which chunks of the file it was in. It is
-/// on this PC, not on the drives, so it is there when one of them is unplugged.
+/// on this PC, not on the drives, so it is there when one of them is unplugged. Undo removes what it names, so each line is
+/// sealed together with the one before it like those of a journal. What follows a line that does not fit counts as not
+/// written: those files are looked at again and never taken away.
 /// </summary>
 internal sealed class CopyLog : IDisposable
 {
-    private readonly LineLog? _file;
+    private const int SealLength = 64;
 
-    private CopyLog(IReadOnlyList<string> lines, LineLog? file)
+    private readonly LineLog? _file;
+    private readonly RepairSeal _seal;
+    private string _last;
+
+    /// <param name="name">Which copy it is of: a log does not fit another one.</param>
+    private CopyLog(string name, IReadOnlyList<string> lines, RepairSeal seal, LineLog? file)
     {
-        _file = file;
+        (_file, _seal, _last) = (file, seal, name);
+        var whole = 0;
         foreach (var line in lines)
         {
-            if (TryParse(line) is { } mark)
+            if (line.Length <= SealLength || !seal.Fits(_last + line[SealLength..], line[..SealLength]) || TryParse(line[SealLength..]) is not { } mark)
             {
-                Apply(mark);
+                break;
             }
+
+            Apply(mark);
+            _last = line[..SealLength];
+            whole++;
         }
+
+        IsEmpty = whole == 0;
+        file?.Keep(whole);
     }
+
+    /// <summary>Gets a value indicating whether there is nothing in it that this Winhance wrote.</summary>
+    public bool IsEmpty { get; private set; }
 
     /// <summary>Gets the files whose copy is complete: made by this step (<c>done</c>) or there before (<c>there</c>).</summary>
     public Dictionary<int, CopyMark> Done { get; } = new();
@@ -83,18 +103,21 @@ internal sealed class CopyLog : IDisposable
     /// <summary>Gets the proposal that offers the originals to the Recycle Bin.</summary>
     public string? Retired { get; private set; }
 
-    public static CopyLog Read(string file) => new(LineLog.Read(file) ?? Array.Empty<string>(), null);
+    public static CopyLog Read(string file, RepairSeal seal) => new(Path.GetFileName(file), LineLog.Read(file) ?? Array.Empty<string>(), seal, null);
 
-    public static CopyLog Open(string file)
+    public static CopyLog Open(string file, RepairSeal seal)
     {
         var log = new LineLog(file);
-        return new CopyLog(log.Lines, log);
+        return new CopyLog(Path.GetFileName(file), log.Lines, seal, log);
     }
 
     /// <param name="onDisk">False for the many small files: a line lost in a power cut only means that file is compared again.</param>
     public void Add(CopyMark mark, bool onDisk = true)
     {
-        _file!.Add(JsonSerializer.Serialize(mark, AgentFiles.Json), onDisk);
+        var text = JsonSerializer.Serialize(mark, AgentFiles.Json);
+        _last = _seal.Of(_last + text);
+        _file!.Add(_last + text, onDisk);
+        IsEmpty = false;
         Apply(mark);
     }
 
@@ -108,7 +131,7 @@ internal sealed class CopyLog : IDisposable
         }
         catch (JsonException)
         {
-            return null; // a damaged line: that file is looked at again
+            return null;
         }
     }
 
@@ -116,7 +139,7 @@ internal sealed class CopyLog : IDisposable
     {
         switch (mark.Kind)
         {
-            case "folder" when mark.Path != null:
+            case "folder" when mark.Path != null && VolumeRef.IsPlain(mark.Path):
                 Folders.Add(mark.Path);
                 break;
             case "part":

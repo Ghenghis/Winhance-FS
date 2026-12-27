@@ -9,6 +9,9 @@ namespace Winhance.Infrastructure.Features.Agent.Toolchain;
 /// <summary>Whether a version is one a project asks for: "20", "v20.11.1", "&gt;=3.10,&lt;3.13", "^18 || ^20", "lts/iron".</summary>
 internal static partial class VersionRule
 {
+    /// <summary>No project writes more; what is longer is not a rule.</summary>
+    private const int MaxRule = 500;
+
     private static readonly Dictionary<string, int> NodeLts = new(StringComparer.OrdinalIgnoreCase)
     {
         ["carbon"] = 8, ["dubnium"] = 10, ["erbium"] = 12, ["fermium"] = 14, ["gallium"] = 16, ["hydrogen"] = 18, ["iron"] = 20, ["jod"] = 22, ["krypton"] = 24,
@@ -25,7 +28,7 @@ internal static partial class VersionRule
     {
         var have = Numbers(version);
         var text = rule.Trim().Trim('"', '\'');
-        if (have.Length == 0)
+        if (have.Length == 0 || text.Length > MaxRule)
         {
             return null;
         }

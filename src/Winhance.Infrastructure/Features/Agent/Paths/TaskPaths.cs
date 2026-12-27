@@ -19,6 +19,9 @@ internal static partial class TaskPaths
 {
     private const int MaxScript = 256 * 1024;
 
+    /// <summary>Windows runs no longer command.</summary>
+    private const int MaxLine = 8191;
+
     private static readonly string[] Scripts = { ".cmd", ".bat", ".ps1" };
 
     public static IReadOnlyList<BrokenPath> Read(IEnumerable<ScheduledTaskText> tasks, KnownVolume home, VolumeSnapshot now)
@@ -121,7 +124,7 @@ internal static partial class TaskPaths
 
     /// <summary>The words of a command line. A command handed on to a shell in quotes (<c>cmd /c "robocopy C:\Data D:\Copies"</c>)
     /// is taken apart like a line of its own.</summary>
-    private static IEnumerable<string> Words(string line) => ShellCommand().Match(line).Groups[1] is { Success: true } inner
+    private static IEnumerable<string> Words(string line) => line.Length > MaxLine ? Array.Empty<string>() : ShellCommand().Match(line).Groups[1] is { Success: true } inner
         ? Words(line[..(inner.Index - 1)]).Concat(Words(inner.Value.Replace("\\\"", "\"", StringComparison.Ordinal))).Concat(Words(line[(inner.Index + inner.Length + 1)..]))
         : Word().Matches(line).Select(w => w.Value.Replace("\"", string.Empty, StringComparison.Ordinal));
 

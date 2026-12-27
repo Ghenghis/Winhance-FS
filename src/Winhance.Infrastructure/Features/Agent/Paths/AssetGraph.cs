@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Winhance.Infrastructure.Features.Agent.Projects;
 
 namespace Winhance.Infrastructure.Features.Agent.Paths;
 
@@ -139,8 +140,7 @@ internal sealed partial class AssetGraph
         var found = wanted.Where(graph.Has.ContainsKey).ToDictionary(w => w, w => Path.Combine(root, graph.Has[w]), StringComparer.OrdinalIgnoreCase);
         foreach (var path in wanted.Where(w => w.StartsWith("res://", StringComparison.Ordinal)))
         {
-            var file = Path.Combine(root, path["res://".Length..].Replace('/', '\\'));
-            if (File.Exists(file))
+            if (SharedFile.FullPath(path["res://".Length..], root) is { } file && File.Exists(file))
             {
                 found[path] = file;
             }
@@ -219,7 +219,7 @@ internal sealed partial class AssetGraph
             return folder.FullName;
         }
 
-        if (folder.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true } real)
+        if (!target.StartsWith(@"\\", StringComparison.Ordinal) && folder.ResolveLinkTarget(returnFinalTarget: true) is { Exists: true } real)
         {
             return real.FullName;
         }
@@ -339,11 +339,9 @@ internal sealed partial class AssetGraph
         }
     }
 
-    private bool Exists(string resource)
-    {
-        var path = Path.Combine(_root, resource["res://".Length..].Replace('/', '\\'));
-        return File.Exists(path) || Directory.Exists(path);
-    }
+    /// <summary>A path to another PC (<c>res:////server/share</c>) is not looked for: Windows would log on there.</summary>
+    private bool Exists(string resource) =>
+        SharedFile.FullPath(resource["res://".Length..], _root) is { } path && (File.Exists(path) || Directory.Exists(path));
 
     /// <summary>Unity packages the manifest takes from a folder (<c>file:../Shared/Package</c>): read like the project's own.</summary>
     private void LocalPackages()
@@ -357,15 +355,18 @@ internal sealed partial class AssetGraph
         try
         {
             using var manifest = JsonDocument.Parse(text);
-            if (!manifest.RootElement.TryGetProperty("dependencies", out var all) || all.ValueKind != JsonValueKind.Object)
+            if (manifest.RootElement.ValueKind != JsonValueKind.Object || !manifest.RootElement.TryGetProperty("dependencies", out var all) || all.ValueKind != JsonValueKind.Object)
             {
                 return;
             }
 
             foreach (var package in all.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String && p.Value.GetString()!.StartsWith("file:", StringComparison.Ordinal)))
             {
-                var folder = Path.GetFullPath(package.Value.GetString()!["file:".Length..], file.DirectoryName!);
-                if (Directory.Exists(folder))
+                if (SharedFile.FullPath(package.Value.GetString()!["file:".Length..], file.DirectoryName!) is not { } folder)
+                {
+                    Gaps.Add("A package that is on another PC was not looked at.");
+                }
+                else if (Directory.Exists(folder))
                 {
                     Walk(folder, use: false, null);
                 }

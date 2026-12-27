@@ -220,6 +220,12 @@ public sealed class ChangeProposalRunner : IChangeProposalRunner
             return change with { Outcome = ProposedChangeOutcome.Skipped, Error = "it changed since it was proposed" };
         }
 
+        // The same path through a link that was put in or turned elsewhere is another item.
+        if (ChangeProposalRules.Behind(check.Path) != change.RealPath || (check.Target != null && ChangeProposalRules.Behind(check.Target) != change.RealTarget))
+        {
+            return change with { Outcome = ProposedChangeOutcome.Skipped, Error = "its path leads to another place than when it was proposed" };
+        }
+
         try
         {
             switch (change.Kind)

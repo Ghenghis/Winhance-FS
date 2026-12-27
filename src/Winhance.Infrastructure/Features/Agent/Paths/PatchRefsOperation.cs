@@ -46,11 +46,11 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
 
     internal static RepairStep Step(PathPlace place, string? row, string? volumeId, IReadOnlyList<PathFinding> fixes)
     {
-        string Lines(Func<PathSpan, string> side) => string.Join('\n', fixes.SelectMany(f => f.Edit!.Spans.Select(s => $"{PathEditor.Show(f.At)}: {side(s)}")));
+        var edits = fixes.Select(f => f.Edit!).ToList();
         var data = new Dictionary<string, string>
         {
             [FileKey] = place.File,
-            [EditsKey] = JsonSerializer.Serialize(fixes.Select(f => f.Edit), AgentFiles.Json),
+            [EditsKey] = JsonSerializer.Serialize(edits, AgentFiles.Json),
         };
         if (row != null)
         {
@@ -67,7 +67,14 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
             data[CloseKey] = place.Program.TrimEnd('*');
         }
 
-        return new RepairStep("change path", place.File, Lines(s => s.Old), Lines(s => s.New)) { Data = data };
+        return Words(place.File, edits) with { Data = data };
+    }
+
+    /// <summary>What the user reads of these edits.</summary>
+    private static RepairStep Words(string file, IReadOnlyList<PathEdit> edits)
+    {
+        string Lines(Func<PathSpan, string> side) => string.Join('\n', edits.SelectMany(e => e.Spans.Select(s => $"{PathEditor.Show(e.At)}: {side(s)}")));
+        return new RepairStep("change path", file, Lines(s => s.Old), Lines(s => s.New));
     }
 
     /// <param name="done">What the step gave when it ran, when that is known.</param>
@@ -174,11 +181,12 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
             PathText.Recover(place);
         }
 
+        var unlike = back || step.ReadsLike(Words(file, edits)) ? null : RepairStep.Unlike;
         if (cutShort)
         {
             if (!writing)
             {
-                return (null, text, next);
+                return (unlike, text, next);
             }
 
             if ((place.ProjectId != null && !IsReady(place.ProjectId)) || (!back && !IsReady(plan.ProjectId)))
@@ -197,7 +205,7 @@ public sealed class PatchRefsOperation(IVolumeIdentityService volumes, IPathSour
             }
         }
 
-        return (null, text, next);
+        return (unlike, text, next);
     }
 
     /// <summary>What went wrong with a file, in words for the user; null when nothing did.</summary>

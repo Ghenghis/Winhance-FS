@@ -22,6 +22,8 @@ internal static class SqliteRows
     private const int ReadOnly = 0x1;
     private const int ReadWrite = 0x2;
     private const int Uri = 0x40;
+    private const int LimitLength = 0;
+    private const int MaxValue = 16 * 1024 * 1024;
 
     /// <summary>The rows whose key and value are both text. Throws <see cref="IOException"/> when it cannot be read.</summary>
     public static IReadOnlyList<(string Key, string Value)> Read(string file, SqliteTable table)
@@ -87,6 +89,15 @@ internal static class SqliteRows
     private static List<(string Key, string Value)> Read(string name, int flags, SqliteTable table)
     {
         using var database = new Database(name, flags);
+        using (var kind = database.Prepare("SELECT 1 FROM sqlite_master WHERE name = ?1 AND type = 'table'"))
+        {
+            kind.Bind(1, table.Name);
+            if (!kind.Step())
+            {
+                throw new IOException("It does not have the list it should have."); // a view can compute rows without end
+            }
+        }
+
         var where = table.Key == null ? string.Empty : $" WHERE {table.KeyColumn} = ?1";
         using var select = database.Prepare($"SELECT {table.KeyColumn}, {table.ValueColumn} FROM {table.Name}{where} ORDER BY {table.KeyColumn}");
         if (table.Key != null)
@@ -129,6 +140,7 @@ internal static class SqliteRows
             }
 
             sqlite3_busy_timeout(_handle, 1000);
+            sqlite3_limit(_handle, LimitLength, MaxValue);
         }
 
         public int Changes => sqlite3_changes(_handle);
@@ -189,6 +201,10 @@ internal static class SqliteRows
     [DllImport("winsqlite3.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int sqlite3_busy_timeout(IntPtr database, int milliseconds);
+
+    [DllImport("winsqlite3.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int sqlite3_limit(IntPtr database, int kind, int most);
 
     [DllImport("winsqlite3.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

@@ -354,7 +354,9 @@ public sealed partial class RepairsViewModel : ObservableObject
                 _broker.Kinds(),
                 _queue.List().Where(p => p.State is RepairProposalState.Rejected or RepairProposalState.Expired).Take(20).ToList(),
                 _broker.Problem));
-            Fill(Waiting, waiting);
+            // A plan that arrives is put below those on the page: it must not slide under the button the user is about to press.
+            var places = Waiting.Select((c, i) => (c.Key, i)).ToDictionary(c => c.Key, c => c.i, StringComparer.Ordinal);
+            Fill(Waiting, waiting.OrderBy(c => places.GetValueOrDefault(c.Key, int.MaxValue)).ToList());
             Fill(Interrupted, runs.Where(r => r.Run.State == RepairRunState.Interrupted).ToList());
             Fill(History, runs.Where(r => r.Run.State != RepairRunState.Interrupted).ToList());
             NotRun.Clear();

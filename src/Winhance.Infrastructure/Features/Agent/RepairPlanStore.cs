@@ -48,7 +48,7 @@ public sealed class RepairPlanStore(string? folder = null, Func<DateTime>? clock
         }
 
         var now = _clock();
-        return plan.Id == planId && saved.Digest == Digest(plan) && plan.Steps.All(s => s is { Data: not null }) && plan.Volumes != null && plan.Notes != null
+        return plan.Id == planId && saved.Digest == Digest(plan) && plan.Steps.All(s => s.Verb.Length > 0)
                && now < plan.ExpiresUtc && plan.ExpiresUtc - plan.CreatedUtc <= Lifetime
             ? plan
             : null;

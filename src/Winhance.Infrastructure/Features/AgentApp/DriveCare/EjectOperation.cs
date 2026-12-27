@@ -42,17 +42,31 @@ public sealed class EjectOperation(IVolumeIdentityService volumes, IVolumeObserv
         var together = Together(target);
         var notes = together.SelectMany(v => users.Of(v.Volume.Id)).Where(u => !u.InUseNow).Select(u => $"Not available while it is unplugged: {u.Name}")
             .Append("Windows asks every program with an open file. If one says no, the drive stays connected.").ToList();
-        if (together.Count > 1)
+        if (LeaveTogether(together) is { } more)
         {
-            notes.Insert(0, $"These leave together: {string.Join(", ", together.Select(Describe))}.");
+            notes.Insert(0, more);
         }
 
-        var step = new RepairStep("eject", Describe(drive), "connected", "ejected") { Data = new Dictionary<string, string> { [PlannedDrive.VolumeKey] = volumeId } };
+        var step = Words(drive) with { Data = new Dictionary<string, string> { [PlannedDrive.VolumeKey] = volumeId } };
         return new DriveProposal("ready", "Nothing known uses the drive.", plans.Save(Name, $"Eject {Describe(drive)}", new[] { step }, p => p with { Volumes = drive.AsPlanVolumes(), Notes = notes, Reversible = false }));
     }
 
-    public string? Check(RepairPlan plan, RepairStep step) =>
-        PlannedDrive.Of(Name, volumes, drives, plan, step, out var problem) is { } drive ? Blocker(drive)?.Reason : problem;
+    public string? Check(RepairPlan plan, RepairStep step)
+    {
+        if (PlannedDrive.Of(Name, volumes, drives, plan, step, out var problem) is not { } drive)
+        {
+            return problem;
+        }
+
+        if (plan.Reversible || !step.ReadsLike(Words(drive)))
+        {
+            return RepairStep.Unlike;
+        }
+
+        // Another drive can have joined it since: the user agreed to those that were named.
+        return Blocker(drive)?.Reason
+            ?? (LeaveTogether(Together(ejector.TargetOf(drive.Seen.DiskNumber!.Value)!)) is { } more && !plan.Notes.Contains(more) ? $"{more} The plan did not say so. Prepare it again." : null);
+    }
 
     public async Task<RepairStepResult> RunAsync(RepairPlan plan, RepairStep step, CancellationToken cancellationToken)
     {
@@ -128,6 +142,11 @@ public sealed class EjectOperation(IVolumeIdentityService volumes, IVolumeObserv
             .Select(v => new PlannedDrive(v.Volume, v.Seen!))
             .ToList();
     }
+
+    private static string? LeaveTogether(IReadOnlyList<PlannedDrive> together) =>
+        together.Count > 1 ? $"These leave together: {string.Join(", ", together.Select(Describe))}." : null;
+
+    private static RepairStep Words(PlannedDrive drive) => new("eject", Describe(drive), "connected", "ejected");
 
     private static string Describe(PlannedDrive drive) => $"{drive.Volume.DisplayName} ({drive.Root})";
 
