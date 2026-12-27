@@ -15,7 +15,7 @@
          colours (or coloured by how full the drive is, before it is indexed), then the free space. -->
     <DataTemplate x:Key="DriveBarTemplate">
       <StackPanel Width="84">
-        <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+        <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
         <Border Height="7" Margin="0,3,0,0" CornerRadius="3.5" Background="#33808080" ClipToBounds="True">
           <ItemsControl ItemsSource="{Binding Bar}" Focusable="False" AutomationProperties.Name="{loc:LocFormat FM_DualPaneBrowser_SpaceOn0ByKindOf, Path=Name}">
             <ItemsControl.ItemsPanel>
@@ -609,7 +609,7 @@
     <!-- Quick Access (left column; after the panes in markup, see the note at the top) -->
     <Border Grid.Column="0" Width="170" Margin="0,0,6,0" Padding="6" CornerRadius="8" Background="{DynamicResource CardBackground}" Visibility="{Binding ShowQuickAccess, Converter={StaticResource BooleanToVisibilityConverter}}">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="{loc:Localize FM_DualPaneBrowser_QuickAccess}" FontWeight="SemiBold" Margin="4,2,0,6" Foreground="{DynamicResource PrimaryTextColor}" />
+        <TextBlock DockPanel.Dock="Top" Text="{loc:Localize FM_DualPaneBrowser_QuickAccess}" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="4,2,0,6" Foreground="{DynamicResource PrimaryTextColor}" />
         <Button DockPanel.Dock="Bottom" Margin="0,6,0,0" Height="28" Command="{Binding ToggleFavoriteFolderCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_AddTheActivePaneSFolder}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_PinOrUnpinCurrentFolder}">
           <StackPanel Orientation="Horizontal">
             <iconPacks:PackIconMaterial Kind="Star" Width="12" Height="12" VerticalAlignment="Center" />
@@ -644,7 +644,7 @@
     <!-- Preview (right column) -->
     <Border Grid.Column="4" Width="300" Margin="6,0,0,0" Padding="10" CornerRadius="8" Background="{DynamicResource CardBackground}" Visibility="{Binding IsPreviewVisible, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Preview}">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
+        <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewTitle}" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
         <TextBlock DockPanel.Dock="Top" Text="{Binding PreviewDetails}" Margin="0,2,0,8" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
         <Grid>
           <Image Source="{Binding PreviewImage}" Stretch="Uniform" VerticalAlignment="Top" Visibility="{Binding PreviewImage, Converter={StaticResource InverseNullToVisibilityConverter}}" />
@@ -699,7 +699,7 @@
         <Button DockPanel.Dock="Right" Height="22" Command="{Binding ClearFinishedTransfersCommand}" Style="{DynamicResource IconButtonStyle}" ToolTip="{loc:Localize FM_DualPaneBrowser_RemoveFinishedTransfersFromThisList}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_ClearFinished}">
           <TextBlock Text="{loc:Localize FM_DualPaneBrowser_ClearFinished}" Margin="6,0" Foreground="{DynamicResource SubTextColor}" />
         </Button>
-        <TextBlock Text="{loc:Localize FM_DualPaneBrowser_Transfers}" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+        <TextBlock Text="{loc:Localize FM_DualPaneBrowser_Transfers}" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
       </DockPanel>
       <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
         <ItemsControl ItemsSource="{Binding Transfers}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_Transfers}">
@@ -731,7 +731,7 @@
                       </Button>
                     </StackPanel>
                     <TextBlock DockPanel.Dock="Right" Text="{Binding State}" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                    <TextBlock Text="{Binding Title}" FontWeight="{DynamicResource TextWeightSemiBold}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
                   </DockPanel>
                   <ProgressBar Height="6" Margin="0,4" Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" AutomationProperties.Name="{loc:Localize FM_DualPaneBrowser_TransferProgress}" />
                   <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Foreground="{DynamicResource SubTextColor}" />

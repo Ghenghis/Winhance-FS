@@ -66,7 +66,7 @@
                                Grid.Column="0"
                                VerticalAlignment="Center"
                                Margin="15,5,5,15"
-                               FontWeight="SemiBold"
+                               FontWeight="{DynamicResource TextWeightSemiBold}"
                                FontSize="16"
                                Foreground="{DynamicResource PrimaryTextColor}"/>
 
@@ -102,7 +102,7 @@
                                                 Foreground="{DynamicResource PrimaryTextColor}"
                                                 DockPanel.Dock="Left"/>
                     <TextBlock Text="{Binding Description}"
-                               FontWeight="Medium"
+                               FontWeight="{DynamicResource TextWeightMedium}"
                                FontSize="16"
                                TextWrapping="Wrap"
                                Style="{StaticResource DialogTextBlockStyle}"/>
@@ -166,7 +166,7 @@
                                     <StackPanel Grid.Column="2"
                                                 Margin="0,0,0,0">
                                         <TextBlock Text="{Binding Name}"
-                                                   FontWeight="SemiBold"
+                                                   FontWeight="{DynamicResource TextWeightSemiBold}"
                                                    FontSize="18"
                                                    Foreground="{DynamicResource PrimaryTextColor}"/>
 

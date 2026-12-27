@@ -40,9 +40,9 @@
       </Grid.ColumnDefinitions>
       <StackPanel Orientation="Horizontal">
         <iconPacks:PackIconMaterial Kind="History" Width="26" Height="26" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
-        <TextBlock Text="{loc:Localize FM_Activity_WhatChanged}" FontSize="20" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+        <TextBlock Text="{loc:Localize FM_Activity_WhatChanged}" FontSize="20" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
       </StackPanel>
-      <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+      <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
     </Grid>
 
     <!-- Filters -->
@@ -74,7 +74,7 @@
           <GroupStyle.HeaderTemplate>
             <DataTemplate>
               <StackPanel Orientation="Horizontal" Margin="4,10,0,4" AutomationProperties.Name="{Binding Name}">
-                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource AccentBrush}" />
                 <TextBlock Text="{Binding ItemCount, StringFormat=' · {0:N0}'}" FontSize="14" Foreground="{DynamicResource SubTextColor}" />
               </StackPanel>
             </DataTemplate>

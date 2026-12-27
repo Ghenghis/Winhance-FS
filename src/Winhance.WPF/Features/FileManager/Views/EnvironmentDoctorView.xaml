@@ -78,7 +78,7 @@
         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
           <iconPacks:PackIconMaterial Kind="Stethoscope" Width="22" Height="22" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
           <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="{Binding Summary}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right" />
+            <TextBlock Text="{Binding Summary}" FontSize="16" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right" />
             <TextBlock Text="{Binding Source}" FontSize="11" Foreground="{DynamicResource SubTextColor}" HorizontalAlignment="Right" />
           </StackPanel>
         </StackPanel>
@@ -88,19 +88,19 @@
     <!-- Section switcher -->
     <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsProblemsSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_EnvironmentDoctor_Problems}">
-        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_Problems0, Path=Issues.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_Problems0, Path=Issues.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsPathSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_EnvironmentDoctor_PATH}">
-        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_PATH0, Path=PathEntries.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_PATH0, Path=PathEntries.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsCommandsSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_EnvironmentDoctor_CommandConflicts}">
-        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_Commands0, Path=Commands.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_Commands0, Path=Commands.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsVariablesSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_EnvironmentDoctor_AllVariables}">
-        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_AllVariables0, Path=Variables.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_AllVariables0, Path=Variables.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsBackupsSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_EnvironmentDoctor_Backups}">
-        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_Backups0, Path=Backups.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_EnvironmentDoctor_Backups0, Path=Backups.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
     </StackPanel>
 
@@ -176,7 +176,7 @@
               </Style>
             </Border.Style>
             <StackPanel>
-              <TextBlock Text="{Binding SelectedIssue.Issue.Title}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
+              <TextBlock Text="{Binding SelectedIssue.Issue.Title}" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
               <TextBlock Text="{Binding SelectedIssue.Issue.Detail}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource SubTextColor}" />
             </StackPanel>
           </Border>
@@ -235,7 +235,7 @@
                       <ColumnDefinition Width="*" />
                       <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="{Binding Role}" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                    <TextBlock Grid.Column="0" Text="{Binding Role}" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
                     <TextBlock Grid.Column="1" Text="{Binding Display}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
                     <Button Grid.Column="2" Content="{loc:Localize FM_EnvironmentDoctor_MakeThisRun}" Height="26" Padding="10,0" Margin="8,0,0,0" Command="{Binding DataContext.PreferMatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Visibility="{Binding IsWinner, Converter={StaticResource InverseBooleanToVisibilityConverter}}" Style="{DynamicResource SecondaryButtonStyle}" />
                   </Grid>

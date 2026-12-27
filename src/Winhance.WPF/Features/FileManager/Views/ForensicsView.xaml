@@ -96,7 +96,7 @@
         </WrapPanel>
         <StackPanel Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
           <iconPacks:PackIconMaterial Kind="Magnify" Width="22" Height="22" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding Summary}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" MaxWidth="300" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Summary}" FontSize="14" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" MaxWidth="300" VerticalAlignment="Center" />
         </StackPanel>
       </Grid>
     </Border>
@@ -104,22 +104,22 @@
     <!-- Section switcher -->
     <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsStreamsSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_Forensics_HiddenStreams}">
-        <TextBlock Text="{loc:LocFormat FM_Forensics_HiddenStreams0, Path=Streams.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_Forensics_HiddenStreams0, Path=Streams.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsContentSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_Forensics_ContentCheck}">
-        <TextBlock Text="{loc:LocFormat FM_Forensics_ContentCheck0, Path=Inspections.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_Forensics_ContentCheck0, Path=Inspections.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsVersionsSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_Forensics_PreviousVersions}">
-        <TextBlock Text="{loc:LocFormat FM_Forensics_PreviousVersions0, Path=Versions.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_Forensics_PreviousVersions0, Path=Versions.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsRecycleSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_Forensics_RecycleBin2}">
-        <TextBlock Text="{loc:LocFormat FM_Forensics_RecycleBin0, Path=RecycleItems.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_Forensics_RecycleBin0, Path=RecycleItems.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsDeletedSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_Forensics_DeletedFiles}" controls:FileList.IsEnabled="True">
-        <TextBlock Text="{loc:LocFormat FM_Forensics_DeletedFiles0, Path=DeletedItems.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_Forensics_DeletedFiles0, Path=DeletedItems.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
       <RadioButton Style="{StaticResource SectionTabStyle}" IsChecked="{Binding IsTripwireSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_Forensics_Tripwire}">
-        <TextBlock Text="{loc:LocFormat FM_Forensics_Tripwire0, Path=TripwireAlarms.Count}" FontWeight="SemiBold" />
+        <TextBlock Text="{loc:LocFormat FM_Forensics_Tripwire0, Path=TripwireAlarms.Count}" FontWeight="{DynamicResource TextWeightSemiBold}" />
       </RadioButton>
     </StackPanel>
 
@@ -190,7 +190,7 @@
               </Style>
             </Border.Style>
             <StackPanel>
-              <TextBlock Text="{loc:LocFormat FM_Forensics_ContentsOf0, Path=SelectedStream.Stream.StreamPath}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PrimaryTextColor}" />
+              <TextBlock Text="{loc:LocFormat FM_Forensics_ContentsOf0, Path=SelectedStream.Stream.StreamPath}" FontWeight="{DynamicResource TextWeightSemiBold}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource PrimaryTextColor}" />
               <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="100" Margin="0,4,0,0">
                 <TextBlock Text="{Binding StreamPreview}" FontFamily="Consolas" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" AutomationProperties.Name="{loc:Localize FM_Forensics_StreamContents}" />
               </ScrollViewer>
@@ -286,12 +286,12 @@
           <Border Grid.Column="1" Margin="12,0,0,0" Padding="10" CornerRadius="6" Background="{DynamicResource MainContainerBorderBrush}">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel>
-              <TextBlock Text="{loc:Localize FM_Forensics_SnapshotsPerDrive}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,0,6" />
+              <TextBlock Text="{loc:Localize FM_Forensics_SnapshotsPerDrive}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,0,6" />
               <ItemsControl ItemsSource="{Binding Protection}" AutomationProperties.Name="{loc:Localize FM_Forensics_SnapshotsPerDrive}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <StackPanel Orientation="Horizontal" Margin="0,2">
-                      <TextBlock Text="{Binding VolumeRoot}" Width="50" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                      <TextBlock Text="{Binding VolumeRoot}" Width="50" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
                       <TextBlock Text="{loc:LocFormat FM_Forensics_0SnapshotS, Path=SnapshotCount}" Width="100" Foreground="{DynamicResource SubTextColor}" />
                       <TextBlock Text="{loc:LocFormat FM_Forensics_Newest, Path=Newest, NullKey=FM_Forensics_ProtectionOff}" Foreground="{DynamicResource SubTextColor}" />
                     </StackPanel>
@@ -379,7 +379,7 @@
           <Border Grid.Row="1" Margin="0,0,0,10" Padding="10,8" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource MainContainerBorderBrush}" Visibility="{Binding HasDeletedWatch, Converter={StaticResource BooleanToVisibilityConverter}}">
             <StackPanel>
               <WrapPanel>
-                <CheckBox Content="{loc:Localize FM_Forensics_RecentlyDeletedCheckedAutomatically}" IsChecked="{Binding ShowRecentlyDeleted}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_Forensics_RecentlyDeletedTip}" />
+                <CheckBox Content="{loc:Localize FM_Forensics_RecentlyDeletedCheckedAutomatically}" IsChecked="{Binding ShowRecentlyDeleted}" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Margin="0,0,16,0" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_Forensics_RecentlyDeletedTip}" />
                 <TextBlock Text="{loc:LocFormat FM_Forensics_RecentlyDeletedLastChecked0, Path=RecentChecked}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" Visibility="{Binding IsRecentNeverChecked, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
                 <TextBlock Text="{loc:Localize FM_Forensics_RecentlyDeletedNotCheckedYet}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubTextColor}" Visibility="{Binding IsRecentNeverChecked, Converter={StaticResource BooleanToVisibilityConverter}}" />
               </WrapPanel>
@@ -514,7 +514,7 @@
                 <GridViewColumn Header="{loc:Localize FM_Forensics_TripwireProgram}" Width="300">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding ProgramText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Incident.Program.Path}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding ProgramText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Incident.Program.Path}" FontWeight="{DynamicResource TextWeightSemiBold}" />
                     </DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>

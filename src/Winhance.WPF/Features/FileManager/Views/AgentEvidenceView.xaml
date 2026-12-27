@@ -32,7 +32,7 @@
       <StackPanel>
     <Border Margin="0,0,8,10" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
       <StackPanel>
-        <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Evidence_Jobs}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock FontSize="15" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Evidence_Jobs}" AutomationProperties.HeadingLevel="Level2" />
         <TextBlock Margin="0,2,0,8" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Evidence_JobsNote}" />
         <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding JobsNote}" AutomationProperties.LiveSetting="Polite" />
         <ItemsControl x:Name="EvidenceJobs" ItemsSource="{Binding Jobs}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Evidence_Jobs}">
@@ -41,7 +41,7 @@
               <DockPanel Margin="0,4,0,4">
                 <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="8,0,0,0" Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Evidence_Stop}" Command="{Binding DataContext.StopJobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Evidence_StopTip}" AutomationProperties.Name="{loc:LocFormat FM_Evidence_StopName, Path=Title}" />
                 <StackPanel>
-                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}"><Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding State, Mode=OneWay}" agent:StateColour.Of="{Binding Tone}" /></TextBlock>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}"><Run Text="{Binding Title, Mode=OneWay}" FontWeight="{DynamicResource TextWeightSemiBold}" /><Run Text=" " /><Run Text="{Binding State, Mode=OneWay}" agent:StateColour.Of="{Binding Tone}" /></TextBlock>
                   <ProgressBar Height="5" Margin="0,4,0,2" Maximum="100" Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsUnmeasured, Mode=OneWay}" Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.Name="{loc:LocFormat FM_Evidence_ProgressName, Path=Title}" />
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
                 </StackPanel>
@@ -64,7 +64,7 @@
     </Border>
     <Border Margin="0,0,8,10" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
       <StackPanel>
-        <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Evidence_Results}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock FontSize="15" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Evidence_Results}" AutomationProperties.HeadingLevel="Level2" />
         <TextBlock Margin="0,2,0,8" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Evidence_ResultsNote}" />
         <TextBlock Margin="0,0,0,6" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Coordination}" />
         <ItemsControl x:Name="EvidenceReceipts" ItemsSource="{Binding Receipts}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Evidence_Results}">
@@ -73,7 +73,7 @@
               <DockPanel Margin="0,4,0,4">
                 <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="8,0,0,0" Visibility="{Binding CanCompare, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Evidence_Compare}" Command="{Binding DataContext.CompareCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Evidence_CompareTip}" AutomationProperties.Name="{loc:LocFormat FM_Evidence_CompareName, Path=Name}" />
                 <StackPanel>
-                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{Binding CheckId}"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold" /><Run Text=" " /><Run Text="{Binding Outcome, Mode=OneWay}" agent:StateColour.Of="{Binding OutcomeTone}" /><Run Text=" · " /><Run Text="{Binding Decision, Mode=OneWay}" agent:StateColour.Of="{Binding Tone}" /></TextBlock>
+                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{Binding CheckId}"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="{DynamicResource TextWeightSemiBold}" /><Run Text=" " /><Run Text="{Binding Outcome, Mode=OneWay}" agent:StateColour.Of="{Binding OutcomeTone}" /><Run Text=" · " /><Run Text="{Binding Decision, Mode=OneWay}" agent:StateColour.Of="{Binding Tone}" /></TextBlock>
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Reason}" />
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
                 </StackPanel>
@@ -86,7 +86,7 @@
     </Border>
     <Border Margin="0,0,8,10" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
       <StackPanel>
-        <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Evidence_Handoff}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock FontSize="15" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Evidence_Handoff}" AutomationProperties.HeadingLevel="Level2" />
         <TextBlock Margin="0,2,0,8" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Evidence_HandoffNote}" />
         <WrapPanel>
           <Button Height="28" Padding="10,0" Margin="0,0,6,6" Content="{loc:Localize FM_Evidence_Preview}" Command="{Binding PreviewHandoffCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Evidence_PreviewTip}" AutomationProperties.Name="{loc:Localize FM_Evidence_Preview}" />
@@ -99,9 +99,9 @@
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <StackPanel Margin="0,6,0,6">
-                <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:LocFormat FM_Evidence_ReceivedName, Path=Name}" />
+                <TextBlock TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:LocFormat FM_Evidence_ReceivedName, Path=Name}" />
                 <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
-                <TextBlock FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Ignored}" Visibility="{Binding HasIgnored, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                <TextBlock FontSize="12" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Ignored}" Visibility="{Binding HasIgnored, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding OpenPoints}" Visibility="{Binding HasOpenPoints, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <TextBlock Margin="0,6,0,2" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Binding}" />
                 <WrapPanel>
@@ -119,9 +119,9 @@
     </Border>
     <Border Margin="0,0,8,10" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}" Visibility="{Binding HasProject, Converter={StaticResource BooleanToVisibilityConverter}}" >
       <StackPanel>
-        <TextBlock FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Evidence_Release}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock FontSize="15" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Evidence_Release}" AutomationProperties.HeadingLevel="Level2" />
         <TextBlock Margin="0,2,0,8" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Evidence_ReleaseNote}" />
-        <TextBlock x:Name="ReleaseState" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding ReleaseState}" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock x:Name="ReleaseState" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding ReleaseState}" AutomationProperties.LiveSetting="Polite" />
         <ItemsControl x:Name="ReleaseBlockers" Margin="0,2,0,6" ItemsSource="{Binding Blockers}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Evidence_Blockers}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>

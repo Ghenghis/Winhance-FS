@@ -9,11 +9,11 @@
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource PrimaryButtonForeground}" />
         <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
-        <Setter Property="FontFamily" Value="Futura" />
+        <Setter Property="FontFamily" Value="{DynamicResource TextFontButton}" />
         <Setter Property="FontSize" Value="16" />
         <Setter Property="Width" Value="80" />
         <Setter Property="Height" Value="30" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightSemiBold}" />
         <!-- 2.0: the padding is honoured (it was ignored, so long labels touched the edges); 0 keeps fixed-width
              buttons as they were, and buttons that set Padding get that space around their text. -->
         <Setter Property="Padding" Value="0" />
@@ -109,7 +109,7 @@
         <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource ButtonHoverTextColor}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightSemiBold}" />
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
@@ -165,7 +165,7 @@
                                               Margin="0,5,0,8" />
                                 <TextBlock x:Name="text"
                                          Text="{TemplateBinding Content}"
-                                         FontFamily="Helvetica Neue"
+                                         FontFamily="{DynamicResource TextFontTitle}"
                                          FontSize="10"
                                          HorizontalAlignment="Center"
                                          TextWrapping="Wrap"
@@ -293,7 +293,7 @@
     <!-- Install Apps Button Style -->
     <Style x:Key="InstallAppsButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
         <Setter Property="FontSize" Value="14" />
-        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightNormal}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -335,7 +335,7 @@
     <!-- Remove Apps Button Style -->
     <Style x:Key="RemoveAppsButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
         <Setter Property="FontSize" Value="14" />
-        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightNormal}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -376,7 +376,7 @@
     <!-- Refresh Button Style -->
     <Style x:Key="RefreshButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
         <Setter Property="FontSize" Value="14" />
-        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightNormal}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -417,7 +417,7 @@
     <!-- Help Button Style -->
     <Style x:Key="HelpButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
         <Setter Property="FontSize" Value="14" />
-        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightNormal}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -460,7 +460,7 @@
         <Setter Property="Width" Value="80" />
         <Setter Property="Height" Value="30" />
         <Setter Property="FontSize" Value="14" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightSemiBold}" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="Template">
             <Setter.Value>

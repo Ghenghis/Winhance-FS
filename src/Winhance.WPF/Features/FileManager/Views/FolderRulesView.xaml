@@ -18,7 +18,7 @@
         <DockPanel LastChildFill="True">
           <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="FolderCog" Width="20" Height="20" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
           <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="{loc:Localize FM_FolderRules_Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBlock Text="{loc:Localize FM_FolderRules_Title}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
             <TextBlock Text="{loc:Localize FM_FolderRules_Explain}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
           </StackPanel>
         </DockPanel>
@@ -26,7 +26,7 @@
 
       <StackPanel Margin="0,10,0,0">
         <!-- Editor -->
-        <TextBlock Text="{loc:Localize FM_FolderRules_NewRule}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SubTextColor}" Margin="0,0,0,6" />
+        <TextBlock Text="{loc:Localize FM_FolderRules_NewRule}" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource SubTextColor}" Margin="0,0,0,6" />
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
@@ -88,7 +88,7 @@
         </Grid>
 
         <!-- Rules -->
-        <TextBlock Text="{loc:Localize FM_FolderRules_Rules}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SubTextColor}" Margin="0,14,0,6" />
+        <TextBlock Text="{loc:Localize FM_FolderRules_Rules}" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource SubTextColor}" Margin="0,14,0,6" />
         <TextBlock Text="{loc:Localize FM_FolderRules_NoRules}" FontSize="12" Foreground="{DynamicResource SubTextColor}"
                    Visibility="{Binding Rules.Count, Converter={StaticResource InverseCountToVisibilityConverter}}" />
         <ListView ItemsSource="{Binding Rules}" SelectedItem="{Binding SelectedRule}" MaxHeight="150" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}"
@@ -114,7 +114,7 @@
 
         <!-- The selected rule's dry run -->
         <StackPanel Margin="0,10,0,0" Visibility="{Binding DryRunFiles.Count, Converter={StaticResource CountToVisibilityConverter}}">
-          <TextBlock Text="{loc:Localize FM_FolderRules_DryRunHeader}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SubTextColor}" Margin="0,0,0,6" />
+          <TextBlock Text="{loc:Localize FM_FolderRules_DryRunHeader}" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource SubTextColor}" Margin="0,0,0,6" />
           <ListView ItemsSource="{Binding DryRunFiles}" MaxHeight="160" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}"
                     AutomationProperties.Name="{loc:Localize FM_FolderRules_DryRunHeader}">
             <ListView.View>
@@ -129,7 +129,7 @@
 
         <!-- Log -->
         <DockPanel Margin="0,12,0,6" LastChildFill="False">
-          <TextBlock DockPanel.Dock="Left" Text="{loc:Localize FM_FolderRules_LogHeader}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
+          <TextBlock DockPanel.Dock="Left" Text="{loc:Localize FM_FolderRules_LogHeader}" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
           <Button DockPanel.Dock="Right" Content="{loc:Localize FM_FolderRules_UndoAll}" MinWidth="90" Height="28" Padding="10,0" Command="{Binding UndoAllCommand}" Style="{DynamicResource SecondaryButtonStyle}"
                   ToolTip="{loc:Localize FM_FolderRules_UndoAllTip}" />
         </DockPanel>

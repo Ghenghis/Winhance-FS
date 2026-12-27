@@ -48,9 +48,9 @@
                                RenderOptions.BitmapScalingMode="HighQuality"
                                RenderOptions.EdgeMode="Aliased"/>
                         <TextBlock
-                            FontFamily="Helvetica Neue"
+                            FontFamily="{DynamicResource TextFontTitle}"
                             FontSize="55"
-                            FontWeight="Light"
+                            FontWeight="{DynamicResource TextWeightLight}"
                             Foreground="{DynamicResource PrimaryTextColor}"
                             Text="Winhance"/>
                     </StackPanel>
@@ -60,7 +60,7 @@
                         Style="{StaticResource HeaderTextBlockStyle}"
                         Text="{Binding StatusMessage}"
                         FontSize="16"
-                        FontWeight="SemiBold"
+                        FontWeight="{DynamicResource TextWeightSemiBold}"
                         Margin="0,0,0,5"
                         HorizontalAlignment="Center"
                         Height="Auto"/>

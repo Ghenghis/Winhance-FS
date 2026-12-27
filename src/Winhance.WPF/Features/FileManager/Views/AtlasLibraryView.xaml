@@ -46,12 +46,12 @@
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition MinWidth="90" MaxWidth="340" />
                   </Grid.ColumnDefinitions>
-                  <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="28" VerticalContentAlignment="Center" FontWeight="SemiBold" MaxLength="60" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Library_NameTip}" AutomationProperties.Name="{loc:Localize FM_Library_NameTip}" />
+                  <TextBox Style="{DynamicResource RoundedTextBoxStyle}" Padding="8,2" Height="28" VerticalContentAlignment="Center" FontWeight="{DynamicResource TextWeightSemiBold}" MaxLength="60" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Library_NameTip}" AutomationProperties.Name="{loc:Localize FM_Library_NameTip}" />
                 </Grid>
               </DockPanel>
               <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Where}" />
               <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
-              <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" FontWeight="SemiBold" Text="{Binding Problem}" Visibility="{Binding HasProblem, Converter={StaticResource BooleanToVisibilityConverter}}" />
+              <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" FontWeight="{DynamicResource TextWeightSemiBold}" Text="{Binding Problem}" Visibility="{Binding HasProblem, Converter={StaticResource BooleanToVisibilityConverter}}" />
               <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Link}" Visibility="{Binding HasLink, Converter={StaticResource BooleanToVisibilityConverter}}" AutomationProperties.LiveSetting="Polite" />
               <ItemsControl ItemsSource="{Binding Projects}" Focusable="False">
                 <ItemsControl.ItemTemplate>
@@ -61,7 +61,7 @@
                       <Button DockPanel.Dock="Right" Visibility="{Binding IsReady, Converter={StaticResource BooleanToVisibilityConverter}}" Height="24" Padding="10,0" Margin="6,0,0,0" Content="{loc:Localize FM_Library_Open}" Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Library_OpenTip}" AutomationProperties.Name="{loc:LocFormat FM_Library_OpenName, Path=Name}" />
                       <StackPanel VerticalAlignment="Center">
                         <WrapPanel>
-                          <TextBlock Margin="0,0,8,0" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name}" />
+                          <TextBlock Margin="0,0,8,0" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name}" />
                           <TextBlock TextWrapping="Wrap" agent:StateColour.Of="{Binding Tone}" Text="{Binding StateText}" />
                         </WrapPanel>
                         <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />

@@ -9,7 +9,7 @@
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*" MinWidth="90"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
@@ -47,12 +47,12 @@
 
             <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12"
                        Foreground="{DynamicResource ControlForeground}" ToolTip="{Binding FullText}">
-                <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource ControlForeground}"/>
+                <Run Text="{Binding Title, Mode=OneWay}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource ControlForeground}"/>
                 <Run Text="  "/>
                 <Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource HelpIconForeground}"/>
             </TextBlock>
 
-            <TextBlock Grid.Column="2" Text="{Binding Pulse}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="12,0,0,0"
+            <TextBlock Grid.Column="2" Text="{Binding Pulse}" TextWrapping="Wrap" MaxWidth="260" TextAlignment="Right" FontSize="12" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Margin="12,0,0,0"
                        AutomationProperties.LiveSetting="Polite">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">

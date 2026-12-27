@@ -36,7 +36,7 @@
         <Setter Property="HorizontalAlignment" Value="Left"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="FontSize" Value="18"/>
-        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightBold}"/>
         <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}"/>
         <Setter Property="Padding" Value="10"/>
         <Setter Property="DockPanel.Dock" Value="Left"/>
@@ -105,7 +105,7 @@
                     <!-- Category Icon -->
                     <ContentPresenter Content="{Binding}" Margin="15,6,5,6" VerticalAlignment="Center"/>
                     <!-- Category Name -->
-                    <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" Margin="5,6,0,6" Foreground="{DynamicResource PrimaryTextColor}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="5,6,0,6" Foreground="{DynamicResource PrimaryTextColor}" VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <!-- Chevron - positioned in right column with fixed alignment -->
@@ -130,7 +130,7 @@
                       SelectedValuePath="Value"
                       Width="175"
                       Margin="15,10,15,10"
-                      FontWeight="SemiBold"
+                      FontWeight="{DynamicResource TextWeightSemiBold}"
                       HorizontalAlignment="Right"
                       VerticalAlignment="Center"
                       Panel.ZIndex="10"
@@ -146,7 +146,7 @@
                       ItemTemplate="{StaticResource PowerPlanComboBoxItemTemplate}"
                       Width="175"
                       Margin="15,10,15,10"
-                      FontWeight="SemiBold"
+                      FontWeight="{DynamicResource TextWeightSemiBold}"
                       HorizontalAlignment="Right"
                       VerticalAlignment="Center"
                       Panel.ZIndex="10"
@@ -175,7 +175,7 @@
                       SelectedValuePath="Value"
                       Width="175"
                       Margin="15,10,15,10"
-                      FontWeight="SemiBold"
+                      FontWeight="{DynamicResource TextWeightSemiBold}"
                       HorizontalAlignment="Right"
                       VerticalAlignment="Center"
                       Panel.ZIndex="10"
@@ -190,7 +190,7 @@
                 <StackPanel Orientation="Vertical" Margin="0,0,10,0">
                     <TextBlock Text="Plugged In"
                                FontSize="10"
-                               FontWeight="SemiBold"
+                               FontWeight="{DynamicResource TextWeightSemiBold}"
                                Foreground="{DynamicResource SecondaryTextColor}"
                                HorizontalAlignment="Center"
                                Margin="0,0,0,2"/>
@@ -200,7 +200,7 @@
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"
                               Width="135"
-                              FontWeight="SemiBold"
+                              FontWeight="{DynamicResource TextWeightSemiBold}"
                               IsEnabled="{Binding EffectiveIsEnabled}"/>
                 </StackPanel>
 
@@ -208,7 +208,7 @@
                 <StackPanel Orientation="Vertical">
                     <TextBlock Text="On Battery"
                                FontSize="10"
-                               FontWeight="SemiBold"
+                               FontWeight="{DynamicResource TextWeightSemiBold}"
                                Foreground="{DynamicResource SecondaryTextColor}"
                                HorizontalAlignment="Center"
                                Margin="0,0,0,2"/>
@@ -218,7 +218,7 @@
                               DisplayMemberPath="DisplayText"
                               SelectedValuePath="Value"
                               Width="135"
-                              FontWeight="SemiBold"
+                              FontWeight="{DynamicResource TextWeightSemiBold}"
                               IsEnabled="{Binding EffectiveIsEnabled}"/>
                 </StackPanel>
             </StackPanel>
@@ -259,7 +259,7 @@
 
                 <!-- AC Power Section -->
                 <StackPanel Orientation="Vertical" Margin="0,0,10,0">
-                    <TextBlock Text="Plugged In" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextColor}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
+                    <TextBlock Text="Plugged In" FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource SecondaryTextColor}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
                     <controls:NumericUpDown Value="{Binding ACNumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="135" IsEnabled="{Binding EffectiveIsEnabled}">
                         <controls:NumericUpDown.ToolTip>
                             <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
@@ -271,7 +271,7 @@
 
                 <!-- DC Power Section -->
                 <StackPanel Orientation="Vertical">
-                    <TextBlock Text="On Battery" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource SecondaryTextColor}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
+                    <TextBlock Text="On Battery" FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource SecondaryTextColor}" HorizontalAlignment="Center" Margin="0,0,0,2"/>
                     <controls:NumericUpDown Value="{Binding DCNumericValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Minimum="{Binding MinValue}" Maximum="{Binding MaxValue}" Units="{Binding Units}" Width="135" IsEnabled="{Binding EffectiveIsEnabled}">
                         <controls:NumericUpDown.ToolTip>
                             <ToolTip Background="Transparent" BorderThickness="0" Padding="0" HasDropShadow="False">
@@ -284,7 +284,7 @@
     </DataTemplate>
 
     <DataTemplate x:Key="SettingInputAction">
-        <Button Effect="{StaticResource UltraLightShadowEffect}" Width="80" Height="30" Content="{loc:Localize Button_Apply}" Command="{Binding ActionCommand}" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10,5" IsEnabled="{Binding EffectiveIsEnabled}" Foreground="{DynamicResource PrimaryButtonForeground}" FontFamily="Futura" FontSize="14" FontWeight="SemiBold" Cursor="Hand">
+        <Button Effect="{StaticResource UltraLightShadowEffect}" Width="80" Height="30" Content="{loc:Localize Button_Apply}" Command="{Binding ActionCommand}" Margin="15,10,15,10" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="10,5" IsEnabled="{Binding EffectiveIsEnabled}" Foreground="{DynamicResource PrimaryButtonForeground}" FontFamily="{DynamicResource TextFontButton}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" Cursor="Hand">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Border"
@@ -463,7 +463,7 @@
 
                         <!-- Setting Name and Description -->
                         <StackPanel>
-                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding Description}" FontSize="12" Foreground="{DynamicResource SecondaryTextColor}" TextWrapping="Wrap" MaxHeight="36" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" VerticalAlignment="Center"/>
 
                             <!-- Warning Badge -->
@@ -472,7 +472,7 @@
                                     BorderBrush="#FFA500" BorderThickness="1">
                                 <TextBlock Text="{Binding WarningText}"
                                           FontSize="11"
-                                          FontWeight="SemiBold"
+                                          FontWeight="{DynamicResource TextWeightSemiBold}"
                                           Foreground="#8B4513"
                                           TextWrapping="Wrap"/>
                             </Border>
@@ -655,7 +655,7 @@
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Name}"
                                                            FontSize="14"
-                                                           FontWeight="SemiBold"
+                                                           FontWeight="{DynamicResource TextWeightSemiBold}"
                                                            Foreground="{DynamicResource PrimaryTextColor}"
                                                            Margin="10,8,10,0"
                                                            Visibility="{Binding Name, Converter={StaticResource InverseNullToVisibilityConverter}}"/>
@@ -710,7 +710,7 @@
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}"
                               FontSize="16"
-                              FontWeight="SemiBold"
+                              FontWeight="{DynamicResource TextWeightSemiBold}"
                               Foreground="{DynamicResource PrimaryTextColor}"/>
                     <TextBlock Text="{Binding StatusText}"
                               FontSize="12"
@@ -765,7 +765,7 @@
 
                     <TextBlock Text="{loc:Localize WIMUtil_Locked_Title}"
                               FontSize="18"
-                              FontWeight="Bold"
+                              FontWeight="{DynamicResource TextWeightBold}"
                               Foreground="{DynamicResource PrimaryTextColor}"
                               HorizontalAlignment="Center"
                               Margin="0,0,0,10"/>
@@ -777,7 +777,7 @@
                               TextAlignment="Center"
                               Margin="0,0,0,20">
                         <Run Text="{loc:Localize WIMUtil_Locked_Message}"/>
-                        <Run Text="{loc:Localize WIMUtil_Locked_Step1}" FontWeight="Bold"/>
+                        <Run Text="{loc:Localize WIMUtil_Locked_Step1}" FontWeight="{DynamicResource TextWeightBold}"/>
                         <Run Text="{loc:Localize WIMUtil_Locked_BeforeAccess}"/>
                     </TextBlock>
 
@@ -798,9 +798,9 @@
     <Style x:Key="WizardActionButtonStyle" TargetType="Button">
         <Setter Property="Effect" Value="{StaticResource UltraLightShadowEffect}"/>
         <Setter Property="Foreground" Value="{DynamicResource PrimaryButtonForeground}"/>
-        <Setter Property="FontFamily" Value="Futura"/>
+        <Setter Property="FontFamily" Value="{DynamicResource TextFontButton}"/>
         <Setter Property="FontSize" Value="14"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightSemiBold}"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -906,7 +906,7 @@
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,10,0,10">
                     <TextBlock Text="{Binding Title}"
                               FontSize="14"
-                              FontWeight="SemiBold"
+                              FontWeight="{DynamicResource TextWeightSemiBold}"
                               Foreground="{DynamicResource PrimaryTextColor}"/>
                     <TextBlock Text="{Binding Description}"
                               FontSize="12"

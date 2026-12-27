@@ -64,7 +64,7 @@
             <TextBlock x:Name="HeaderText"
                       Grid.Column="1"
                       Style="{StaticResource DialogTextBlockStyle}"
-                      FontWeight="Normal"
+                      FontWeight="{DynamicResource TextWeightNormal}"
                       FontSize="14"
                       Foreground="{DynamicResource SecondaryTextColor}"
                       TextWrapping="Wrap"
@@ -117,7 +117,7 @@
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="MessageContent"
                                   Style="{StaticResource DialogTextBlockStyle}"
-                                  FontWeight="SemiBold"
+                                  FontWeight="{DynamicResource TextWeightSemiBold}"
                                   TextWrapping="Wrap"
                                   Margin="0,0,0,0"/>
 

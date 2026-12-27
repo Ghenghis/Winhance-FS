@@ -18,9 +18,9 @@
     <StackPanel DockPanel.Dock="Top">
       <DockPanel>
         <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="RobotOutline" Width="22" Height="22" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
-        <TextBlock DockPanel.Dock="Right" Text="{Binding StateText}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource SubTextColor}"
+        <TextBlock DockPanel.Dock="Right" Text="{Binding StateText}" VerticalAlignment="Center" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource SubTextColor}"
                    AutomationProperties.Name="{loc:Localize FM_AssistantProposal_State}" />
-        <TextBlock Text="{Binding Heading}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" TextTrimming="CharacterEllipsis"
+        <TextBlock Text="{Binding Heading}" FontSize="18" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" TextTrimming="CharacterEllipsis"
                    AutomationProperties.Name="{Binding Heading}" />
       </DockPanel>
       <TextBlock Margin="32,6,0,0" Text="{Binding Reason}" TextWrapping="Wrap" FontStyle="Italic" Foreground="{DynamicResource PrimaryTextColor}" />
@@ -31,7 +31,7 @@
           <Button Content="{loc:Localize FM_AssistantProposal_TickNone}" Command="{Binding TickNoneCommand}" Height="26" Padding="10,0" Style="{DynamicResource SecondaryButtonStyle}" />
         </StackPanel>
         <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}">
-          <Run Text="{Binding KindText, Mode=OneWay}" FontWeight="SemiBold" />
+          <Run Text="{Binding KindText, Mode=OneWay}" FontWeight="{DynamicResource TextWeightSemiBold}" />
           <Run Text="  " />
           <Run Text="{Binding TickedText, Mode=OneWay}" />
         </TextBlock>
@@ -69,7 +69,7 @@
             <CheckBox DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,10,0" IsChecked="{Binding IsTicked}" IsEnabled="{Binding IsEditable}"
                       AutomationProperties.Name="{Binding Name}" />
             <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="{Binding Icon}" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
-            <TextBlock DockPanel.Dock="Right" Text="{Binding Outcome}" MaxWidth="260" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Outcome}" MaxWidth="260" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightSemiBold}"
                        Foreground="{DynamicResource PrimaryTextColor}" />
             <StackPanel>
               <TextBlock Text="{Binding From}" TextTrimming="CharacterEllipsis" ToolTip="{Binding From}" Foreground="{DynamicResource PrimaryTextColor}" />

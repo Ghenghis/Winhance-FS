@@ -34,7 +34,7 @@
                     <TextBlock Grid.Column="0"
                                Text="{loc:Localize Help_ExternalApps_Title}"
                                FontSize="16"
-                               FontWeight="SemiBold"
+                               FontWeight="{DynamicResource TextWeightSemiBold}"
                                Foreground="{DynamicResource PrimaryTextColor}"
                                VerticalAlignment="Center"/>
                     

@@ -492,6 +492,8 @@ namespace Winhance.WPF
             var progressService = _host.Services.GetRequiredService<ITaskProgressService>();
             var localizationService = _host.Services.GetRequiredService<ILocalizationService>();
 
+            Winhance.WPF.Features.Common.Appearance.TextLook.Start();
+
             // Ensure the IsDarkTheme resource is set
             Application.Current.Resources["IsDarkTheme"] = themeManager.IsDarkTheme;
             LogStartupMessage($"Set IsDarkTheme resource to {themeManager.IsDarkTheme}");

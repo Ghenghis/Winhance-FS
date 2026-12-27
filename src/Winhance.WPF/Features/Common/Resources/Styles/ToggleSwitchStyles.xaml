@@ -37,7 +37,7 @@
                                    HorizontalAlignment="Center"
                                    Margin="0,0,10,2"
                                    FontSize="12"
-                                   FontWeight="Medium"/>
+                                   FontWeight="{DynamicResource TextWeightMedium}"/>
 
                         <!-- Toggle Switch Track (using Border with no border) -->
                         <Border x:Name="SwitchTrack"

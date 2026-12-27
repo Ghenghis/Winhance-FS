@@ -25,7 +25,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal">
-          <TextBlock Text="{loc:Localize FM_BatchRename_Source}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Width="60" />
+          <TextBlock Text="{loc:Localize FM_BatchRename_Source}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Width="60" />
           <TextBox Text="{Binding SourcePath, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_BatchRename_SourceFolder}" Width="400" Height="32" VerticalContentAlignment="Center" Background="{DynamicResource MainContainerBorderBrush}" Foreground="{DynamicResource PrimaryTextColor}" />
           <Button Content="{loc:Localize FM_BatchRename_Browse}" Width="80" Height="32" Margin="10,0,0,0" Style="{DynamicResource SecondaryButtonStyle}" />
           <Button Content="{loc:Localize FM_BatchRename_AddFiles}" Width="90" Height="32" Margin="10,0,0,0" Style="{DynamicResource SecondaryButtonStyle}" />
@@ -49,7 +49,7 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" Text="{loc:Localize FM_BatchRename_RENAMERULES}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SubTextColor}" Margin="0,0,0,10" />
+        <TextBlock Grid.Row="0" Text="{loc:Localize FM_BatchRename_RENAMERULES}" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource SubTextColor}" Margin="0,0,0,10" />
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
           <ItemsControl ItemsSource="{Binding Rules}" AutomationProperties.Name="{loc:Localize FM_BatchRename_RenameRules}">
@@ -75,7 +75,7 @@
                     </StackPanel>
 
                     <!-- Rule Type -->
-                    <TextBlock Grid.Column="1" Text="{Binding RuleTypeDisplay}" FontWeight="SemiBold" Width="120" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                    <TextBlock Grid.Column="1" Text="{Binding RuleTypeDisplay}" FontWeight="{DynamicResource TextWeightSemiBold}" Width="120" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
 
                   <!-- Rule Parameters (one editor per rule type) -->
                   <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -161,7 +161,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,10">
-          <TextBlock Text="{loc:Localize FM_BatchRename_LIVEPREVIEW}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SubTextColor}" />
+          <TextBlock Text="{loc:Localize FM_BatchRename_LIVEPREVIEW}" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource SubTextColor}" />
           <TextBlock Text="{loc:LocFormat FM_BatchRename_0Conflicts, Path=ConflictCount}" FontSize="12" Foreground="{DynamicResource DangerBrush}" Visibility="{Binding ConflictCount, Converter={StaticResource IntToVisibilityConverter}}" />
         </StackPanel>
 

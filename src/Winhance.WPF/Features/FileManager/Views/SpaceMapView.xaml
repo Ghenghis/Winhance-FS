@@ -33,7 +33,7 @@
         <iconPacks:PackIconMaterial Kind="Refresh" Width="14" Height="14" />
       </Button>
       <Button DockPanel.Dock="Right" Content="{loc:Localize FM_SpaceMap_SendToRecycleBin}" Height="30" Padding="12,0" Command="{Binding RecycleCommand}" Style="{DynamicResource DangerButtonStyle}" ToolTip="{loc:Localize FM_SpaceMap_SendTheSelectedFileOrFolder}" AutomationProperties.Name="{loc:Localize FM_SpaceMap_SendSelectedItemToTheRecycle}" />
-      <TextBlock DockPanel.Dock="Right" Margin="0,0,12,0" VerticalAlignment="Center" Text="{Binding Total}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+      <TextBlock DockPanel.Dock="Right" Margin="0,0,12,0" VerticalAlignment="Center" Text="{Binding Total}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource AccentBrush}" />
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,16,0" VerticalAlignment="Center">
         <TextBlock Text="{loc:Localize FM_SpaceMap_ColourBy}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SubTextColor}" />
         <ComboBox x:Name="ColourChoice" Width="140" SelectedValuePath="Tag" SelectedValue="{Binding ColourBy}" AutomationProperties.Name="{loc:Localize FM_SpaceMap_ColourTheMapBy}">

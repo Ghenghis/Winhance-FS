@@ -51,7 +51,7 @@
               Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_WeeklyReport_BuildNowTip}" AutomationProperties.Name="{loc:Localize FM_WeeklyReport_BuildNow}" />
       <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="CalendarCheck" Width="20" Height="20" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
       <StackPanel VerticalAlignment="Center">
-        <TextBlock Text="{loc:Localize FM_WeeklyReport_Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+        <TextBlock Text="{loc:Localize FM_WeeklyReport_Title}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
         <TextBlock Text="{loc:Localize FM_WeeklyReport_Intro}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
       </StackPanel>
     </DockPanel>
@@ -59,7 +59,7 @@
     <!-- Weeks, newest first -->
     <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource CardBackground}" CornerRadius="8" Padding="8" Margin="0,0,10,0">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="{loc:Localize FM_WeeklyReport_Weeks}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource SubTextColor}" Margin="4,0,0,6" />
+        <TextBlock DockPanel.Dock="Top" Text="{loc:Localize FM_WeeklyReport_Weeks}" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource SubTextColor}" Margin="4,0,0,6" />
         <ListBox x:Name="WeekList" ItemsSource="{Binding Weeks}" SelectedItem="{Binding SelectedWeek, Mode=TwoWay}" Background="Transparent" BorderThickness="0"
                  Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{loc:Localize FM_WeeklyReport_Weeks}">
           <ListBox.ItemTemplate>
@@ -85,7 +85,7 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <StackPanel Margin="0,0,0,14">
-                  <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4" />
+                  <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,4" />
                   <TextBlock Text="{loc:Localize FM_WeeklyReport_Quiet}" FontSize="12" Foreground="{DynamicResource SubTextColor}"
                              Visibility="{Binding IsQuiet, Converter={StaticResource BooleanToVisibilityConverter}}" />
                   <TextBlock Text="{loc:LocFormat FM_WeeklyReport_Problem0, Path=Problem}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}"

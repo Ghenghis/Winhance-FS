@@ -21,16 +21,16 @@
                        VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality"
                        Source="{Binding IsThemeDark, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToThemeIconConverter}, ConverterParameter='pack://application:,,,/Resources/AppIcons/winhance-rocket-white-transparent-bg.ico|pack://application:,,,/Resources/AppIcons/winhance-rocket-black-transparent-bg.ico'}"/>
-                <TextBlock FontFamily="Helvetica Neue"
+                <TextBlock FontFamily="{DynamicResource TextFontTitle}"
                            FontSize="45"
-                           FontWeight="Light"
+                           FontWeight="{DynamicResource TextWeightLight}"
                            Foreground="{DynamicResource PrimaryTextColor}"
                            Text="Winhance"/>
             </StackPanel>
 
             <TextBlock Text="{Binding StatusMessage, RelativeSource={RelativeSource AncestorType=UserControl}}"
                        FontSize="16"
-                       FontWeight="Normal"
+                       FontWeight="{DynamicResource TextWeightNormal}"
                        Foreground="{DynamicResource PrimaryTextColor}"
                        HorizontalAlignment="Center"
                        Margin="0,0,0,20"/>

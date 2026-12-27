@@ -15,14 +15,14 @@
       </ResourceDictionary.MergedDictionaries>
       <Style x:Key="PlanHeading" TargetType="TextBlock">
         <Setter Property="Margin" Value="0,10,0,4" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightSemiBold}" />
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
       </Style>
       <DataTemplate x:Key="ReasonTemplate">
         <StackPanel Margin="0,0,0,6">
           <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}">
-            <Run FontWeight="SemiBold" Text="{Binding Class, Mode=OneWay}" /><Run Text=": " /><Run Text="{Binding Reason, Mode=OneWay}" />
+            <Run FontWeight="{DynamicResource TextWeightSemiBold}" Text="{Binding Class, Mode=OneWay}" /><Run Text=": " /><Run Text="{Binding Reason, Mode=OneWay}" />
           </TextBlock>
           <TextBlock Margin="12,0,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Amount}" />
           <TextBlock Margin="12,0,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Examples}" Visibility="{Binding HasExamples, Converter={StaticResource BooleanToVisibilityConverter}}" />
@@ -61,7 +61,7 @@
               <Border Width="236" MinHeight="110" Margin="0,0,8,8" Padding="12,8" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
                 <StackPanel>
                   <TextBlock FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding Title}" />
-                  <TextBlock FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Value}" />
+                  <TextBlock FontSize="18" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Value}" />
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Meaning}" />
                 </StackPanel>
               </Border>
@@ -104,7 +104,7 @@
                   <CheckBox DockPanel.Dock="Left" VerticalAlignment="Top" Margin="2,2,8,0" IsChecked="{Binding IsTicked}" IsEnabled="{Binding CanTick}" Foreground="{DynamicResource PrimaryTextColor}" ToolTip="{loc:Localize FM_Storage_TickTip}" AutomationProperties.Name="{loc:LocFormat FM_Storage_TickName, Path=Name}" />
                   <StackPanel>
                     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}">
-                      <Run FontWeight="SemiBold" Text="{Binding Name, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Kind, Mode=OneWay}" />
+                      <Run FontWeight="{DynamicResource TextWeightSemiBold}" Text="{Binding Name, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Kind, Mode=OneWay}" />
                     </TextBlock>
                     <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Reason}" />
                     <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Where}" Visibility="{Binding HasWhere, Converter={StaticResource BooleanToVisibilityConverter}}" />
@@ -143,7 +143,7 @@
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <StackPanel>
-                  <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name}" />
+                  <TextBlock FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name}" />
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
                   <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Risk}" Visibility="{Binding HasRisk, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 </StackPanel>

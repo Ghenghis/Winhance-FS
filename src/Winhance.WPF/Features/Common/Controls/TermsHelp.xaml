@@ -38,7 +38,7 @@
                                 <ColumnDefinition Width="170"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding Term}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"
+                            <TextBlock Text="{Binding Term}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Grid.Column="1" Text="{Binding Meaning}" FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource SubTextColor}"/>

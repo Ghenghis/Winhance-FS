@@ -38,7 +38,7 @@
                         HorizontalAlignment="Left">
                 <TextBlock Text="{Binding DisplayText}"/>
                 <TextBlock Text="[Active]"
-                           FontWeight="Bold"
+                           FontWeight="{DynamicResource TextWeightBold}"
                            Foreground="{DynamicResource AccentBrush}"
                            Margin="4,0,0,0">
                     <TextBlock.Style>

@@ -34,9 +34,9 @@
                                 VerticalAlignment="Center">
                         <TextBlock Height="35"
                                    VerticalAlignment="Top"
-                                   FontFamily="Helvetica Neue"
+                                   FontFamily="{DynamicResource TextFontTitle}"
                                    FontSize="32"
-                                   FontWeight="Bold"
+                                   FontWeight="{DynamicResource TextWeightBold}"
                                    Foreground="{DynamicResource PrimaryTextColor}"
                                    Text="{loc:Localize WIMUtil_Title}"/>
 
@@ -44,7 +44,7 @@
                                     Margin="0,5,0,0">
                             <TextBlock Height="22"
                                        VerticalAlignment="Center"
-                                       FontFamily="Helvetica Neue"
+                                       FontFamily="{DynamicResource TextFontTitle}"
                                        FontSize="14"
                                        Foreground="{DynamicResource SubTextColor}"
                                        Text="{loc:Localize WIMUtil_Subtitle}"/>
@@ -102,7 +102,7 @@
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,10,0,10">
                                         <TextBlock Text="{loc:Localize WIMUtil_SelectWorkingDirectory}"
                                                   FontSize="14"
-                                                  FontWeight="SemiBold"
+                                                  FontWeight="{DynamicResource TextWeightSemiBold}"
                                                   Foreground="{DynamicResource PrimaryTextColor}"/>
                                         <TextBlock Text="{Binding SelectDirectoryCard.Description}"
                                                   FontSize="12"
@@ -144,7 +144,7 @@
                                 <StackPanel>
                                     <TextBlock Text="{loc:Localize WIMUtil_OptionalConvert}"
                                                FontSize="13"
-                                               FontWeight="SemiBold"
+                                               FontWeight="{DynamicResource TextWeightSemiBold}"
                                                Foreground="{DynamicResource PrimaryTextColor}"
                                                Margin="5,0,0,8"/>
 
@@ -165,7 +165,7 @@
                                                                           Margin="0,0,10,0"/>
                                                 <TextBlock Text="Both WIM and ESD Found"
                                                           FontSize="14"
-                                                          FontWeight="SemiBold"
+                                                          FontWeight="{DynamicResource TextWeightSemiBold}"
                                                           Foreground="{DynamicResource WarningTextBrush}"
                                                           VerticalAlignment="Center"/>
                                             </StackPanel>
@@ -190,7 +190,7 @@
                                                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                                             <TextBlock Text="install.wim"
                                                                       FontSize="13"
-                                                                      FontWeight="SemiBold"
+                                                                      FontWeight="{DynamicResource TextWeightSemiBold}"
                                                                       Foreground="{DynamicResource PrimaryTextColor}"/>
                                                             <TextBlock Text="{Binding WimFileSize}"
                                                                       FontSize="11"
@@ -221,7 +221,7 @@
                                                         <StackPanel Grid.Column="0" VerticalAlignment="Center">
                                                             <TextBlock Text="install.esd"
                                                                       FontSize="13"
-                                                                      FontWeight="SemiBold"
+                                                                      FontWeight="{DynamicResource TextWeightSemiBold}"
                                                                       Foreground="{DynamicResource PrimaryTextColor}"/>
                                                             <TextBlock Text="{Binding EsdFileSize}"
                                                                       FontSize="11"
@@ -295,7 +295,7 @@
 
                                 <TextBlock Text="{loc:Localize WIMUtil_SelectOneOption}"
                                            FontSize="14"
-                                           FontWeight="SemiBold"
+                                           FontWeight="{DynamicResource TextWeightSemiBold}"
                                            Foreground="{DynamicResource PrimaryTextColor}"
                                            Margin="0,0,0,15"/>
 
@@ -327,7 +327,7 @@
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,10,0,10">
                                             <TextBlock Text="{loc:Localize WIMUtil_GenerateWinhanceXML}"
                                                       FontSize="14"
-                                                      FontWeight="SemiBold"
+                                                      FontWeight="{DynamicResource TextWeightSemiBold}"
                                                       Foreground="{DynamicResource PrimaryTextColor}"/>
                                             <TextBlock Text="{Binding GenerateWinhanceXmlCard.Description}"
                                                       FontSize="12"

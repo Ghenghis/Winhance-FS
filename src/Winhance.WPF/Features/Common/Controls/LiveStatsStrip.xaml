@@ -25,7 +25,7 @@
                 <ProgressBar Width="40" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Maximum="100" Foreground="{DynamicResource LoadCpuBrush}"
                              Value="{Binding Cpu.Percent, Mode=OneWay}" Template="{StaticResource LoadBar}"
                              AutomationProperties.Name="{Binding Cpu.Name, StringFormat='{}{0} load'}"/>
-                <TextBlock Text="{Binding Cpu.Value}" MinWidth="38" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadCpuBrush}"/>
+                <TextBlock Text="{Binding Cpu.Value}" MinWidth="38" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" VerticalAlignment="Center" Foreground="{DynamicResource LoadCpuBrush}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Gpu.Hint}">
                 <iconPacks:PackIconMaterial Kind="ExpansionCard" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadGpuBrush}"/>
@@ -33,7 +33,7 @@
                 <ProgressBar Width="40" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Maximum="100" Foreground="{DynamicResource LoadGpuBrush}"
                              Value="{Binding Gpu.Percent, Mode=OneWay}" Template="{StaticResource LoadBar}"
                              AutomationProperties.Name="{Binding Gpu.Name, StringFormat='{}{0} load'}"/>
-                <TextBlock Text="{Binding Gpu.Value}" MinWidth="38" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadGpuBrush}"/>
+                <TextBlock Text="{Binding Gpu.Value}" MinWidth="38" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" VerticalAlignment="Center" Foreground="{DynamicResource LoadGpuBrush}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Memory.Hint}">
                 <iconPacks:PackIconMaterial Kind="Memory" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadMemoryBrush}"/>
@@ -41,7 +41,7 @@
                 <ProgressBar Width="40" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Maximum="100" Foreground="{DynamicResource LoadMemoryBrush}"
                              Value="{Binding Memory.Percent, Mode=OneWay}" Template="{StaticResource LoadBar}"
                              AutomationProperties.Name="{Binding Memory.Name, StringFormat='{}{0} load'}"/>
-                <TextBlock Text="{Binding Memory.Value}" MinWidth="86" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadMemoryBrush}"/>
+                <TextBlock Text="{Binding Memory.Value}" MinWidth="86" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" VerticalAlignment="Center" Foreground="{DynamicResource LoadMemoryBrush}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Disk.Hint}">
                 <iconPacks:PackIconMaterial Kind="Harddisk" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadDiskBrush}"/>
@@ -49,12 +49,12 @@
                 <ProgressBar Width="40" Height="6" Margin="0,0,7,0" VerticalAlignment="Center" Maximum="100" Foreground="{DynamicResource LoadDiskBrush}"
                              Value="{Binding Disk.Percent, Mode=OneWay}" Template="{StaticResource LoadBar}"
                              AutomationProperties.Name="{Binding Disk.Name, StringFormat='{}{0} load'}"/>
-                <TextBlock Text="{Binding Disk.Value}" MinWidth="176" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadDiskBrush}"/>
+                <TextBlock Text="{Binding Disk.Value}" MinWidth="176" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" VerticalAlignment="Center" Foreground="{DynamicResource LoadDiskBrush}"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,1,12,1" Background="Transparent" ToolTip="{Binding Network.Hint}">
                 <iconPacks:PackIconMaterial Kind="SwapVertical" Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center" Foreground="{DynamicResource LoadNetworkBrush}"/>
                 <TextBlock Text="{Binding Network.Name, Mode=OneTime}" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}"/>
-                <TextBlock Text="{Binding Network.Value}" MinWidth="150" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource LoadNetworkBrush}"/>
+                <TextBlock Text="{Binding Network.Value}" MinWidth="150" FontSize="12" FontWeight="{DynamicResource TextWeightBold}" VerticalAlignment="Center" Foreground="{DynamicResource LoadNetworkBrush}"/>
             </StackPanel>
             </WrapPanel>
         </DockPanel>

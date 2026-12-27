@@ -18,7 +18,7 @@
                                         VerticalAlignment="Center" Foreground="{DynamicResource SuccessTextBrush}"/>
             <TextBlock Grid.Column="1" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                        AutomationProperties.Name="{Binding Title}">
-                <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource ControlForeground}"/>
+                <Run Text="{Binding Title, Mode=OneWay}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource ControlForeground}"/>
                 <Run Text="  "/>
                 <Run Text="{Binding Message, Mode=OneWay}" Foreground="{DynamicResource HelpIconForeground}"/>
             </TextBlock>

@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -74,6 +75,10 @@ internal static class Program
         {
             application.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Winhance;component/" + source) });
         }
+
+        // WINHANCE_PAGECHECK_TEXT="points,boldness,font" looks at the pages with another text look, such as "2,2,old-english".
+        var look = (Environment.GetEnvironmentVariable("WINHANCE_PAGECHECK_TEXT") ?? "0,0,stock").Split(',');
+        Winhance.WPF.Features.Common.Appearance.TextLook.Apply(new(int.Parse(look[0]), int.Parse(look[1]), look[2]));
 
         var found = new List<string>();
         application.Startup += async (_, _) =>
@@ -162,6 +167,8 @@ internal static class Program
 
                 var paper = new Border { Padding = new Thickness(14), Child = page.CreateView() };
                 paper.SetResourceReference(Border.BackgroundProperty, "WindowBackground");
+                TextElement.SetFontFamily(paper, (FontFamily)Application.Current.Resources["TextFont"]);
+                TextElement.SetFontWeight(paper, (FontWeight)Application.Current.Resources["TextWeightNormal"]);
 
                 // A window that is a child of the message-only window is never on a screen, but its content is live.
                 using var window = new HwndSource(new HwndSourceParameters("Winhance page check", 1050, 760) { ParentWindow = new IntPtr(-3), WindowStyle = 0 }) { RootVisual = paper };
@@ -245,6 +252,8 @@ internal static class Program
 
             var paper = new Border { Padding = new Thickness(14), Child = page.CreateView() };
             paper.SetResourceReference(Border.BackgroundProperty, "WindowBackground");
+                TextElement.SetFontFamily(paper, (FontFamily)Application.Current.Resources["TextFont"]);
+                TextElement.SetFontWeight(paper, (FontWeight)Application.Current.Resources["TextWeightNormal"]);
             using var window = new HwndSource(new HwndSourceParameters("Winhance page check", 1050, 760) { ParentWindow = new IntPtr(-3), WindowStyle = 0 }) { RootVisual = paper };
             using var busy = new Crowd.Stopwatches();
             await LayOutAsync(paper, 1050, 760);
@@ -288,6 +297,8 @@ internal static class Program
 
             var paper = new Border { Padding = new Thickness(14), Child = page.CreateView() };
             paper.SetResourceReference(Border.BackgroundProperty, "WindowBackground");
+                TextElement.SetFontFamily(paper, (FontFamily)Application.Current.Resources["TextFont"]);
+                TextElement.SetFontWeight(paper, (FontWeight)Application.Current.Resources["TextWeightNormal"]);
             using var window = new HwndSource(new HwndSourceParameters("Winhance page check", 1050, 760) { ParentWindow = new IntPtr(-3), WindowStyle = 0 }) { RootVisual = paper };
             await LayOutAsync(paper, 1050, 760);
             await page.ShownAsync();

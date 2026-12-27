@@ -72,7 +72,7 @@
       <Style x:Key="Value" TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource PrimaryTextColor}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightSemiBold}" />
         <Setter Property="Margin" Value="0,2,24,2" />
       </Style>
     </ResourceDictionary>
@@ -84,7 +84,7 @@
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
         <iconPacks:PackIconMaterial Kind="Memory" Width="56" Height="56" Margin="10,0,12,0" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
         <StackPanel VerticalAlignment="Center">
-          <TextBlock Text="{loc:Localize MemoryCleaner_MemoryCleaner}" FontSize="32" FontWeight="Bold" Foreground="{DynamicResource PrimaryTextColor}" />
+          <TextBlock Text="{loc:Localize MemoryCleaner_MemoryCleaner}" FontSize="32" FontWeight="{DynamicResource TextWeightBold}" Foreground="{DynamicResource PrimaryTextColor}" />
           <TextBlock Text="{loc:Localize MemoryCleaner_FreeRAMEndHungAndStale}" FontSize="14" Foreground="{DynamicResource SubTextColor}" />
         </StackPanel>
       </StackPanel>
@@ -103,37 +103,37 @@
           <RadioButton Style="{StaticResource MemorySectionTab}" IsChecked="{Binding IsOverviewSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize MemoryCleaner_MemoryOverview}">
             <StackPanel Orientation="Horizontal">
               <iconPacks:PackIconMaterial Kind="ChartDonut" Width="16" Height="16" VerticalAlignment="Center" />
-              <TextBlock Text="{loc:Localize MemoryCleaner_OverviewAndClean}" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="{loc:Localize MemoryCleaner_OverviewAndClean}" Margin="8,0,0,0" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" />
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource MemorySectionTab}" IsChecked="{Binding IsProcessesSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize MemoryCleaner_ProcessesSection}">
             <StackPanel Orientation="Horizontal">
               <iconPacks:PackIconMaterial Kind="ApplicationCogOutline" Width="16" Height="16" VerticalAlignment="Center" />
-              <TextBlock Text="{loc:Localize MemoryCleaner_Processes}" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="{loc:Localize MemoryCleaner_Processes}" Margin="8,0,0,0" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" />
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource MemorySectionTab}" IsChecked="{Binding IsServicesSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize MemoryCleaner_ServicesSection}">
             <StackPanel Orientation="Horizontal">
               <iconPacks:PackIconMaterial Kind="CogOutline" Width="16" Height="16" VerticalAlignment="Center" />
-              <TextBlock Text="{loc:Localize MemoryCleaner_Services}" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="{loc:Localize MemoryCleaner_Services}" Margin="8,0,0,0" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" />
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource MemorySectionTab}" IsChecked="{Binding IsHistorySection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize MemoryCleaner_HistorySection}">
             <StackPanel Orientation="Horizontal">
               <iconPacks:PackIconMaterial Kind="ChartLine" Width="16" Height="16" VerticalAlignment="Center" />
-              <TextBlock Text="{loc:Localize MemoryCleaner_HistoryAndLeaks}" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="{loc:Localize MemoryCleaner_HistoryAndLeaks}" Margin="8,0,0,0" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" />
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource MemorySectionTab}" IsChecked="{Binding IsStartupSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize MemoryCleaner_StartupSection}">
             <StackPanel Orientation="Horizontal">
               <iconPacks:PackIconMaterial Kind="RocketLaunchOutline" Width="16" Height="16" VerticalAlignment="Center" />
-              <TextBlock Text="{loc:Localize MemoryCleaner_Startup}" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="{loc:Localize MemoryCleaner_Startup}" Margin="8,0,0,0" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" />
             </StackPanel>
           </RadioButton>
           <RadioButton Style="{StaticResource MemorySectionTab}" IsChecked="{Binding IsAutopilotSection, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotSection}">
             <StackPanel Orientation="Horizontal">
               <iconPacks:PackIconMaterial Kind="Autorenew" Width="16" Height="16" VerticalAlignment="Center" />
-              <TextBlock Text="{loc:Localize MemoryCleaner_Autopilot}" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" />
+              <TextBlock Text="{loc:Localize MemoryCleaner_Autopilot}" Margin="8,0,0,0" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" />
             </StackPanel>
           </RadioButton>
         </StackPanel>
@@ -186,10 +186,10 @@
             <!-- Plan A9: what each memory figure means -->
             <common:TermsHelp Margin="0,6,0,0" Title="{loc:Localize MemoryCleaner_WhatDoTheseFiguresMean}" Terms="{x:Static commonVm:HelpTerms.MemoryFigures}" />
             <TextBlock Text="{Binding ElevationNote}" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
-            <TextBlock Text="{Binding LeakNotice}" Foreground="{DynamicResource WarningTextBrush}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <TextBlock Text="{Binding LeakNotice}" Foreground="{DynamicResource WarningTextBrush}" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Margin="0,6,0,0" />
 
             <!-- Clean -->
-            <TextBlock Text="{loc:Localize MemoryCleaner_CleanMemory}" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,8" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBlock Text="{loc:Localize MemoryCleaner_CleanMemory}" FontSize="17" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="0,16,0,8" Foreground="{DynamicResource PrimaryTextColor}" />
             <WrapPanel>
               <Button Content="{loc:Localize MemoryCleaner_QuickClean}" Style="{DynamicResource PrimaryButtonStyle}" Height="34" MinWidth="130" Margin="0,0,8,6" Command="{Binding QuickCleanCommand}" ToolTip="{loc:Localize MemoryCleaner_TrimAllWorkingSetsAndPurge}" />
               <Button Content="{loc:Localize MemoryCleaner_DeepClean}" Style="{DynamicResource PrimaryButtonStyle}" Height="34" MinWidth="130" Margin="0,0,8,6" Command="{Binding DeepCleanCommand}" ToolTip="{loc:Localize MemoryCleaner_EveryOperationBelowInOrder}" />
@@ -205,7 +205,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock Text="{Binding LastResult}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,2" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBlock Text="{Binding LastResult}" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Margin="0,8,0,2" Foreground="{DynamicResource PrimaryTextColor}" />
             <ItemsControl ItemsSource="{Binding LastSteps}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate><TextBlock Text="{Binding Text}" FontSize="12" Foreground="{DynamicResource SubTextColor}" /></DataTemplate>
@@ -221,7 +221,7 @@
             <TextBlock Text="{Binding AutoStatus}" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0" Foreground="{DynamicResource SubTextColor}" />
 
             <!-- Suggestions -->
-            <TextBlock Text="{loc:Localize MemoryCleaner_WhatToClean}" FontSize="17" FontWeight="SemiBold" Margin="0,18,0,8" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBlock Text="{loc:Localize MemoryCleaner_WhatToClean}" FontSize="17" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="0,18,0,8" Foreground="{DynamicResource PrimaryTextColor}" />
             <WrapPanel>
               <Button Content="{loc:Localize MemoryCleaner_FindWhatToClean}" Style="{DynamicResource PrimaryButtonStyle}" Height="34" MinWidth="170" Margin="0,0,8,6" Command="{Binding FindWhatToCleanCommand}" />
               <Button Content="{loc:Localize MemoryCleaner_ApplyAll}" Style="{StaticResource ToolButton}" Height="34" Command="{Binding ApplyAllSuggestionsCommand}" />
@@ -238,7 +238,7 @@
                         <ColumnDefinition Width="Auto" />
                       </Grid.ColumnDefinitions>
                       <StackPanel>
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
+                        <TextBlock Text="{Binding Title}" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
                         <TextBlock Text="{Binding Detail}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
                         <TextBlock Text="{Binding Result}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SuccessTextBrush}" />
                       </StackPanel>
@@ -283,7 +283,7 @@
                   AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuHoldersTitle}">
             <StackPanel>
               <WrapPanel>
-                <TextBlock Text="{loc:Localize MemoryCleaner_GpuHoldersTitle}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,4" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="{loc:Localize MemoryCleaner_GpuHoldersTitle}" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Margin="0,0,8,4" Foreground="{DynamicResource PrimaryTextColor}" />
                 <TextBlock Text="{loc:Localize MemoryCleaner_GpuMinimizedFor}" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{DynamicResource SubTextColor}" />
                 <ComboBox ItemsSource="{Binding GpuMinuteOptions}" SelectedItem="{Binding GpuMinutes}" Width="70" Height="26" Margin="0,0,6,4" AutomationProperties.Name="{loc:Localize MemoryCleaner_GpuMinutesSetting}" />
                 <TextBlock Text="{loc:Localize MemoryCleaner_GpuMinutesHolding}" VerticalAlignment="Center" Margin="0,0,6,4" Foreground="{DynamicResource SubTextColor}" />
@@ -365,7 +365,7 @@
                 </GridViewColumn>
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_SafeToEnd}" Width="150">
                   <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding SafeText}" Foreground="{Binding SafeBrush}" FontWeight="SemiBold" ToolTip="{Binding Knowledge.Effect}" /></DataTemplate>
+                    <DataTemplate><TextBlock Text="{Binding SafeText}" Foreground="{Binding SafeBrush}" FontWeight="{DynamicResource TextWeightSemiBold}" ToolTip="{Binding Knowledge.Effect}" /></DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_Services}" Width="200">
@@ -416,7 +416,7 @@
                     <DataTemplate>
                       <DockPanel Margin="0,2">
                         <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChosen}" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.Name="{Binding DisplayName}" />
-                        <TextBlock DockPanel.Dock="Left" Text="{Binding SafeText}" Foreground="{Binding SafeBrush}" FontWeight="SemiBold" Width="120" VerticalAlignment="Center" FontSize="12" />
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding SafeText}" Foreground="{Binding SafeBrush}" FontWeight="{DynamicResource TextWeightSemiBold}" Width="120" VerticalAlignment="Center" FontSize="12" />
                         <TextBlock Text="{Binding Text}" ToolTip="{Binding Explanation}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
                       </DockPanel>
                     </DataTemplate>
@@ -442,7 +442,7 @@
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_Memory}" Width="90" DisplayMemberBinding="{Binding MemoryText}" />
                 <GridViewColumn Header="{loc:Localize MemoryCleaner_SafeToStop}" Width="150">
                   <GridViewColumn.CellTemplate>
-                    <DataTemplate><TextBlock Text="{Binding SafeText}" Foreground="{Binding SafeBrush}" FontWeight="SemiBold" ToolTip="{Binding Knowledge.Effect}" /></DataTemplate>
+                    <DataTemplate><TextBlock Text="{Binding SafeText}" Foreground="{Binding SafeBrush}" FontWeight="{DynamicResource TextWeightSemiBold}" ToolTip="{Binding Knowledge.Effect}" /></DataTemplate>
                   </GridViewColumn.CellTemplate>
                 </GridViewColumn>
               </GridView>
@@ -468,12 +468,12 @@
           </WrapPanel>
           <TextBlock Grid.Row="1" Text="{Binding HistoryStatus}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6" Foreground="{DynamicResource SubTextColor}" />
           <StackPanel Grid.Row="2">
-            <TextBlock Text="{Binding LeakSummary}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBlock Text="{Binding LeakSummary}" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
             <ItemsControl ItemsSource="{Binding Leaks}" Margin="0,4,0,8" AutomationProperties.Name="{loc:Localize MemoryCleaner_LeakSuspects}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Margin="0,2">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Title}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource WarningTextBrush}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Detail}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" />
                   </StackPanel>
                 </DataTemplate>
@@ -528,7 +528,7 @@
               </ListView.View>
             </ListView>
             <StackPanel Grid.Column="1" Margin="12,0,0,0">
-              <TextBlock Text="{Binding ChartTitle}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
+              <TextBlock Text="{Binding ChartTitle}" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" />
               <Border Height="180" Margin="0,6,0,2" BorderThickness="1" BorderBrush="{DynamicResource SubTextColor}" CornerRadius="4" Padding="4">
                 <Viewbox Stretch="Fill">
                   <Canvas Width="1000" Height="200">
@@ -577,7 +577,7 @@
                       <StackPanel Orientation="Horizontal" ToolTip="{Binding Tip}">
                         <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Padding="5,0" Margin="0,0,6,0" VerticalAlignment="Center"
                                 Visibility="{Binding IsNew, Converter={StaticResource BoolToVis}}">
-                          <TextBlock Text="{loc:Localize MemoryCleaner_StartupNew}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                          <TextBlock Text="{loc:Localize MemoryCleaner_StartupNew}" FontSize="11" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="White" />
                         </Border>
                         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding Name}" />
                       </StackPanel>
@@ -613,7 +613,7 @@
             </ListView.View>
           </ListView>
           <StackPanel Grid.Row="3" Margin="0,8,0,0" Visibility="{Binding HasStartupChanges, Converter={StaticResource BoolToVis}}">
-            <TextBlock Text="{loc:Localize MemoryCleaner_StartupChanges}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBlock Text="{loc:Localize MemoryCleaner_StartupChanges}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
             <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
               <ItemsControl ItemsSource="{Binding StartupChanges}" AutomationProperties.Name="{loc:Localize MemoryCleaner_StartupChanges}">
                 <ItemsControl.ItemTemplate>
@@ -647,7 +647,7 @@
             <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_AutopilotNewRule}" Style="{StaticResource ToolButton}" Command="{Binding NewAutopilotRuleCommand}" ToolTip="{loc:Localize MemoryCleaner_AutopilotNewRuleTip}" />
             <StackPanel>
               <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotIntro}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" />
-              <TextBlock Text="{Binding AutopilotStatus}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,4,0,0" Foreground="{DynamicResource PrimaryTextColor}" />
+              <TextBlock Text="{Binding AutopilotStatus}" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="0,4,0,0" Foreground="{DynamicResource PrimaryTextColor}" />
             </StackPanel>
           </DockPanel>
           <!-- Profiles (G13) and caps and limits per program (G12) -->
@@ -677,7 +677,7 @@
                     <DataTemplate>
                       <DockPanel Margin="0,0,0,4">
                         <Button DockPanel.Dock="Right" Content="{loc:Localize MemoryCleaner_AutopilotRemove}" Command="{Binding RemoveCommand}" Height="24" Padding="8,0" AutomationProperties.Name="{Binding Program}" />
-                        <TextBlock Text="{Binding Program}" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+                        <TextBlock Text="{Binding Program}" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
                         <TextBlock Text="{Binding Text}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
                       </DockPanel>
                     </DataTemplate>
@@ -699,8 +699,8 @@
                   <StackPanel Margin="0,4,0,8">
                     <DockPanel>
                       <CheckBox IsChecked="{Binding Enabled, Mode=OneWay}" Command="{Binding ToggleEnabledCommand}" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.Name="{Binding Name}" ToolTip="{loc:Localize MemoryCleaner_AutopilotRuleOn}" />
-                      <TextBlock DockPanel.Dock="Right" Text="{Binding StateText}" FontWeight="SemiBold" Margin="12,0,0,0" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding StateText}" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="12,0,0,0" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                      <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" VerticalAlignment="Center" />
                     </DockPanel>
                     <TextBlock Text="{Binding Summary}" FontSize="12" TextWrapping="Wrap" Margin="24,2,0,0" Foreground="{DynamicResource SubTextColor}" />
                     <TextBlock Text="{Binding MatchText}" FontSize="12" TextWrapping="Wrap" Margin="24,2,0,0" Foreground="{DynamicResource PrimaryTextColor}" />
@@ -735,7 +735,7 @@
               </ListView.ItemTemplate>
             </ListView>
             <DockPanel Grid.Column="1" Margin="12,0,0,0" Visibility="{Binding IsAutopilotReportShown, Converter={StaticResource BoolToVis}}">
-              <TextBlock DockPanel.Dock="Top" Text="{loc:Localize MemoryCleaner_AutopilotReport}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+              <TextBlock DockPanel.Dock="Top" Text="{loc:Localize MemoryCleaner_AutopilotReport}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
               <TextBlock DockPanel.Dock="Top" Text="{Binding AutopilotReportTitle}" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,4" Foreground="{DynamicResource SubTextColor}" />
               <ListView ItemsSource="{Binding AutopilotReport}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}"
                         ItemContainerStyle="{StaticResource ThemedListViewItem}" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotReport}">
@@ -752,7 +752,7 @@
             <ScrollViewer Grid.Column="1" Margin="12,0,0,0" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsAutopilotEditorOpen, Converter={StaticResource BoolToVis}}"
                           AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotEditor}">
               <StackPanel DataContext="{Binding AutopilotEditor}">
-                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                <TextBlock Text="{Binding Title}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
                 <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotRuleName}" FontSize="12" Margin="0,6,0,2" Foreground="{DynamicResource SubTextColor}" />
                 <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Height="26" VerticalContentAlignment="Center" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotRuleName}" />
                 <TextBlock Text="{loc:Localize MemoryCleaner_AutopilotConditions}" FontSize="12" Margin="0,8,0,2" Foreground="{DynamicResource SubTextColor}" />
@@ -789,7 +789,7 @@
               </StackPanel>
             </ScrollViewer>
           </Grid>
-          <TextBlock Grid.Row="4" Text="{loc:Localize MemoryCleaner_AutopilotLog}" FontWeight="SemiBold" Margin="0,8,0,4" Foreground="{DynamicResource PrimaryTextColor}" />
+          <TextBlock Grid.Row="4" Text="{loc:Localize MemoryCleaner_AutopilotLog}" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="0,8,0,4" Foreground="{DynamicResource PrimaryTextColor}" />
           <ListView Grid.Row="5" ItemsSource="{Binding AutopilotActions}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}"
                     ItemContainerStyle="{StaticResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.Name="{loc:Localize MemoryCleaner_AutopilotLogList}">
             <ListView.View>

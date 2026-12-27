@@ -42,6 +42,8 @@
     <Resource Include="Resources\AppIcons\winhance-rocket-white-transparent-bg.ico" />
     <Resource Include="Resources\AppIcons\winhance-rocket-black-transparent-bg.ico" />
     <Resource Include="Resources\AppIcons\LICENSE.txt" />
+    <Resource Include="Resources\Fonts\*.ttf" />
+    <Resource Include="Resources\Fonts\LICENSES.txt" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resources\Configs\Winhance_Recommended_Config.winhance" />

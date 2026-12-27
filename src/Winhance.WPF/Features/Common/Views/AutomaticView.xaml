@@ -27,7 +27,7 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" Text="Automatic"
-                   FontSize="32" FontWeight="Bold"
+                   FontSize="32" FontWeight="{DynamicResource TextWeightBold}"
                    Foreground="{DynamicResource PrimaryTextColor}"
                    HorizontalAlignment="Center" Margin="0,0,0,16"/>
 
@@ -85,7 +85,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="Show tray icon" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="Show tray icon" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="An icon next to the clock shows how full memory is and what was last done automatically. Click it to pause automatic work for an hour, resume, open Winhance or exit. It never opens a window by itself."
                                        FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
                         </StackPanel>
@@ -107,7 +107,7 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                                        <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                                         <TextBlock Text="{Binding What}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
                                         <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,2,0,0"
                                                    AutomationProperties.Name="{Binding LastResult, StringFormat='Last result: {0}'}">
@@ -142,7 +142,7 @@
                 </ItemsControl>
 
                 <!-- Health watch (Z16): each disk at the last check -->
-                <TextBlock Text="{Binding DetailsTitle}" FontSize="14" FontWeight="SemiBold" Margin="5,14,0,4"
+                <TextBlock Text="{Binding DetailsTitle}" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="5,14,0,4"
                            Foreground="{DynamicResource PrimaryTextColor}"/>
                 <ItemsControl ItemsSource="{Binding Disks}" Focusable="False" AutomationProperties.Name="Drive health" Margin="0,0,0,20">
                     <ItemsControl.ItemTemplate>

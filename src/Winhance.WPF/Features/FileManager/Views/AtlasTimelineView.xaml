@@ -39,7 +39,7 @@
         <DataTemplate>
           <StackPanel Margin="0,0,0,8">
             <Button HorizontalAlignment="Left" Template="{StaticResource AtlasChipTemplate}" Cursor="Hand" Command="{Binding DataContext.OpenFolderPathCommand, RelativeSource={RelativeSource AncestorType=views:DriveAtlasView}}" CommandParameter="{Binding Path}" ToolTip="{Binding Path}" AutomationProperties.Name="{Binding Sentence}">
-              <TextBlock Text="{Binding Sentence}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+              <TextBlock Text="{Binding Sentence}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
             </Button>
             <TextBlock Margin="12,2,0,2" FontSize="12" Text="{Binding SourceText}" Foreground="{DynamicResource SubTextColor}" />
             <ItemsControl ItemsSource="{Binding Files}" Margin="12,2,0,0" Focusable="False">
@@ -64,7 +64,7 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
     <DockPanel Grid.Row="2">
-      <TextBlock DockPanel.Dock="Top" Margin="0,0,0,4" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Text="{loc:Localize FM_Timeline_PerWeek}" />
+      <TextBlock DockPanel.Dock="Top" Margin="0,0,0,4" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource AccentBrush}" Text="{loc:Localize FM_Timeline_PerWeek}" />
       <Grid>
         <ListView x:Name="TimelineWeeks" ItemsSource="{Binding Weeks}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" AutomationProperties.Name="{loc:Localize FM_Timeline_PerWeek}">
           <ListView.View>

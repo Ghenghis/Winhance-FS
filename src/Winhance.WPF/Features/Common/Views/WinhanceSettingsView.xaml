@@ -29,7 +29,7 @@
         <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,30">
             <TextBlock Text="{loc:Localize Settings_Title}"
                        FontSize="32"
-                       FontWeight="Bold"
+                       FontWeight="{DynamicResource TextWeightBold}"
                        Foreground="{DynamicResource PrimaryTextColor}"
                        HorizontalAlignment="Center"/>
         </StackPanel>
@@ -40,7 +40,7 @@
             
             <!-- General Settings Group -->
             <TextBlock Text="{loc:Localize Category_General}" 
-                       FontSize="14" FontWeight="SemiBold" 
+                       FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" 
                        Foreground="{DynamicResource PrimaryTextColor}" 
                        Margin="5,0,0,10"/>
 
@@ -58,7 +58,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="Translate" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{loc:Localize Settings_Menu_Language}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_Menu_Language}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_Language_Description}" FontSize="12" Foreground="{DynamicResource SecondaryTextColor}"/>
                         </StackPanel>
                     </StackPanel>
@@ -88,7 +88,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="ThemeLightDark" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{loc:Localize Settings_Theme_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_Theme_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Tooltip_ToggleTheme}" FontSize="12" Foreground="{DynamicResource SecondaryTextColor}"/>
                         </StackPanel>
                     </StackPanel>
@@ -113,7 +113,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="Palette" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{loc:Localize Settings_Scheme_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_Scheme_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_Scheme_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
                         </StackPanel>
                     </StackPanel>
@@ -181,12 +181,12 @@
                     </ListBox>
 
                     <!-- Live preview: these follow the scheme in use. -->
-                    <TextBlock Text="{loc:Localize Settings_Scheme_Preview}" FontSize="12" FontWeight="SemiBold" Margin="35,4,0,6" Foreground="{DynamicResource SecondaryTextColor}"/>
+                    <TextBlock Text="{loc:Localize Settings_Scheme_Preview}" FontSize="12" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="35,4,0,6" Foreground="{DynamicResource SecondaryTextColor}"/>
                     <WrapPanel Margin="35,0,0,4" Orientation="Horizontal" AutomationProperties.Name="{loc:Localize Settings_Scheme_Preview}">
                         <Button Style="{StaticResource AccentButtonStyle}" Content="{loc:Localize Settings_Scheme_SampleButton}" Margin="0,0,12,6" Padding="14,6" Focusable="False" IsHitTestVisible="False"/>
                         <Button Style="{StaticResource PrimaryButtonStyle}" Content="{loc:Localize Settings_Scheme_SampleOutline}" Width="Auto" Height="Auto" FontSize="13" Margin="0,0,16,6" Padding="14,6" Focusable="False" IsHitTestVisible="False"/>
                         <CheckBox IsChecked="True" Content="{loc:Localize Settings_Scheme_SampleCheck}" Foreground="{DynamicResource PrimaryTextColor}" VerticalAlignment="Center" Margin="0,0,16,6" Focusable="False" IsHitTestVisible="False"/>
-                        <TextBlock Text="{loc:Localize Settings_Scheme_SampleLink}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,6"/>
+                        <TextBlock Text="{loc:Localize Settings_Scheme_SampleLink}" Foreground="{DynamicResource AccentBrush}" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Margin="0,0,16,6"/>
                         <ProgressBar Value="65" Width="200" VerticalAlignment="Center" Margin="0,0,0,6" Focusable="False"/>
                     </WrapPanel>
                 </StackPanel>
@@ -201,7 +201,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="Shape" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource FeatureSettingsBrush}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{loc:Localize Settings_ColorCoding_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_ColorCoding_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_ColorCoding_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
                         </StackPanel>
                     </StackPanel>
@@ -232,7 +232,7 @@
                                             <Border x:Name="Ring" Width="180" Padding="10,8" CornerRadius="8" BorderThickness="2" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource CardBackground}">
                                                 <StackPanel>
                                                     <DockPanel LastChildFill="False">
-                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}"/>
+                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" FontSize="13" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}"/>
                                                         <iconPacks:PackIconMaterial x:Name="Tick" DockPanel.Dock="Right" Kind="CheckCircle" Width="16" Height="16" Foreground="{DynamicResource PrimaryTextColor}" Visibility="Collapsed"/>
                                                     </DockPanel>
                                                     <ItemsControl ItemsSource="{Binding Swatches}" Margin="0,8,0,6" Focusable="False">
@@ -270,7 +270,7 @@
                     </ListBox>
 
                     <!-- Live preview: the areas' icons as the left bar shows them. -->
-                    <TextBlock Text="{loc:Localize Settings_Scheme_Preview}" FontSize="12" FontWeight="SemiBold" Margin="35,4,0,6" Foreground="{DynamicResource SecondaryTextColor}"/>
+                    <TextBlock Text="{loc:Localize Settings_Scheme_Preview}" FontSize="12" FontWeight="{DynamicResource TextWeightSemiBold}" Margin="35,4,0,6" Foreground="{DynamicResource SecondaryTextColor}"/>
                     <StackPanel Orientation="Horizontal" Margin="35,0,0,4" AutomationProperties.Name="{loc:Localize Settings_ColorCoding_Title}">
                         <iconPacks:PackIconMaterial Kind="PackageVariant" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureSoftwareAppsBrush}" ToolTip="{loc:Localize Nav_SoftwareAndApps}"/>
                         <iconPacks:PackIconMaterial Kind="RocketLaunch" Width="22" Height="22" Margin="0,0,16,0" Foreground="{DynamicResource FeatureOptimizeBrush}" ToolTip="{loc:Localize Nav_Optimize}"/>
@@ -285,7 +285,7 @@
 
             <!-- 2.0 (plan C12): notices for finished work, one switch per kind -->
             <TextBlock Text="Notices"
-                       FontSize="14" FontWeight="SemiBold"
+                       FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}"
                        Foreground="{DynamicResource PrimaryTextColor}"
                        Margin="5,0,0,4"/>
             <TextBlock Text="Shown under the page, never as a pop-up, and only when you may have looked away: Winhance was in the background, or the work took a while."
@@ -302,7 +302,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                                    <TextBlock Text="{Binding Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                                     <TextBlock Text="{Binding Description}" FontSize="12" Foreground="{DynamicResource SecondaryTextColor}"/>
                                 </StackPanel>
                                 <CheckBox Grid.Column="1" IsChecked="{Binding IsEnabled}" VerticalAlignment="Center"
@@ -328,7 +328,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="GamepadVariant" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center" MaxWidth="640">
-                            <TextBlock Text="{loc:Localize Settings_ForegroundBoost_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_ForegroundBoost_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_ForegroundBoost_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_ForegroundBoost_NotSaved}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
                                        Visibility="{Binding ForegroundBoostNotSaved, Converter={StaticResource BooleanToVisibilityConverter}}"/>
@@ -355,7 +355,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="Update" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center" MaxWidth="640">
-                            <TextBlock Text="{loc:Localize Settings_UpdateCheck_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_UpdateCheck_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_UpdateCheck_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_UpdateCheck_NotSaved}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
                                        Visibility="{Binding UpdateCheckNotSaved, Converter={StaticResource BooleanToVisibilityConverter}}"/>
@@ -382,7 +382,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="MenuOpen" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center" MaxWidth="640">
-                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_ExplorerMenu_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
                             <TextBlock Text="{Binding ExplorerMenuStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" FontStyle="Italic"
                                        AutomationProperties.AutomationId="ExplorerMenuStatus"/>
@@ -410,7 +410,7 @@
 
             <!-- Data & Config Group -->
             <TextBlock Text="{loc:Localize Category_Configuration}" 
-                       FontSize="14" FontWeight="SemiBold" 
+                       FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" 
                        Foreground="{DynamicResource PrimaryTextColor}" 
                        Margin="5,0,0,10"/>
 
@@ -428,7 +428,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="FileCog" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{loc:Localize Settings_BackupRestore_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_BackupRestore_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_BackupRestore_Description}" FontSize="12" Foreground="{DynamicResource SecondaryTextColor}"/>
                         </StackPanel>
                     </StackPanel>
@@ -470,7 +470,7 @@
                     <StackPanel Orientation="Horizontal">
                         <iconPacks:PackIconMaterial Kind="FileSwap" Width="20" Height="20" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,0,15,0"/>
                         <StackPanel VerticalAlignment="Center" MaxWidth="640">
-                            <TextBlock Text="{loc:Localize Settings_FsSettings_Title}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
+                            <TextBlock Text="{loc:Localize Settings_FsSettings_Title}" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="14" Foreground="{DynamicResource PrimaryTextColor}"/>
                             <TextBlock Text="{loc:Localize Settings_FsSettings_Description}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}"/>
                             <TextBlock Text="{Binding DataFolderText}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextColor}" Margin="0,4,0,0"/>
                             <TextBlock Text="{Binding SettingsTransferStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Margin="0,4,0,0"

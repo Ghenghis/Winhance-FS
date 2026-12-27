@@ -92,7 +92,7 @@
                                                 <DockPanel Grid.Column="0" Margin="10,5,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
                                                         <!-- App Icon -->
                                                         <Image x:Name="AppIconImage" Width="24" Height="24" Margin="0,0,5,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" RenderOptions.EdgeMode="Aliased"/>
-                                                        <TextBlock FontFamily="Helvetica Neue" FontSize="18" FontWeight="Light" Foreground="{DynamicResource PrimaryTextColor}">
+                                                        <TextBlock FontFamily="{DynamicResource TextFontTitle}" FontSize="18" FontWeight="{DynamicResource TextWeightLight}" Foreground="{DynamicResource PrimaryTextColor}">
                                                                 <Run Text="{loc:Localize App_Title}"/>
                                                                 <Run Text=" "/>
                                                                 <Run FontSize="12" FontStyle="Italic" Foreground="Gray" Text="{loc:Localize App_By}"/>
@@ -100,7 +100,7 @@
                                                 </DockPanel>
 
                                                 <!-- Testing Warning 
-                                <TextBlock Grid.Column="1" Text="THIS BUILD IS FOR TESTING PURPOSES" FontSize="16" FontWeight="Bold" Foreground="Red" HorizontalAlignment="Center" VerticalAlignment="Center"/> -->
+                                <TextBlock Grid.Column="1" Text="THIS BUILD IS FOR TESTING PURPOSES" FontSize="16" FontWeight="{DynamicResource TextWeightBold}" Foreground="Red" HorizontalAlignment="Center" VerticalAlignment="Center"/> -->
 
                                                 <!-- Window Controls -->
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">

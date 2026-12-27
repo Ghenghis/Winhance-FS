@@ -66,7 +66,7 @@
                 <TextBlock x:Name="HeaderText"
                           Text="{loc:Localize Dialog_Update_Title}"
                           Style="{StaticResource DialogTextBlockStyle}"
-                          FontWeight="SemiBold"
+                          FontWeight="{DynamicResource TextWeightSemiBold}"
                           FontSize="18"
                           TextWrapping="Wrap"
                           VerticalAlignment="Center"/>
@@ -93,7 +93,7 @@
                     <TextBlock Grid.Row="0" Grid.Column="0" 
                                Text="{loc:Localize Dialog_Update_CurrentVersion}" 
                                Style="{StaticResource DialogAppTextBlockStyle}"
-                               FontWeight="SemiBold" 
+                               FontWeight="{DynamicResource TextWeightSemiBold}" 
                                Margin="0,0,10,8"/>
                     <TextBlock Grid.Row="0" Grid.Column="1" 
                                x:Name="CurrentVersionText"
@@ -103,13 +103,13 @@
                     <TextBlock Grid.Row="1" Grid.Column="0" 
                                Text="{loc:Localize Dialog_Update_LatestVersion}" 
                                Style="{StaticResource DialogAppTextBlockStyle}"
-                               FontWeight="SemiBold" 
+                               FontWeight="{DynamicResource TextWeightSemiBold}" 
                                Margin="0,0,10,8"/>
                     <TextBlock Grid.Row="1" Grid.Column="1" 
                                x:Name="LatestVersionText"
                                Style="{StaticResource DialogAppTextBlockStyle}"
                                Margin="0,0,0,8"
-                               FontWeight="Medium"
+                               FontWeight="{DynamicResource TextWeightMedium}"
                                Foreground="{DynamicResource ButtonBorderBrush}"/>
                 </Grid>
             </StackPanel>

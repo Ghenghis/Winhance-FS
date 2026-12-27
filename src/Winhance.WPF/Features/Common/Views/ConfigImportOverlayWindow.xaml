@@ -21,9 +21,9 @@
                        VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality"/>
                 <TextBlock Text="Winhance"
-                           FontFamily="Helvetica Neue"
+                           FontFamily="{DynamicResource TextFontTitle}"
                            FontSize="42"
-                           FontWeight="Light"
+                           FontWeight="{DynamicResource TextWeightLight}"
                            Foreground="White"
                            VerticalAlignment="Center"/>
             </StackPanel>
@@ -53,7 +53,7 @@
             <TextBlock Text="{Binding StatusText}"
                        Foreground="White"
                        FontSize="22"
-                       FontWeight="Bold"
+                       FontWeight="{DynamicResource TextWeightBold}"
                        Margin="0,20,0,0"
                        TextAlignment="Center"
                        HorizontalAlignment="Center"/>

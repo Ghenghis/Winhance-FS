@@ -17,7 +17,7 @@
                                         VerticalAlignment="Center" Foreground="{DynamicResource DangerBrush}"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <TextBlock FontSize="12" TextTrimming="CharacterEllipsis">
-                    <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource ControlForeground}"/>
+                    <Run Text="{Binding Title, Mode=OneWay}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource ControlForeground}"/>
                     <Run Text="  "/>
                     <Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource HelpIconForeground}"/>
                 </TextBlock>

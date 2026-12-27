@@ -65,7 +65,7 @@
             </Image>
             <TextBlock x:Name="HeaderText"
                       Style="{StaticResource DialogTextBlockStyle}"
-                      FontWeight="SemiBold"
+                      FontWeight="{DynamicResource TextWeightSemiBold}"
                       FontSize="16"
                       TextWrapping="Wrap"
                       VerticalAlignment="Center">
@@ -81,7 +81,7 @@
                   Grid.Row="1"
                   Margin="42,10,42,10"
                   Style="{StaticResource DialogTextBlockStyle}"
-                  FontWeight="SemiBold"
+                  FontWeight="{DynamicResource TextWeightSemiBold}"
                   TextWrapping="Wrap"
                   FontSize="16"
                   Text="{loc:Localize Dialog_Donation_SupportMessage}"/>

@@ -35,7 +35,7 @@
       <TextBox x:Name="PiecesFile" Height="30" VerticalContentAlignment="Center" Text="{Binding FilePath, UpdateSourceTrigger=PropertyChanged}" ToolTip="{loc:Localize FM_Pieces_FileTip}" AutomationProperties.Name="{loc:Localize FM_Pieces_FileName}" />
     </DockPanel>
     <StackPanel Grid.Row="1" Margin="0,0,0,8" Visibility="{Binding HasMap, Converter={StaticResource BooleanToVisibilityConverter}}">
-      <TextBlock x:Name="PiecesSummary" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Summary}" AutomationProperties.Name="{Binding Summary}" />
+      <TextBlock x:Name="PiecesSummary" FontWeight="{DynamicResource TextWeightSemiBold}" FontSize="15" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Summary}" AutomationProperties.Name="{Binding Summary}" />
       <TextBlock Margin="0,2,0,6" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail}" />
       <TextBlock Margin="0,0,0,2" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Pieces_StripCaption}" />
       <Border Height="22" CornerRadius="3" Background="#22808080" BorderBrush="{DynamicResource SubTextColor}" BorderThickness="1" ClipToBounds="True">

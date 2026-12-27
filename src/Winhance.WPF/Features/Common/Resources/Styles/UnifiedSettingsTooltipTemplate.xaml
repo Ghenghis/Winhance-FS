@@ -42,31 +42,31 @@
                         <DataTemplate>
                             <Border BorderBrush="{DynamicResource TooltipBorderBrush}" BorderThickness="1" Padding="4" CornerRadius="3" Background="{DynamicResource SettingsItemBackground}">
                                 <StackPanel>
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                    <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                         <Run Text="Registry Path: "/>
                                         <Run Text="{Binding Key.KeyPath, Mode=OneWay, TargetNullValue='null'}"/>
                                     </TextBlock>
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                    <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                         <Run Text="Value Name: "/>
                                         <Run Text="{Binding Key.ValueName, Mode=OneWay, TargetNullValue='(no name)'}"/>
                                     </TextBlock>
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                    <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                         <Run Text="Value Type: "/>
                                         <Run Text="{Binding Key.ValueType, Mode=OneWay, TargetNullValue='(type unknown)'}"/>
                                     </TextBlock>
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                    <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                         <Run Text="Current Value: "/>
                                         <Run Text="{Binding Value, Mode=OneWay, TargetNullValue='(not set)'}"/>
                                     </TextBlock>
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                    <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                         <Run Text="Recommended: "/>
                                         <Run Text="{Binding Key.RecommendedValue, Mode=OneWay, TargetNullValue='null'}"/>
                                     </TextBlock>
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding Key.EnabledValue, Converter={StaticResource InverseNullToVisibilityConverter}}">
+                                    <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding Key.EnabledValue, Converter={StaticResource InverseNullToVisibilityConverter}}">
                                         <Run Text="Enabled: "/>
                                         <Run Text="{Binding Key.EnabledValue, Mode=OneWay, TargetNullValue='null'}"/>
                                     </TextBlock>
-                                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding Key.DisabledValue, Converter={StaticResource InverseNullToVisibilityConverter}}">
+                                    <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding Key.DisabledValue, Converter={StaticResource InverseNullToVisibilityConverter}}">
                                         <Run Text="Disabled: "/>
                                         <Run Text="{Binding Key.DisabledValue, Mode=OneWay, TargetNullValue='null'}"/>
                                     </TextBlock>
@@ -87,15 +87,15 @@
                     <DataTemplate>
                         <Border BorderBrush="{DynamicResource TooltipBorderBrush}" BorderThickness="1" Padding="8" Margin="0,2" CornerRadius="3" Background="{DynamicResource SettingsItemBackground}">
                             <StackPanel>
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                     <Run Text="Command ID: "/>
                                     <Run Text="{Binding Id, Mode=OneWay, TargetNullValue='(no id)'}"/>
                                 </TextBlock>
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                     <Run Text="Enabled Command: "/>
                                     <Run Text="{Binding EnabledCommand, Mode=OneWay, TargetNullValue='(not set)'}"/>
                                 </TextBlock>
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                     <Run Text="Disabled Command: "/>
                                     <Run Text="{Binding DisabledCommand, Mode=OneWay, TargetNullValue='(not set)'}"/>
                                 </TextBlock>
@@ -115,19 +115,19 @@
                     <DataTemplate>
                         <Border BorderBrush="{DynamicResource TooltipBorderBrush}" BorderThickness="1" Padding="8" Margin="0,2" CornerRadius="3" Background="{DynamicResource SettingsItemBackground}">
                             <StackPanel>
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding SubgroupGUIDAlias, Converter={StaticResource InverseNullToVisibilityConverter}}">
+                                <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding SubgroupGUIDAlias, Converter={StaticResource InverseNullToVisibilityConverter}}">
                                     <Run Text="Subgroup GUID Alias: "/>
                                     <Run Text="{Binding SubgroupGUIDAlias, Mode=OneWay}"/>
                                 </TextBlock>
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding SettingGUIDAlias, Converter={StaticResource InverseNullToVisibilityConverter}}">
+                                <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Visibility="{Binding SettingGUIDAlias, Converter={StaticResource InverseNullToVisibilityConverter}}">
                                     <Run Text="Setting GUID Alias: "/>
                                     <Run Text="{Binding SettingGUIDAlias, Mode=OneWay}"/>
                                 </TextBlock>
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                     <Run Text="Subgroup GUID: "/>
                                     <Run Text="{Binding SubgroupGuid, Mode=OneWay, TargetNullValue='(not set)'}"/>
                                 </TextBlock>
-                                <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}">
+                                <TextBlock FontSize="10" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}">
                                     <Run Text="Setting GUID: "/>
                                     <Run Text="{Binding SettingGuid, Mode=OneWay, TargetNullValue='(not set)'}"/>
                                 </TextBlock>

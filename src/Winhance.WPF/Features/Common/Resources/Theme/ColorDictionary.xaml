@@ -81,6 +81,17 @@
     <Color x:Key="ProgressColor3">#8B5CF6</Color>
     <Color x:Key="ProgressColor4">#EC4899</Color>
 
+    <!-- The standard text look; Appearance/TextLook.cs replaces these when the user chooses another. -->
+    <FontWeight x:Key="TextWeightLight">Light</FontWeight>
+    <FontWeight x:Key="TextWeightNormal">Normal</FontWeight>
+    <FontWeight x:Key="TextWeightMedium">Medium</FontWeight>
+    <FontWeight x:Key="TextWeightSemiBold">SemiBold</FontWeight>
+    <FontWeight x:Key="TextWeightBold">Bold</FontWeight>
+    <FontFamily x:Key="TextFont">Segoe UI</FontFamily>
+    <FontFamily x:Key="TextFontTitle">Helvetica Neue</FontFamily>
+    <FontFamily x:Key="TextFontButton">Futura</FontFamily>
+    <ScaleTransform x:Key="TextZoom"/>
+
     <!-- Dynamic Theme Brushes -->
     <!-- 2.0: defaults for keys the File Manager uses (ThemeManager replaces them for the chosen theme). -->
     <SolidColorBrush x:Key="AccentBrush" Color="{DynamicResource DarkAccentColor}"/>

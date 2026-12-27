@@ -93,7 +93,7 @@
       <StackPanel>
         <DockPanel Margin="0,0,0,4">
           <iconPacks:PackIconMaterial DockPanel.Dock="Left" Kind="ChartLine" Width="14" Height="14" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" Margin="0,0,6,0" />
-          <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_SpaceWatch_Title}" ToolTip="{loc:Localize FM_SpaceWatch_TitleTip}" />
+          <TextBlock VerticalAlignment="Center" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_SpaceWatch_Title}" ToolTip="{loc:Localize FM_SpaceWatch_TitleTip}" />
         </DockPanel>
         <ItemsControl x:Name="SpaceTrends" ItemsSource="{Binding Trends}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_SpaceWatch_Forecasts}">
           <ItemsControl.ItemsPanel>
@@ -115,7 +115,7 @@
                   </Style>
                 </Border.Style>
                 <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="{Binding Drive}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                  <TextBlock Text="{Binding Drive}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
                   <TextBlock Margin="6,0,0,0" Text="{Binding Text}" Foreground="{DynamicResource PrimaryTextColor}" />
                 </StackPanel>
               </Border>
@@ -123,13 +123,13 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <StackPanel Visibility="{Binding HasGrewFast, Converter={StaticResource BooleanToVisibilityConverter}}">
-          <TextBlock Margin="0,2,0,4" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Text="{loc:Localize FM_SpaceWatch_GrewFastToday}" />
+          <TextBlock Margin="0,2,0,4" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource AccentBrush}" Text="{loc:Localize FM_SpaceWatch_GrewFastToday}" />
           <ItemsControl x:Name="GrewFastList" ItemsSource="{Binding GrewFast}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_SpaceWatch_GrewFastToday}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <StackPanel Margin="0,0,0,6">
                   <Button HorizontalAlignment="Left" Template="{StaticResource ChipTemplate}" Cursor="Hand" Command="{Binding DataContext.OpenGrewFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" ToolTip="{loc:Localize FM_SpaceWatch_OpenFolderTip}" AutomationProperties.Name="{Binding Text}">
-                    <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                    <TextBlock Text="{Binding Text}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
                   </Button>
                   <ItemsControl ItemsSource="{Binding Files}" Margin="12,4,0,0" Focusable="False">
                     <ItemsControl.ItemsPanel>
@@ -170,7 +170,7 @@
           <DataTemplate>
             <StackPanel Margin="0,0,0,14">
               <DockPanel Margin="0,0,0,4">
-                <Button DockPanel.Dock="Left" Content="{Binding Path}" Padding="8,2" FontWeight="SemiBold" Command="{Binding DataContext.SelectDriveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ShowAllFileTypesOnThis}" AutomationProperties.Name="{loc:LocFormat FM_DriveAtlas_AllFileTypesOn0, Path=Path}" />
+                <Button DockPanel.Dock="Left" Content="{Binding Path}" Padding="8,2" FontWeight="{DynamicResource TextWeightSemiBold}" Command="{Binding DataContext.SelectDriveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ShowAllFileTypesOnThis}" AutomationProperties.Name="{loc:LocFormat FM_DriveAtlas_AllFileTypesOn0, Path=Path}" />
                 <TextBlock Margin="10,0,0,0" VerticalAlignment="Center" Text="{Binding Summary}" Foreground="{DynamicResource PrimaryTextColor}" />
               </DockPanel>
               <!-- 2.0: how full the drive is; grows in, coloured by how full (plan C15). -->
@@ -225,7 +225,7 @@
                     <Button Template="{StaticResource ChipTemplate}" Margin="0,0,6,6" Cursor="Hand" ToolTip="{Binding Tip}" Command="{Binding DataContext.SelectKindCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Tip}">
                       <StackPanel Orientation="Horizontal">
                         <Border Width="12" Height="12" CornerRadius="2" Background="{Binding Brush}" VerticalAlignment="Center" />
-                        <TextBlock Margin="6,0,0,0" Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                        <TextBlock Margin="6,0,0,0" Text="{Binding Title}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
                         <TextBlock Margin="6,0,0,0" Text="{Binding SizeText}" Foreground="{DynamicResource PrimaryTextColor}" />
                         <TextBlock Margin="6,0,0,0" Text="{Binding PercentText}" Foreground="{DynamicResource SubTextColor}" />
                       </StackPanel>
@@ -245,7 +245,7 @@
       <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_CopyAsCSV}" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding CopyCsvCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_CopyTheListedFileTypesAs}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_CopyFileTypesAsCSV}" />
       <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_ShowLargest}" Height="28" Padding="10,0" Margin="6,0,0,0" Command="{Binding ShowLargestCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ShowTheLargestFileOfThe}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_ShowTheLargestFileOfThe}" />
       <Button DockPanel.Dock="Right" Content="{loc:Localize FM_DriveAtlas_ListFilesInSearch}" Height="28" Padding="10,0" Command="{Binding SearchFilesCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_DriveAtlas_ListTheFilesOfTheSelected}" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_ListTheseFilesInSearch}" />
-      <TextBlock x:Name="TypesTitle" VerticalAlignment="Center" Text="{Binding TypesTitle}" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="{Binding TypesTitle}" />
+      <TextBlock x:Name="TypesTitle" VerticalAlignment="Center" Text="{Binding TypesTitle}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource AccentBrush}" AutomationProperties.Name="{Binding TypesTitle}" />
     </DockPanel>
 
     <ListView Grid.Row="4" x:Name="TypeList" ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType, Mode=TwoWay}" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextColor}" ItemContainerStyle="{DynamicResource ThemedListViewItem}" VirtualizingPanel.IsVirtualizing="True" MouseDoubleClick="TypeList_MouseDoubleClick" KeyDown="TypeList_KeyDown" AutomationProperties.Name="{loc:Localize FM_DriveAtlas_FileTypes}">

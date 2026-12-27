@@ -59,20 +59,20 @@
       <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsNameMode, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchFileNames}" ToolTip="{loc:Localize FM_FastSearch_FindFilesAndFoldersByName}">
         <StackPanel Orientation="Horizontal">
           <iconPacks:PackIconMaterial Kind="FileSearchOutline" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
-          <TextBlock Text="{loc:Localize FM_FastSearch_FileNames}" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_FileNames}" FontSize="13" FontWeight="{DynamicResource TextWeightSemiBold}" />
         </StackPanel>
       </RadioButton>
       <!-- Plan D4: one search box, names and contents in two groups -->
       <RadioButton x:Name="BothMode" Style="{StaticResource ModeStyle}" IsChecked="{Binding IsBothMode, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchNamesAndContents}" ToolTip="{loc:Localize FM_FastSearch_NamesAndContentsTip}">
         <StackPanel Orientation="Horizontal">
           <iconPacks:PackIconMaterial Kind="SelectSearch" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
-          <TextBlock Text="{loc:Localize FM_FastSearch_NamesAndContents}" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_NamesAndContents}" FontSize="13" FontWeight="{DynamicResource TextWeightSemiBold}" />
         </StackPanel>
       </RadioButton>
       <RadioButton Style="{StaticResource ModeStyle}" IsChecked="{Binding IsContentMode, Mode=TwoWay}" AutomationProperties.Name="{loc:Localize FM_FastSearch_SearchInsideFiles}" ToolTip="{loc:Localize FM_FastSearch_FindDocumentsPDFsNotesAndPictures}">
         <StackPanel Orientation="Horizontal">
           <iconPacks:PackIconMaterial Kind="TextBoxSearchOutline" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,6,0" />
-          <TextBlock Text="{loc:Localize FM_FastSearch_InsideFiles}" FontSize="13" FontWeight="SemiBold" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_InsideFiles}" FontSize="13" FontWeight="{DynamicResource TextWeightSemiBold}" />
         </StackPanel>
       </RadioButton>
     </StackPanel>
@@ -107,7 +107,7 @@
             <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" />
           </TextBox.InputBindings>
         </TextBox>
-        <TextBlock Grid.Column="2" Text="{Binding ResultSummary}" Margin="14,0,0,0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" MinWidth="200" TextAlignment="Right" />
+        <TextBlock Grid.Column="2" Text="{Binding ResultSummary}" Margin="14,0,0,0" FontSize="14" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" MinWidth="200" TextAlignment="Right" />
         <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" common:Compact.HideBelowHeight="470" Text="{x:Static viewModels:FastSearchViewModel.SyntaxHelp}" Margin="0,6,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" TextWrapping="Wrap" />
       </Grid>
     </Border>
@@ -125,7 +125,7 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <WrapPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
-          <TextBlock Text="{loc:Localize FM_FastSearch_Index}" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_Index}" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
           <!-- A ListBox (not a bare ItemsControl) so screen readers and UI Automation see each drive's checkbox. -->
           <ListBox ItemsSource="{Binding Drives}" VerticalAlignment="Center" Background="Transparent" BorderThickness="0" AutomationProperties.Name="{loc:Localize FM_FastSearch_DrivesToIndex}" KeyboardNavigation.TabNavigation="Continue">
             <ListBox.ItemsPanel>
@@ -189,7 +189,7 @@
                   </Grid.ColumnDefinitions>
                   <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <iconPacks:PackIconMaterial Kind="Usb" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}" />
-                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{loc:LocFormat FM_FastSearch_CatalogSerial0, Path=Serial}" />
+                    <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource TextWeightSemiBold}" TextTrimming="CharacterEllipsis" ToolTip="{loc:LocFormat FM_FastSearch_CatalogSerial0, Path=Serial}" />
                   </StackPanel>
                   <TextBlock Grid.Column="1" Text="{Binding FileSystem}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
                   <TextBlock Grid.Column="2" Text="{Binding SizeText}" VerticalAlignment="Center" Foreground="{DynamicResource SubTextColor}" />
@@ -244,7 +244,7 @@
         <!-- Plan D4: with names and contents shown together, each group has a heading with its count -->
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding IsBothMode, Converter={StaticResource BooleanToVisibilityConverter}}">
           <iconPacks:PackIconMaterial Kind="FileSearchOutline" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AccentBrush}" />
-          <TextBlock Text="{loc:Localize FM_FastSearch_NamesGroup}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+          <TextBlock Text="{loc:Localize FM_FastSearch_NamesGroup}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
           <TextBlock Text="{Binding ResultSummary}" Margin="10,0,0,0" Foreground="{DynamicResource SubTextColor}" />
         </StackPanel>
 
@@ -290,7 +290,7 @@
                   <DataTemplate>
                     <DockPanel>
                       <!-- 2.1 (plan Z7): "on drive Backup-2 (not connected), last seen ..." -->
-                      <TextBlock DockPanel.Dock="Left" Text="{Binding DriveNote}" Margin="0,0,8,0" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding HasDriveNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                      <TextBlock DockPanel.Dock="Left" Text="{Binding DriveNote}" Margin="0,0,8,0" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource AccentBrush}" Visibility="{Binding HasDriveNote, Converter={StaticResource BooleanToVisibilityConverter}}" />
                       <TextBlock Text="{Binding Folder}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder}" Foreground="{DynamicResource SubTextColor}" />
                     </DockPanel>
                   </DataTemplate>
@@ -306,7 +306,7 @@
         <DockPanel Grid.Row="3" Margin="0,10,0,0" DataContext="{Binding Content}" Visibility="{Binding DataContext.IsBothMode, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BooleanToVisibilityConverter}}">
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
             <iconPacks:PackIconMaterial Kind="TextBoxSearchOutline" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AccentBrush}" />
-            <TextBlock Text="{loc:Localize FM_FastSearch_InsideFiles}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+            <TextBlock Text="{loc:Localize FM_FastSearch_InsideFiles}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
             <TextBlock Text="{Binding Summary}" Margin="10,0,0,0" Foreground="{DynamicResource SubTextColor}" />
           </StackPanel>
           <Grid MinHeight="80">
@@ -347,7 +347,7 @@
                       <TextBlock DockPanel.Dock="Right" FontSize="12" Opacity="0.8" Margin="12,0,0,0">
                         <Run Text="{Binding KindText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding ModifiedText, Mode=OneWay}" />
                       </TextBlock>
-                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Hit.Path}" />
+                      <TextBlock Text="{Binding Name}" FontWeight="{DynamicResource TextWeightSemiBold}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Hit.Path}" />
                     </DockPanel>
                     <TextBlock controls:HighlightText.Parts="{Binding SnippetParts}" FontSize="12" TextTrimming="CharacterEllipsis" AutomationProperties.Name="{Binding Snippet}" />
                     <TextBlock FontSize="11" Opacity="0.7" TextTrimming="CharacterEllipsis">

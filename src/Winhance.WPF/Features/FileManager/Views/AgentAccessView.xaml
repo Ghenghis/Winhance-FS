@@ -41,10 +41,10 @@
       <StackPanel>
         <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
           <StackPanel>
-            <TextBlock x:Name="AccessCause" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Cause}" />
+            <TextBlock x:Name="AccessCause" FontSize="15" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Cause}" />
             <TextBlock x:Name="AccessSummary" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Summary}" AutomationProperties.LiveSetting="Polite" />
             <TextBlock Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource SubTextColor}" Text="{loc:Localize FM_Access_Next}" />
-            <TextBlock x:Name="AccessNextStep" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding NextStep}" />
+            <TextBlock x:Name="AccessNextStep" TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding NextStep}" />
             <TextBlock x:Name="AccessNotes" Visibility="{Binding Notes, Converter={StaticResource StringToVisibilityConverter}}" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Notes}" />
             <WrapPanel Margin="0,8,0,0">
               <Button x:Name="AccessUnlock" Visibility="{Binding CanUnlock, Converter={StaticResource BooleanToVisibilityConverter}}" Height="30" Padding="12,0" Margin="0,0,6,4" Content="{loc:Localize FM_Access_Unlock}" Command="{Binding UnlockCommand}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Access_UnlockTip}" AutomationProperties.Name="{loc:Localize FM_Access_Unlock}" />
@@ -57,7 +57,7 @@
         </Border>
         <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}" Visibility="{Binding HasRepairs, Converter={StaticResource BooleanToVisibilityConverter}}">
           <StackPanel>
-            <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Access_Repairs}" />
+            <TextBlock FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Access_Repairs}" />
             <ItemsControl x:Name="AccessRepairs" ItemsSource="{Binding Repairs}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Access_Repairs}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -70,13 +70,13 @@
             </ItemsControl>
           </StackPanel>
         </Border>
-        <TextBlock Margin="0,4,0,6" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Access_Owners}" Visibility="{Binding HasOwners, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        <TextBlock Margin="0,4,0,6" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Access_Owners}" Visibility="{Binding HasOwners, Converter={StaticResource BooleanToVisibilityConverter}}" />
         <ItemsControl x:Name="AccessOwners" ItemsSource="{Binding Owners}" Focusable="False" AutomationProperties.Name="{loc:Localize FM_Access_Owners}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
               <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
                 <StackPanel>
-                  <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name, Mode=OneWay}" />
+                  <TextBlock TextWrapping="Wrap" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Name, Mode=OneWay}" />
                   <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Detail, Mode=OneWay}" />
                   <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding CanDo, Mode=OneWay}" />
                   <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Files, Mode=OneWay}" Visibility="{Binding HasFiles, Converter={StaticResource BooleanToVisibilityConverter}}" />

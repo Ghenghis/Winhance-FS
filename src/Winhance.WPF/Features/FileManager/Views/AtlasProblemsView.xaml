@@ -41,7 +41,7 @@
             <Expander Margin="0,0,0,8" IsExpanded="False" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.Name="{Binding Tip}">
               <Expander.Header>
                 <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextColor}" />
+                  <TextBlock Text="{Binding Title}" FontWeight="{DynamicResource TextWeightSemiBold}" Foreground="{DynamicResource PrimaryTextColor}" />
                   <TextBlock Margin="8,0,0,0" Text="{Binding CountText}" Foreground="{DynamicResource AccentBrush}" />
                 </StackPanel>
               </Expander.Header>

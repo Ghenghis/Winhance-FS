@@ -40,7 +40,7 @@
                     <!-- Version Header -->
                     <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
                         <TextBlock Text="{Binding Version}" 
-                                   FontWeight="SemiBold" 
+                                   FontWeight="{DynamicResource TextWeightSemiBold}" 
                                    FontSize="16"
                                    Foreground="{DynamicResource AccentBrush}"/>
                         <Border Background="{DynamicResource SuccessBrush}" 
@@ -50,7 +50,7 @@
                                 Visibility="{Binding IsInstalled, Converter={StaticResource BooleanToVisibilityConverter}}">
                             <TextBlock Text="CURRENT" 
                                        FontSize="10" 
-                                       FontWeight="Bold"
+                                       FontWeight="{DynamicResource TextWeightBold}"
                                        Foreground="White"/>
                         </Border>
                         <Border Background="{DynamicResource WarningBrush}" 
@@ -60,7 +60,7 @@
                                 Visibility="{Binding IsStable, Converter={StaticResource InverseBooleanConverter}}">
                             <TextBlock Text="BETA" 
                                        FontSize="10" 
-                                       FontWeight="Bold"
+                                       FontWeight="{DynamicResource TextWeightBold}"
                                        Foreground="White"/>
                         </Border>
                     </StackPanel>
@@ -127,7 +127,7 @@
                 <DockPanel Grid.Row="0" LastChildFill="True" Style="{StaticResource DialogHeaderStyle}">
                     <TextBlock Text="📦 Version History &amp; Rollback"
                               Style="{StaticResource DialogTextBlockStyle}"
-                              FontWeight="SemiBold"
+                              FontWeight="{DynamicResource TextWeightSemiBold}"
                               FontSize="20"
                               VerticalAlignment="Center"/>
                 </DockPanel>
@@ -151,7 +151,7 @@
                                        Foreground="{DynamicResource TextMutedBrush}"/>
                             <TextBlock x:Name="CurrentVersionText"
                                        FontSize="18"
-                                       FontWeight="Bold"
+                                       FontWeight="{DynamicResource TextWeightBold}"
                                        Foreground="{DynamicResource AccentBrush}"
                                        Margin="0,5,0,0"/>
                         </StackPanel>

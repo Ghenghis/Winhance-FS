@@ -25,7 +25,7 @@
     </Grid.RowDefinitions>
     <Border Grid.Row="0" Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
       <StackPanel>
-        <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Assistants_Server}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{loc:Localize FM_Assistants_Server}" AutomationProperties.HeadingLevel="Level2" />
         <TextBlock x:Name="AssistantsServer" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Server}" />
         <TextBlock x:Name="AssistantsServerHelp" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding ServerHelp}" Visibility="{Binding ServerHelp, Converter={StaticResource StringToVisibilityConverter}}" />
         <WrapPanel Margin="0,8,0,0">
@@ -41,7 +41,7 @@
           <DataTemplate>
             <Border Margin="0,0,8,8" Padding="12,10" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource ContentSectionBorderBrush}" Background="{DynamicResource ContentSectionBackground}">
               <StackPanel>
-                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.HeadingLevel="Level3"><Run FontWeight="SemiBold" Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run agent:StateColour.Of="{Binding Tone}" Text="{Binding State, Mode=OneWay}" /></TextBlock>
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" AutomationProperties.HeadingLevel="Level3"><Run FontWeight="{DynamicResource TextWeightSemiBold}" Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run agent:StateColour.Of="{Binding Tone}" Text="{Binding State, Mode=OneWay}" /></TextBlock>
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Problem, Mode=OneWay}" Visibility="{Binding HasProblem, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Starts, Mode=OneWay}" Visibility="{Binding HasStarts, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding WhileRunning}" Visibility="{Binding HasWhileRunning, Converter={StaticResource BooleanToVisibilityConverter}}" />

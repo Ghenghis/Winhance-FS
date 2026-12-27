@@ -25,21 +25,21 @@
                                                 <CheckBox Style="{StaticResource CustomCheckBox}"
                                                           Content="{loc:Localize Common_SelectAll}"
                                                           FontSize="16"
-                                                          FontWeight="Bold"
+                                                          FontWeight="{DynamicResource TextWeightBold}"
                                                           IsChecked="{Binding IsAllSelected}"
                                                           Margin="0,0,20,0"/>
 
                                                 <CheckBox Style="{StaticResource CustomCheckBox}"
                                                           Content="{loc:Localize Common_SelectAll_Installed}"
                                                           FontSize="16"
-                                                          FontWeight="Bold"
+                                                          FontWeight="{DynamicResource TextWeightBold}"
                                                           IsChecked="{Binding IsAllSelectedInstalled}"
                                                           Margin="0,0,20,0"/>
 
                                                 <CheckBox Style="{StaticResource CustomCheckBox}"
                                                           Content="{loc:Localize Common_SelectAll_NotInstalled}"
                                                           FontSize="16"
-                                                          FontWeight="Bold"
+                                                          FontWeight="{DynamicResource TextWeightBold}"
                                                           IsChecked="{Binding IsAllSelectedNotInstalled}"
                                                           Margin="0,0,0,0"/>
                                             </StackPanel>
@@ -65,7 +65,7 @@
                                                                                              DockPanel.Dock="Left"/>
 
                                                                     <TextBlock Text="{Binding DisplayName}"
-                                                                               FontWeight="SemiBold"
+                                                                               FontWeight="{DynamicResource TextWeightSemiBold}"
                                                                                FontSize="14"
                                                                                Foreground="{DynamicResource PrimaryTextColor}"
                                                                                Margin="0,10,0,10"

@@ -35,7 +35,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <StackPanel Margin="0,0,8,10">
-              <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Title}" AutomationProperties.HeadingLevel="Level2" />
+              <TextBlock Margin="0,0,0,4" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Title}" AutomationProperties.HeadingLevel="Level2" />
               <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
@@ -43,10 +43,10 @@
                       <DockPanel>
                         <Button DockPanel.Dock="Right" VerticalAlignment="Top" Height="26" Padding="10,0" Margin="8,0,0,0" Visibility="{Binding HasFile, Converter={StaticResource BooleanToVisibilityConverter}}" Content="{loc:Localize FM_Paths_Show}" Command="{Binding DataContext.ShowPlaceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" Style="{DynamicResource SecondaryButtonStyle}" ToolTip="{loc:Localize FM_Paths_ShowTip}" AutomationProperties.Name="{loc:LocFormat FM_Paths_ShowName, Path=File}" />
                         <StackPanel>
-                          <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}"><Run FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{DynamicResource AccentBrush}" Text="{Binding State, Mode=OneWay}" /></TextBlock>
+                          <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}"><Run FontWeight="{DynamicResource TextWeightSemiBold}" Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{DynamicResource AccentBrush}" Text="{Binding State, Mode=OneWay}" /></TextBlock>
                           <TextBlock Margin="0,2,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SubTextColor}" Text="{Binding Where}" Visibility="{Binding HasWhere, Converter={StaticResource BooleanToVisibilityConverter}}" />
                           <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Before}" Visibility="{Binding HasBefore, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                          <TextBlock Margin="0,2,0,0" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding After}" Visibility="{Binding HasAfter, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                          <TextBlock Margin="0,2,0,0" FontWeight="{DynamicResource TextWeightSemiBold}" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding After}" Visibility="{Binding HasAfter, Converter={StaticResource BooleanToVisibilityConverter}}" />
                           <TextBlock Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource PrimaryTextColor}" Text="{Binding Detail}" Visibility="{Binding HasDetail, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         </StackPanel>
                       </DockPanel>

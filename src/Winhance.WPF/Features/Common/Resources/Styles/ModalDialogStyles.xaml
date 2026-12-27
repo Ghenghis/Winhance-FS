@@ -32,7 +32,7 @@
                                           Text="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Title}"
                                           Foreground="{DynamicResource PrimaryTextColor}"
                                           FontSize="14"
-                                          FontWeight="Medium"
+                                          FontWeight="{DynamicResource TextWeightMedium}"
                                           VerticalAlignment="Center"
                                           Margin="16,0,0,0"/>
 

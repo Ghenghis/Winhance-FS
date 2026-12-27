@@ -23,7 +23,7 @@
       <!-- TreeMap Text Style -->
       <Style x:Key="TreeMapTextStyle" TargetType="TextBlock">
         <Setter Property="Foreground" Value="White" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="{DynamicResource TextWeightSemiBold}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         <Setter Property="TextAlignment" Value="Center" />
         <Setter Property="Effect">
@@ -63,7 +63,7 @@
 
         <StackPanel Grid.Column="0" Orientation="Horizontal">
           <iconPacks:PackIconMaterial Kind="ChartTree" Width="20" Height="20" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource PrimaryTextColor}" />
-          <TextBlock Text="Storage TreeMap" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
+          <TextBlock Text="Storage TreeMap" FontSize="16" FontWeight="{DynamicResource TextWeightSemiBold}" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryTextColor}" />
         </StackPanel>
 
         <StackPanel Grid.Column="1" Orientation="Horizontal">
