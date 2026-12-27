@@ -37,7 +37,7 @@ namespace Winhance.Tests.Agent.Attack;
 
 /// <summary>
 /// Pass 2, attack: another program of the same user writes into the app's data folder, exchanges what a path means, or
-/// leaves a file that is made to hurt whoever reads it. Every test here broke something before.
+/// leaves a file that is made to hurt whoever reads it. All but the one with two approvals at once found something broken.
 /// </summary>
 public sealed class AttackATests : IDisposable
 {
@@ -508,7 +508,7 @@ public sealed class AttackATests : IDisposable
             EngineTestResults.Read(ProjectFiles.List(folder, generated: false, default)).Problems.Should().ContainSingle();
         },
 
-        // This one took the whole program with it.
+        // Each bracket goes deeper into the program's own memory; it was still at it after half a minute.
         ["brackets in brackets in TOML"] = _ => FluentActions.Invoking(() => ServerList.Read("a = " + new string('[', 200_000), new AssistantFile("config.toml", "mcp_servers") { IsToml = true })).Should().Throw<FormatException>(),
     };
 
