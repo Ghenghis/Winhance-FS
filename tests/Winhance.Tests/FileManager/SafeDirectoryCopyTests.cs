@@ -28,26 +28,9 @@ public class SafeDirectoryCopyTests : IDisposable
 
     public void Dispose()
     {
-        // Remove junctions first so the recursive delete never follows them.
-        foreach (var dir in Directory.Exists(_root)
-                     ? Directory.EnumerateDirectories(_root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
-                     : Array.Empty<string>())
-        {
-            try
-            {
-                if (new DirectoryInfo(dir).Attributes.HasFlag(FileAttributes.ReparsePoint))
-                {
-                    Directory.Delete(dir);
-                }
-            }
-            catch (IOException)
-            {
-            }
-        }
-
         try
         {
-            Directory.Delete(_root, recursive: true);
+            TestFolders.Remove(_root);
         }
         catch (IOException)
         {

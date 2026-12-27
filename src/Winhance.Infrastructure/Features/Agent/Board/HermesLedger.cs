@@ -20,7 +20,6 @@ internal sealed class HermesLedger
     internal const long MaxLedger = 32L * 1024 * 1024;
 
     private const int MaxCheckpoint = 256 * 1024;
-    private const int MaxLine = 4 * 1024 * 1024;
 
     /// <summary>The longest entry that is taken apart; it takes many times its size then.</summary>
     private const int MaxLine = 4 * 1024 * 1024;
@@ -124,7 +123,7 @@ internal sealed class HermesLedger
         var index = _line++;
 
         // Bytes that are no text are replaced first, as Node does before it reads them.
-        var entry = line.Length > MaxLine ? null : HermesJson.Parse(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(line)));
+        var entry = HermesJson.Parse(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(line)));
         if (entry == null)
         {
             Break(index < 0 ? "A line of the evidence ledger is damaged." : $"Line {index + 1} of the evidence ledger is damaged.");

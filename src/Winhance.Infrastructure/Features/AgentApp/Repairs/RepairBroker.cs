@@ -332,7 +332,7 @@ public sealed class RepairBroker : IRepairBroker
     {
         foreach (var proposal in _queue.List().Where(p => p.State == RepairProposalState.Running && !LineLog.IsHeld(FileOf(p.PlanId))))
         {
-            if (Find(RunId(proposal.PlanId)) is { Plan: { } plan })
+            if (Find(RepairJournal.RunId(proposal.PlanId)) is { Plan: { } plan })
             {
                 Finished(plan);
             }

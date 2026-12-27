@@ -137,22 +137,7 @@ internal sealed class StorageSandbox : IDisposable, IVolumeObservationSource, IM
 
     IReadOnlyList<string> IModelProgramProbe.Running() => Programs;
 
-    public void Dispose()
-    {
-        foreach (var item in new DirectoryInfo(Root).EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }).ToList())
-        {
-            if (item.Attributes.HasFlag(FileAttributes.ReparsePoint))
-            {
-                item.Delete(); // the link, not what it leads to
-            }
-            else if (Path.Exists(item.FullName)) // not one that was reached through a link
-            {
-                item.Attributes = FileAttributes.Normal;
-            }
-        }
-
-        Directory.Delete(Root, recursive: true);
-    }
+    public void Dispose() => TestFolders.Remove(Root);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
